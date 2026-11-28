@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Flowcode desktop — barra della chat in vetro (3 varianti)</title>
+<style>
+  :root {
+    --surface-rgb: 14 10 7; --fg: #e7d8c5; --fg-muted: #a08a6f; --border: rgba(232,184,128,.12);
+    --accent: #9db984; --accent-2: #c9975a; --mag: #b48ead; --blue: #8fb3c9; --on-accent: #1a1511;
+    --code: rgba(10,7,5,.55); --wall-a: #3b4a2c; --wall-b: #5a3a22; --wall-c: #3a2c3f; --wall-bg: #140f0b;
+  }
+  body.carta {
+    --surface-rgb: 255 253 249; --fg: #3a2b17; --fg-muted: #8b7457; --border: rgba(120,80,36,.16);
+    --accent: #4f6e3a; --accent-2: #a8683a; --mag: #8a5a8a; --blue: #3f6c8a; --on-accent: #fffdf9;
+    --code: rgba(236,225,208,.6); --wall-a: #c9d8b4; --wall-b: #e8c9a6; --wall-c: #d9c6dc; --wall-bg: #efe6d8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0f0c0a; color: #e7d8c5; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body.carta { background: #d9cfc0; color: #3a2b17; }
+  header.page { max-width: 1120px; margin: 0 auto; padding: 28px 24px 8px; }
+  header.page h1 { margin: 0 0 6px; font-size: 22px; }
+  header.page p { margin: 0 0 4px; opacity: .75; max-width: 900px; }
+  .controls { display: flex; gap: 8px; align-items: center; margin-top: 16px; flex-wrap: wrap; position: sticky; top: 0; z-index: 50; padding: 10px 0; background: inherit; }
+  .controls .lab { opacity: .6; font-size: 12.5px; margin: 0 4px 0 10px; }
+  .controls .lab:first-child { margin-left: 0; }
+  .controls button { background: #302b26; color: #e7d8c5; border: 1px solid rgba(231,216,197,.2); border-radius: 10px; padding: 7px 13px; font: inherit; font-size: 13px; cursor: pointer; }
+  .controls button.on { background: color-mix(in srgb, #9db984 24%, #302b26); border-color: #9db984; }
+  section.v { max-width: 1120px; margin: 0 auto; padding: 22px 24px 18px; }
+  section.v h2 { font-size: 16px; margin: 0 0 4px; }
+  section.v h2 small { opacity: .6; font-weight: 500; }
+  section.v .why { opacity: .75; font-size: 13px; margin: 0 0 12px; max-width: 900px; }
+  section.v ul.notes { opacity: .78; font-size: 12.5px; padding-left: 18px; margin: 12px 0 0; columns: 2; }
+
+  /* ---------- window ---------- */
+  .win { position: relative; height: 600px; border-radius: 14px; overflow: hidden; color: var(--fg); background: var(--wall-bg);
+    box-shadow: 0 0 0 1px rgba(231,216,197,.14), 0 24px 60px rgba(0,0,0,.5); }
+  .win::before { content: ""; position: absolute; inset: 0;
+    background: radial-gradient(ellipse 60% 50% at 12% 20%, var(--wall-a), transparent 70%), radial-gradient(ellipse 50% 60% at 90% 80%, var(--wall-b), transparent 70%), radial-gradient(ellipse 40% 40% at 60% 30%, var(--wall-c), transparent 70%); }
+  .pane { position: absolute; inset: 0; background: rgb(var(--surface-rgb) / .6); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); }
+  .titlebar { position: absolute; top: 0; left: 0; right: 0; height: 38px; display: flex; align-items: center; gap: 4px; padding: 0 10px; z-index: 8; border-bottom: 1px solid var(--border); background: rgb(var(--surface-rgb) / .35); }
+  .ttab { height: 28px; padding: 0 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--fg-muted); }
+  .ttab.on { background: color-mix(in srgb, var(--fg) 9%, transparent); color: var(--fg); }
+  .ttab .ag { width: 12px; height: 12px; border-radius: 4px; background: var(--accent-2); }
+  .ttab .ag.cx { background: var(--blue); }
+  .wbtns { margin-left: auto; display: flex; gap: 14px; color: var(--fg-muted); font-size: 12px; }
+  .chathead { position: absolute; top: 38px; left: 0; right: 0; height: 46px; display: flex; align-items: center; justify-content: center; gap: 10px; z-index: 7; font-size: 13px;
+    background: linear-gradient(rgb(var(--surface-rgb) / .55), transparent); }
+  .chathead b { font-weight: 650; }
+  .chathead .ctx { height: 24px; padding: 0 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--fg-muted); background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .chathead .ctx i { width: 30px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) 42%, color-mix(in srgb, var(--fg) 15%, transparent) 42%); }
+
+  .chat { position: absolute; top: 38px; left: 0; right: 0; bottom: 0; overflow-y: auto; padding: 54px 24px var(--pad-b, 180px); scrollbar-width: thin; }
+  .col { max-width: 760px; margin: 0 auto; }
+  .msg { margin: 0 0 14px; font-size: 14.5px; line-height: 1.55; }
+  .me { margin-left: auto; width: fit-content; max-width: 76%; padding: 9px 14px; border-radius: 18px 18px 6px 18px; background: color-mix(in srgb, var(--fg) 11%, rgb(var(--surface-rgb))); }
+  .it p { margin: 0 0 9px; }
+  .it code { font: 12.5px ui-monospace, Consolas, monospace; padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--accent-2); }
+  pre.code { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--code); border: 1px solid var(--border); font: 12px/1.6 ui-monospace, Consolas, monospace; white-space: pre; overflow: hidden; }
+  .k { color: var(--mag); } .s { color: var(--accent); } .f { color: var(--blue); } .n { color: var(--accent-2); } .c { color: var(--fg-muted); }
+  .tool { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 12.5px; color: var(--fg-muted); }
+  .tool b { color: var(--fg); font-weight: 600; }
+  .tool .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .sublaunch { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 14px; font-size: 12.5px; color: var(--fg-muted); }
+  .sublaunch .tag { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg); }
+  .pulse { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+  .pulse.term { background: var(--blue); }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .thinking { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fg-muted); margin: 4px 0 8px; }
+  .thinking i { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- composer parts (shared) ---------- */
+  .ta { min-height: 44px; font-size: 14.5px; color: var(--fg-muted); padding: 2px 2px 0; }
+  .tools { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+  .qi { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 9px; color: var(--fg-muted); cursor: pointer; }
+  .qi:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+  .qp { height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--fg-muted); white-space: nowrap; cursor: pointer; }
+  .qp:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+  .qp.acc { color: var(--accent); }
+  .qp em { font-style: normal; font-weight: 500; opacity: .8; }
+  .goal { height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--fg); background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .goal span { color: var(--fg-muted); font-weight: 500; }
+  .sp { flex: 1; }
+  .send { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
+  .send.stop { background: color-mix(in srgb, var(--fg) 14%, transparent); color: var(--fg); }
+  .glass { background: rgb(var(--surface-rgb) / .42); -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%); }
+
+  .alist { display: grid; gap: 1px; }
+  .arow { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 9px; font-size: 12.5px; cursor: pointer; }
+  .arow:hover { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .arow .nm { font-weight: 600; white-space: nowrap; }
+  .arow .nm.mono { font: 500 12px ui-monospace, Consolas, monospace; }
+  .arow .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
+  .arow .tx.mono { font: 11.5px ui-monospace, Consolas, monospace; }
+  .arow .tm { color: var(--fg-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .arow .act { font-size: 11.5px; color: var(--fg-muted); padding: 2px 8px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--border); }
+  .ahead { display: flex; align-items: center; gap: 8px; padding: 8px 10px 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--fg-muted); }
+  .ahead .x { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 11.5px; cursor: pointer; }
+
+  /* ===== D1 — Mensola a tutta larghezza ===== */
+  .d1 .shelf { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; padding: 10px 24px 14px; border-top: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
+    background: rgb(var(--surface-rgb) / .38); -webkit-backdrop-filter: blur(12px) saturate(180%); backdrop-filter: blur(12px) saturate(180%); }
+  .d1 .apill { height: 28px; display: inline-flex; align-items: center; gap: 7px; padding: 0 11px; border-radius: 999px; font-size: 12px; color: var(--fg-muted); cursor: pointer; background: color-mix(in srgb, var(--fg) 6%, transparent); }
+  .d1 .apill b { color: var(--fg); font-variant-numeric: tabular-nums; }
+  .d1 .apill.open { color: var(--fg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 22%, transparent); }
+  .d1 .drawer { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 4; border-top: 1px solid color-mix(in srgb, var(--fg) 16%, transparent); padding: 4px 24px 8px;
+    background: rgb(var(--surface-rgb) / .38); -webkit-backdrop-filter: blur(12px) saturate(180%); backdrop-filter: blur(12px) saturate(180%); animation: up .18s ease-out; }
+  .d1 .drawer .col { padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+
+  /* ===== D2 — Capsula di vetro (struttura di oggi, in vetro) ===== */
+  .d2 .dock { position: absolute; left: 24px; right: 24px; bottom: 16px; z-index: 5; }
+  .d2 .stack { max-width: 760px; margin: 0 auto; position: relative; }
+  .d2 .capsule { position: relative; z-index: 2; padding: 13px 12px 10px 18px; border-radius: 24px;
+    background: rgb(var(--surface-rgb) / .46); -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 12%, transparent), 0 0 0 1px color-mix(in srgb, var(--fg) 13%, transparent), 0 18px 40px -18px rgba(0,0,0,.7); }
+  .d2 .capsule::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(170deg, color-mix(in srgb, var(--fg) 7%, transparent), transparent 40%); }
+  .d2 .tray { position: relative; z-index: 1; margin: 0 14px -22px; padding: 0 0 22px; border-radius: 18px 18px 0 0;
+    background: rgb(var(--surface-rgb) / .34); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 11%, transparent); }
+  .d2 .tcard { position: relative; z-index: 1; margin: -22px 14px 0; padding: 22px 0 0; border-radius: 0 0 18px 18px;
+    background: rgb(var(--surface-rgb) / .34); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 11%, transparent); }
+  .d2 .thead { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 16px; font-size: 12.5px; color: var(--fg-muted); cursor: pointer; }
+  .d2 .thead b { color: var(--fg); font-variant-numeric: tabular-nums; }
+  .d2 .thead .hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+  .d2 .tray .alist, .d2 .tcard .alist { padding: 2px 6px 6px; }
+  .d2 .tray .alist { border-bottom: 1px solid var(--border); }
+  .d2 .tcard .alist { border-top: 1px solid var(--border); }
+
+  /* ===== D3 — Isola + chip fluttuanti ===== */
+  .d3 .dock { position: absolute; left: 24px; right: 24px; bottom: 16px; z-index: 5; }
+  .d3 .stack { max-width: 760px; margin: 0 auto; position: relative; }
+  .d3 .chips { display: flex; gap: 8px; margin: 0 0 8px; flex-wrap: wrap; }
+  .d3 .chip { position: relative; height: 34px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; border-radius: 12px; font-size: 12.5px; cursor: pointer; max-width: 260px;
+    background: rgb(var(--surface-rgb) / .44); -webkit-backdrop-filter: blur(20px) saturate(170%); backdrop-filter: blur(20px) saturate(170%);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 10%, transparent), 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent), 0 10px 24px -14px rgba(0,0,0,.7); animation: up .25s ease-out both; }
+  .d3 .chip.open { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 10%, transparent), 0 0 0 1.5px var(--accent); }
+  .d3 .chip .ring { width: 20px; height: 20px; flex: none; }
+  .d3 .chip .nm { font-weight: 600; white-space: nowrap; }
+  .d3 .chip .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); font: 11.5px ui-monospace, Consolas, monospace; }
+  .d3 .chip .ico { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 6px; color: var(--blue); background: color-mix(in srgb, var(--blue) 16%, transparent); }
+  .d3 .chip.group { color: var(--fg-muted); font-weight: 600; }
+  .d3 .pop { position: absolute; left: 0; bottom: calc(100% + 8px); width: 420px; z-index: 6; border-radius: 14px; padding: 6px;
+    background: rgb(var(--surface-rgb) / .62); -webkit-backdrop-filter: blur(26px) saturate(170%); backdrop-filter: blur(26px) saturate(170%);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent), 0 18px 44px -16px rgba(0,0,0,.75); animation: up .14s ease-out; }
+  .d3 .pop pre { margin: 4px; padding: 8px 10px; border-radius: 9px; background: var(--code); font: 11.5px/1.6 ui-monospace, Consolas, monospace; color: var(--fg-muted); white-space: pre; overflow: hidden; }
+  .d3 .pop .acts { display: flex; gap: 6px; padding: 4px; }
+  .d3 .pop .acts span { font-size: 12px; padding: 5px 10px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--border); color: var(--fg); cursor: pointer; }
+  .d3 .pop .acts span.pri { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+  .d3 .island { position: relative; padding: 13px 12px 10px 18px; border-radius: 22px; overflow: hidden;
+    background: rgb(var(--surface-rgb) / .48); -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 12%, transparent), 0 0 0 1px color-mix(in srgb, var(--fg) 13%, transparent), 0 18px 40px -18px rgba(0,0,0,.7); }
+  .d3 .island .edge { position: absolute; left: 22px; right: 22px; top: 0; height: 1px; overflow: hidden; }
+  .d3.busy .island .edge::after { content: ""; position: absolute; inset: 0; width: 35%; background: linear-gradient(90deg, transparent, var(--accent), transparent); animation: sweep 1.8s ease-in-out infinite; }
+  @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+
+  @keyframes up { from { opacity: 0; transform: translateY(6px); } }
+  @media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; } }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Chat desktop — barra in vetro (3 varianti)</h1>
+  <p>Oggi il composer è un riquadro opaco (per non far vedere i messaggi dietro). Qui diventa vetro: i messaggi scorrono sotto, sfocati. Il vassoio subagent (sopra) e la card terminali (sotto) seguono lo stesso materiale. Scorri la chat dentro le finestre.</p>
+  <div class="controls" id="ctl">
+    <span class="lab">Stato</span>
+    <button data-s="idle">Nessuna attività</button>
+    <button data-s="terms">Terminali attivi</button>
+    <button data-s="subs">Subagent attivi</button>
+    <button data-s="both" class="on">Terminali + subagent</button>
+    <span class="lab">Agente</span>
+    <button data-b="1" class="on">Al lavoro</button>
+    <button data-b="0">Fermo</button>
+    <span class="lab">Tema</span>
+    <button data-t="dark" class="on">Scuro</button>
+    <button data-t="carta">Carta</button>
+  </div>
+</header>
+
+<section class="v">
+  <h2>D1 · Mensola <small>— come il telefono (variante A mobile)</small></h2>
+  <p class="why">Linea a tutta larghezza del pannello e vetro fino al bordo, contenuto centrato nella colonna da 760px. Terminali e subagent diventano due pillole a destra nella riga strumenti; il clic apre un cassetto di vetro che sale dalla linea.</p>
+  <div class="win d1" data-v="1"></div>
+  <ul class="notes">
+    <li>Coerenza totale con il mobile: stesso materiale, stessa logica.</li>
+    <li>Niente vassoio sopra né card sotto: tutto in una riga.</li>
+    <li>Perde la "card" flottante: aspetto più da barra di sistema.</li>
+    <li>Il cassetto copre gli ultimi messaggi finché è aperto.</li>
+  </ul>
+</section>
+
+<section class="v">
+  <h2>D2 · Capsula di vetro <small>— struttura di oggi, materiale nuovo</small></h2>
+  <p class="why">Il composer resta una capsula flottante con raggio 24, ma traslucida: riflesso sul bordo alto, anello sottile, ombra morbida. Vassoio subagent dietro in alto e card terminali dietro in basso restano dove sono, in vetro più leggero.</p>
+  <div class="win d2" data-v="2"></div>
+  <ul class="notes">
+    <li>Il cambio più sicuro: solo CSS, nessun cambio di comportamento.</li>
+    <li>Gli strati di vetro (capsula sopra i vassoi) danno profondità.</li>
+    <li>Con entrambi aperti la pila diventa alta.</li>
+    <li>Focus/dettatura: l'anello accento resta come oggi.</li>
+  </ul>
+</section>
+
+<section class="v">
+  <h2>D3 · Isola + chip <small>— attività fluttuante</small></h2>
+  <p class="why">Il composer è un'isola di vetro; sopra galleggiano chip separati, uno per terminale (ultima riga live) e uno per subagent (anello del tempo). Oltre 3 subagent si raggruppano. Clic su un chip → popover di vetro con output e azioni. La linea in cima all'isola scorre quando l'agente lavora.</p>
+  <div class="win d3" data-v="3"></div>
+  <ul class="notes">
+    <li>Si vede tutto senza aprire nulla; ogni attività ha il suo posto.</li>
+    <li>Popover con azioni dirette (apri, ferma).</li>
+    <li>Più elementi nuovi da costruire.</li>
+    <li>Con molti terminali i chip vanno su due righe.</li>
+  </ul>
+</section>
+
+<script>
+const I = {
+  plus: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  mode: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>',
+  mic: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>',
+  send: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  stop: '<svg width="12" height="12" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg>',
+  term: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8l4 4-4 4M12 17h7"/></svg>',
+  chevu: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 15l6-6 6 6"/></svg>',
+  chevd: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>',
+  go: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>',
+  target: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>',
+};
+const TERMS = [
+  { cmd: 'npm run dev', last: '➜ Local: http://localhost:5173/', out: 'VITE v6.2.0  ready in 412 ms\n➜  Local:   http://localhost:5173/\n➜  Network: use --host to expose', t: '4:12' },
+  { cmd: 'cargo test -p flowcode', last: 'test chat::renew … ok  (38/112)', out: 'running 112 tests\ntest chat::renew_session … ok\ntest remote::handshake_with … ok\ntest mcp::browser_click … ok', t: '0:47' },
+];
+const SUBS = [
+  { name: 'Explore', task: 'Cerca dove nasce il composer desktop', t: '1:05', p: .35 },
+  { name: 'code-reviewer', task: 'Rivede il diff di ChatComposer.tsx', t: '0:22', p: .15 },
+  { name: 'Codex · delega', task: 'Scrive i test del parser KaTeX', t: '2:40', p: .7 },
+];
+const S = { state: 'both', busy: true, open: { 1: 's', 2: { s: false, t: false }, 3: 't0' } };
+const hasT = () => S.state === 'terms' || S.state === 'both';
+const hasS = () => S.state === 'subs' || S.state === 'both';
+
+function chatHTML() {
+  return `<div class="col">
+  <div class="msg me">Rendi la barra della chat di vetro, come su Flow OS</div>
+  <div class="msg it"><p>Il composer oggi è opaco apposta: <code>color-mix(var(--fg) 7%, rgb(var(--surface-rgb)))</code>. Per il vetro serve che il pannello chat lasci scorrere i messaggi sotto la barra, con un <code>padding-bottom</code> pari alla sua altezza.</p></div>
+  <pre class="code"><span class="c">// ChatComposer: misura la barra e spinge la timeline</span>
+<span class="k">const</span> <span class="f">ro</span> = <span class="k">new</span> <span class="f">ResizeObserver</span>(([e]) =&gt; {
+  list.style.<span class="f">setProperty</span>(<span class="s">'--composer-h'</span>, <span class="s">\`\${e.contentRect.height}px\`</span>);
+});
+ro.<span class="f">observe</span>(composerRef.current);</pre>
+  <div class="tool"><span class="dot"></span><b>Modifica</b> src/chat/chat.css <span style="color:var(--accent)">+38</span> <span style="color:var(--accent-2)">−14</span></div>
+  ${hasS() ? `<div class="sublaunch">Avviati 3 subagent ${SUBS.map(s => `<span class="tag"><span class="pulse"></span>${s.name}</span>`).join('')}</div>` : ''}
+  ${hasT() ? `<div class="tool"><span class="pulse term"></span><b>Terminale in background</b> npm run dev · cargo test -p flowcode</div>` : ''}
+  <div class="msg it"><p>Il contrasto resta buono anche sopra i blocchi di codice colorati: il vetro ha <code>saturate(170%)</code> che tiene vivi i colori sotto senza disturbare il testo della barra.</p>
+  <p>In tema Carta il riempimento sale di qualche punto per non perdere leggibilità.</p></div>
+  <pre class="code"><span class="f">.chat-composer</span> {
+  <span class="k">background</span>: <span class="s">rgb(var(--surface-rgb) / .46)</span>;
+  <span class="k">backdrop-filter</span>: <span class="f">blur</span>(<span class="n">24px</span>) <span class="f">saturate</span>(<span class="n">170%</span>);
+  <span class="k">box-shadow</span>: <span class="s">inset 0 1px 0 …, 0 0 0 1px …</span>;
+}</pre>
+  ${S.busy ? `<div class="thinking"><i></i> Sto pensando… · 1m 12s</div>` : `<div class="msg it"><p>Fatto. Le tre varianti sono pronte da provare.</p></div>`}
+  </div>`;
+}
+
+const termRows = (acts) => TERMS.map(t => `<div class="arow"><span class="pulse term"></span><span class="nm mono">${t.cmd}</span><span class="tx mono">${t.last}</span><span class="tm">${t.t}</span>${acts ? '<span class="act">Ferma</span>' : ''}${I.go}</div>`).join('');
+const subRows = () => SUBS.map(s => `<div class="arow"><span class="pulse"></span><span class="nm">${s.name}</span><span class="tx">${s.task}</span><span class="tm">${s.t}</span>${I.go}</div>`).join('');
+const ring = (p) => { const c = 2 * Math.PI * 8; return `<svg class="ring" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-opacity=".18" stroke-width="2.4"/><circle cx="10" cy="10" r="8" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="${c * p} ${c}" transform="rotate(-90 10 10)"/></svg>`; };
+
+function tools(extra) {
+  return `<div class="tools">
+    <span class="qi">${I.plus}</span>
+    <span class="qp acc">${I.mode} Auto review</span>
+    <span class="qp">Opus 5.5 <em>· high</em> ${I.chevd}</span>
+    <span class="goal">${I.target} goal <span>· 12m</span></span>
+    <span class="sp"></span>${extra || ''}
+    <span class="qi">${I.mic}</span>
+    <span class="send ${S.busy ? 'stop' : ''}">${S.busy ? I.stop : I.send}</span></div>`;
+}
+
+function v1() {
+  const o = S.open[1];
+  const pills = `${hasT() ? `<span class="apill ${o === 't' ? 'open' : ''}" data-o="t"><span class="pulse term"></span><b>${TERMS.length}</b> terminali ${I.chevu}</span>` : ''}${hasS() ? `<span class="apill ${o === 's' ? 'open' : ''}" data-o="s"><span class="pulse"></span><b>${SUBS.length}</b> subagent ${I.chevu}</span>` : ''}`;
+  let drawer = '';
+  if (o === 't' && hasT()) drawer = `<div class="drawer"><div class="col"><div class="ahead">Terminali in background <span class="x" data-o="t">Chiudi</span></div><div class="alist">${termRows(true)}</div></div></div>`;
+  if (o === 's' && hasS()) drawer = `<div class="drawer"><div class="col"><div class="ahead">Subagent al lavoro <span class="x" data-o="s">Chiudi</span></div><div class="alist">${subRows()}</div></div></div>`;
+  return `<div class="shelf">${drawer}<div class="col"><div class="ta">Scrivi a Claude… <span style="opacity:.6">( / per i comandi )</span></div>${tools(pills)}</div></div>`;
+}
+
+function v2() {
+  const o = S.open[2];
+  const tray = hasS() ? `<div class="tray"><div class="thead" data-o="s"><span class="pulse"></span><b>${SUBS.length}</b> subagent al lavoro<span class="hint">Explore · code-reviewer · Codex</span>${o.s ? I.chevd : I.chevu}</div>${o.s ? `<div class="alist">${subRows()}</div>` : ''}</div>` : '';
+  const tcard = hasT() ? `<div class="tcard">${o.t ? `<div class="alist">${termRows(true)}</div>` : ''}<div class="thead" data-o="t"><span class="pulse term"></span><b>${TERMS.length}</b> terminali in background<span class="hint">npm run dev · cargo test</span>${o.t ? I.chevu : I.chevd}</div></div>` : '';
+  return `<div class="dock"><div class="stack">${tray}<div class="capsule"><div class="ta">Scrivi a Claude…</div>${tools()}</div>${tcard}</div></div>`;
+}
+
+function v3() {
+  const o = S.open[3];
+  const chips = [];
+  if (hasT()) TERMS.forEach((t, i) => chips.push(`<span class="chip ${o === 't' + i ? 'open' : ''}" data-o="t${i}" style="animation-delay:${i * 40}ms"><span class="ico">${I.term}</span><span class="nm" style="font:600 12px ui-monospace,Consolas,monospace">${t.cmd}</span><span class="tx">${t.last}</span></span>`));
+  if (hasS()) SUBS.forEach((s, i) => chips.push(`<span class="chip ${o === 's' + i ? 'open' : ''}" data-o="s${i}" style="animation-delay:${(i + 2) * 40}ms">${ring(s.p)}<span class="nm">${s.name}</span><span class="tx" style="font-family:inherit">${s.t}</span></span>`));
+  let pop = '';
+  if (o && o[0] === 't' && hasT()) { const t = TERMS[+o.slice(1)]; pop = `<div class="pop"><div class="ahead"><span class="pulse term"></span>${t.cmd} · ${t.t}</div><pre>${t.out}</pre><div class="acts"><span class="pri">Apri terminale</span><span>Ferma</span><span>Copia output</span></div></div>`; }
+  if (o && o[0] === 's' && hasS()) { const s = SUBS[+o.slice(1)]; pop = `<div class="pop"><div class="ahead"><span class="pulse"></span>${s.name} · ${s.t}</div><div style="padding:2px 10px 6px;font-size:13px">${s.task}</div><pre>Read  src/chat/ChatComposer.tsx\nGrep  "chat-composer" src/chat\nRead  src/chat/chat.css:2294</pre><div class="acts"><span class="pri">Apri chat</span><span>Ferma</span></div></div>`; }
+  return `<div class="dock"><div class="stack">${pop}${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}<div class="island"><span class="edge"></span><div class="ta">Scrivi a Claude…</div>${tools()}</div></div></div>`;
+}
+
+const V = { 1: v1, 2: v2, 3: v3 };
+
+function render() {
+  document.querySelectorAll('.win').forEach(win => {
+    const v = win.dataset.v;
+    const old = win.querySelector('.chat');
+    const keepBottom = !old || old.scrollTop + old.clientHeight >= old.scrollHeight - 4;
+    const prev = old ? old.scrollTop : 0;
+    win.classList.toggle('busy', S.busy);
+    win.innerHTML = `<div class="pane"></div>
+      <div class="titlebar"><span class="ttab on"><span class="ag"></span>flowcode · Claude</span><span class="ttab"><span class="ag cx"></span>site · Codex</span><span class="ttab">+</span><span class="wbtns"><span>—</span><span>▢</span><span>✕</span></span></div>
+      <div class="chathead"><b>flowcode</b> ${I.chevd}<span class="ctx"><i></i>42%</span></div>
+      <div class="chat">${chatHTML()}</div>${V[v]()}`;
+    const c = win.querySelector('.chat');
+    const bar = win.querySelector('.shelf, .dock');
+    const h = bar.getBoundingClientRect().height + (v === '1' ? 16 : 32);
+    c.style.setProperty('--pad-b', h + 'px');
+    c.scrollTop = keepBottom ? c.scrollHeight : prev;
+    win.querySelectorAll('[data-o]').forEach(el => el.addEventListener('click', () => {
+      const k = el.dataset.o;
+      if (v === '2') S.open[2][k] = !S.open[2][k];
+      else S.open[v] = S.open[v] === k ? null : k;
+      render();
+    }));
+  });
+}
+
+document.getElementById('ctl').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const group = b.dataset.s ? 's' : b.dataset.b ? 'b' : 't';
+  document.querySelectorAll(`#ctl button[data-${group}]`).forEach(x => x.classList.toggle('on', x === b));
+  if (b.dataset.s) { S.state = b.dataset.s; S.open = { 1: null, 2: { s: false, t: false }, 3: null }; }
+  if (b.dataset.b) S.busy = b.dataset.b === '1';
+  if (b.dataset.t) document.body.classList.toggle('carta', b.dataset.t === 'carta');
+  render();
+});
+render();
+</script>
+</body>
+</html>

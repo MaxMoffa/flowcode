@@ -11,6 +11,7 @@ import { FrogThinking } from "../../shared/FrogThinking";
 import { SubagentTray } from "../../shared/SubagentTray";
 import { toolTitleText } from "../../src/chat/mcpToolLabel";
 import { TerminalJump, TerminalsContext } from "./ChatTerminals";
+import { ChatActivity } from "./ChatActivity";
 import { ChatSkeleton } from "./ChatOpening";
 import { backgroundTerminals } from "../../src/chat/backgroundTerminals";
 import { ChatEmptyFrog } from "../../src/chat/ChatEmptyFrog";
@@ -162,6 +163,9 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
     openSubagent(id);
   }, [openSubagent]);
   const wide = useWide();
+  // The phone: everything under the thread is one glass shelf the messages scroll under (tablet, embedded and split-screen layouts keep the stacked bottom).
+  const shelf = !wide && !compact;
+  const shelfRef = useRef<HTMLDivElement>(null);
   useFollowChat(chatId);
 
   const kbOpen = useTerminalViewport(
@@ -329,6 +333,18 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
     return () => ro.disconnect();
     // The thread mounts only once `info` is there; without it in the deps the observer never attached for a late one.
   }, [shown, !!info]);
+  // The shelf's height, for the thread's bottom padding and the jump arrow; the thread's own observer then keeps the end in view.
+  useEffect(() => {
+    const el = shelfRef.current;
+    const screen = screenRef.current;
+    if (!shelf || !el || !screen) return;
+    const ro = new ResizeObserver(() => screen.style.setProperty("--shelf-h", `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      screen.style.removeProperty("--shelf-h");
+    };
+  }, [shelf, shown, !!info]);
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -447,7 +463,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
   toolRows.push({ label: t("chatStopAgent"), icon: <StopIcon />, run: working ? () => cancelChat(chatId) : undefined, danger: true });
 
   return (
-    <div className={"screen term-screen chat-screen" + (embedded ? " is-embedded" : "") + (kbOpen ? " kb" : "") + (compact ? " is-compact-chat" : "") + (!embedded && floating ? " has-floating-top" : "")} ref={screenRef}>
+    <div className={"screen term-screen chat-screen" + (embedded ? " is-embedded" : "") + (kbOpen ? " kb" : "") + (compact ? " is-compact-chat" : "") + (shelf ? " has-shelf" : "") + (!embedded && floating ? " has-floating-top" : "")} ref={screenRef}>
       {firstLoad && (
         <div className={"chat-screen-load" + (embedded ? " is-embedded" : "")} role="progressbar" aria-busy="true" aria-label={t("loading")} />
       )}
@@ -647,7 +663,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
               </div>
             </div>
             {!sub && !exited && !working && model.items.length === 0 && session.queued.length === 0 && !model.plan?.length && ((session.loaded && !starting) || cleared) && <ChatEmptyFrog starting={starting} cleared={cleared} />}
-            {!sub && <TerminalJump terminals={terminals} scrollRef={scrollRef} lifted={!atBottom} onOpenSubagent={openSubagent} />}
+            {!sub && !shelf && <TerminalJump terminals={terminals} scrollRef={scrollRef} lifted={!atBottom} onOpenSubagent={openSubagent} />}
             {!atBottom && (
               <button
                 type="button"
@@ -670,6 +686,9 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
               </button>
             )}
           </div>
+          <div className={shelf ? "chat-shelf" : "chat-stack"} ref={shelfRef}>
+          {shelf && <div className={"chat-shelf-line" + (working ? " is-busy" : "")} aria-hidden="true" />}
+          {shelf && !sub && !exited && <ChatActivity terminals={terminals} subs={runningSubs} scrollRef={scrollRef} onOpenSub={openSubFromTray} />}
           {!sub && providerError && <ProviderAuthNotice cli={info.agent} profile={info.profile} error={providerError.message} errorId={providerError.id} />}
           <PermissionBar pending={pending} onAnswer={answerPermission} />
           {sub ? (
@@ -742,10 +761,11 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
                   onClose={() => setComposerOpen(false)}
                   onOpen={() => setComposerOpen(true)}
                   onDraftChange={setHasComposerDraft}
-                  chatId={chatId} agent={info?.agent ?? ""} busy={working} commands={model.commands} commandsLoading={starting} canClear={canClear} modes={modes} onMode={(modeId) => setChatMode(chatId, modeId)} models={models} onModel={(modelId) => setChatModel(chatId, modelId)} thought={thought} onThought={(value) => setChatThought(chatId, value)} goal={model.goal} goalActions={model.goalActions} goalItems={model.items} onGoal={(a) => setChatGoal(chatId, a)} onSend={sendPrompt} onStop={() => cancelChat(chatId)} subagentTray={<SubagentTray items={runningSubs} onOpen={openSubFromTray} openLabel={t("chatSubOpen")} expanded={subsOpen} onToggle={toggleSubs} onUngrouped={foldSubs} countLabel={(n) => t("chatSubCount", { n })} />} />
+                  chatId={chatId} agent={info?.agent ?? ""} busy={working} commands={model.commands} commandsLoading={starting} canClear={canClear} modes={modes} onMode={(modeId) => setChatMode(chatId, modeId)} models={models} onModel={(modelId) => setChatModel(chatId, modelId)} thought={thought} onThought={(value) => setChatThought(chatId, value)} goal={model.goal} goalActions={model.goalActions} goalItems={model.items} onGoal={(a) => setChatGoal(chatId, a)} onSend={sendPrompt} onStop={() => cancelChat(chatId)} subagentTray={shelf ? undefined : <SubagentTray items={runningSubs} onOpen={openSubFromTray} openLabel={t("chatSubOpen")} expanded={subsOpen} onToggle={toggleSubs} onUngrouped={foldSubs} countLabel={(n) => t("chatSubCount", { n })} />} />
               </div>
             </>
           )}
+          </div>
         </>
       ) : (
         <>

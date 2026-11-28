@@ -55,6 +55,19 @@ function outOfSight(scroller: HTMLElement, running: BackgroundTerminal[]): Backg
   });
 }
 
+/** Brings a terminal into view: scrolls the thread to its block and flashes it, or opens its subagent's chat when the block is not in this thread. */
+export function goToTerminal(scroller: HTMLElement | null, term: BackgroundTerminal, onOpenSubagent: (id: string) => void) {
+  const block = scroller?.querySelector<HTMLElement>(`[data-term-id="${CSS.escape(term.id)}"]`);
+  if (!scroller || !block) {
+    if (term.ownerId) onOpenSubagent(term.ownerId);
+    return;
+  }
+  const top = block.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 12;
+  scroller.scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  block.classList.add("is-flash");
+  window.setTimeout(() => block.classList.remove("is-flash"), FLASH_MS);
+}
+
 /** Floats over the thread while a running terminal is out of sight; tap goes to the next one. `lifted` makes room for the jump-to-end arrow, which shares its corner. */
 export function TerminalJump({ terminals, scrollRef, lifted, onOpenSubagent }: { terminals: ReadonlyMap<string, BackgroundTerminal>; scrollRef: RefObject<HTMLDivElement | null>; lifted: boolean; onOpenSubagent: (id: string) => void }) {
   const running = [...terminals.values()].filter((term) => term.running);
@@ -82,17 +95,9 @@ export function TerminalJump({ terminals, scrollRef, lifted, onOpenSubagent }: {
   const go = () => {
     const scroller = scrollRef.current;
     const next = scroller && outOfSight(scroller, running)[0];
-    if (!scroller || !next) return;
+    if (!next) return;
     tapFeedback();
-    const block = scroller.querySelector<HTMLElement>(`[data-term-id="${CSS.escape(next.id)}"]`);
-    if (!block) {
-      if (next.ownerId) onOpenSubagent(next.ownerId);
-      return;
-    }
-    const top = block.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 12;
-    scroller.scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-    block.classList.add("is-flash");
-    window.setTimeout(() => block.classList.remove("is-flash"), FLASH_MS);
+    goToTerminal(scroller, next, onOpenSubagent);
   };
   return (
     <button type="button" className={"chat-termjump" + (lifted ? " is-lifted" : "")} aria-label={`${t("chatTermJump")}: ${running.length}`} onClick={go}>

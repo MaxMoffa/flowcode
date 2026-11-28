@@ -4211,3 +4211,82 @@ button.chat-dstrip-row:active { background: color-mix(in srgb, var(--fg) 6%, tra
 .chat-peer-out-error { margin-top: 6px; font-size: 12.5px; color: var(--danger); }
 .chat-peer-out-reply { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--agent); }
 .chat-peer-out-reply-label { font-size: 12px; font-weight: 600; color: var(--muted); }
+
+/* ---- the phone's glass shelf: composer, cards and activity pills in one blurred band the thread scrolls under ---- */
+.chat-stack { display: contents; }
+.screen.chat-screen.has-shelf { padding-bottom: 0; }
+.chat-shelf {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 12px 10px calc(14px + var(--safe-b));
+  background: linear-gradient(color-mix(in srgb, var(--fg) 5%, color-mix(in srgb, var(--bg) 30%, transparent)), color-mix(in srgb, var(--bg) 62%, transparent));
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 7%, transparent);
+}
+.kb .chat-shelf { padding-bottom: 14px; }
+/* Content keeps the reading column inside the full-width shelf. */
+.chat-shelf > :not(.chat-shelf-line) { width: 100%; max-width: var(--chat-col); margin-left: auto; margin-right: auto; box-sizing: border-box; }
+.chat-shelf .chat-composer { padding: 0; }
+.chat-shelf .chat-cache-card { margin-bottom: 0; }
+.chat-shelf .br-notice { margin: 0 auto 8px; }
+.chat-shelf .chat-ask { max-height: 60dvh; padding-bottom: 12px; }
+.has-shelf .chat-thread-inner { padding-bottom: calc(var(--shelf-h, 0px) + 12px); }
+.has-shelf .chat-jump { bottom: calc(var(--shelf-h, 0px) + 10px); }
+/* The shelf's top line; while the agent works a light sweeps along it. */
+.chat-shelf-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  overflow: hidden;
+  background: linear-gradient(90deg, transparent, var(--border-strong) 18%, color-mix(in srgb, var(--fg) 40%, transparent) 50%, var(--border-strong) 82%, transparent);
+}
+.chat-shelf-line.is-busy::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: chat-shelf-sweep 1.6s ease-in-out infinite;
+}
+@keyframes chat-shelf-sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+/* The input well (the buttons inside keep their look). */
+.chat-shelf .chat-card {
+  padding: 12px 8px 8px 14px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.chat-shelf .chat-card:focus-within { box-shadow: inset 0 0 0 1px var(--accent-border); }
+.chat-shelf .chat-card.is-listening { box-shadow: inset 0 0 0 1.5px var(--accent); }
+
+/* Activity pills: running terminals and subagents, each opening its own drawer. */
+.chat-act-row { display: flex; gap: 6px; margin-bottom: 10px; }
+.chat-act-pill { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border: 0; border-radius: 999px; font: inherit; font-size: 12.5px; color: var(--muted); background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent); }
+.chat-act-pill b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.chat-act-pill.is-open { color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent); }
+.chat-act-pill.is-term .chat-subtray-dot, .chat-act-card.is-term .chat-subtray-dot:not(.is-ended) { background: var(--ansi-blue, #8fb3c9); }
+/* Their drawers (the .tm-sheet family): cards of the running work, then the ended terminals dimmed. */
+.chat-act-count { flex: 1; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chat-act-body { display: grid; align-content: start; gap: 8px; padding: 0 10px 12px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.chat-act-sec { padding: 8px 8px 0; font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.chat-act-card { display: block; width: 100%; padding: 0 0 10px; border: 0; border-radius: 16px; font: inherit; text-align: left; color: var(--fg); background: color-mix(in srgb, var(--fg) 5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 8%, transparent); overflow: hidden; }
+.chat-act-card.is-ended { opacity: .6; }
+.chat-act-top { display: flex; align-items: center; gap: 10px; padding: 10px 12px 0; }
+.chat-act-ttl { flex: 1; min-width: 0; }
+.chat-act-ttl b, .chat-act-ttl code, .chat-act-ttl small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.chat-act-ttl b { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.chat-act-ttl code { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.chat-act-ttl small { font-size: 12px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.chat-act-time { flex: none; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chat-act-out { margin: 6px 10px 0; padding: 7px 10px; overflow: hidden; border-radius: 10px; background: color-mix(in srgb, var(--bg) 80%, transparent); color: var(--muted); font-size: 10.5px; line-height: 1.6; white-space: pre; }
+.chat-act-out.is-empty { font-family: var(--font); white-space: normal; }
+@media (prefers-reduced-motion: reduce) { .chat-shelf-line.is-busy::after, .chat-act-pill .chat-subtray-dot, .chat-act-card .chat-subtray-dot { animation: none; } }
