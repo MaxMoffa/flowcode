@@ -10,7 +10,7 @@ import { AdaptiveSheet } from "./AdaptiveSheet";
 import { useBackHandler, useEscape } from "./back";
 import { ChatGoal } from "./ChatGoal";
 import { ChatCommands } from "./ChatCommands";
-import { tapFeedback } from "./haptics";
+import { buzz, tapFeedback } from "./haptics";
 import { t } from "./i18n";
 import { ModeIcon, StarIcon } from "./ChatModeIcons";
 import { ChatModelPicker } from "./ChatModelPicker";
@@ -312,7 +312,7 @@ ${latest.current}` : added);
   };
   const send = () => {
     if ((!text.trim() && !picked && !attach.ready) || attach.blocked) return;
-    tapFeedback();
+    buzz("send");
     dictation.cancel();
     // Flowcode's own commands take no instructions.
     onSend(picked ? commandText(picked) + (text.trim() && picked.kind !== "flowcode" ? ` ${text}` : "") : text, attach.items.flatMap((i) => (i.ref ? [i.ref] : [])));

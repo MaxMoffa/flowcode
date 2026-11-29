@@ -3,7 +3,7 @@ import type { ChatItem } from "../../src/chat/chatModel";
 import type { ChatPermissionOption } from "../../src/chat/chatTypes";
 import { permissionDetail } from "../../src/chat/permissionDetail";
 import { toolTitleText } from "../../src/chat/mcpToolLabel";
-import { tapFeedback } from "./haptics";
+import { buzz } from "./haptics";
 import { t } from "./i18n";
 import { useRemoteSelector } from "./remote";
 
@@ -44,7 +44,7 @@ export function PermissionBar({ pending, onAnswer }: { pending: Permission[]; on
   const where = permissionDetail(first.toolCall);
   const answer = (optionId: string) => {
     if (answered) return;
-    tapFeedback();
+    buzz(options.find((o) => o.optionId === optionId)?.kind.startsWith("reject") ? "deny" : "ok");
     const requestId = first.requestId;
     setAnswered(requestId);
     // The answer never left the phone: the buttons come back so it can be given again.

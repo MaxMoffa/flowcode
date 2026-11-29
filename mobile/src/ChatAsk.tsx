@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { buildAskContent, missingRequired, type AskAnswer, type AskOption, type AskQuestion } from "../../src/chat/askQuestions";
 import type { ChatItem } from "../../src/chat/chatModel";
-import { tapFeedback } from "./haptics";
+import { buzz, tapFeedback } from "./haptics";
 import { t } from "./i18n";
 import { useRemoteSelector } from "./remote";
 
@@ -35,7 +35,7 @@ export function AskPanel({ ask, agent, onAnswer }: { ask: Ask; agent: string; on
 
   const submit = (action: "accept" | "decline", content?: Record<string, unknown>) => {
     if (sent) return;
-    tapFeedback();
+    buzz(action === "accept" ? "ok" : "deny");
     const requestId = ask.requestId;
     setSent(requestId);
     // The answer never left the phone: the panel comes back so it can be given again.

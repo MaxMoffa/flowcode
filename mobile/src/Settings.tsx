@@ -22,6 +22,7 @@ import {
 import { Svg } from "./icons";
 import { ProfilesPage } from "./ProfilesSettings";
 import { BackgroundPage } from "./BackgroundSettings";
+import { setHapticsEnabled, useHapticsEnabled } from "./haptics";
 import { Diagnostics } from "./SettingsDiagnostics";
 import { Group, MessageField, PaletteGrid, Segmented, Slider, Stepper, Toggle } from "./SettingsControls";
 import { ICONS, type SectionId } from "./settingsIcons";
@@ -78,6 +79,7 @@ export function SettingsScreen({ hostName, settings: s }: { hostName?: string; s
   const lock = useLock();
   const shots = useScreenshots();
   const dictDesktop = useDesktopDictationPref();
+  const haptics = useHapticsEnabled();
   const wide = useWide();
   const fittingViews = useReadyViews().filter((v) => viewFits(v, wide));
   const defaultView = useDefaultView(wide);
@@ -312,6 +314,7 @@ export function SettingsScreen({ hostName, settings: s }: { hostName?: string; s
 
       {section === "phone" && (
         <Group title={t("thisPhone")}>
+          <Toggle label={t("hapticsSetting")} hint={t("hapticsHint")} on={haptics} onChange={setHapticsEnabled} />
           <Toggle label={t("remoteDictationSetting")} hint={t("remoteDictationHint")} on={dictDesktop} onChange={setDesktopDictationPref} />
           <Diagnostics />
           <button

@@ -31,12 +31,12 @@ import { chatModels, chatModes, chatThought, chatStatus, emptySession, pendingAs
 import { useTwoFingerSwipe } from "./chatSwipe";
 import { useCacheWarning } from "../../src/chat/useCacheWarning";
 import { loadChatCacheInfo } from "./chatCacheInfo";
-import { answerChatAsk, answerChatPermission, cancelChat, clearChat, closeChatTab, forceChatPrompt, loadOlderChat, consumeClear, lastChatViews, recentClearTab, renameChat, sendChatPrompt, setChatMode, setChatGoal, setChatModel, setChatThought, unqueueChatPrompt, resumeChat, useChatInfo, useChatSession, useFollowChat } from "./chats";
+import { answerChatAsk, answerChatPermission, cancelChat, clearChat, closeChatTab, forceChatPrompt, loadOlderChat, consumeClear, lastChatViews, recentClearTab, renameChat, sendChatPrompt, setChatMode, setChatGoal, setChatModel, setChatThought, unqueueChatPrompt, resumeChat, onNewChatEvents, useChatInfo, useChatSession, useFollowChat } from "./chats";
 import { agentName, shortCwd } from "./common";
 import { defaultViewFor } from "./defaultView";
 import { lastInWindow } from "./homeSessions";
 import { onChatGone } from "./chatGone";
-import { tapFeedback } from "./haptics";
+import { buzzForChatEvent, tapFeedback } from "./haptics";
 import { speechLocale, t } from "./i18n";
 import { AgentLogo, AgentsIcon, BackIcon, ArrowDownIcon, ChevronDownIcon, CloseIcon, CopyIcon, GlobeIcon, PencilIcon, SendIcon, StopIcon, Svg } from "./icons";
 import { setChatTabShown, showToast, useRemoteSelector, useSupports } from "./remote";
@@ -167,6 +167,8 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
   const shelf = !wide && !compact;
   const shelfRef = useRef<HTMLDivElement>(null);
   useFollowChat(chatId);
+  // The chat on screen is felt: an answer arriving, an error, an agent waiting for you (replays and background chats stay silent).
+  useEffect(() => onNewChatEvents(chatId, buzzForChatEvent), [chatId]);
 
   const kbOpen = useTerminalViewport(
     screenRef,
