@@ -1,84 +1,123 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mock = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[] }));
+const mock = vi.hoisted(() => ({
+  effects: [] as (() => void | (() => void))[],
+  handler: null as null | (() => void),
+  register: vi.fn(),
+  unregister: vi.fn(),
+}));
 vi.mock("react", () => ({
   useRef: <T,>(value: T) => ({ current: value }),
   useEffect: (effect: () => void | (() => void)) => { mock.effects.push(effect); },
 }));
+vi.mock("@tauri-apps/api/app", () => ({
+  onBackButtonPress: (h: () => void) => {
+    mock.register();
+    mock.handler = h;
+    return Promise.resolve({ unregister: () => { mock.unregister(); return Promise.resolve(); } });
+  },
+}));
 
-let events: EventTarget;
-let pending: (() => void)[];
-let position: number;
-let back: ReturnType<typeof vi.fn>;
-let hook: typeof import("./back").useBackHandler;
+let mod: typeof import("./back");
 
 const mount = (callback = vi.fn()) => {
-  hook(true, callback);
+  mod.useBackHandler(true, callback);
   return { close: mock.effects[mock.effects.length - 1]() as () => void, callback };
 };
-const settle = () => { while (pending.length) pending.shift()!(); };
 
-beforeEach(async () => {
+async function load(tauri: boolean) {
   vi.resetModules();
   mock.effects = [];
-  events = new EventTarget();
-  pending = [];
-  position = 0;
-  back = vi.fn(() => pending.push(() => { position--; events.dispatchEvent(new Event("popstate")); }));
-  vi.stubGlobal("window", events);
-  vi.stubGlobal("history", { pushState: () => { position++; }, back });
-  hook = (await import("./back")).useBackHandler;
-});
-afterEach(() => vi.unstubAllGlobals());
+  mock.handler = null;
+  mock.register.mockClear();
+  mock.unregister.mockClear();
+  vi.stubGlobal("window", tauri ? { __TAURI_INTERNALS__: {} } : {});
+  mod = await import("./back");
+}
 
-describe("overlay history", () => {
-  it("opens the Browser from a closing menu without popping the Browser's new entry", () => {
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+describe("back stack", () => {
+  beforeEach(() => load(false));
+
+  it("sends Back to the topmost layer only, then to the next one", () => {
+    const page = mount();
+    const sheet = mount();
+    expect(mod.pressBack()).toBe(true);
+    expect(sheet.callback).toHaveBeenCalledOnce();
+    expect(page.callback).not.toHaveBeenCalled();
+    sheet.close();
+    mod.pressBack();
+    expect(page.callback).toHaveBeenCalledOnce();
+  });
+
+  it("a layer closed by other means leaves the stack and does not swallow the next Back", () => {
+    const page = mount();
     const menu = mount();
     menu.close();
-    const browser = mount();
-    settle();
-    expect(position).toBe(1);
-    browser.close();
-    settle();
-    expect(position).toBe(0);
+    mod.pressBack();
+    expect(menu.callback).not.toHaveBeenCalled();
+    expect(page.callback).toHaveBeenCalledOnce();
   });
-  it("tolerates StrictMode mounting, cleaning up and mounting again", () => {
+
+  it("an out-of-order close keeps the others in order", () => {
+    const a = mount();
+    const b = mount();
+    const c = mount();
+    b.close();
+    mod.pressBack();
+    expect(c.callback).toHaveBeenCalledOnce();
+    c.close();
+    mod.pressBack();
+    expect(a.callback).toHaveBeenCalledOnce();
+  });
+
+  it("on the root (no layer) Back is not handled, so the app exits", () => {
+    expect(mod.pressBack()).toBe(false);
     mount().close();
-    const browser = mount();
-    settle();
-    expect(position).toBe(1);
-    browser.close();
-    settle();
-    expect(position).toBe(0);
+    expect(mod.pressBack()).toBe(false);
   });
-  it("serializes cleanup backs for multiple layers", () => {
-    const first = mount();
-    const second = mount();
-    second.close();
-    first.close();
-    expect(back).toHaveBeenCalledTimes(1);
-    settle();
-    expect(back).toHaveBeenCalledTimes(2);
-    expect(position).toBe(0);
+
+  it("nested pages unwind step by step: sheet, subpage, page", () => {
+    const order: string[] = [];
+    const layers = ["page", "section", "sheet"].map((n) => mount(vi.fn(() => order.push(n))));
+    for (let i = layers.length - 1; i >= 0; i--) {
+      mod.pressBack();
+      layers[i].close();
+    }
+    expect(order).toEqual(["sheet", "section", "page"]);
+    expect(mod.pressBack()).toBe(false);
   });
-  it("a system Back closes only the top layer and causes no cleanup Back", () => {
-    const first = mount();
-    const second = mount();
-    position--;
-    events.dispatchEvent(new Event("popstate"));
-    expect(second.callback).toHaveBeenCalledOnce();
-    expect(first.callback).not.toHaveBeenCalled();
-    second.close();
-    expect(back).not.toHaveBeenCalled();
-    first.close();
-    settle();
-    expect(position).toBe(0);
+
+  it("is reachable as window.__flowcodeBack outside Tauri", () => {
+    const l = mount();
+    (window as unknown as { __flowcodeBack: () => boolean }).__flowcodeBack();
+    expect(l.callback).toHaveBeenCalledOnce();
   });
-  it("drops an overlay closed before its pending history entry was pushed", () => {
-    mount().close();
-    mount().close();
-    settle();
-    expect(position).toBe(0);
-    expect(back).toHaveBeenCalledTimes(1);
+});
+
+describe("tauri listener", () => {
+  beforeEach(async () => { vi.useFakeTimers(); await load(true); });
+
+  it("listens only while a layer is active and routes presses to the stack", async () => {
+    expect(mock.register).not.toHaveBeenCalled();
+    const l = mount();
+    mount();
+    expect(mock.register).toHaveBeenCalledOnce();
+    mock.handler!();
+    expect(l.callback).not.toHaveBeenCalled();
+  });
+
+  it("drops the listener once idle, but not across a close/open burst", async () => {
+    const a = mount();
+    a.close();
+    const b = mount();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(mock.unregister).not.toHaveBeenCalled();
+    b.close();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(mock.unregister).toHaveBeenCalledOnce();
+    mount();
+    expect(mock.register).toHaveBeenCalledTimes(2);
   });
 });

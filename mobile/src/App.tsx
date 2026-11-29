@@ -260,6 +260,9 @@ function AppContent() {
     setOpenPty(null);
     setOpenChat(null);
   });
+  // Files and Settings are one step from Home: Back returns there, and only Home lets the app exit.
+  // Layers opened later (chat, terminal, sheets) stack above this one, so they close first.
+  useBackHandler(page !== "agents" && !wide && status !== "unpaired", () => setPage("agents"));
 
   function open(ptyId: string) {
     consumeClear();
