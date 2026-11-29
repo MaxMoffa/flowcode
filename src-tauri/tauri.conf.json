@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "create": false,
         "title": "Flowcode",
         "width": 1100,
         "height": 700,

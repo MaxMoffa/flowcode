@@ -119,6 +119,12 @@ pub(super) async fn confirm_pairing(
     shutdown: &mut watch::Receiver<bool>,
 ) -> Result<(Device, String), String> {
     let declined = || tr("Collegamento rifiutato sul computer", "Pairing declined on the computer").to_string();
+    // No window, nobody to ask: the single-use code (5 minutes, only shown in the host's log) is the proof.
+    if crate::headless::active() {
+        let accepted = finish_pairing(shared, node_id, device_name)?;
+        println!("Flowcode headless: device paired - {}", accepted.0.name);
+        return Ok(accepted);
+    }
     let Some(window) = shared.default_window() else { return Err(declined()) };
     let req_id = random_hex(8)?;
     let (tx, answer) = oneshot::channel();
@@ -150,6 +156,11 @@ pub(super) async fn confirm_pairing(
     if !accepted {
         return Err(declined());
     }
+    finish_pairing(shared, node_id, device_name)
+}
+
+/// Creates the device of an accepted pairing.
+fn finish_pairing(shared: &Shared, node_id: &str, device_name: &str) -> Result<(Device, String), String> {
     // A re-pairing replaces the node's earlier devices; their live
     // connections must not outlive the token they authenticated with.
     let (device, token, stale) = {

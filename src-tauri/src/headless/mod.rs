@@ -3,8 +3,12 @@
 //! remote access server which tabs exist (the frontend's `window_report_tabs`). Everything past that
 //! (input, snapshots, prompts, permissions) already runs in Rust.
 
+mod boot;
 mod config;
+mod publish;
 pub mod screen;
+
+pub use boot::start;
 
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};

@@ -329,8 +329,8 @@ pub struct DeviceStatus {
 pub struct RemoteStatus {
     enabled: bool,
     running: bool,
-    node_id: Option<String>,
-    error: Option<String>,
+    pub(crate) node_id: Option<String>,
+    pub(crate) error: Option<String>,
     allow_phone_update: bool,
     devices: Vec<DeviceStatus>,
 }
@@ -339,9 +339,9 @@ pub struct RemoteStatus {
 #[serde(rename_all = "camelCase")]
 pub struct PairStart {
     /// The `flowcode://pair?t=...` link the QR code encodes.
-    ticket: String,
-    code: String,
-    expires_at: u64,
+    pub(crate) ticket: String,
+    pub(crate) code: String,
+    pub(crate) expires_at: u64,
 }
 
 /// A phone's current claim on a pty's size (see `remote_size_claim`).

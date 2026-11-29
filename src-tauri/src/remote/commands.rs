@@ -38,28 +38,46 @@ pub fn remote_publish_update(state: tauri::State<'_, RemoteState>, update: serde
 /// button) asks for a new one.
 #[tauri::command]
 pub async fn remote_pair_start(state: tauri::State<'_, RemoteState>, force: Option<bool>) -> Result<PairStart, String> {
-    let shared = Arc::clone(&state.0);
-    let endpoint = lock(&shared.runtime).running.as_ref().map(|r| r.endpoint.clone());
-    let Some(endpoint) = endpoint else {
-        return Err(tr("Accesso remoto non attivo", "Remote access is not running").to_string());
-    };
-    // Decided before the awaits below: two calls racing each other (React
-    // StrictMode runs effects twice) must end up with the same code.
-    let (code, expires_at) = {
-        let mut pairings = lock(&shared.pairings);
-        let now = now_ms();
-        match pairings.recent(now).filter(|_| !force.unwrap_or(false)) {
-            Some(current) => current,
-            None => pairings.start(random_hex(16)?, now),
-        }
-    };
-    // Wait for the relay so the ticket tells the phone how to reach us from
-    // another network; without it only the (usually unreachable) direct
-    // addresses would be in the QR code.
-    let _ = tokio::time::timeout(ONLINE_TIMEOUT, endpoint.online()).await;
-    let node = EndpointTicket::new(endpoint.addr()).to_string();
-    let ticket = PairingTicket { node, code: code.clone(), host: shared.host_name.clone() }.encode();
-    Ok(PairStart { ticket, code, expires_at })
+    state.pair_start(force.unwrap_or(false)).await
+}
+
+impl RemoteState {
+    /// `remote_pair_start`, for the headless host too.
+    pub(crate) async fn pair_start(&self, force: bool) -> Result<PairStart, String> {
+        let shared = Arc::clone(&self.0);
+        let endpoint = lock(&shared.runtime).running.as_ref().map(|r| r.endpoint.clone());
+        let Some(endpoint) = endpoint else {
+            return Err(tr("Accesso remoto non attivo", "Remote access is not running").to_string());
+        };
+        // Decided before the awaits below: two calls racing each other (React
+        // StrictMode runs effects twice) must end up with the same code.
+        let (code, expires_at) = {
+            let mut pairings = lock(&shared.pairings);
+            let now = now_ms();
+            match pairings.recent(now).filter(|_| !force) {
+                Some(current) => current,
+                None => pairings.start(random_hex(16)?, now),
+            }
+        };
+        // Wait for the relay so the ticket tells the phone how to reach us from
+        // another network; without it only the (usually unreachable) direct
+        // addresses would be in the QR code.
+        let _ = tokio::time::timeout(ONLINE_TIMEOUT, endpoint.online()).await;
+        let node = EndpointTicket::new(endpoint.addr()).to_string();
+        let ticket = PairingTicket { node, code: code.clone(), host: shared.host_name.clone() }.encode();
+        Ok(PairStart { ticket, code, expires_at })
+    }
+
+    /// The headless host turns remote access on (it is the only way in); saved like the settings switch does.
+    pub(crate) async fn force_enabled(&self) -> RemoteStatus {
+        let shared = Arc::clone(&self.0);
+        shared.set_enabled(true).await
+    }
+
+    /// How many devices are paired.
+    pub(crate) fn device_count(&self) -> usize {
+        lock(&self.0.config).devices.len()
+    }
 }
 
 #[tauri::command]

@@ -111,6 +111,12 @@ pub fn run() {
             let _ = payload;
         })
         .setup(|app| {
+            // The main window is declared in tauri.conf.json with `create: false`, so a headless host
+            // (no display, one container) never opens it; the desktop builds it here from that same entry.
+            if !headless::active() {
+                let config = app.config().app.windows.first().ok_or("tauri.conf.json declares no window")?.clone();
+                tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.build()?;
+            }
             #[cfg(target_os = "windows")]
             {
                 // The `unstable` tauri feature (needed for the native browser
@@ -145,9 +151,14 @@ pub fn run() {
             std::thread::spawn(chat::purge_attachments);
             browser_downloads::purge_pending(app.handle());
             let remote = remote::RemoteState::load(app.handle());
-            remote.autostart();
+            if !headless::active() {
+                remote.autostart();
+            }
             app.manage(remote);
             app.manage(remote_client::RemoteClients::new(app.handle()));
+            if headless::active() {
+                headless::start(app.handle());
+            }
             // Late, so the check never competes with the app's own startup.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
@@ -442,6 +453,12 @@ pub fn run() {
         })
         .expect("error while building tauri application")
         .run(|app, event| {
+            // A host with no window must not leave when the event loop finds none.
+            if let tauri::RunEvent::ExitRequested { code: None, api, .. } = &event {
+                if headless::active() {
+                    api.prevent_exit();
+                }
+            }
             if matches!(event, tauri::RunEvent::Exit) {
                 crash::end_session();
                 provider_auth::shutdown();
