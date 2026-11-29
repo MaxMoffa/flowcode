@@ -15,6 +15,16 @@ pub(crate) struct HeadlessConfig {
     pub tools: ToolsConfig,
     /// The experimental ACP v2 setting.
     pub acp_v2: bool,
+    /// What a chat's permission requests get when nobody is there to answer: `"auto"` (the default; the most
+    /// permissive allow option) or `"ask"` (left pending for a connected client).
+    pub permissions: Option<String>,
+}
+
+impl HeadlessConfig {
+    /// Whether permission requests are answered by the host itself.
+    pub fn auto_permissions(&self) -> bool {
+        !self.permissions.as_deref().is_some_and(|p| p.trim().eq_ignore_ascii_case("ask"))
+    }
 }
 
 /// Read at each use, so editing the file needs no restart. A missing file is the defaults; an unreadable one
@@ -47,5 +57,8 @@ mod tests {
         assert!(cfg.acp_v2 && !cfg.tools.enabled);
         let cfg: HeadlessConfig = serde_json::from_str("{}").unwrap();
         assert!(cfg.shell.is_none() && !cfg.acp_v2);
+        assert!(cfg.auto_permissions());
+        let cfg: HeadlessConfig = serde_json::from_str(r#"{ "permissions": "ask" }"#).unwrap();
+        assert!(!cfg.auto_permissions());
     }
 }

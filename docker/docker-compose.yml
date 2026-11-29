@@ -15,11 +15,19 @@ services:
     environment:
       # FLOWCODE_PAIR: "1"   # print a pairing ticket at every start
       TZ: UTC
+      # FLOWCODE_MCP_HTTP_TOKEN: ""   # fixed MCP token (default: generated, kept in the volume)
     volumes:
       - flowcode-home:/home/flowcode
-      - ./work:/work
-    # No ports: iroh connects outbound (relay / hole punching).
+      # A named volume (not ./work): Docker would create a bind-mounted folder owned by root, which the
+      # container's user cannot write to. Browse it with `docker compose exec flowcode-host ls /work`.
+      - flowcode-work:/work
+    ports:
+      # MCP for other agents (see README). Host loopback only: reach it from elsewhere with
+      # an SSH tunnel or Tailscale, never by publishing it on a public address.
+      - "127.0.0.1:7777:7777"
+    # iroh (the desktop app's connection) needs no port: it connects outbound.
     # mem_limit: 8g
     # cpus: 4
 volumes:
   flowcode-home:
+  flowcode-work:

@@ -477,10 +477,7 @@ fn emit_delegate(app: &AppHandle, task: &Task) {
 pub(super) fn child_event(chat: &Chat, body: &ChatBody) {
     let (Some(link), Some(state)) = (&chat.link, chat.app.try_state::<ChatState>()) else { return };
     let Some(task) = state.delegations.get(&link.task_id) else { return };
-    let answer = if matches!(body, ChatBody::TurnEnd { .. }) {
-        let final_answer = lock(&chat.final_answer).clone();
-        if final_answer.trim().is_empty() { lock(&chat.answer).clone() } else { final_answer }
-    } else { String::new() };
+    let answer = if matches!(body, ChatBody::TurnEnd { .. }) { final_text(chat) } else { String::new() };
     let changed = {
         let mut task_state = lock(&task.state);
         let changed = task_state.apply(body, chat.closed.load(Ordering::Relaxed), &answer, now_ms());
@@ -506,6 +503,12 @@ pub(super) fn child_event(chat: &Chat, body: &ChatBody) {
         stop_finished(&chat.app, &chat.id);
         prune_finished(&chat.app, &state, &task.parent);
     }
+}
+
+/// The agent's answer of the current turn: its text after the last tool call, else all of its text.
+pub(super) fn final_text(chat: &Chat) -> String {
+    let final_answer = lock(&chat.final_answer).clone();
+    if final_answer.trim().is_empty() { lock(&chat.answer).clone() } else { final_answer }
 }
 
 /// A rejected session/prompt is fatal to this task; diagnostic Error events alone are not.

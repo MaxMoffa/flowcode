@@ -5,6 +5,7 @@
 
 mod boot;
 mod config;
+mod mcp;
 mod publish;
 pub mod screen;
 
@@ -231,7 +232,23 @@ pub fn new_chat(app: &AppHandle, payload: serde_json::Value) {
     });
 }
 
-async fn open_chat(app: &AppHandle, req: NewChat) -> Result<(), String> {
+/// Whether the host answers a chat's permission requests itself (`permissions` in headless.json).
+pub(crate) fn auto_permissions(app: &AppHandle) -> bool {
+    config::load(app).auto_permissions()
+}
+
+/// Opens a chat tab of agent `cli` in `cwd` for the MCP server; the chat's id.
+async fn open_chat_tab(app: &AppHandle, cli: &str, cwd: String) -> Result<String, String> {
+    open_chat(app, NewChat { cwd: Some(cwd), cli: cli.to_string(), profile: None }).await
+}
+
+/// Closes the chat `chat_id` and its tab, whoever opened it.
+async fn close_chat_by_id(app: &AppHandle, chat_id: &str) {
+    remove(app, |t| matches!(t, Tab::Chat { chat_id: id, .. } if id == chat_id));
+    let _ = crate::chat::chat_close(app.clone(), chat_id.to_string()).await;
+}
+
+async fn open_chat(app: &AppHandle, req: NewChat) -> Result<String, String> {
     let cfg = config::load(app);
     let cwd = match req.cwd.filter(|c| !c.trim().is_empty()) {
         Some(cwd) => cwd,
@@ -243,9 +260,10 @@ async fn open_chat(app: &AppHandle, req: NewChat) -> Result<(), String> {
     };
     let started = crate::chat::start_headless_chat(app.clone(), req.cli.clone(), cwd, profile, cfg.shell, cfg.tools, cfg.acp_v2).await?;
     // The session id is known from the start: the tab can be listed at once (a window learns it the same way).
+    let chat_id = started.chat_id.clone();
     add(app, Tab::Chat { tab_id: uuid::Uuid::new_v4().to_string(), chat_id: started.chat_id, label: req.cli, session_id: started.session_id });
     watch_chats(app);
-    Ok(())
+    Ok(chat_id)
 }
 
 /// A client closing a chat tab.

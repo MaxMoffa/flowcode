@@ -32,6 +32,7 @@ mod launch;
 pub(crate) mod log;
 mod models;
 mod peer;
+mod report;
 mod session;
 mod state;
 use delegate::{Delegations, TaskLink};

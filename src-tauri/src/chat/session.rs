@@ -31,6 +31,15 @@ pub(super) fn accumulate_answer(answer: &mut String, body: &ChatBody) {
     }
 }
 
+/// The option that allows the most (`allow_always`, else `allow_once`) of a permission request's params.
+pub(super) fn most_permissive_option(params: &Value) -> Option<String> {
+    let options = params.get("options")?.as_array()?;
+    ["allow_always", "allow_once"]
+        .iter()
+        .find_map(|kind| options.iter().find(|o| o.get("kind").and_then(Value::as_str) == Some(kind)))
+        .and_then(|o| o.get("optionId")?.as_str().map(str::to_string))
+}
+
 /// `emit_when`'s gate for an event that only means something inside a turn.
 fn in_turn(status: ChatStatus, _autonomous: bool) -> Result<(), String> {
     if matches!(status, ChatStatus::Busy | ChatStatus::Waiting) { Ok(()) } else { Err(String::new()) }
@@ -176,6 +185,15 @@ impl Chat {
         let _ = self.emit_when(body, |_, _| Ok(()));
     }
 
+    /// A headless host's chat has nobody to ask: with `permissions` on `auto` (headless.json) the most
+    /// permissive allow option answers the request.
+    fn headless_allow(&self, params: &Value) -> Option<String> {
+        if self.owner != crate::headless::OWNER || !crate::headless::auto_permissions(&self.app) {
+            return None;
+        }
+        most_permissive_option(params)
+    }
+
     /// Ends a turn the agent started by itself: no prompt response will come for it. Only if the chat is
     /// still in one - checked under the log lock, so the marker, the fallback timer and a cancel can't
     /// each end it.
@@ -233,7 +251,8 @@ impl Chat {
             && is_autonomous_end_marker(&body)
             && !lock(&self.pending).values().any(|p| matches!(p, Pending::Prompt));
         let live = is_live(before, &body);
-        if self.link.is_some() {
+        // A delegated child's answer goes to its task; a headless chat's to whoever polls it (the MCP server).
+        if self.link.is_some() || self.owner == crate::headless::OWNER {
             accumulate_answer(&mut lock(&self.answer), &body);
             let mut final_answer = lock(&self.final_answer);
             if matches!(&body, ChatBody::Update { update } if update.get("sessionUpdate").and_then(Value::as_str) == Some("tool_call") && update.pointer("/_meta/claudeCode/parentToolUseId").is_none_or(Value::is_null)) {
@@ -688,7 +707,7 @@ impl Chat {
                 }
                 // A reply that could not be queued falls through to the prompt.
                 let auto_allowed = (method == "session/request_permission")
-                    .then(|| crate::chat_mcp::auto_allow(&self.tools, &self.cwd, &params))
+                    .then(|| crate::chat_mcp::auto_allow(&self.tools, &self.cwd, &params).or_else(|| self.headless_allow(&params)))
                     .flatten()
                     .is_some_and(|option_id| {
                         let reply = json!({ "jsonrpc": "2.0", "id": id, "result": { "outcome": { "outcome": "selected", "optionId": option_id } } });

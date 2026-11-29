@@ -24,6 +24,7 @@ pub fn start(app: &AppHandle) {
         if remote.device_count() == 0 || std::env::var("FLOWCODE_PAIR").is_ok_and(|v| v == "1") {
             announce(&app, false).await;
         }
+        tauri::async_runtime::spawn(super::mcp::serve(app.clone()));
         listen_stdin(&app);
     });
 }

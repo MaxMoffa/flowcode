@@ -53,6 +53,7 @@ USER flowcode
 ENV HOME=/home/flowcode FLOWCODE_HEADLESS=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 \
     LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=1
 WORKDIR /work
+EXPOSE 7777
 # /home/flowcode holds the app config (~/.config/com.maxmoffa.flowcode), the
 # adapters (~/.local/share/...) and agent credentials (~/.claude, ~/.codex).
 VOLUME ["/home/flowcode", "/work"]
