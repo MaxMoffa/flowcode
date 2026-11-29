@@ -72,7 +72,7 @@ const MAX_TRANSCRIPT: u64 = 200 * 1024 * 1024;
 
 /// A URL without its query string, fragment and `user:pass@` part - those
 /// are where tokens usually sit.
-fn sanitize_url(url: &str) -> String {
+pub(crate) fn sanitize_url(url: &str) -> String {
     let url = url.trim();
     let end = url.find(|c: char| c == '?' || c == '#').unwrap_or(url.len());
     let url = &url[..end];
@@ -260,14 +260,14 @@ fn skills_in(dir: &Path, scope: &str, out: &mut Vec<SkillInfo>) {
     }
 }
 
-fn read_json(path: &Path) -> Option<serde_json::Value> {
+pub(crate) fn read_json(path: &Path) -> Option<serde_json::Value> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
 /// Where Claude Code keeps its user-level JSON (`.claude.json`): inside the
 /// profile's folder for a profile, `~/.claude.json` for the default one
 /// unless `CLAUDE_CONFIG_DIR` moved it - the same rule as profiles.rs.
-fn claude_global_json(claude_dir: &Path, profile: Option<&str>) -> PathBuf {
+pub(crate) fn claude_global_json(claude_dir: &Path, profile: Option<&str>) -> PathBuf {
     let moved = std::env::var_os("CLAUDE_CONFIG_DIR").is_some_and(|v| !v.is_empty());
     if profile.is_some() || moved {
         return claude_dir.join(".claude.json");

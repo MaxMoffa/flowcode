@@ -35,6 +35,7 @@ import { setDefaultAgentView, useDefaultAgentView } from "../agentViews/defaultV
 import { AgentViewPicker } from "./AgentViewPicker";
 import { DictationSettings } from "./DictationSettings";
 import { AgentToolsSettings } from "./AgentToolsSettings";
+import { ConnectorsSettings } from "../connectors/ConnectorsSettings";
 import "../agentViews/builtins";
 import { useNewTabSettings } from "../newtab/newTabSettings";
 import { isWindowsPlatform } from "../lib/path";
@@ -668,6 +669,8 @@ export function SettingsPage({
         )}
 
         {section === "agentTools" && <AgentToolsSettings />}
+
+        {section === "connectors" && <ConnectorsSettings />}
 
         {section === "dictation" && <DictationSettings />}
 

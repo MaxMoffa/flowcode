@@ -33,6 +33,8 @@ const PATHS: Record<SettingsSection, ReactNode> = {
   ),
   // A wrench, for the tools agents are given.
   agentTools: <path d="M14.5 6.5a4 4 0 0 0-5.2 5.1L4 17l3 3 5.4-5.3a4 4 0 0 0 5.1-5.2l-2.6 2.6-2.4-.6-.6-2.4z" />,
+  // A plug, for the MCP servers agents connect to.
+  connectors: <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />,
   // Microphone, for dictation.
   dictation: (
     <>
