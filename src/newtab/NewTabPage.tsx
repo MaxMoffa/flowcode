@@ -5,6 +5,7 @@ import type { PromptAnchor } from "../terminal/Terminal";
 import { sameShell, wslDistroOfShell } from "../terminal/wslPath";
 import type { FavoriteFolder } from "../favorites/favoritesStore";
 import type { RecentTerminal } from "./recentTerminals";
+import { recentDetail } from "./recentDetail";
 import { flushSync } from "react-dom";
 import { ProfileSelect } from "../profiles/ProfileSelect";
 import { getVersion } from "@tauri-apps/api/app";
@@ -627,7 +628,7 @@ export function NewTabPage({ hidden, defaultShell, startDir, termFontSize, onLau
                 <p className="newtab-empty">{t("newTab.recentsEmpty")}</p>
               ) : (
                 recents.map((r, i) =>
-                  row(i, r.name, r.command, false, r.shell, relativeTime(r.at), r.cwd, () => launchRecent(r)),
+                  row(i, r.name, recentDetail(r, t), false, r.shell, relativeTime(r.at), r.cwd, () => launchRecent(r)),
                 )
               )}
             </section>

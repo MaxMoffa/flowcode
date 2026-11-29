@@ -81,6 +81,22 @@ pub async fn is_directory(path: String) -> bool {
     blocking(move || Ok(Path::new(&path).is_dir())).await.unwrap_or(false)
 }
 
+/// Files and folders whose presence says a folder is a project an agent
+/// works in (the add-folder strip).
+const PROJECT_MARKERS: &[&str] = &["CLAUDE.md", "AGENTS.md", ".mcp.json", ".claude", ".codex", "opencode.json", ".clinerules", ".git"];
+
+/// Which of `PROJECT_MARKERS` exist directly in `path` - one `exists` per
+/// name, no directory listing and no walk.
+#[tauri::command]
+pub async fn project_markers(path: String) -> Vec<String> {
+    blocking(move || {
+        let dir = Path::new(&path);
+        Ok(PROJECT_MARKERS.iter().filter(|name| dir.join(name).exists()).map(|name| name.to_string()).collect::<Vec<_>>())
+    })
+    .await
+    .unwrap_or_default()
+}
+
 #[tauri::command]
 pub async fn read_dir(path: String, show_hidden: Option<bool>) -> Result<Vec<FsEntry>, String> {
     blocking(move || {

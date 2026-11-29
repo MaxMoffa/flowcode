@@ -304,6 +304,7 @@ pub fn run() {
             pty::list_shell_options,
             fs::read_dir,
             fs::is_directory,
+            fs::project_markers,
             fs::search_dir,
             fs::home_dir,
             fs::config_dir,

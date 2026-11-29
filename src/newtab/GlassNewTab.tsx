@@ -4,6 +4,7 @@ import { ChevronIcon, shellOptionIcon, useRowOverflow } from "../terminal/TabStr
 import { sameShell, wslDistroOfShell } from "../terminal/wslPath";
 import type { FavoriteFolder } from "../favorites/favoritesStore";
 import type { RecentTerminal } from "./recentTerminals";
+import { recentDetail } from "./recentDetail";
 import { CLI_INFO, type AgentCli } from "../agents/cliInfo";
 import { agentCliIcon } from "../plugins/icons";
 import { ProfileSelect } from "../profiles/ProfileSelect";
@@ -216,7 +217,7 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
     kind: "recent",
     label: r.name,
     // A recent of another PC has no command: its folder says what it is.
-    detail: r.command || shownPath(r.cwd),
+    detail: recentDetail(r, t) || shownPath(r.cwd),
     path: r.cwd,
     texts: [r.name, r.command, r.cwd],
     icon: <HistoryIcon size={16} />,
