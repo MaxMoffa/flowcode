@@ -1,0 +1,4 @@
+
+# Files that run inside the Linux container must keep LF.
+docker/** text eol=lf
+*.sh text eol=lf
