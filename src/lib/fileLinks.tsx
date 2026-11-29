@@ -45,6 +45,9 @@ export const FileLinkCwdContext = createContext<string | null>(null);
 export const FileLinkWslContext = createContext<string | null>(null);
 
 /** How long an answer is trusted: a file can be created or deleted meanwhile. */
+/** Pages the system browser renders, as BROWSER_VIEWABLE_EXT in src-tauri/src/system.rs. */
+const isBrowserPage = (path: string) => /\.(html?|xhtml|svg)$/i.test(path);
+
 const CHECK_TTL_MS = 60_000;
 /** A negative answer is trusted only briefly: the file is often created right after. */
 const MISS_TTL_MS = 4_000;
@@ -145,7 +148,9 @@ function pathMenuItems(target: PathTarget, actions: FileLinkActions | null, line
   if (isFile && actions && isPreviewableFile(target.path)) {
     items.push({ label: t("pathLink.openInPreview"), icon: MenuIcons.globe, onSelect: () => actions.openInPreview(target.path) });
   }
-  if (!remote && isFile && isPreviewableFile(target.path) && !isExecutablePath(target.path)) {
+  // Pages (html, svg) count as "executable" for the default app, which could run them in whatever handles
+  // the extension; the system browser only renders them (open_in_system_browser hands it a file:// URL).
+  if (!remote && isFile && isPreviewableFile(target.path) && (isBrowserPage(target.path) || !isExecutablePath(target.path))) {
     items.push({
       label: t("pathLink.openInSystemBrowser"),
       icon: MenuIcons.openExternal,
