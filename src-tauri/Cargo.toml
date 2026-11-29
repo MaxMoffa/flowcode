@@ -41,6 +41,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 # Decoding the files of an agent view plugin package (view_plugins.rs).
 base64 = "0.22"
 portable-pty = "0.9"
+# Screen model of headless ptys, answering remote snapshots with no terminal window (headless/).
+vt100 = "0.18"
 uuid = { version = "1", features = ["v4"] }
 sysinfo = "0.32"
 flowcode-shared = { path = "shared" }

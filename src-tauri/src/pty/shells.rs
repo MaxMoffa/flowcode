@@ -185,7 +185,7 @@ pub fn list_shell_options() -> Vec<ShellOption> {
 /// erroring - keeps this forward-compatible with an id this version of the
 /// list doesn't know about (e.g. after a downgrade) instead of breaking every
 /// new tab.
-pub(super) fn resolve_shell(id: Option<&str>) -> String {
+pub(crate) fn resolve_shell(id: Option<&str>) -> String {
     match id {
         None | Some("") | Some("system") => default_shell(),
         Some("cmd") => "cmd.exe".into(),

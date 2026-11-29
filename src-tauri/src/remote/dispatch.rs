@@ -195,6 +195,10 @@ impl Conn {
                     self.error(tr("Terminale non trovato", "Terminal not found"), Some(pty_id));
                     return;
                 };
+                if crate::headless::active() {
+                    crate::headless::close_tab(&self.shared.app, &pty_id);
+                    return;
+                }
                 let payload = serde_json::json!({ "ptyId": pty_id });
                 let _ = self.shared.app.emit_to(window.as_str(), EVT_CLOSE_TAB, payload);
             }
@@ -214,6 +218,10 @@ impl Conn {
                     return;
                 };
                 let payload = serde_json::json!({ "cwd": cwd, "cli": cli, "profile": profile, "shell": shell, "command": command, "typeOnly": type_only });
+                if crate::headless::active() {
+                    crate::headless::new_tab(&self.shared.app, payload);
+                    return;
+                }
                 let _ = self.shared.app.emit_to(window.as_str(), EVT_NEW_TAB, payload);
             }
             ClientMsg::Shells { request_id } => {
@@ -245,6 +253,10 @@ impl Conn {
                     return;
                 };
                 let payload = serde_json::json!({ "cwd": cwd, "cli": cli, "profile": profile });
+                if crate::headless::active() {
+                    crate::headless::new_chat(&self.shared.app, payload);
+                    return;
+                }
                 let _ = self.shared.app.emit_to(window.as_str(), EVT_NEW_CHAT, payload);
             }
             ClientMsg::ChatOpen { chat_id, after_seq, paged } => {
@@ -431,6 +443,10 @@ impl Conn {
             }
             ClientMsg::ChatCloseTab { chat_id } => {
                 let Some(chat) = self.chat(&chat_id) else { return };
+                if crate::headless::active() {
+                    crate::headless::close_chat(&self.shared.app, &chat.tab_id);
+                    return;
+                }
                 let payload = serde_json::json!({ "tabId": chat.tab_id });
                 let _ = self.shared.app.emit_to(chat.window.as_str(), EVT_CHAT_CLOSE, payload);
             }

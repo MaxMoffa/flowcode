@@ -78,6 +78,8 @@ struct PtySession {
     job: Option<crate::process_job::TreeJob>,
     /// The tab's Flowcode MCP server; dropping the session revokes its token.
     mcp: Option<crate::terminal_mcp::TerminalMcp>,
+    /// Headless sessions only: the screen a remote client's snapshot is read from.
+    screen: Option<Arc<Mutex<crate::headless::screen::Screen>>>,
 }
 
 struct WslTag {
@@ -140,6 +142,8 @@ struct Sink {
     /// before the local channel in `push`, and independent of it: they see
     /// the same stream whether the tab is attached or in transit.
     remote: Vec<RemoteSub>,
+    /// Headless: no terminal will ever take over, so output nobody receives is dropped instead of buffered.
+    discard: bool,
 }
 
 /// Events a remote subscriber may have queued before output starts being
@@ -259,6 +263,9 @@ impl Sink {
             // output instead of dropping it, like a detached session.
             self.channel = None;
         }
+        if self.discard {
+            return;
+        }
         if let PtyEvent::Output { data, .. } = &event {
             self.buffered_bytes += data.len();
         }
@@ -355,11 +362,19 @@ impl PtyState {
         let changed = (session.cols, session.rows) != (cols, rows);
         session.cols = cols;
         session.rows = rows;
+        if let Some(screen) = &session.screen {
+            lock(screen).resize(cols, rows);
+        }
         if changed {
             // Remote clients following this pty learn about it (`Resized`).
             let _ = size_events_tx().send((id.to_string(), cols, rows));
         }
         Ok(())
+    }
+
+    /// The screen model of a headless session (`None`: not headless, or gone).
+    pub(crate) fn screen_of(&self, id: &str) -> Option<Arc<Mutex<crate::headless::screen::Screen>>> {
+        lock(&self.0).get(id)?.screen.clone()
     }
 
     /// Label of the window showing a session (`None`: unknown, or in transit).
@@ -467,13 +482,13 @@ fn no_browser_opener(in_wsl: bool) -> &'static str {
 // on a non-async fn runs on the event-loop thread, where the warmup wait below
 // (and openpty/spawn_command's own blocking syscalls) would stall the window.
 // Tauri hands every argument to a command separately, so there is no struct to
-// group these into without changing the frontend call.
+// group these into without changing the frontend call: the command only
+// repackages them for `spawn`.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command(async)]
 pub fn pty_spawn(
     app: AppHandle,
     window: tauri::Window,
-    state: State<'_, PtyState>,
     cwd: Option<String>,
     cols: u16,
     rows: u16,
@@ -483,6 +498,29 @@ pub fn pty_spawn(
     tools: Option<crate::chat_mcp::ToolsConfig>,
     no_browser: Option<bool>,
 ) -> Result<String, String> {
+    let opts = SpawnOpts { cwd, cols, rows, shell, profile, tools, no_browser };
+    spawn(app, window.label().to_string(), opts, Some(on_event))
+}
+
+/// What a new pty session is started with (the arguments of `pty_spawn`).
+pub(crate) struct SpawnOpts {
+    pub cwd: Option<String>,
+    pub cols: u16,
+    pub rows: u16,
+    pub shell: Option<String>,
+    pub profile: Option<String>,
+    pub tools: Option<crate::chat_mcp::ToolsConfig>,
+    pub no_browser: Option<bool>,
+}
+
+/// Starts a shell for the window `owner`. `on_event` is that window's terminal;
+/// without one (the headless host) nobody shows the session locally: its
+/// output goes to remote clients only, and a screen model answers their
+/// snapshots (see headless/screen.rs).
+pub(crate) fn spawn(app: AppHandle, owner: String, opts: SpawnOpts, on_event: Option<Channel<PtyEvent>>) -> Result<String, String> {
+    let SpawnOpts { cwd, cols, rows, shell, profile, tools, no_browser } = opts;
+    let state = app.state::<PtyState>();
+    let headless = owner == crate::headless::OWNER;
     // No-op once the warmup has run (the common case, since setup() starts it
     // at launch); blocks only if this spawn really did beat it - see
     // CONPTY_WARMUP above.
@@ -701,8 +739,10 @@ pub fn pty_spawn(
         }
     };
 
+    let screen = headless.then(|| Arc::new(Mutex::new(crate::headless::screen::Screen::new(cols, rows))));
     let sink = Arc::new(Mutex::new(Sink {
-        channel: Some(on_event),
+        channel: on_event,
+        discard: headless,
         buffered: VecDeque::new(),
         buffered_bytes: 0,
         seq: 0,
@@ -720,8 +760,9 @@ pub fn pty_spawn(
             killer: child.clone_killer(),
             pid: child.process_id(),
             sink: Arc::clone(&sink),
-            owner: Some(window.label().to_string()),
+            owner: Some(owner.clone()),
             detached_at: None,
+            screen: screen.clone(),
             profile: profile.clone(),
             cols,
             rows,
@@ -735,7 +776,8 @@ pub fn pty_spawn(
     // handler has any session to remove. Insert first, then check Tauri's
     // window map, as chat_start does: either this check or kill_owned_by
     // catches a closed owner. No I/O threads have started yet on this path.
-    if app.get_window(window.label()).is_none() {
+    // The headless host has no windows at all: its owner is not one.
+    if !headless && app.get_window(&owner).is_none() {
         let orphan = lock(&state.0).remove(&id);
         let _ = child.kill();
         drop(reader);
@@ -757,6 +799,9 @@ pub fn pty_spawn(
             let mut sink = lock(&output_sink);
             sink.seq += 1;
             let seq = sink.seq;
+            if let Some(screen) = &screen {
+                lock(screen).feed(&data, seq);
+            }
             sink.push(PtyEvent::Output { data, seq });
         }));
         let emit = |data: String| { let _ = output_tx.send(data); };
@@ -799,6 +844,10 @@ pub fn pty_spawn(
         let gone = lock(&app.state::<PtyState>().0).remove(&session_id);
         drop(gone);
         let _ = child.wait();
+        // No window will see the exit and drop the tab: the headless host's own list must.
+        if headless {
+            crate::headless::pty_exited(&app, &session_id);
+        }
     });
 
     Ok(id)
@@ -818,12 +867,7 @@ pub fn pty_resize(state: State<'_, PtyState>, id: String, cols: u16, rows: u16) 
 
 #[tauri::command(async)]
 pub fn pty_kill(state: State<'_, PtyState>, id: String) -> Result<(), String> {
-    // Removed from the map right away; the reader thread notices EOF once the
-    // process is gone and does the rest of the cleanup (see pty_spawn).
-    let session = lock(&state.0).remove(&id);
-    if let Some(session) = session {
-        reap(vec![session]);
-    }
+    state.kill(&id);
     Ok(())
 }
 
@@ -940,6 +984,16 @@ pub fn pty_attach(
 }
 
 impl PtyState {
+    /// Ends a session. Removed from the map right away; the reader thread
+    /// notices EOF once the process is gone and does the rest of the cleanup
+    /// (see `spawn`).
+    pub(crate) fn kill(&self, id: &str) {
+        let session = lock(&self.0).remove(id);
+        if let Some(session) = session {
+            reap(vec![session]);
+        }
+    }
+
     /// Kills every session shown in the window `label` - called when that
     /// window is destroyed, since its terminals (and the tabs to reach them)
     /// are gone with it. Sessions in transit belong to no window and are left
@@ -1034,7 +1088,7 @@ mod tests {
 
     #[test]
     fn a_remote_subscriber_that_stops_reading_is_flagged_not_buffered() {
-        let mut sink = Sink { channel: None, buffered: VecDeque::new(), buffered_bytes: 0, seq: 0, remote: Vec::new() };
+        let mut sink = Sink { channel: None, buffered: VecDeque::new(), buffered_bytes: 0, seq: 0, remote: Vec::new(), discard: false };
         let (tx, rx) = mpsc::channel(REMOTE_QUEUE);
         let lag = Arc::new(RemoteLag::default());
         sink.remote.push(RemoteSub { tx, lag: Arc::clone(&lag) });
@@ -1064,7 +1118,7 @@ mod tests {
 
     #[test]
     fn app_events_reach_remote_subscribers_without_flagging_lag() {
-        let mut sink = Sink { channel: None, buffered: VecDeque::new(), buffered_bytes: 0, seq: 0, remote: Vec::new() };
+        let mut sink = Sink { channel: None, buffered: VecDeque::new(), buffered_bytes: 0, seq: 0, remote: Vec::new(), discard: false };
         let (tx, rx) = mpsc::channel(2);
         let lag = Arc::new(RemoteLag::default());
         sink.remote.push(RemoteSub { tx, lag: Arc::clone(&lag) });

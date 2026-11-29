@@ -46,6 +46,26 @@ pub async fn chat_start(
     Ok(started)
 }
 
+/// Starts a chat for the headless host (owner `headless::OWNER`, no window): `chat_start` without the
+/// frontend's resume and diagnosis options.
+pub(crate) async fn start_headless_chat(
+    app: AppHandle,
+    agent: String,
+    cwd: String,
+    profile: Option<String>,
+    shell: Option<String>,
+    tools: ToolsConfig,
+    acp_v2: bool,
+) -> Result<ChatStarted, String> {
+    let extras = Extras { tools, link: None, acp_v2 };
+    let (chat, started) = {
+        let app = app.clone();
+        crate::blocking(move || start_blocking(app, crate::headless::OWNER.to_string(), agent, cwd, profile, None, false, shell, extras)).await?
+    };
+    app.state::<ChatState>().adopt(&app, chat)?;
+    Ok(started)
+}
+
 /// The commands that write to the agent run on the blocking pool: a write to
 /// an agent that stopped reading its stdin blocks until it reads again.
 #[tauri::command]

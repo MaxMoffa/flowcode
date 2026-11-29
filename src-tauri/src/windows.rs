@@ -241,6 +241,13 @@ impl WindowTabs {
         lock(&self.chats).remove(label);
     }
 
+    /// Replaces what window `label` reports - the frontend's `window_report_tabs`,
+    /// and the headless host, which has no frontend to report for it.
+    pub fn set_window(&self, label: &str, tabs: Vec<TabInfo>, chats: Vec<ChatTabInfo>) {
+        lock(&self.terminals).insert(label.to_string(), tabs);
+        lock(&self.chats).insert(label.to_string(), chats);
+    }
+
     /// Every reported chat tab (that has a session) as (window label, tab),
     /// ordered like `list`.
     pub fn list_chats(&self) -> Vec<(String, ChatTabInfo)> {
@@ -293,8 +300,7 @@ pub fn window_report_tabs(
     tabs: Vec<TabInfo>,
     chats: Option<Vec<ChatTabInfo>>,
 ) {
-    lock(&state.terminals).insert(window.label().to_string(), tabs);
-    lock(&state.chats).insert(window.label().to_string(), chats.unwrap_or_default());
+    state.set_window(window.label(), tabs, chats.unwrap_or_default());
     // Phones see a tab opened or closed without waiting for the next refresh.
     remote.tabs_reported();
 }

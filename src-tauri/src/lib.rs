@@ -4,6 +4,7 @@ mod agents;
 mod fs;
 mod git;
 mod gpu;
+mod headless;
 mod path_env;
 mod attention;
 mod chat;

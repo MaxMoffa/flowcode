@@ -86,6 +86,11 @@ async fn request_snapshot(shared: &Shared, pty_id: &str, owner: Option<String>) 
     let Some(owner) = owner else {
         return if shared.app.state::<PtyState>().exists(pty_id) { None } else { Some((String::new(), 0)) };
     };
+    // The headless host has no window to ask: its own screen model answers.
+    if owner == crate::headless::OWNER {
+        let screen = shared.app.state::<PtyState>().screen_of(pty_id);
+        return Some(screen.map_or_else(|| (String::new(), 0), |s| lock(&s).snapshot()));
+    }
     let Ok(req_id) = random_hex(8) else { return Some((String::new(), 0)) };
     let (tx, reply) = oneshot::channel();
     lock(&shared.waiters).insert(req_id.clone(), tx);

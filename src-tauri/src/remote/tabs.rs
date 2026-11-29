@@ -171,6 +171,9 @@ impl Shared {
 
     /// The window an action without a specific tab runs in.
     pub(super) fn default_window(&self) -> Option<String> {
+        if crate::headless::active() {
+            return Some(crate::headless::OWNER.to_string());
+        }
         if self.app.get_window("main").is_some() {
             return Some("main".to_string());
         }
