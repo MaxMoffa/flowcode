@@ -11,7 +11,7 @@ const SWEEP_SLICES = 16;
  * `length`, so they move as one) and they stack: slice k's opacity is picked
  * so the stacked result at k is ((k + 1) / slices) ** 1.6. Overlapping instead
  * of butting leaves no seams between slices. */
-export function sweepDashes(length: number, slices: number) {
+function sweepDashes(length: number, slices: number) {
   const step = length / slices;
   let below = 0;
   return Array.from({ length: slices }, (_, i) => {

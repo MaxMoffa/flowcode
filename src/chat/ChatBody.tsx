@@ -5,6 +5,8 @@ import { autoResumeMessage, useAutoResumeSettings } from "../agents/autoResumeSe
 import { hasCap } from "../../shared/agentRegistry";
 import ChatModeSelect from "./ChatModeSelect";
 import ChatModelSelect from "./ChatModelSelect";
+import ChatAttachMenu from "./ChatAttachMenu";
+import { useOutsideClose } from "../hooks/useOutsideClose";
 import type { AgentViewProps } from "../agentViews/types";
 import { AskComposer } from "./AskComposer";
 import { OfflineIcon } from "../net/OfflineIcon";
@@ -31,7 +33,6 @@ import { ChatEmptyFrog } from "./ChatEmptyFrog";
 import { ChatPondEnd } from "./ChatPondEnd";
 import { limitOf } from "./chatLimit";
 import { accountBlockedUntil } from "../notifications/limitResetWatcher";
-import { sweepDashes } from "../../shared/busySweep";
 import { appendDictation, spaceRelease, TRANSCRIBING_MARKER, useDictation } from "./useDictation";
 import { getDictationAutoSend, useDictationShortcuts } from "./dictationModels";
 import { DictationSetupDialog } from "./DictationSetupDialog";
@@ -133,20 +134,6 @@ function CommandName({ entry, hits }: { entry: MenuEntry; hits: number[] }) {
       )}
       <HitText text={entry.base} hits={marked} offset={nsLength} />
     </span>
-  );
-}
-
-/** Two arcs running round the composer while the last words are transcribed: the tabs' busy sweep (shared/busySweep.ts), doubled and slower. */
-const COMPOSER_SWEEP = sweepDashes(28, 16);
-function ComposerSweep() {
-  return (
-    <svg className="chat-composer-sweep" aria-hidden="true">
-      {[0, 1].map((arc) =>
-        COMPOSER_SWEEP.map((d, i) => (
-          <rect key={`${arc}-${i}`} width="100%" height="100%" rx="24.75" pathLength="100" className={arc ? "is-second" : undefined} style={{ strokeDasharray: d.dasharray, opacity: d.opacity }} />
-        )),
-      )}
-    </svg>
   );
 }
 
@@ -635,6 +622,32 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
     setTermOutId(null);
     setNavZone((zone) => (zone === "term" ? "input" : zone));
   };
+  // The status line under the box opens one card at a time, above the box; outside click and Escape close it.
+  const showSubsCard = subsOpen && runningSubs.length > 0;
+  const showTermsCard = termsOpen && !showSubsCard && terminals.length > 0;
+  const dockCardRef = useRef<HTMLDivElement>(null);
+  const dockStatusRef = useRef<HTMLDivElement>(null);
+  useOutsideClose(showSubsCard || showTermsCard, [dockCardRef, dockStatusRef], () => {
+    closeSubs();
+    closeTerms();
+  }, { escape: true });
+  const toggleSubsCard = () => {
+    if (subsOpen) closeSubs();
+    else {
+      closeTerms();
+      setSubsOpen(true);
+      setNavZone("sub");
+      setNavIndex(runningSubs.length - 1);
+      inputRef.current?.focus();
+    }
+  };
+  const toggleTermsCard = () => {
+    if (showTermsCard) closeTerms();
+    else {
+      closeSubs();
+      setTermsOpen(true);
+    }
+  };
   useEffect(() => {
     if (menuOpen) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
   }, [menuOpen, active, listId]);
@@ -670,6 +683,22 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
     if (files.length === 0 || !chat.canAttach) return;
     e.preventDefault();
     void addFiles(files);
+  }
+
+  /** The "+" menu's "Paste image": the clipboard's images go the way a Ctrl+V in the box takes them. */
+  async function pasteImage() {
+    inputRef.current?.focus();
+    try {
+      const files: File[] = [];
+      for (const entry of await navigator.clipboard.read()) {
+        const type = entry.types.find((x) => x.startsWith("image/"));
+        if (!type) continue;
+        files.push(new File([await entry.getType(type)], `pasted-${Date.now()}-${files.length}.${type.slice(6).replace("jpeg", "jpg") || "png"}`, { type }));
+      }
+      if (files.length > 0) void addFiles(files);
+    } catch {
+      // No clipboard access or no image there: Ctrl+V in the box still works.
+    }
   }
 
   const dropHandlers = chat.canAttach
@@ -893,6 +922,13 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
       }
     }
     if (!e.nativeEvent.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !listening && !transcribing) {
+      if (e.key === "Escape" && navZone === "input" && (showSubsCard || showTermsCard)) {
+        // A card opened by click: Escape only closes it (it must not also stop the running turn).
+        e.preventDefault();
+        closeSubs();
+        closeTerms();
+        return;
+      }
       if (navZone === "sub") {
         if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter" || e.key === "Escape") e.preventDefault();
         if (e.key === "ArrowUp") setNavIndex(Math.max(0, navIndex - 1));
@@ -964,6 +1000,11 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   }
 
   function onFooterKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (chat.canAttach && phase === "ready" && e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "o") {
+      e.preventDefault();
+      fileInputRef.current?.click();
+      return;
+    }
     if (dictation.supported && e.ctrlKey && e.shiftKey && e.code === "Space") {
       e.preventDefault();
       dictation.toggle();
@@ -1310,32 +1351,49 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                 </button>
               </div>
             )}
-            <SubagentTray
-              items={runningSubs}
-              onOpen={
-                onOpenSubagent
-                  ? (id) => {
-                      closeSubs();
-                      openSub(id);
-                    }
-                  : undefined
-              }
-              selectedId={navZone === "sub" ? (runningSubs[navIndex]?.id ?? null) : null}
-              expanded={subsOpen}
-              onToggle={() => {
-                if (subsOpen) closeSubs();
-                else {
-                  setSubsOpen(true);
-                  setNavZone("sub");
-                  setNavIndex(runningSubs.length - 1);
-                  inputRef.current?.focus();
-                }
-              }}
-              onUngrouped={foldSubs}
-              presence
-            />
             {/* An agent asking to use the browser (or run code in a page). */}
             <BrowserControlCards hostId={chat.chatId ?? null} />
+            {/* The status line's card: as wide as the box, tucked behind its top edge. One at a time, opaque. */}
+            <Reveal show={showSubsCard || showTermsCard} className="is-dockcard">
+              <div className="chat-dockcard chat-bleed" ref={dockCardRef}>
+                {showSubsCard ? (
+                  <SubagentTray
+                    headless
+                    items={runningSubs}
+                    onOpen={
+                      onOpenSubagent
+                        ? (id) => {
+                            closeSubs();
+                            openSub(id);
+                          }
+                        : undefined
+                    }
+                    selectedId={navZone === "sub" ? (runningSubs[navIndex]?.id ?? null) : null}
+                    expanded
+                    onToggle={closeSubs}
+                    onUngrouped={foldSubs}
+                  />
+                ) : (
+                  <BackgroundTerminalsCard
+                    headless
+                    terminals={terminals}
+                    expanded
+                    onToggle={closeTerms}
+                    selected={navZone === "term" ? navIndex : -1}
+                    openId={termOutId}
+                    onRow={(i) => {
+                      setNavZone("term");
+                      setNavIndex(i);
+                      setTermOutId(termOutId === terminals[i]?.id ? null : (terminals[i]?.id ?? null));
+                      inputRef.current?.focus();
+                    }}
+                    idPrefix={listId}
+                    labels={termLabels}
+                    onStop={chat.cancelBackground ? (term) => void chat.cancelBackground?.(term.terminalId ?? null, term.id) : undefined}
+                  />
+                )}
+              </div>
+            </Reveal>
             <div className="chat-slot">
             {/* The textarea stays mounted (hidden) so a half-typed message survives the question. */}
             <Reveal show={!!openAsk}>
@@ -1385,7 +1443,6 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
               </div>
             </Reveal>
             <div inert={composerSwapped} className={`chat-composer${composerSwapped ? " is-ask-hidden" : ""}${listening ? " is-listening" : ""}${transcribing ? " is-transcribing" : ""}${dragOver ? " is-dragover" : ""}${goalTone === "active" ? " is-goal-active" : goalTone === "paused" ? " is-goal-paused" : ""}`} data-drop-label={t("chat.attach.drop")}>
-              {transcribing && <ComposerSweep />}
               {goalChip && model.goal && <GoalChip chatId={chat.chatId ?? ""} goal={model.goal} actions={model.goalActions} items={model.items} goalAction={chat.goalAction} />}
               {attachments.length > 0 && (
                 <div className="chat-attach-strip">
@@ -1480,32 +1537,24 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                 />
               </div>
               <div className="chat-composer-actions">
-                <ChatModeSelect chat={chat} agent={agent} />
-                <ChatModelSelect chat={chat} agent={agent} />
+                {/* One pill, three segments (+, mode, model); each menu opens from its own segment. */}
+                <div className="chat-seg">
+                  {chat.canAttach && <ChatAttachMenu disabled={phase !== "ready"} onPickFile={() => fileInputRef.current?.click()} onPasteImage={() => void pasteImage()} />}
+                  <ChatModeSelect chat={chat} agent={agent} />
+                  <ChatModelSelect chat={chat} agent={agent} />
+                </div>
                 <span className="chat-actions-spacer" />
                 {chat.canAttach && (
-                  <>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      multiple
-                      hidden
-                      onChange={(e) => {
-                        void addFiles(Array.from(e.target.files ?? []));
-                        e.target.value = "";
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="chat-icon-btn"
-                      title={t("chat.attach")}
-                      aria-label={t("chat.attach")}
-                      disabled={phase !== "ready"}
-                      onClick={() => fileInputRef.current?.click()}
-                    >
-                      <PaperclipIcon size={19} />
-                    </button>
-                  </>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    hidden
+                    onChange={(e) => {
+                      void addFiles(Array.from(e.target.files ?? []));
+                      e.target.value = "";
+                    }}
+                  />
                 )}
                 {dictation.supported && (
                   <button
@@ -1569,23 +1618,25 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
               </div>
             </div>
             </div>
-            <Reveal show={terminals.length > 0} className="is-below">
-            <BackgroundTerminalsCard
-              terminals={terminals}
-              expanded={termsOpen}
-              onToggle={() => (termsOpen ? closeTerms() : setTermsOpen(true))}
-              selected={navZone === "term" ? navIndex : -1}
-              openId={termOutId}
-              onRow={(i) => {
-                setNavZone("term");
-                setNavIndex(i);
-                setTermOutId(termOutId === terminals[i]?.id ? null : (terminals[i]?.id ?? null));
-                inputRef.current?.focus();
-              }}
-              idPrefix={listId}
-              labels={termLabels}
-              onStop={chat.cancelBackground ? (term) => void chat.cancelBackground?.(term.terminalId ?? null, term.id) : undefined}
-            />
+            {/* Under the box: what runs in the background, only while something does. */}
+            <Reveal show={runningSubs.length > 0 || terminals.length > 0} className="is-below">
+              <div className="chat-dockstatus chat-bleed" ref={dockStatusRef}>
+                {runningSubs.length > 0 && (
+                  <button type="button" className={`chat-dockstatus-item${showSubsCard ? " is-open" : ""}`} aria-expanded={showSubsCard} onClick={toggleSubsCard}>
+                    <span className="chat-subtray-dot" aria-hidden="true" />
+                    <span>{t("chat.status.subagents")}</span>
+                    <b>{runningSubs.length}</b>
+                  </button>
+                )}
+                {runningSubs.length > 0 && terminals.length > 0 && <span className="chat-dockstatus-sep" aria-hidden="true">{"·"}</span>}
+                {terminals.length > 0 && (
+                  <button type="button" className={`chat-dockstatus-item${showTermsCard ? " is-open" : ""}`} aria-expanded={showTermsCard} onClick={toggleTermsCard}>
+                    <span className="chat-subtray-dot is-term" aria-hidden="true" />
+                    <span>{t("chat.status.terminals")}</span>
+                    <b>{terminals.length}</b>
+                  </button>
+                )}
+              </div>
             </Reveal>
           </div>
         )}
