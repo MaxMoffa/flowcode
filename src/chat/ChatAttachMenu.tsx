@@ -1,0 +1,63 @@
+import { useRef, useState, type ReactNode } from "react";
+import { useI18n } from "../i18n";
+import { useOutsideClose } from "../hooks/useOutsideClose";
+
+/** The "+" segment of the composer's pill and the small menu it opens upward. */
+export default function ChatAttachMenu({
+  disabled,
+  onPickFile,
+  onPasteImage,
+  extraItems,
+}: {
+  disabled: boolean;
+  onPickFile: () => void;
+  onPasteImage: () => void;
+  /** Extension point: rows drawn under a separator after the built-in ones (the connectors submenu will go here). */
+  extraItems?: (close: () => void) => ReactNode;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef<HTMLDivElement>(null);
+  useOutsideClose(open, [anchorRef], () => setOpen(false), { escape: true });
+  const close = () => setOpen(false);
+  const pick = (action: () => void) => () => {
+    close();
+    action();
+  };
+  return (
+    <div className="chat-mode-anchor" ref={anchorRef}>
+      <button
+        type="button"
+        className="chat-mode-pill chat-attach-pill"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={t("chat.attach")}
+        aria-label={t("chat.attach")}
+        disabled={disabled}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+      </button>
+      {open && (
+        <div className="chat-menu chat-mode-menu chat-attach-menu" role="menu" aria-label={t("chat.attach")}>
+          <button type="button" role="menuitem" className="chat-attach-item" onClick={pick(onPickFile)}>
+            <span>{t("chat.attach.file")}</span>
+            <kbd>Ctrl O</kbd>
+          </button>
+          <button type="button" role="menuitem" className="chat-attach-item" onClick={pick(onPasteImage)}>
+            <span>{t("chat.attach.pasteImage")}</span>
+            <kbd>Ctrl V</kbd>
+          </button>
+          {extraItems && (
+            <>
+              <div className="chat-attach-sep" role="separator" />
+              {extraItems(close)}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

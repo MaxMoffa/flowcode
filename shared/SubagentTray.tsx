@@ -26,6 +26,7 @@ export function SubagentTray({
   hint = "",
   hintOpen = "",
   presence = false,
+  headless = false,
 }: {
   items: SubagentItem[];
   onOpen?: (id: string) => void;
@@ -44,6 +45,8 @@ export function SubagentTray({
    * leaving rows close through a grid slot. Off, the markup is the plain one
    * the phone's CSS is written for. */
   presence?: boolean;
+  /** Desktop status-line card: the host draws the header, so the list is always open and the fold line is dropped. */
+  headless?: boolean;
 }) {
   const [rows, setRows] = useState<TrayRow[]>([]);
   const [, setTick] = useState(0);
@@ -129,8 +132,8 @@ export function SubagentTray({
   const liveCount = rows.filter((row) => !row.leaving).length;
   const grouped = liveCount > 1;
   useEffect(() => {
-    if (!grouped && expanded) onUngrouped();
-  }, [grouped, expanded, onUngrouped]);
+    if (!headless && !grouped && expanded) onUngrouped();
+  }, [headless, grouped, expanded, onUngrouped]);
   useEffect(() => {
     listRef.current?.querySelector(".is-selected")?.scrollIntoView({ block: "nearest" });
   }, [selectedId, expanded]);
@@ -139,8 +142,8 @@ export function SubagentTray({
   const tray = usePresence(presence && rows.some((row) => !row.leaving));
   if (rows.length === 0 || (presence && !tray.mounted)) return null;
   const card = (
-    <div className={`chat-subtray${grouped ? " is-grouped" : ""}`} role="status">
-      {(!grouped || expanded) && (
+    <div className={`chat-subtray${grouped ? " is-grouped" : ""}${headless ? " is-headless" : ""}`} role="status">
+      {(!grouped || expanded || headless) && (
         <div ref={listRef} className="chat-subtray-list">
           {rows.map(({ item, leaving }) => {
             const { type, description } = subagentInfo(item.call);
@@ -180,7 +183,7 @@ export function SubagentTray({
           })}
         </div>
       )}
-      {grouped && (
+      {grouped && !headless && (
         <button type="button" className="chat-subtray-head" aria-expanded={expanded} onClick={onToggle}>
           <span className="chat-subtray-dot" aria-hidden="true" />
           <span className="chat-subtray-count">{countLabel(liveCount)}</span>

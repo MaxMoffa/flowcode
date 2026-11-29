@@ -1884,19 +1884,14 @@ summary.chat-step-row {
   margin-bottom: 0;
 }
 
-/* The tray tucks its bottom edge under the composer; over a card standing in
-   for the composer (ask, cache) it keeps a plain gap, as before. */
-.chat-composer-wrap.is-stack > .reveal.is-tray > .reveal-inner > .chat-subtray {
+/* The status line's card tucks its bottom edge behind the box; over a card standing
+   in for the box (ask, cache) it keeps a plain gap. */
+.chat-composer-wrap.is-stack > .reveal.is-dockcard > .reveal-inner > .chat-dockcard {
   margin-bottom: -24px;
 }
 
-.chat-composer-wrap.is-stack.has-swap > .reveal.is-tray > .reveal-inner > .chat-subtray {
+.chat-composer-wrap.is-stack.has-swap > .reveal.is-dockcard > .reveal-inner > .chat-dockcard {
   margin-bottom: 10px;
-}
-
-.chat-composer-wrap.is-stack > .reveal.is-below > .reveal-inner > .chat-termcard {
-  margin-top: -20px;
-  padding-top: 20px;
 }
 
 /* One slot for the composer and the cards that take its place (ask, delegate
@@ -2291,15 +2286,20 @@ summary.chat-step-row {
   min-width: 160px;
 }
 
+/* The glass box: messages scrolling behind it show through, blurred. Wider than the
+   message column by --chat-bleed per side (see .chat-bleed); squircle corners where
+   the engine knows corner-shape (WebView2), plain round ones elsewhere. */
 .chat-composer {
-  padding: 14px 12px 10px 18px;
-  border-radius: 24px;
-  /* Raised off the chat surface (--term-bg) so the box reads on it; opaque
-     (the surface's colour without its alpha) so messages scrolling behind it
-     don't show through. */
-  background: color-mix(in srgb, var(--fg) 7%, rgb(var(--surface-rgb)));
-  /* No ring at rest: the raised colour sets it apart; focus and dictation add the accent ring. */
-  box-shadow: none;
+  padding: 14px 16px 10px 22px;
+  border-radius: 34px;
+  corner-shape: squircle;
+  background: rgb(var(--surface-rgb) / 0.46);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--fg) 12%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--fg) 13%, transparent),
+    0 18px 40px -18px rgba(0, 0, 0, 0.7);
 }
 
 .chat-composer:focus-within,
@@ -2310,40 +2310,6 @@ summary.chat-step-row {
 .chat-composer.is-transcribing,
 .chat-composer.is-transcribing:focus-within {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
-}
-
-/* While the last words are transcribed two arcs run round the composer
-   (see ComposerSweep). The stroke covers the composer's 1px ring: the svg
-   overhangs the box by 0.75px, radius 24 + 0.75. */
-.chat-composer-sweep {
-  position: absolute;
-  top: -0.75px;
-  left: -0.75px;
-  width: calc(100% + 1.5px);
-  height: calc(100% + 1.5px);
-  overflow: visible;
-  pointer-events: none;
-}
-
-.chat-composer-sweep rect {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.5;
-  animation: chat-composer-sweep 3s linear infinite;
-}
-
-/* The second arc runs half a lap behind the first. */
-.chat-composer-sweep rect.is-second {
-  animation-delay: -1.5s;
-}
-
-@keyframes chat-composer-sweep {
-  from {
-    stroke-dashoffset: 0px;
-  }
-  to {
-    stroke-dashoffset: -100px;
-  }
 }
 
 /* --- the expired-cache card, in the composer's place ----------------------- */
@@ -3468,10 +3434,6 @@ summary.chat-step-row {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-composer-sweep {
-    display: none;
-  }
-
   .chat-composer.is-transcribing,
   .chat-composer.is-transcribing:focus-within {
     box-shadow: 0 0 0 1.5px var(--accent);
@@ -4245,7 +4207,7 @@ summary.chat-step-row {
   container: chat-pane / inline-size;
 }
 
-/* Mode and model become one pill split by a hairline, as on the phone; the menus
+/* The segmented pill (.chat-seg) shows the mode by its icon only; the menus
    open from the start of the row, so they stay inside the pane. */
 @container chat-pane (max-width: 520px) {
   .chat-composer-actions {
@@ -4269,21 +4231,6 @@ summary.chat-step-row {
 
   .chat-mode-anchor:has(+ .chat-mode-anchor) .chat-mode-name {
     display: none;
-  }
-
-  .chat-mode-anchor:has(+ .chat-mode-anchor) .chat-mode-pill {
-    padding-right: 9px;
-    border-radius: 16px 0 0 16px;
-  }
-
-  .chat-mode-anchor + .chat-mode-anchor {
-    margin-left: -6px;
-  }
-
-  .chat-mode-anchor + .chat-mode-anchor .chat-mode-pill {
-    padding-left: 10px;
-    border-radius: 0 16px 16px 0;
-    box-shadow: inset 1px 0 0 var(--border);
   }
 
   .chat-termcard-desc {
@@ -4755,4 +4702,211 @@ summary.chat-step-row {
   .chat-content.is-intro > * {
     animation: none;
   }
+}
+
+/* ===== Composer E3: wide glass box, segmented pill, status line + card ===== */
+/* The box and its cards are --chat-bleed wider than the message column per side
+   (the column keeps its 740px). The bleed shrinks to nothing as the pane narrows,
+   so it never leaves the footer's side padding; margins resolve their % against
+   the wrap's width. */
+.chat-composer-wrap {
+  --chat-bleed: 28px;
+  --chat-bleed-x: calc(-1 * min(var(--chat-bleed), max(0px, calc(100% - 680px))));
+}
+
+.chat-bleed,
+.chat-slot > .chat-composer,
+.chat-slot > .reveal > .reveal-inner > * {
+  margin-inline: var(--chat-bleed-x);
+}
+
+/* One pill: + / mode / model. Not clipped (the menus open out of it), so the end
+   segments carry the rounded corners themselves. */
+.chat-seg {
+  display: inline-flex;
+  align-items: stretch;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 32px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent);
+}
+
+.chat-seg .chat-mode-pill {
+  height: 100%;
+  padding: 0 11px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.chat-seg .chat-mode-pill:hover:not(:disabled),
+.chat-seg .chat-mode-pill[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg);
+}
+
+.chat-seg .chat-mode-pill[aria-expanded="true"]:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.chat-seg .chat-mode-pill:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.chat-seg > .chat-mode-anchor:first-child .chat-mode-pill {
+  border-radius: 999px 0 0 999px;
+}
+
+.chat-seg > .chat-mode-anchor:last-child .chat-mode-pill {
+  border-radius: 0 999px 999px 0;
+}
+
+.chat-seg > .chat-mode-anchor:only-child .chat-mode-pill {
+  border-radius: 999px;
+}
+
+.chat-seg > .chat-mode-anchor + .chat-mode-anchor .chat-mode-pill {
+  box-shadow: inset 1px 0 0 color-mix(in srgb, var(--fg) 11%, transparent);
+}
+
+.chat-seg .chat-attach-pill {
+  padding: 0 10px 0 11px;
+  color: var(--accent);
+}
+
+/* Menus and cards of the composer are opaque: no text showing through. */
+.chat-composer .chat-menu {
+  background: color-mix(in srgb, var(--fg) 6%, rgb(var(--surface-rgb)));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.chat-attach-menu {
+  width: 250px;
+  min-width: 0;
+}
+
+.chat-attach-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-attach-item:hover,
+.chat-attach-item:focus-visible {
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+
+.chat-attach-item kbd {
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--fg-muted);
+  font: 10.5px ui-monospace, Consolas, monospace;
+}
+
+.chat-attach-sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border);
+}
+
+/* Status line under the box: dot + label + count per running thing. */
+.chat-dockstatus {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  margin-top: 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.chat-dockstatus-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.chat-dockstatus-item:hover,
+.chat-dockstatus-item.is-open {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  color: var(--fg);
+}
+
+.chat-dockstatus-item b {
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.chat-dockstatus-sep {
+  align-self: center;
+  opacity: 0.4;
+}
+
+.chat-subtray-dot.is-term {
+  background: var(--ansi-blue, var(--accent-2, var(--accent)));
+}
+
+/* The card: opaque, its bottom 24px behind the box (the box paints over it; the
+   padding keeps text clear of that overlap, since the box is glass). */
+.chat-dockcard {
+  position: relative;
+  z-index: 0;
+  padding: 8px 12px 32px;
+  border-radius: 34px 34px 0 0;
+  corner-shape: squircle;
+  background: color-mix(in srgb, var(--fg) 6%, rgb(var(--surface-rgb)));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent),
+    0 -10px 30px -18px rgba(0, 0, 0, 0.6);
+}
+
+.chat-dockcard .chat-subtray.is-headless,
+.chat-dockcard .chat-termcard.is-headless {
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  animation: none;
+}
+
+.chat-dockcard .chat-subtray.is-headless .chat-subtray-list {
+  max-height: 210px;
+  padding: 4px 8px;
+  border: 0;
+  overflow: auto;
+  animation: none;
+}
+
+.chat-dockcard .chat-termcard-list {
+  max-height: 210px;
+  padding: 4px 8px;
+  border: 0;
 }

@@ -33,6 +33,7 @@ export function BackgroundTerminalsCard({
   idPrefix,
   labels,
   onStop,
+  headless = false,
 }: {
   terminals: BackgroundTerminal[];
   expanded: boolean;
@@ -46,6 +47,8 @@ export function BackgroundTerminalsCard({
   labels: BackgroundTerminalsLabels;
   /** Stops a command: shown on the rows that can be stopped (`cancellable`, ACP v2) only. */
   onStop?: (term: BackgroundTerminal) => void;
+  /** Desktop status-line card: the host draws the header and the list is always open, so the head line is dropped. */
+  headless?: boolean;
 }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -56,7 +59,8 @@ export function BackgroundTerminalsCard({
   }, [expanded]);
   if (terminals.length === 0) return null;
   return (
-    <div className="chat-termcard">
+    <div className={`chat-termcard${headless ? " is-headless" : ""}`}>
+      {!headless && (
       <button type="button" className="chat-termcard-head" aria-expanded={expanded} onClick={onToggle}>
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="m5 7 5 5-5 5m8 0h6" />
@@ -67,8 +71,9 @@ export function BackgroundTerminalsCard({
           <path d="m6 15 6-6 6 6" />
         </svg>
       </button>
+      )}
       {/* Desktop only (the phone has its own terminals view): the list and each output open and close in place. */}
-      <Reveal show={expanded}>
+      <Reveal show={expanded || headless}>
         <div className="chat-termcard-list" role="list">
           {terminals.map((term, i) => (
             <div key={term.id} role="listitem" className="chat-termcard-item">
