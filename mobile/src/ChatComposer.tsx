@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { ChatAttachmentRef } from "../../shared/remote-types";
+import type { ChatAttachmentRef, ChatConnector } from "../../shared/remote-types";
+import { ComposerPlus } from "./ComposerPlus";
 import type { ChatCommand, ChatModels, ChatModes, ChatThought } from "../../src/chat/chatTypes";
 import { buildMenu, commandText, displayName, type MenuEntry } from "../../src/chat/commandMenu";
 import { goalEnded, type ChatGoal as Goal, type ChatItem, type GoalAction } from "../../src/chat/chatModel";
@@ -42,9 +43,9 @@ const keepFocus = {
 /** A hardware keyboard sends on Enter (Shift+Enter breaks the line); a touch keyboard's Enter always breaks it. */
 const hasKeyboard = () => typeof matchMedia === "function" && matchMedia("(hover: hover) and (pointer: fine)").matches;
 
-const ClipIcon = () => (
+const PlusIcon = () => (
   <Svg size={24}>
-    <path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.3 3.3 0 0 1 4.7 4.7L10.2 17.2a1.7 1.7 0 0 1-2.4-2.4L15 7.6" />
+    <path d="M12 5v14M5 12h14" />
   </Svg>
 );
 
@@ -118,6 +119,10 @@ interface ChatComposerProps {
   /** The conversation, so the chip knows when an ended goal is old news. */
   goalItems?: ChatItem[];
   onGoal?: (action: GoalAction) => Promise<void> | void;
+  /** The chat's connectors for the "+" drawer; shown only when the host has the cap "chatConnectors" (pending the desktop side). */
+  connectors?: ChatConnector[];
+  onConnectorToggle?: (id: string, on: boolean) => void;
+  onReopenChat?: () => void;
 }
 
 /**
@@ -153,6 +158,9 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
   goalActions = [],
   goalItems = [],
   onGoal,
+  connectors,
+  onConnectorToggle,
+  onReopenChat,
 }, ref) {
   const fullscreen = compact && expanded;
   /** The goal chip sits collapsed at the card's top right: the text keeps clear of it. */
@@ -184,7 +192,9 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
       return () => clearTimeout(id);
     }
   }, [hostOnline]);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const [plusOpen, setPlusOpen] = useState(false);
+  /** The "In this chat" section needs the desktop's cap and its data (Phase 2, not served yet). */
+  const connectorsOn = useRemoteSelector((s) => !!s.host?.caps.includes("chatConnectors"));
   const [modeOpen, setModeOpen] = useState(false);
   const [defaultMode, setDefault] = useState(() => getDefaultMode(agent));
   const [picked, setPicked] = useState<MenuEntry | null>(() => pickedDrafts.get(chatId) ?? null);
@@ -482,19 +492,9 @@ ${latest.current}` : added);
           <div className="chat-actions-end">
             {attachSupported && (
               <>
-                <input
-                  ref={fileInput}
-                  type="file"
-                  multiple
-                  hidden
-                  onChange={(e) => {
-                    const picked = Array.from(e.target.files ?? []);
-                    e.target.value = "";
-                    if (picked.length > 0) attach.add(picked);
-                  }}
-                />
-                <button type="button" {...keepFocus} className="chat-round chat-mic chat-attach" aria-label={t("attachFile")} onClick={() => fileInput.current?.click()}>
-                  <ClipIcon />
+                <ComposerPlus open={plusOpen} onClose={() => setPlusOpen(false)} onFiles={attach.add} connectors={connectorsOn ? connectors : undefined} onConnectorToggle={onConnectorToggle} onReopen={onReopenChat} />
+                <button type="button" {...keepFocus} className="chat-round chat-mic chat-attach" aria-label={t("plusTitle")} aria-haspopup="dialog" aria-expanded={plusOpen} onClick={() => setPlusOpen(true)}>
+                  <PlusIcon />
                 </button>
               </>
             )}

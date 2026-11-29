@@ -1,0 +1,33 @@
+/* The composer's "+" drawer: recent photos, File / Camera, the chat's connectors. */
+.plus-sheet .plus-body { overflow-y: auto; padding: 4px 16px 18px; display: flex; flex-direction: column; gap: 16px; }
+.plus-h { margin: 0 0 8px 2px; font-size: 12px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.plus-strip { display: flex; gap: 8px; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 16px; scrollbar-width: none; }
+.plus-strip::-webkit-scrollbar { display: none; }
+.plus-thumb { position: relative; flex: none; width: 112px; height: 112px; padding: 0; border: 1px solid var(--border-strong); border-radius: 14px; overflow: hidden; background: var(--surface-2); color: var(--fg); scroll-snap-align: start; }
+.plus-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.plus-thumb:active { transform: scale(0.97); }
+.plus-thumb.is-taking { opacity: 0.55; }
+.plus-thumb.is-all { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--accent); }
+.plus-thumb.is-ghost::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--fg) 10%, transparent), transparent); animation: plus-shimmer 1.2s linear infinite; }
+@keyframes plus-shimmer { to { transform: translateX(100%); } }
+.plus-empty { margin: 0 2px; font-size: 13px; color: var(--muted); }
+.plus-ask { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 14px; border-radius: 16px; border: 1px solid var(--border-strong); background: var(--surface-2); }
+.plus-ask b { font-size: 15px; font-weight: 600; }
+.plus-ask small { font-size: 13px; line-height: 1.4; color: var(--muted); }
+.plus-allow { margin-top: 6px; min-height: 40px; padding: 0 16px; border: 1px solid var(--accent-border); border-radius: 999px; background: var(--accent-bg); color: var(--accent); font-weight: 600; font-size: 14px; }
+.plus-big { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.plus-big button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 92px; padding: 14px; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--surface-2); color: var(--fg); text-align: left; }
+.plus-big button:active { background: var(--surface-3); }
+.plus-big svg { margin-bottom: 8px; color: var(--accent); }
+.plus-big b { font-size: 15px; font-weight: 600; }
+.plus-big small { font-size: 12px; color: var(--muted); }
+.plus-group { margin-bottom: 10px; }
+.plus-group h4 { margin: 6px 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.plus-conn { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 4px; }
+.plus-conn-ic { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-3); color: var(--accent); font-weight: 700; }
+.plus-conn-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.plus-conn-text b { font-size: 15px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plus-conn-text small { font-size: 12px; color: var(--muted); }
+.plus-note { margin: 6px 2px 0; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.plus-link { padding: 0; border: 0; background: none; color: var(--accent); font-size: 12px; font-weight: 600; text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) { .plus-thumb.is-ghost::after { animation: none; } }

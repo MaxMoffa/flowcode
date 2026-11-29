@@ -192,7 +192,7 @@ export async function chatMockConnect() {
   await emit("remote://msgs", [{ t: "chats", chats: [...infos] }]);
 }
 
-export const chatMockCaps = ["chat", "agentViews", "agentInsight", "chatModel", "chatClear", "chatRename", "chatCloseTab", "chatCacheInfo", "chatGoal"];
+export const chatMockCaps = ["chat", "agentViews", "agentInsight", "chatModel", "chatClear", "chatRename", "chatCloseTab", "chatCacheInfo", "chatGoal", "chatAttach"];
 
 export const mockViews = [
   {

@@ -16,6 +16,7 @@ mod reconnect;
 mod secure;
 mod serve;
 mod remote_dictation;
+mod photos;
 mod speech;
 mod state;
 mod tunnel;
@@ -36,7 +37,7 @@ use tokio::sync::{watch, Notify};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[allow(unused_mut)]
-    let mut builder = tauri::Builder::default().plugin(tauri_plugin_opener::init()).plugin(secure::init()).plugin(background::init()).plugin(speech::init()).plugin(remote_dictation::init()).plugin(widgets::init()).plugin(updater::init());
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_opener::init()).plugin(secure::init()).plugin(background::init()).plugin(speech::init()).plugin(photos::init()).plugin(remote_dictation::init()).plugin(widgets::init()).plugin(updater::init());
     #[cfg(mobile)]
     {
         builder = builder.plugin(tauri_plugin_barcode_scanner::init()).plugin(tauri_plugin_biometric::init()).plugin(tauri_plugin_deep_link::init()).plugin(tauri_plugin_haptics::init());
@@ -103,6 +104,9 @@ pub fn run() {
             commands::take_pending_tab,
             commands::unpair,
             tunnel::preview_tunnel,
+            photos::photos_permission,
+            photos::recent_images,
+            photos::read_image,
             speech::speech_available,
             speech::speech_start,
             speech::speech_stop,

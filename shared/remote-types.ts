@@ -319,6 +319,24 @@ export type SettingKey =
 /** A file already uploaded to the desktop (`upload_chat_file`), sent with a chat message. */
 export type ChatAttachmentRef = { id: string; name: string; mime: string };
 
+/**
+ * PROPOSAL, pending the desktop side (plan 2026-11-29, Phase 2, cap "chatConnectors"): one MCP connector
+ * of a chat as the "In this chat" section of the phone's "+" drawer shows it. Not sent by any desktop yet.
+ */
+export type ChatConnector = {
+  id: string;
+  name: string;
+  /** The agent CLI the entry belongs to. */
+  agent: string;
+  /** Where it is configured: every project ("user"), this project ("project") or only this user in this project ("local"). */
+  scope: "user" | "project" | "local";
+  on: boolean;
+  /** Signed out: the row shows "needs login" instead of the switch. */
+  needsLogin?: boolean;
+  /** The config file that holds it, for the row's detail. */
+  file?: string;
+};
+
 export type RemoteCap =
   | "fileExplorer"
   | "git"
@@ -336,6 +354,8 @@ export type RemoteCap =
   | "stats"
   | "resume"
   | "chatAttach"
+  /** PROPOSAL, pending the desktop side (plan 2026-11-29, Phase 2): the host serves the chat's connectors (`ChatConnector`). The phone hides the "In this chat" section without it. */
+  | "chatConnectors"
   | "rename"
   | "profiles"
   | "profileLogin"

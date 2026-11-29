@@ -1,0 +1,81 @@
+//! The phone's recent pictures for the composer's "+" drawer: the bridge to the
+//! Kotlin `PhotosPlugin`. Elsewhere the calls fail and the strip hides itself.
+
+use tauri::plugin::TauriPlugin;
+use tauri::{Manager, State, Wry};
+
+#[derive(Clone)]
+pub struct Photos {
+    #[cfg(target_os = "android")]
+    handle: tauri::plugin::PluginHandle<Wry>,
+}
+
+#[cfg(target_os = "android")]
+#[derive(serde::Serialize)]
+struct RecentPayload {
+    limit: u32,
+}
+
+#[cfg(target_os = "android")]
+#[derive(serde::Serialize)]
+struct ImagePayload {
+    id: String,
+}
+
+#[cfg(not(target_os = "android"))]
+const UNSUPPORTED: &str = "recent photos are not available here";
+
+// `(async)`: the plugin calls block (the permission one until the user answers).
+/// `{ granted }` once the user has answered Android's photos dialog.
+#[tauri::command(async)]
+pub fn photos_permission(photos: State<'_, Photos>) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    return photos.handle.run_mobile_plugin::<serde_json::Value>("photosPermission", ()).map_err(|e| e.to_string());
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = photos;
+        Err(UNSUPPORTED.to_string())
+    }
+}
+
+/// `{ granted, items: [{ id, thumb }] }`, newest first; `thumb` is a small JPEG in base64.
+#[tauri::command(async)]
+pub fn recent_images(photos: State<'_, Photos>, limit: Option<u32>) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    return photos.handle.run_mobile_plugin::<serde_json::Value>("recentImages", RecentPayload { limit: limit.unwrap_or(18) }).map_err(|e| e.to_string());
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (photos, limit);
+        Err(UNSUPPORTED.to_string())
+    }
+}
+
+/// `{ name, type, data }` for one of those pictures, scaled for the agent; `data` is base64.
+#[tauri::command(async)]
+pub fn read_image(photos: State<'_, Photos>, id: String) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    return photos.handle.run_mobile_plugin::<serde_json::Value>("readImage", ImagePayload { id }).map_err(|e| e.to_string());
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (photos, id);
+        Err(UNSUPPORTED.to_string())
+    }
+}
+
+pub fn init() -> TauriPlugin<Wry> {
+    tauri::plugin::Builder::<Wry>::new("photos")
+        .setup(|app, api| {
+            #[cfg(target_os = "android")]
+            {
+                let handle = api.register_android_plugin("com.maxmoffa.flowcode.mobile", "PhotosPlugin")?;
+                app.manage(Photos { handle });
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                let _ = api;
+                app.manage(Photos {});
+            }
+            Ok(())
+        })
+        .build()
+}

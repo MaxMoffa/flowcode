@@ -217,6 +217,19 @@ const answers = location.search.includes("pairing-ok");
 // ?mock&down: the link never comes up (ghost loader, then the link screen), to check them in a browser.
 const linkDown = location.search.includes("down");
 
+/** A gradient JPEG as base64 (no prefix), standing in for a phone photo. */
+function mockPhoto(size: number, seed: number): string {
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const g = c.getContext("2d")!;
+  const grad = g.createLinearGradient(0, 0, size, size);
+  grad.addColorStop(0, `hsl(${(seed * 47) % 360} 55% 55%)`);
+  grad.addColorStop(1, `hsl(${(seed * 47 + 80) % 360} 60% 30%)`);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  return c.toDataURL("image/jpeg", 0.7).split(",")[1];
+}
+
 mockIPC(
   (cmd, args) => {
     switch (cmd) {
@@ -269,6 +282,17 @@ mockIPC(
         return "mobile";
       case "speech_available":
         return false;
+      // The "+" drawer's recent photos (Kotlin PhotosPlugin on a phone). ?photos=denied shows the permission card, ?photos=none the empty state.
+      case "photos_permission":
+        return { granted: true };
+      case "recent_images": {
+        const mode = new URLSearchParams(location.search).get("photos");
+        if (mode === "denied") return { granted: false, items: [] };
+        if (mode === "none") return { granted: true, items: [] };
+        return new Promise((resolve) => setTimeout(() => resolve({ granted: true, items: Array.from({ length: 8 }, (_, i) => ({ id: String(i + 1), thumb: mockPhoto(112, i) })) }), 600));
+      }
+      case "read_image":
+        return { name: `photo-${(args as { id: string }).id}.jpg`, type: "image/jpeg", data: mockPhoto(640, Number((args as { id: string }).id)) };
       case "dict_audio_start":
         throw "not available in the browser mock";
       case "dict_audio_stop":
