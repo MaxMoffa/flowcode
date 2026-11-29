@@ -28,7 +28,8 @@ interface ChatsSnapshot {
   /** A chat a screen far from App's state asked to show, until App has opened it. */
   openRequest: string | null;
   /** The `/clear` under way: the old chat and its tab, until the fresh chat is on screen. */
-  clearing: { chatId: string; tabId: string } | null;
+  /** `reopen`: the same conversation restarts (connectors changed), not a fresh `/clear` chat. */
+  clearing: { chatId: string; tabId: string; reopen?: boolean } | null;
 }
 
 const store = createStore<ChatsSnapshot>({ sessions: {}, openRequest: null, clearing: null });
@@ -411,7 +412,7 @@ function restartChatInTab(chatId: string, msg: Parameters<typeof sendChecked>[0]
     showToast(t(failed));
   });
   if (!tabId) return;
-  store.set({ clearing: { chatId, tabId } });
+  store.set({ clearing: { chatId, tabId, ...(failed === "chatReopenSendFailed" ? { reopen: true } : {}) } });
   clearTimeout(clearTimer);
   clearTimer = setTimeout(() => {
     consumeClear();
