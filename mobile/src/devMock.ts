@@ -76,6 +76,7 @@ const usage = [
   { pluginId: "codex-cli", label: "Codex", metrics: gauges(0.09, 0.78) },
   { pluginId: "claude-code", label: "Claude Code", metrics: gauges(0.42, 0.18) },
   { pluginId: "codex-cli", label: "Codex", ...L, metrics: gauges(1, 0.95) },
+  { pluginId: "claude-code", label: "Claude Code", ...L, metrics: gauges(0.63, 0.31) },
 ];
 
 const mockProfiles = [

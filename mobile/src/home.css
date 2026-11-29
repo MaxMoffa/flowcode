@@ -633,6 +633,44 @@
   backdrop-filter: none;
 }
 
+.hm-sheet-body {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  padding: 4px 14px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.hm-sheet-group {
+  display: grid;
+  gap: 8px;
+}
+
+.hm-sheet-prof {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.hm-sheet-prof .dot {
+  width: 8px;
+  height: 8px;
+}
+
+.hm-sheet-prof b {
+  font-weight: 650;
+  color: var(--fg);
+}
+
+.hm-sheet-prof span {
+  font-variant-numeric: tabular-nums;
+}
+
 .hm-hint {
   margin: 0;
   font-size: 12px;

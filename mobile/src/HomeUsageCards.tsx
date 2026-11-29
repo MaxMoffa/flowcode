@@ -5,7 +5,7 @@ import { AdaptiveSheet } from "./AdaptiveSheet";
 import { useBackHandler, useEscape } from "./back";
 import { formatTokens, leftText, money, pace, resetIn, spendSummary, usageTone, WINDOW_MS } from "./homeUsage";
 import { t } from "./i18n";
-import { AgentLogo } from "./icons";
+import { AgentLogo, CloseIcon } from "./icons";
 import type { UsageItem, UsageMetric } from "./remote";
 import { ProviderUsageAuth } from "./ProviderUsageAuth";
 
@@ -21,9 +21,11 @@ export function useNow(): Date {
 
 const PACE_TEXT = { over: "usageOverPace", under: "usageUnderPace", on: "usageOnPace" } as const;
 
-function Header({ item, kind }: { item: UsageItem; kind: "plan" | "payg" | "other" }) {
+function Header({ item, kind, showProfile }: { item: UsageItem; kind: "plan" | "payg" | "other"; showProfile: boolean }) {
   const kindText = kind === "plan" ? t("usageSub") : kind === "payg" ? t("usagePayg") : "";
-  const profile = item.profile ? (item.profileName ?? item.profile) : "";
+  // Once any card has a profile, every card says which one it is (the default one too).
+  const named = !!item.profile;
+  const profile = named ? (item.profileName ?? item.profile ?? "") : showProfile ? t("defaultProfile") : "";
   return (
     <div className="hm-u-head">
       <span className="hm-u-ico">
@@ -32,7 +34,7 @@ function Header({ item, kind }: { item: UsageItem; kind: "plan" | "payg" | "othe
       <span className="hm-u-name">
         <b>{item.label}</b>
         <small>
-          {item.profile && <i className="dot" style={{ background: item.profileColor ?? "var(--muted)" }} />}
+          {(named || showProfile) && <i className="dot" style={{ background: named ? (item.profileColor ?? "var(--muted)") : "var(--muted)" }} />}
           {[profile, kindText].filter(Boolean).join(" · ")}
         </small>
       </span>
@@ -141,26 +143,28 @@ function OtherBody({ item }: { item: UsageItem }) {
   );
 }
 
-export function UsageCard({ item, now }: { item: UsageItem; now: Date }) {
+export function UsageCard({ item, now, showProfile = false }: { item: UsageItem; now: Date; showProfile?: boolean }) {
   const kind = planKind(item.metrics as Parameters<typeof planKind>[0]);
   const gauges = item.metrics.filter((m) => typeof m.percent === "number").map((m) => Math.round((m.percent ?? 0) * 100));
   const cls = kind !== "plan" ? "" : gauges.some((p) => p >= 100) ? " hit" : gauges.some((p) => p >= 90) ? " warmc" : "";
   return (
     <article className={"hm-uc" + cls}>
-      <Header item={item} kind={kind} />
+      <Header item={item} kind={kind} showProfile={showProfile} />
       {kind === "plan" ? <PlanBody item={item} now={now} /> : kind === "payg" ? <PaygBody item={item} /> : <OtherBody item={item} />}
     </article>
   );
 }
 
-/** "Limiti e costi": a snapping row of one card per agent and profile, and a sheet listing them all. */
+/** "Limiti e costi": a snapping row of one card per agent and profile, and a sheet listing them all grouped by profile. */
 export function UsageSection({ items }: { items: UsageItem[] }) {
   const now = useNow();
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   useBackHandler(open, close);
   useEscape(open, close);
-  const ordered = useMemo(() => groupByProfile(items).flatMap((g) => g.items), [items]);
+  const groups = useMemo(() => groupByProfile(items), [items]);
+  const ordered = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+  const showProfile = useMemo(() => items.some((i) => !!i.profile), [items]);
   if (ordered.length === 0) return null;
   return (
     <section className="hm-group">
@@ -172,23 +176,37 @@ export function UsageSection({ items }: { items: UsageItem[] }) {
       </div>
       <div className={"hm-ucards" + (ordered.length === 1 ? " single" : "")} role="group" aria-label={t("homeUsage")}>
         {ordered.map((item) => (
-          <UsageCard key={item.pluginId + (item.profile ?? "")} item={item} now={now} />
+          <UsageCard key={item.pluginId + (item.profile ?? "")} item={item} now={now} showProfile={showProfile} />
         ))}
       </div>
-      {open && (
-        <AdaptiveSheet open family="nts" variant="dialog" onClose={close} label={t("homeUsage")}>
-          <div className="nts-grab" aria-hidden="true" />
+      <AdaptiveSheet open={open} variant="drawer" side="right" portal onClose={close} label={t("homeUsage")}>
+        <div className="tm-grabber" />
+        <header className="tm-sheet-head">
           <h2>{t("homeUsage")}</h2>
-          <div className="nts-body">
-            <div className="hm-sheet-list">
-              {ordered.map((item) => (
-                <UsageCard key={item.pluginId + (item.profile ?? "")} item={item} now={now} />
-              ))}
+          <button type="button" className="tm-btn" aria-label={t("closeViewer")} onClick={close}>
+            <CloseIcon />
+          </button>
+        </header>
+        <div className="hm-sheet-body">
+          {groups.map((g) => (
+            <div key={g.key} className="hm-sheet-group">
+              {showProfile && (
+                <div className="hm-sheet-prof">
+                  <i className="dot" style={{ background: g.key ? (g.color ?? "var(--muted)") : "var(--muted)" }} />
+                  <b>{g.title}</b>
+                  <span>{g.items.length}</span>
+                </div>
+              )}
+              <div className="hm-sheet-list">
+                {g.items.map((item) => (
+                  <UsageCard key={item.pluginId + (item.profile ?? "")} item={item} now={now} />
+                ))}
+              </div>
             </div>
-            <p className="hm-hint">{t("homeTickHint")}</p>
-          </div>
-        </AdaptiveSheet>
-      )}
+          ))}
+          <p className="hm-hint">{t("homeTickHint")}</p>
+        </div>
+      </AdaptiveSheet>
     </section>
   );
 }
