@@ -1,0 +1,25 @@
+name: flowcode
+
+services:
+  flowcode-host:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        AGENTS: "claude codex"
+    image: flowcode-host
+    container_name: flowcode-host
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+    environment:
+      # FLOWCODE_PAIR: "1"   # print a pairing ticket at every start
+      TZ: UTC
+    volumes:
+      - flowcode-home:/home/flowcode
+      - ./work:/work
+    # No ports: iroh connects outbound (relay / hole punching).
+    # mem_limit: 8g
+    # cpus: 4
+volumes:
+  flowcode-home:

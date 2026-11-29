@@ -1,0 +1,15 @@
+.git
+node_modules
+dist
+dist-release
+target
+**/target
+docs
+site
+scripts
+*.md
+!README.md
+.playwright-mcp
+.claude
+.vscode
+docker/work
