@@ -7,6 +7,7 @@ export type SettingsSection =
   | "explorer"
   | "agents"
   | "agentTools"
+  | "connectors"
   | "dictation"
   | "browser"
   | "remote"

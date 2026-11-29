@@ -1,0 +1,170 @@
+import { useMemo, useState } from "react";
+import { useI18n } from "../i18n";
+import { AddConnectorDialog } from "./AddConnectorDialog";
+import { loginHint } from "./connectorCommands";
+import {
+  CONN_AGENTS,
+  appliesTo,
+  isOn,
+  refOf,
+  requestConnectorsView,
+  setConnectorEnabled,
+  shortFile,
+  useConnectors,
+  whatOf,
+  type ConnAgent,
+  type ConnEntry,
+  type ConnectorsViewTarget,
+} from "./connectorsApi";
+import { AgentDot, ConnLogo, ConnSwitch, ProfileDot, agentName, useProfileOptions } from "./connectorsUi";
+
+export interface ChatConnectorsMenuProps {
+  /** The chat's agent (`claude`, `codex`, ...). Agents without managed MCP config get a short note. */
+  agent: string;
+  /** The chat's folder. */
+  cwd: string | null;
+  /** The chat's profile id (null = default). */
+  profileId: string | null;
+  /** Reopens the chat so the agent re-reads its files. */
+  onReopen: () => void;
+  /** Open Settings → Connettori (called after the page was told which tab/folder to show). */
+  onOpenSettings: (target: ConnectorsViewTarget) => void;
+}
+
+const baseName = (p: string | null) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() ?? "";
+
+/**
+ * The body of the "+" menu's "Connettori ›" submenu: the connectors this chat's agent
+ * loads (read from the agent's own files), switches, and the actions. Self-contained: the
+ * host only places it inside its (opaque) submenu panel.
+ */
+export function ChatConnectorsMenu({ agent, cwd, profileId, onReopen, onOpenSettings }: ChatConnectorsMenuProps) {
+  const { t } = useI18n();
+  const profiles = useProfileOptions();
+  const extra = useMemo(() => (cwd ? [cwd] : []), [cwd]);
+  const { overview, error } = useConnectors(extra);
+  const [saved, setSaved] = useState<string[] | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [loginFor, setLoginFor] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  const known = (CONN_AGENTS as readonly string[]).includes(agent);
+  const a = agent as ConnAgent;
+  const profile = profiles.find((p) => p.id === profileId) ?? profiles[0];
+  const here = known ? (overview?.entries ?? []).filter((e) => appliesTo(e, a, cwd, profileId)) : [];
+  const project = baseName(cwd);
+  const active = 1 + here.filter((e) => isOn(e, cwd)).length;
+
+  async function toggle(e: ConnEntry, on: boolean) {
+    setFailure(null);
+    try {
+      setSaved(await setConnectorEnabled(refOf(e), a === "claude" ? cwd : null, on));
+    } catch (err) {
+      setFailure(String(err));
+    }
+  }
+
+  const row = (e: ConnEntry) => {
+    const on = isOn(e, cwd);
+    const hint = loginFor === e.id ? loginHint(e.agent, e.name) : null;
+    return (
+      <div key={e.id}>
+        <div className="cn-mrow">
+          <ConnLogo name={e.name} size={26} />
+          <span className="cn-mrow-text">
+            <b>{e.name}</b>
+            {e.needsLogin ? <small className="cn-warn">{t("connectors.needsLogin")}</small> : on ? <small>{whatOf(e)}</small> : <small className="cn-over">{!e.enabled ? t("connectors.offInFile") : t("connectors.offHere")}</small>}
+          </span>
+          {e.needsLogin ? (
+            <button type="button" className="cn-link" onClick={() => setLoginFor(loginFor === e.id ? null : e.id)}>
+              {t("connectors.login")}
+            </button>
+          ) : (
+            <ConnSwitch on={on} label={e.name} onChange={(next) => void toggle(e, next)} />
+          )}
+        </div>
+        {hint && (
+          <div className="cn-note is-menu">
+            {hint.sh ? t("connectors.loginTerminal", { agent: agentName(e.agent) }) : t("connectors.loginChat", { agent: agentName(e.agent) })} <code>{hint.sh ?? hint.chat}</code>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const group = (title: string, list: ConnEntry[]) =>
+    list.length === 0 ? null : (
+      <>
+        <div className="cn-mgroup">
+          {title}
+          <span>{shortFile(list[0].file)}</span>
+        </div>
+        {list.map(row)}
+      </>
+    );
+
+  const openSettings = (target: ConnectorsViewTarget) => {
+    requestConnectorsView(target);
+    onOpenSettings(target);
+  };
+
+  if (!known) return <div className="cn-menu-body"><div className="cn-note is-menu">{t("connectors.menu.unsupported")}</div></div>;
+
+  return (
+    <div className="cn-menu-body" data-cn-menu>
+      <div className="cn-mhead">
+        <b>{t("connectors.menu.title", { agent: agentName(a) })}</b>
+        <span className="cn-ctx">
+          <AgentDot agent={a} />
+          {project || "—"} · <ProfileDot color={profile.color} />
+          {profile.name}
+        </span>
+        <span className="cn-count">{t("connectors.menu.active", { n: active })}</span>
+      </div>
+      <div className="cn-mrow">
+        <ConnLogo name="Flowcode" size={26} />
+        <span className="cn-mrow-text">
+          <b>Flowcode</b>
+          <small>{t("connectors.menu.builtin")}</small>
+        </span>
+        <span className="cn-lock" aria-label={t("connectors.menu.builtin")}>🔒</span>
+      </div>
+      {!overview && <div className="cn-note is-menu">{error ?? t("common.loading")}</div>}
+      {group(t("connectors.group.allProjects"), here.filter((e) => e.scope === "user"))}
+      {group(t("connectors.group.thisShared"), here.filter((e) => e.scope === "project"))}
+      {group(t("connectors.group.thisMine"), here.filter((e) => e.scope === "local"))}
+      {failure && <div className="cn-note is-error is-menu">{failure}</div>}
+      {saved && saved.length > 0 && (
+        <div className="cn-pend">
+          <span>{t("connectors.menu.saved", { file: saved.map(shortFile).join(", "), agent: agentName(a) })}</span>
+          <button type="button" className="cn-btn is-small is-primary" onClick={onReopen}>
+            {t("connectors.menu.reopen")}
+          </button>
+        </div>
+      )}
+      <div className="cn-menu-sep" />
+      <button type="button" className="cn-mitem" onClick={() => setAdding(true)}>
+        + {t("connectors.menu.add")}
+      </button>
+      {cwd && (
+        <button type="button" className="cn-mitem" onClick={() => openSettings({ tab: "project", project: cwd })}>
+          {t("connectors.menu.ofProject", { project })}
+        </button>
+      )}
+      <button type="button" className="cn-mitem" onClick={() => openSettings({ tab: "all" })}>
+        {t("connectors.menu.all")}
+      </button>
+      {adding && (
+        <AddConnectorDialog
+          project={cwd}
+          projects={overview?.projects ?? []}
+          entries={overview?.entries ?? []}
+          agent={a}
+          profile={profileId}
+          onClose={() => setAdding(false)}
+          onDone={setSaved}
+        />
+      )}
+    </div>
+  );
+}
