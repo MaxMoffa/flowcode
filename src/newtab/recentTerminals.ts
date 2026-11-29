@@ -13,10 +13,19 @@ export interface RecentTerminal {
   /** `pty_spawn` shell id of the terminal the command was typed in, when it
    * wasn't the configured default. */
   shell?: string;
+  /** The last command typed there; empty for a chat or agent entry. */
   command: string;
+  /** What brought the folder here: a typed command (also the case for
+   * entries saved before this existed), a chat started there, or an agent
+   * started in a terminal tab. */
+  kind?: RecentKind;
+  /** The agent (`AgentCli` id) of a `chat` or `agent` entry. */
+  agent?: string;
   /** Epoch milliseconds of the last command. */
   at: number;
 }
+
+export type RecentKind = "command" | "chat" | "agent";
 
 const store = createListStore<RecentTerminal>(
   STORAGE_KEY,
@@ -25,7 +34,9 @@ const store = createListStore<RecentTerminal>(
     typeof (r as RecentTerminal)?.name === "string" &&
     typeof (r as RecentTerminal)?.command === "string" &&
     typeof (r as RecentTerminal)?.at === "number" &&
-    ["string", "undefined"].includes(typeof (r as RecentTerminal).shell),
+    ["string", "undefined"].includes(typeof (r as RecentTerminal).shell) &&
+    ["string", "undefined"].includes(typeof (r as RecentTerminal).kind) &&
+    ["string", "undefined"].includes(typeof (r as RecentTerminal).agent),
   MAX_RECENTS,
 );
 
@@ -38,6 +49,14 @@ export function recordRecentTerminal(cwd: string, shell: string | undefined, com
   const trimmed = command.trim();
   if (!cwd || !trimmed) return;
   const entry: RecentTerminal = { cwd, name: basename(cwd) || cwd, command: trimmed, at: Date.now(), ...(shell ? { shell } : {}) };
+  store.set([entry, ...store.get().filter((r) => !sameEntry(r, entry))]);
+}
+
+/** Records an agent (a chat, or one running in a terminal tab) started in
+ * `cwd`: the row shows what it was and opens the folder, with no command. */
+export function recordRecentAgent(cwd: string, shell: string | undefined, kind: "chat" | "agent", agent: string) {
+  if (!cwd) return;
+  const entry: RecentTerminal = { cwd, name: basename(cwd) || cwd, command: "", kind, agent, at: Date.now(), ...(shell ? { shell } : {}) };
   store.set([entry, ...store.get().filter((r) => !sameEntry(r, entry))]);
 }
 

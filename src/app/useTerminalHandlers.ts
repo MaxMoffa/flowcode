@@ -5,7 +5,7 @@ import { defaultOpensChat } from "../agentViews/defaultView";
 import { defaultWslDistro, sameShell, toWindowsPath, toWslPath, wslDistroOfPath, wslDistroOfShell, wslShellId } from "../terminal/wslPath";
 import type { FavoriteFolder } from "../favorites/favoritesStore";
 import { cdCommand } from "../terminal/shellDialect";
-import { recordRecentTerminal } from "../newtab/recentTerminals";
+import { recordRecentAgent, recordRecentTerminal } from "../newtab/recentTerminals";
 import { recordCommand } from "../newtab/commandHistory";
 import { profileForPath } from "../profiles/profiles";
 import { resolveTitle } from "../terminal/titleResolver";
@@ -107,7 +107,10 @@ export function useTerminalHandlers(S: TerminalHandlersCtx) {
     // into a full-screen program, an ssh session or an agent), where the
     // tab's folder is really where the command ran.
     if (commandTab && !commandTab.busy && (!commandTab.nestedShell || commandTab.nestedShell === "wsl")) {
-      recordRecentTerminal(commandTab.cwd, tabShell(commandTab), trimmed);
+      // A bare agent name is an agent started here; any other line is a command.
+      const typedAgent = trimmed.match(/^(claude|codex|vibe|gemini|opencode|cline)(?:\.exe)?$/i);
+      if (typedAgent) recordRecentAgent(commandTab.cwd, tabShell(commandTab), "agent", typedAgent[1].toLowerCase());
+      else recordRecentTerminal(commandTab.cwd, tabShell(commandTab), trimmed);
       recordCommand(tabShell(commandTab), trimmed);
     }
 

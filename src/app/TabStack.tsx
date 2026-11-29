@@ -70,6 +70,7 @@ export function renderTabStack(S: ShellCtx): ReactNode {
                     session={agentSession}
                     title={tab.label}
                     cwd={agentSession.cwd ?? tab.cwd}
+                    shell={tabShell(tab)}
                     tabId={tab.id}
                     onSwitchToChat={(viewId) => switchTerminalToChat(tab.id, viewId)}
                     onStop={() => {

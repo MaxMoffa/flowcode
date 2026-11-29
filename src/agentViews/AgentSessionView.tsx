@@ -19,6 +19,7 @@ import { subagentHeader, useOpenSubagent } from "../chat/useOpenSubagent";
 import "../chat/chat.css";
 import "./builtins";
 import { AgentHeader } from "./AgentHeader";
+import { AddFolderStrip } from "./AddFolderStrip";
 import { AgentContextPill } from "../agents/AgentContextPill";
 import { CopyIcon, SessionMenuHead, StopIcon, ViewSwitch, viewIcon } from "./SessionMenu";
 import { agentView, resolveAcpView, useAgentViews, viewLabel } from "./registry";
@@ -301,6 +302,7 @@ function AgentSessionViewInner({
               );
             }}
           </AgentHeader>
+          {!model.task && !hidden && <AddFolderStrip tabId={tabId} cwd={cwd} shell={shell} />}
 
           {diagnosis && <DiagnosisBanner when={diagnosis.when} />}
           {authRequired && showView && (

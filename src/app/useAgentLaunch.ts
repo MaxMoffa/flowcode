@@ -17,6 +17,7 @@ import { AGENT_CLIS, CLI_INFO, cliOfPlugin, type AgentCli } from "../agents/cliI
 import type { DelegateInfo } from "../chat/chatModel";
 import type { AgentLaunchCtx } from "./shellContext";
 import { insertTabAt, resumeCommand } from "./tabHelpers";
+import { recordRecentAgent } from "../newtab/recentTerminals";
 import type { DelegateParent, ChatCallbacks, OpenChatOptions } from "./types";
 
 /** Starting agents: resuming sessions, chat tabs, delegate tabs, chat <-> terminal handoffs, CLI install/login checks. */
@@ -224,6 +225,13 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
    * `forceTerminal`. `at` is the strip index a plain (no `shell`) terminal tab
    * takes instead of the end. */
   async function launchAgentInNewTab(cli: AgentCli, cwd: string, shell?: string, profileId?: string, forceTerminal = false, at?: number): Promise<boolean> {
+    const started = await launchAgentInNewTabNow(cli, cwd, shell, profileId, forceTerminal, at);
+    // A chat records itself in `openChatTab`.
+    if (started && (forceTerminal || !defaultOpensChat() || wslDistroOfShell(shell) !== undefined)) recordRecentAgent(cwd, shell, "agent", cli);
+    return started;
+  }
+
+  async function launchAgentInNewTabNow(cli: AgentCli, cwd: string, shell?: string, profileId?: string, forceTerminal = false, at?: number): Promise<boolean> {
     let command = allPlugins.find((p) => cliOfPlugin(p.id) === cli)?.command ?? cli;
     if (wslDistroOfShell(shell) !== undefined) {
       const id = addTab(cwd, shell);
@@ -292,6 +300,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
     // `background`: the tab opens behind the one in front (the browser's toast offers the way to it).
     if (!background) setActiveTabId(id);
     if (replaceTabId) dropTerminal(replaceTabId);
+    if (!background) recordRecentAgent(cwd, shell, "chat", cli);
     onCreated?.(id);
     return true;
   }
@@ -562,6 +571,8 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
     }
     markAgentLaunching(tabId);
     term?.runCommandSilently(command);
+    const tab = latestRef.current.tabs.find((t): t is TermTab => t.id === tabId && t.kind === "terminal");
+    if (tab?.cwd) recordRecentAgent(tab.cwd, tabShell(tab), "agent", cliBin);
   }
   return {
     resumeAgentSession, checkCliAndMaybeLaunch, loginProfile, launchAgentInNewTab, launchAgentFromNewTab,
