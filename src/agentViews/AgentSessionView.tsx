@@ -216,6 +216,18 @@ function AgentSessionViewInner({
     };
   }, [chatId]);
   const { close: closeChat, restart: restartChat, send: sendChat } = chat;
+  // A phone reopening this chat (the agent restarts on the same session, re-reading its connectors).
+  const reopenRef = useRef(restartChat);
+  reopenRef.current = restartChat;
+  useEffect(() => {
+    if (!chatId) return;
+    const unlisten = getCurrentWebviewWindow().listen<{ chatId: string }>("remote://chat-reopen", (e) => {
+      if (e.payload.chatId === chatId) reopenRef.current?.();
+    });
+    return () => {
+      unlisten.then((off) => off());
+    };
+  }, [chatId]);
   // The agent panel's "compact": "/compact" goes out as a normal prompt, like the composer's.
   const compactChat = useCallback(() => sendChat("/compact"), [sendChat]);
   useEffect(() => {

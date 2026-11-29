@@ -161,6 +161,24 @@ pub struct HistoryItem {
     pub wsl_distro: Option<String>,
 }
 
+/// One MCP connector of a chat as the phone shows it. Never carries env values, headers or urls.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatConnectorInfo {
+    pub id: String,
+    pub name: String,
+    /// The agent CLI the entry belongs to.
+    pub agent: String,
+    /// `user` | `project` | `local`.
+    pub scope: String,
+    pub on: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_login: bool,
+    /// The config file that holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(tag = "t", rename_all = "lowercase", rename_all_fields = "camelCase")]
 pub enum ClientMsg {
@@ -382,6 +400,12 @@ pub enum ClientMsg {
     },
     /// The prompt-cache lifetime and last model call of a Claude chat, answered with `ServerMsg::ChatCacheInfo`.
     ChatCacheInfo { chat_id: String },
+    /// The MCP connectors the chat's agent loads (answered with `ServerMsg::ChatConnectors`).
+    ChatConnectors { chat_id: String },
+    /// Switch one of the chat's connectors (`id` from `ChatConnectors`) on or off; answered with a fresh `ServerMsg::ChatConnectors`.
+    ChatConnectorSet { chat_id: String, id: String, on: bool },
+    /// Reopen the chat (the agent restarts on the same session) so it re-reads its connectors.
+    ChatReopen { chat_id: String },
     /// An image of a chat (answered with `ServerMsg::ChatImage` chunks): a stored
     /// one by `id`, or a file the agent mentioned by `path` (resolved in the
     /// chat `chat_id`'s folder), or a web image by `url` (fetched by the desktop,
@@ -645,6 +669,8 @@ pub enum ServerMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         last_call_at: Option<String>,
     },
+    /// Reply to `chatconnectors` / `chatconnectorset`: the connectors that apply to the chat (its agent, folder and profile).
+    ChatConnectors { chat_id: String, connectors: Vec<ChatConnectorInfo> },
     /// One chunk of a chat image (base64), `offset` and `total` in raw bytes,
     /// in order. `key` is the requested `id` (else `path`), verbatim. `mime` is
     /// known for files only. `missing`: no such image (one chunk, no data).
@@ -1244,6 +1270,22 @@ mod tests {
         assert_eq!(edit, ClientMsg::ChatResume { chat_id: "c1".into(), text: Some("continue".into()) });
         let cancel: ClientMsg = serde_json::from_str(r#"{"t":"chatresume","chatId":"c1","text":null}"#).unwrap();
         assert_eq!(cancel, ClientMsg::ChatResume { chat_id: "c1".into(), text: None });
+    }
+
+    #[test]
+    fn chat_connector_messages_round_trip() {
+        let set: ClientMsg = serde_json::from_str(r#"{"t":"chatconnectorset","chatId":"c1","id":"claude:user:::x","on":false}"#).unwrap();
+        assert_eq!(set, ClientMsg::ChatConnectorSet { chat_id: "c1".into(), id: "claude:user:::x".into(), on: false });
+        let reopen: ClientMsg = serde_json::from_str(r#"{"t":"chatreopen","chatId":"c1"}"#).unwrap();
+        assert_eq!(reopen, ClientMsg::ChatReopen { chat_id: "c1".into() });
+        let reply = ServerMsg::ChatConnectors {
+            chat_id: "c1".into(),
+            connectors: vec![ChatConnectorInfo { id: "i".into(), name: "n".into(), agent: "claude".into(), scope: "user".into(), on: true, needs_login: false, file: None }],
+        };
+        assert_eq!(
+            serde_json::to_value(reply).unwrap(),
+            serde_json::json!({ "t": "chatconnectors", "chatId": "c1", "connectors": [{ "id": "i", "name": "n", "agent": "claude", "scope": "user", "on": true }] })
+        );
     }
 
     #[test]

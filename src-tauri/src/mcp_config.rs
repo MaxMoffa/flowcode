@@ -815,6 +815,44 @@ pub fn files_of(app: &AppHandle, targets: &[ConnRef]) -> Result<Vec<String>, Str
 // Tauri commands
 // ---------------------------------------------------------------------------
 
+/// Whether `e` applies to a chat of `agent` in `project` under `profile` (`None` = default).
+/// Mirrors `appliesTo` in `src/connectors/connectorsApi.ts`.
+pub fn applies_to(e: &ConnEntry, agent: &str, project: Option<&str>, profile: Option<&str>) -> bool {
+    if e.agent != agent {
+        return false;
+    }
+    if e.scope == "user" {
+        return e.profile.as_deref() == profile;
+    }
+    let (Some(p), Some(ep)) = (project.filter(|p| !p.is_empty()), e.project.as_deref()) else { return false };
+    if norm(p) != norm(ep) {
+        return false;
+    }
+    e.scope == "project" || e.profile.as_deref() == profile
+}
+
+/// Whether `e` is on for `project`: the file says so and, for Claude, no per-project switch is off.
+pub fn is_on(e: &ConnEntry, project: Option<&str>) -> bool {
+    e.enabled && !project.filter(|p| !p.is_empty()).is_some_and(|p| e.disabled_in.iter().any(|d| norm(d) == norm(p)))
+}
+
+/// The connectors a chat of `agent` in `cwd` under `profile` loads, read from the agent's own files.
+pub fn chat_entries(app: &AppHandle, agent: &str, cwd: &str, profile: Option<&str>, wsl: Option<&str>) -> Result<Vec<ConnEntry>, String> {
+    if !matches!(agent, "claude" | "codex" | "opencode" | "cline") {
+        return Ok(Vec::new());
+    }
+    let ov = overview(app, &[cwd.to_string()], wsl)?;
+    Ok(ov.entries.into_iter().filter(|e| applies_to(e, agent, Some(cwd), profile)).collect())
+}
+
+/// Switches one of `chat_entries` (by its `id`) on or off, as `connectors_set_enabled` does for the chat menu.
+pub fn set_chat_entry(app: &AppHandle, agent: &str, cwd: &str, profile: Option<&str>, wsl: Option<&str>, id: &str, on: bool) -> Result<Vec<String>, String> {
+    let entries = chat_entries(app, agent, cwd, profile, wsl)?;
+    let e = entries.iter().find(|e| e.id == id).ok_or("Connector not found")?;
+    let r = ConnRef { agent: e.agent.clone(), scope: e.scope.clone(), profile: e.profile.clone(), wsl_distro: e.wsl_distro.clone(), project: e.project.clone(), name: e.name.clone() };
+    set_enabled(app, &r, (e.agent == "claude").then_some(cwd), on)
+}
+
 /// Every MCP server of every agent, per profile and per known project folder.
 #[tauri::command]
 pub async fn connectors_overview(app: AppHandle, extra_projects: Vec<String>, wsl_distro: Option<String>) -> Result<Overview, String> {

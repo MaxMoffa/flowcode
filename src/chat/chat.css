@@ -4910,3 +4910,10 @@ summary.chat-step-row {
   padding: 4px 8px;
   border: 0;
 }
+
+/* "Connettori >" row of the "+" menu and the opaque panel it opens to the side. */
+.chat-attach-subwrap { position: relative; }
+.chat-attach-item.is-open { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+.chat-attach-count { margin-left: auto; color: var(--fg-muted); font-size: 12px; }
+.chat-attach-count + svg { color: var(--fg-muted); }
+.chat-attach-sub { position: absolute; left: calc(100% + 12px); bottom: -6px; z-index: 5; max-height: min(70vh, 520px); overflow-y: auto; border-radius: 10px; background: color-mix(in srgb, var(--fg) 6%, rgb(var(--surface-rgb))); box-shadow: inset 0 0 0 1px var(--border), 0 10px 30px rgba(0, 0, 0, 0.35); }

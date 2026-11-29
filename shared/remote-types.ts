@@ -320,8 +320,8 @@ export type SettingKey =
 export type ChatAttachmentRef = { id: string; name: string; mime: string };
 
 /**
- * PROPOSAL, pending the desktop side (plan 2026-11-29, Phase 2, cap "chatConnectors"): one MCP connector
- * of a chat as the "In this chat" section of the phone's "+" drawer shows it. Not sent by any desktop yet.
+ * One MCP connector (cap "chatConnectors", reply `chatconnectors`): a server in the agent's own config that applies to the chat
+ * (its agent, folder and profile), as the "In this chat" section of the phone's "+" drawer shows it. Never carries urls, env values or headers.
  */
 export type ChatConnector = {
   id: string;
@@ -354,7 +354,7 @@ export type RemoteCap =
   | "stats"
   | "resume"
   | "chatAttach"
-  /** PROPOSAL, pending the desktop side (plan 2026-11-29, Phase 2): the host serves the chat's connectors (`ChatConnector`). The phone hides the "In this chat" section without it. */
+  /** `chatconnectors` / `chatconnectorset` / `chatreopen`: the chat's MCP connectors (`ChatConnector`), switching one, and reopening the chat so its agent re-reads them. The phone hides the "In this chat" section without it. */
   | "chatConnectors"
   | "rename"
   | "profiles"
@@ -472,6 +472,8 @@ export type ServerMsg =
   | { t: "agentinsight"; key: string; cli?: string | null; context?: { used: number; window: number; model?: string } | null; usage?: AgentSessionUsage | null; tools?: AgentToolsInfo | null }
   /** Reply to `chatcacheinfo`: the cache lifetime in ms and the ISO-8601 time of the last model call; both null/absent when the desktop cannot read them (not Claude, no session, no transcript). Needs the "chatCacheInfo" cap, which is not in `RemoteCap`. */
   | { t: "chatcacheinfo"; chatId: string; ttlMs?: number | null; lastCallAt?: string | null }
+  /** Reply to `chatconnectors` and `chatconnectorset`: the connectors that apply to the chat (empty for an agent Flowcode does not manage). Needs the "chatConnectors" cap. */
+  | { t: "chatconnectors"; chatId: string; connectors: ChatConnector[] }
   /** One chunk of an image of a chat (reply to `chatimage`), base64; `key` is the requested `id`, else the requested `path`, verbatim. A missing or unreadable one is a single message with `total: 0, missing: true`; an empty file is one chunk with `total: 0`. Needs the "chatImage" cap, which is not in `RemoteCap`: an older desktop just shows no images. */
   | { t: "chatimage"; key: string; offset: number; total: number; data: string; mime?: string; missing?: boolean }
   /** Remote dictation (see docs/design/remote-dictation-protocol.md). Needs the "dictation" cap, which is not in `RemoteCap`: an older desktop just leaves the phone on Android's recognizer. */
@@ -573,6 +575,12 @@ export type ClientMsg =
   | { t: "agentinsight"; ptyId?: string; chatId?: string }
   /** The prompt-cache lifetime and last model call of a Claude chat; answered with `chatcacheinfo`. Needs the "chatCacheInfo" cap, which is not in `RemoteCap`: an older desktop leaves the phone on the 5-minute default, nothing to warn about. */
   | { t: "chatcacheinfo"; chatId: string }
+  /** The MCP connectors the chat's agent loads; answered with `chatconnectors`. Needs the "chatConnectors" cap. */
+  | { t: "chatconnectors"; chatId: string }
+  /** Switches one of the chat's connectors (`id` from `chatconnectors`); answered with a fresh `chatconnectors` (an `error` when it fails). The agent reads its files when it starts: see `chatreopen`. */
+  | { t: "chatconnectorset"; chatId: string; id: string; on: boolean }
+  /** Reopens the chat: the agent restarts on the same session (the chat gets a new `chatId` in the same tab), re-reading its connectors. */
+  | { t: "chatreopen"; chatId: string }
   /** The preview of a link in a chat (answered with `linkpreview`). */
   | { t: "linkpreview"; url: string }
   /** The icon of an MCP server named in a chat's tool calls; answered with `mcpicon`. Needs the "mcpIcon" cap. */

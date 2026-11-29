@@ -395,11 +395,20 @@ export const consumeClear = () => {
 
 /** `/clear`: the desktop starts a fresh conversation in the chat's tab. When the agent can replace its session the chat keeps its id and the list shows a new session id (the wait ends there); otherwise the chat leaves the list until its new agent has a session, then comes back under a new id (App shows the wait, then follows the tab). */
 export function clearChat(chatId: string) {
+  restartChatInTab(chatId, { t: "chatclear", chatId }, "chatClearSendFailed");
+}
+
+/** Reopens the chat: its agent restarts on the same session (so it re-reads its connectors) and the chat comes back in the same tab under a new id; the wait is the one of a `/clear`. */
+export function reopenChat(chatId: string) {
+  restartChatInTab(chatId, { t: "chatreopen", chatId }, "chatReopenSendFailed");
+}
+
+function restartChatInTab(chatId: string, msg: Parameters<typeof sendChecked>[0], failed: "chatClearSendFailed" | "chatReopenSendFailed") {
   const tabId = infoOf(chatId)?.tabId;
-  void sendChecked({ t: "chatclear", chatId }).then((ok) => {
+  void sendChecked(msg).then((ok) => {
     if (ok) return;
     consumeClear();
-    showToast(t("chatClearSendFailed"));
+    showToast(t(failed));
   });
   if (!tabId) return;
   store.set({ clearing: { chatId, tabId } });

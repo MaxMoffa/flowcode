@@ -518,6 +518,12 @@ impl Conn {
                 }
             }
             ClientMsg::ChatCacheInfo { chat_id } => self.send_chat_cache_info(chat_id),
+            ClientMsg::ChatConnectors { chat_id } => self.send_chat_connectors(chat_id, None),
+            ClientMsg::ChatConnectorSet { chat_id, id, on } => self.send_chat_connectors(chat_id, Some((id, on))),
+            ClientMsg::ChatReopen { chat_id } => {
+                let Some(chat) = self.chat(&chat_id) else { return };
+                let _ = self.shared.app.emit_to(chat.window.as_str(), EVT_CHAT_REOPEN, serde_json::json!({ "chatId": chat_id }));
+            }
             ClientMsg::DictStart { session, language } => {
                 dictation::start(&self.shared.app, self.id, self.out_tx.clone(), session, language)
             }

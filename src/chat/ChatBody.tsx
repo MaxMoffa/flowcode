@@ -6,6 +6,7 @@ import { hasCap } from "../../shared/agentRegistry";
 import ChatModeSelect from "./ChatModeSelect";
 import ChatModelSelect from "./ChatModelSelect";
 import ChatAttachMenu from "./ChatAttachMenu";
+import { ChatConnectorsRow } from "../connectors/ChatConnectorsRow";
 import { useOutsideClose } from "../hooks/useOutsideClose";
 import type { AgentViewProps } from "../agentViews/types";
 import { AskComposer } from "./AskComposer";
@@ -509,6 +510,16 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
     loadInfo: chat.loadCacheInfo,
   });
   const showCacheCard = cacheWarning.show && !draft;
+
+  // "Connettori" in the "+" menu: this PC's own chats only (a chat of another PC reads the other PC's files; an attached delegate is read-only).
+  const reopenChat = chat.restart;
+  const connectorsRow = useMemo(
+    () =>
+      attached || chat.loadCacheInfo || !reopenChat
+        ? undefined
+        : (close: () => void) => <ChatConnectorsRow agent={agent} cwd={cwd} profileId={chat.profileId ?? null} wslDistro={chat.wslDistro ?? null} onReopen={reopenChat} close={close} />,
+    [attached, chat.loadCacheInfo, reopenChat, agent, cwd, chat.profileId, chat.wslDistro],
+  );
 
   // The delegates' open requests take the composer's place, like the agent's own question (which goes first).
   const delegateRequests = attached || !chat.answerDelegatePermission || !chat.answerDelegateAsk ? NO_REQUESTS : model.delegateRequests;
@@ -1539,7 +1550,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
               <div className="chat-composer-actions">
                 {/* One pill, three segments (+, mode, model); each menu opens from its own segment. */}
                 <div className="chat-seg">
-                  {chat.canAttach && <ChatAttachMenu disabled={phase !== "ready"} onPickFile={() => fileInputRef.current?.click()} onPasteImage={() => void pasteImage()} />}
+                  {chat.canAttach && <ChatAttachMenu disabled={phase !== "ready"} onPickFile={() => fileInputRef.current?.click()} onPasteImage={() => void pasteImage()} extraItems={connectorsRow} />}
                   <ChatModeSelect chat={chat} agent={agent} />
                   <ChatModelSelect chat={chat} agent={agent} />
                 </div>

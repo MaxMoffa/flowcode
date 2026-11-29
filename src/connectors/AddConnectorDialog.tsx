@@ -33,6 +33,8 @@ export interface AddConnectorProps {
   entries: ConnEntry[];
   agent?: ConnAgent;
   profile?: string | null;
+  /** The WSL distro the agent runs in: the entries are written to that distro's files. */
+  wslDistro?: string | null;
   /** Start at "Collega" with this server (the ⋯ → "Aggiungi ad altri agenti"). */
   preset?: AddPreset;
   onClose: () => void;
@@ -41,7 +43,7 @@ export interface AddConnectorProps {
 
 const NAME_RE = /^[A-Za-z0-9_-]+$/;
 
-export function AddConnectorDialog({ project, projects, entries, agent, profile, preset, onClose, onDone }: AddConnectorProps) {
+export function AddConnectorDialog({ project, projects, entries, agent, profile, wslDistro = null, preset, onClose, onDone }: AddConnectorProps) {
   const { t } = useI18n();
   const exitRef = useExitGhost<HTMLDivElement>();
   const profiles = useProfileOptions();
@@ -101,11 +103,11 @@ export function AddConnectorDialog({ project, projects, entries, agent, profile,
     const n = name.trim();
     if (!n || (needsProject && !targetProject)) return [];
     if (scope === "project") {
-      return chosenAgents.map((a) => ({ agent: a, scope, profile: null, wslDistro: null, project: targetProject, name: n }));
+      return chosenAgents.map((a) => ({ agent: a, scope, profile: null, wslDistro, project: targetProject, name: n }));
     }
-    return chosenAgents.flatMap((a) => profs.map((p) => ({ agent: a, scope, profile: p, wslDistro: null, project: needsProject ? targetProject : null, name: n })));
+    return chosenAgents.flatMap((a) => profs.map((p) => ({ agent: a, scope, profile: p, wslDistro, project: needsProject ? targetProject : null, name: n })));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [name, scope, agents, profs, targetProject]);
+  }, [name, scope, agents, profs, targetProject, wslDistro]);
 
   // The files the targets live in come from the backend, so the box shows the real paths.
   useEffect(() => {

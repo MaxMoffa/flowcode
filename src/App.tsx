@@ -145,6 +145,17 @@ function Shell() {
   S.togglePanel = togglePanel;
 
   useCliLoginEvent();
+  // The chat's "+" menu → Connectors → "all connectors": Settings on that page.
+  const openConnectorsRef = useRef(() => {});
+  openConnectorsRef.current = () => {
+    setSettingsSection("connectors");
+    openSettings();
+  };
+  useEffect(() => {
+    const on = () => openConnectorsRef.current();
+    window.addEventListener("flowcode:open-connectors", on);
+    return () => window.removeEventListener("flowcode:open-connectors", on);
+  }, []);
   // The crash dialog's diagnosis chat: opened, shown and closed on its behalf.
   useDiagnosisTabEvents({
     open: (d) => void openChatTab(d.agent, d.cwd, { shell: "host", label: d.label, diagnosis: { reportId: d.reportId, prompt: d.prompt, when: d.when } }).then(d.opened),

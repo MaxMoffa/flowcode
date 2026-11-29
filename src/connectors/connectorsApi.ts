@@ -90,6 +90,12 @@ export function appliesTo(e: ConnEntry, agent: ConnAgent, project: string | null
   return e.scope === "project" || e.profile === profile;
 }
 
+/** How many connectors a chat of `agent` has on: the built-in Flowcode one plus the switched-on entries that apply to it. */
+export function activeConnectorCount(entries: ConnEntry[], agent: string, project: string | null, profile: string | null): number {
+  if (!(CONN_AGENTS as readonly string[]).includes(agent)) return 1;
+  return 1 + entries.filter((e) => appliesTo(e, agent as ConnAgent, project, profile) && isOn(e, project)).length;
+}
+
 /** Short text for what a server is: the host of its url or the first words of its command. */
 export function whatOf(e: ConnEntry): string {
   if (e.kind === "remote") return e.target.replace(/^https?:\/\//, "").split("/")[0];

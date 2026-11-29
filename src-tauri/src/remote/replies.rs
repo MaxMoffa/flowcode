@@ -192,6 +192,48 @@ impl Conn {
         });
     }
 
+    /// Answers a `chatconnectors`, or (with `set`: connector id and state) first switches that connector, then
+    /// answers with the fresh list: the MCP servers the chat's agent loads for its folder and profile,
+    /// read from the agent's own files (never env values, headers or urls).
+    pub(super) fn send_chat_connectors(&self, chat_id: String, set: Option<(String, bool)>) {
+        let (shared, out) = (Arc::clone(&self.shared), self.out_tx.clone());
+        tauri::async_runtime::spawn(async move {
+            let chat = shared.app.state::<ChatState>().list().into_iter().find(|c| c.chat_id == chat_id);
+            let Some(chat) = chat else {
+                let _ = out.send(ServerMsg::Error { message: tr("Chat non trovata", "Chat not found").to_string(), pty_id: None, chat_id: Some(chat_id), fatal: false }).await;
+                return;
+            };
+            let app = shared.app.clone();
+            let result = crate::blocking(move || {
+                let (agent, cwd, profile, wsl) = (chat.agent.as_str(), chat.cwd.as_str(), chat.profile.as_deref(), chat.wsl_distro.as_deref());
+                if let Some((id, on)) = &set {
+                    crate::mcp_config::set_chat_entry(&app, agent, cwd, profile, wsl, id, *on)?;
+                }
+                let entries = crate::mcp_config::chat_entries(&app, agent, cwd, profile, wsl)?;
+                Ok::<_, String>(
+                    entries
+                        .into_iter()
+                        .map(|e| proto::ChatConnectorInfo {
+                            on: crate::mcp_config::is_on(&e, Some(cwd)),
+                            id: e.id,
+                            name: e.name,
+                            agent: e.agent,
+                            scope: e.scope,
+                            needs_login: e.needs_login,
+                            file: Some(e.file),
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .await;
+            let msg = match result {
+                Ok(connectors) => ServerMsg::ChatConnectors { chat_id, connectors },
+                Err(message) => ServerMsg::Error { message, pty_id: None, chat_id: Some(chat_id), fatal: false },
+            };
+            let _ = out.send(msg).await;
+        });
+    }
+
     /// Runs a call on a chat on the blocking pool (it writes to the agent) and
     /// reports a failure to the phone.
     pub(super) fn spawn_chat<F>(&self, work: F)

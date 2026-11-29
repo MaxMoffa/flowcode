@@ -25,6 +25,8 @@ export interface ChatConnectorsMenuProps {
   cwd: string | null;
   /** The chat's profile id (null = default). */
   profileId: string | null;
+  /** The WSL distro the chat runs in (its agent reads that distro's files), if any. */
+  wslDistro?: string | null;
   /** Reopens the chat so the agent re-reads its files. */
   onReopen: () => void;
   /** Open Settings → Connettori (called after the page was told which tab/folder to show). */
@@ -38,11 +40,11 @@ const baseName = (p: string | null) => (p ?? "").replace(/\\/g, "/").replace(/\/
  * loads (read from the agent's own files), switches, and the actions. Self-contained: the
  * host only places it inside its (opaque) submenu panel.
  */
-export function ChatConnectorsMenu({ agent, cwd, profileId, onReopen, onOpenSettings }: ChatConnectorsMenuProps) {
+export function ChatConnectorsMenu({ agent, cwd, profileId, wslDistro = null, onReopen, onOpenSettings }: ChatConnectorsMenuProps) {
   const { t } = useI18n();
   const profiles = useProfileOptions();
   const extra = useMemo(() => (cwd ? [cwd] : []), [cwd]);
-  const { overview, error } = useConnectors(extra);
+  const { overview, error } = useConnectors(extra, wslDistro);
   const [saved, setSaved] = useState<string[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [loginFor, setLoginFor] = useState<string | null>(null);
@@ -161,6 +163,7 @@ export function ChatConnectorsMenu({ agent, cwd, profileId, onReopen, onOpenSett
           entries={overview?.entries ?? []}
           agent={a}
           profile={profileId}
+          wslDistro={wslDistro}
           onClose={() => setAdding(false)}
           onDone={setSaved}
         />

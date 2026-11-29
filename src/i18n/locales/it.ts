@@ -1861,6 +1861,7 @@ export const it = {
   "connectors.menu.ofProject": "Connettori di {project}…",
   "connectors.menu.all": "Tutti i connettori…",
   "connectors.menu.unsupported": "I connettori di questo agente non sono gestiti da Flowcode.",
+  "connectors.chat.row": "Connettori",
   "connectors.auth.browser": "Accesso dal browser",
   "connectors.auth.key": "Chiave API",
   "connectors.auth.local": "Locale",

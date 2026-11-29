@@ -12,13 +12,14 @@ export default function ChatAttachMenu({
   disabled: boolean;
   onPickFile: () => void;
   onPasteImage: () => void;
-  /** Extension point: rows drawn under a separator after the built-in ones (the connectors submenu will go here). */
+  /** Extension point: rows drawn under a separator after the built-in ones (the connectors submenu). */
   extraItems?: (close: () => void) => ReactNode;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLDivElement>(null);
-  useOutsideClose(open, [anchorRef], () => setOpen(false), { escape: true });
+  // A dialog opened from a row (the connectors "add" dialog, in a portal) is part of the menu: pressing in it must not unmount it.
+  useOutsideClose(open, [anchorRef], () => setOpen(false), { escape: true, ignore: (el) => !!el.closest(".modal-backdrop") });
   const close = () => setOpen(false);
   const pick = (action: () => void) => () => {
     close();
