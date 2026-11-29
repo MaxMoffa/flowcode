@@ -134,6 +134,14 @@ let newChats = 0;
 const seqs = new Map<string, number>();
 let started = false;
 
+let mockConnectors = [
+  { id: "claude|user|github", name: "github", agent: "claude", scope: "user" as const, on: true, needsLogin: false, file: "~/.claude.json" },
+  { id: "claude|user|playwright", name: "playwright", agent: "claude", scope: "user" as const, on: true, needsLogin: false, file: "~/.claude.json" },
+  { id: "claude|user|sentry", name: "sentry", agent: "claude", scope: "user" as const, on: false, needsLogin: true, file: "~/.claude.json" },
+  { id: "claude|project|context7", name: "context7", agent: "claude", scope: "project" as const, on: true, needsLogin: false, file: "flowcode/.mcp.json" },
+  { id: "claude|local|postgres", name: "postgres", agent: "claude", scope: "local" as const, on: false, needsLogin: false, file: "~/.claude.json" },
+];
+
 function append(chatId: string, ev: Ev): Ev {
   const seq = (seqs.get(chatId) ?? 0) + 1;
   seqs.set(chatId, seq);
@@ -210,7 +218,7 @@ export const mockViews = [
   },
 ];
 
-export function chatMock(msg: { t?: string; chatId?: string; text?: string; afterSeq?: number; optionId?: string | null; requestId?: string; action?: string; content?: Record<string, unknown>; cli?: string; cwd?: string; label?: string; modeId?: string; ptyId?: string } | undefined) {
+export function chatMock(msg: { t?: string; chatId?: string; text?: string; afterSeq?: number; optionId?: string | null; requestId?: string; action?: string; content?: Record<string, unknown>; cli?: string; cwd?: string; label?: string; modeId?: string; ptyId?: string; id?: string; on?: boolean } | undefined) {
   if (!msg?.t) return;
   init();
   const { chatId = "" } = msg;
@@ -273,6 +281,13 @@ export function chatMock(msg: { t?: string; chatId?: string; text?: string; afte
       push(chatId, [{ kind: "turnEnd", stopReason: "cancelled" }]);
       setStatus(chatId, "idle");
       break;
+    case "chatconnectors":
+    case "chatconnectorset": {
+      // The "+" drawer's connectors of this chat, as the desktop's agent config files say.
+      if (msg.t === "chatconnectorset") mockConnectors = mockConnectors.map((c) => (c.id === msg.id ? { ...c, on: !!msg.on } : c));
+      later(60, () => void emit("remote://msgs", [{ t: "chatconnectors", chatId: msg.chatId, connectors: mockConnectors }]));
+      break;
+    }
     case "chatcacheinfo":
       later(80, () => void emit("remote://msgs", [{ t: "chatcacheinfo", chatId: msg.chatId, ttlMs: 3_600_000, lastCallAt: new Date(Date.now() - 70 * 60_000).toISOString() }]));
       break;
