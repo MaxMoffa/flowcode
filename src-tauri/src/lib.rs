@@ -11,6 +11,7 @@ mod chat_images;
 mod chat_mcp;
 mod terminal_mcp;
 mod agent_insight;
+mod mcp_config;
 mod context;
 mod crash;
 mod dictation;
@@ -364,6 +365,11 @@ pub fn run() {
             cline::cline_usage,
             context::agent_context,
             agent_insight::agent_tools,
+            mcp_config::connectors_overview,
+            mcp_config::connectors_add,
+            mcp_config::connectors_remove,
+            mcp_config::connectors_set_enabled,
+            mcp_config::connectors_files,
             agent_insight::agent_session_usage,
             agent_insight::chat_cache_info,
             plugins::cli_billing_mode,
