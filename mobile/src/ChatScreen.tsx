@@ -31,6 +31,7 @@ import { chatModels, chatModes, chatThought, chatStatus, emptySession, pendingAs
 import { useTwoFingerSwipe } from "./chatSwipe";
 import { useCacheWarning } from "../../src/chat/useCacheWarning";
 import { loadChatCacheInfo } from "./chatCacheInfo";
+import { dismissHoldTip, useHoldTipSeen } from "./holdTip";
 import { answerChatAsk, answerChatPermission, cancelChat, clearChat, closeChatTab, forceChatPrompt, loadOlderChat, consumeClear, lastChatViews, recentClearTab, renameChat, sendChatPrompt, setChatMode, setChatGoal, setChatModel, setChatThought, unqueueChatPrompt, resumeChat, onNewChatEvents, useChatInfo, useChatSession, useFollowChat } from "./chats";
 import { agentName, shortCwd } from "./common";
 import { defaultViewFor } from "./defaultView";
@@ -76,6 +77,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
   const scrollRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<ChatComposerHandle>(null);
+  const holdTipSeen = useHoldTipSeen();
   const compact = useCompactChat();
   const [composerOpen, setComposerOpen] = useState(false);
   const [hasComposerDraft, setHasComposerDraft] = useState(false);
@@ -382,6 +384,16 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
     setComposerOpen(false);
   };
 
+  const showHoldTip = !holdTipSeen && !sub && session.queued.length > 0;
+  /** Hold on send: queue the message and force it, as the desktop's Ctrl+Enter does. */
+  const sendNow = (text: string, files: ChatAttachmentRef[] = []) => {
+    const index = session.queued.length;
+    const command = canClear && text.trim() === "/clear" && files.length === 0;
+    sendPrompt(text, files);
+    if (!command) forceChatPrompt(chatId, index);
+    dismissHoldTip();
+  };
+
   const closeAgents = useCallback(() => setAgentsOpen(false), []);
 
   const stateText = status === "waiting" ? t("termStateWaiting") : status === "busy" ? t("termStateBusy") : status === "starting" ? t("chatStateStarting") : status === "exited" ? t("chatStateExited") : t("termStateIdle");
@@ -582,7 +594,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
                             </Svg>
                             {i === 0 ? t("chatQueueNext") : t("chatQueueNth", { n: i + 1 })}
                           </span>
-                          <button type="button" aria-label={t("chatForce")} onClick={() => forceChatPrompt(chatId, i)}>
+                          <button type="button" aria-label={t("chatForce")} onClick={() => { dismissHoldTip(); forceChatPrompt(chatId, i); }}>
                             <SendIcon />
                           </button>
                           <button
@@ -603,6 +615,14 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
                         </div>
                       </div>
                     ))}
+                    {showHoldTip && (
+                      <div className="chat-hold-tip" role="note">
+                        <span>{t("chatHoldTip")}</span>
+                        <button type="button" aria-label={t("chatHoldTipClose")} onClick={dismissHoldTip}>
+                          <CloseIcon />
+                        </button>
+                      </div>
+                    )}
                   </>
                 )}
                 {!sub && !exited && model.resume && (
@@ -763,7 +783,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
                   onClose={() => setComposerOpen(false)}
                   onOpen={() => setComposerOpen(true)}
                   onDraftChange={setHasComposerDraft}
-                  chatId={chatId} agent={info?.agent ?? ""} busy={working} commands={model.commands} commandsLoading={starting} canClear={canClear} modes={modes} onMode={(modeId) => setChatMode(chatId, modeId)} models={models} onModel={(modelId) => setChatModel(chatId, modelId)} thought={thought} onThought={(value) => setChatThought(chatId, value)} goal={model.goal} goalActions={model.goalActions} goalItems={model.items} onGoal={(a) => setChatGoal(chatId, a)} onSend={sendPrompt} onStop={() => cancelChat(chatId)} subagentTray={shelf ? undefined : <SubagentTray items={runningSubs} onOpen={openSubFromTray} openLabel={t("chatSubOpen")} expanded={subsOpen} onToggle={toggleSubs} onUngrouped={foldSubs} countLabel={(n) => t("chatSubCount", { n })} />} />
+                  chatId={chatId} agent={info?.agent ?? ""} busy={working} commands={model.commands} commandsLoading={starting} canClear={canClear} modes={modes} onMode={(modeId) => setChatMode(chatId, modeId)} models={models} onModel={(modelId) => setChatModel(chatId, modelId)} thought={thought} onThought={(value) => setChatThought(chatId, value)} goal={model.goal} goalActions={model.goalActions} goalItems={model.items} onGoal={(a) => setChatGoal(chatId, a)} onSend={sendPrompt} onSendNow={sendNow} onStop={() => cancelChat(chatId)} subagentTray={shelf ? undefined : <SubagentTray items={runningSubs} onOpen={openSubFromTray} openLabel={t("chatSubOpen")} expanded={subsOpen} onToggle={toggleSubs} onUngrouped={foldSubs} countLabel={(n) => t("chatSubCount", { n })} />} />
               </div>
             </>
           )}

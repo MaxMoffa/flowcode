@@ -41,6 +41,76 @@ const keepFocus = {
   onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
 };
 
+/** The send arrow doubled: it replaces the single one near the end of the hold. */
+const FastIcon = () => (
+  <Svg strokeWidth={2.2}>
+    <path d="M6 12l6-6 6 6M6 19l6-6 6 6" />
+  </Svg>
+);
+
+const HOLD_MS = 500;
+/** How far the finger may drift before the hold is given up. */
+const HOLD_SLOP = 12;
+
+/**
+ * Press and hold detection for the send button (pointer events): a timer of HOLD_MS starts on pointerdown when
+ * `enabled`; it is cancelled by an early lift, the pointer leaving the button, a cancel (the browser took the
+ * gesture to scroll) or a drift of more than HOLD_SLOP px, and then the press is a normal tap. When it completes
+ * `onDone` runs once and the click that follows the lift is swallowed.
+ */
+function useHoldToForce(enabled: boolean, onDone: () => void) {
+  const [holding, setHolding] = useState(false);
+  const [flick, setFlick] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const done = useRef(false);
+  const origin = useRef({ x: 0, y: 0 });
+  const doneRef = useRef(onDone);
+  doneRef.current = onDone;
+  const cancel = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    setHolding(false);
+  };
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  useEffect(() => {
+    if (!enabled) cancel();
+  }, [enabled]);
+  const handlers = {
+    onPointerDown: (e: React.PointerEvent) => {
+      e.preventDefault(); // keeps the keyboard where it is, like keepFocus
+      done.current = false;
+      if (!enabled || (e.pointerType === "mouse" && e.button !== 0)) return;
+      origin.current = { x: e.clientX, y: e.clientY };
+      setHolding(true);
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        done.current = true;
+        setHolding(false);
+        setFlick(true);
+        setTimeout(() => setFlick(false), 280);
+        doneRef.current();
+      }, HOLD_MS);
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (timer.current && Math.hypot(e.clientX - origin.current.x, e.clientY - origin.current.y) > HOLD_SLOP) cancel();
+    },
+    onPointerUp: cancel,
+    onPointerLeave: cancel,
+    onPointerCancel: cancel,
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+  };
+  return {
+    holding,
+    flick,
+    handlers,
+    /** The click after the lift: swallowed when the hold already sent, otherwise the plain tap. */
+    onClick: (tap: () => void) => {
+      if (done.current) done.current = false;
+      else tap();
+    },
+  };
+}
+
 /** A hardware keyboard sends on Enter (Shift+Enter breaks the line); a touch keyboard's Enter always breaks it. */
 const hasKeyboard = () => typeof matchMedia === "function" && matchMedia("(hover: hover) and (pointer: fine)").matches;
 
@@ -106,6 +176,8 @@ interface ChatComposerProps {
   thought?: ChatThought | null;
   onThought?: (value: string) => void;
   onSend: (text: string, files: ChatAttachmentRef[]) => void;
+  /** Hold on send while the agent works: queue the message and force it now (the desktop's Ctrl+Enter). */
+  onSendNow?: (text: string, files: ChatAttachmentRef[]) => void;
   onStop: () => void;
   subagentTray?: ReactNode;
   /** What the agent offers on "/". */
@@ -147,6 +219,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
   onModel,
   onThought,
   onSend,
+  onSendNow,
   onStop,
   commands,
   commandsLoading,
@@ -310,17 +383,21 @@ ${latest.current}` : added);
     else setForced(true);
     box.current?.focus();
   };
-  const send = () => {
+  const send = (now = false) => {
     if ((!text.trim() && !picked && !attach.ready) || attach.blocked) return;
-    buzz("send");
+    buzz(now ? "deny" : "send");
     dictation.cancel();
     // Flowcode's own commands take no instructions.
-    onSend(picked ? commandText(picked) + (text.trim() && picked.kind !== "flowcode" ? ` ${text}` : "") : text, attach.items.flatMap((i) => (i.ref ? [i.ref] : [])));
+    (now && onSendNow ? onSendNow : onSend)(picked ? commandText(picked) + (text.trim() && picked.kind !== "flowcode" ? ` ${text}` : "") : text, attach.items.flatMap((i) => (i.ref ? [i.ref] : [])));
     attach.clear();
     change("");
     pick(null);
     setForced(false);
   };
+  // Press and hold on send while the agent works: queue the message and force it, like Ctrl+Enter on the desktop.
+  const hasContent = (!!text.trim() || !!picked || attach.ready) && !attach.blocked;
+  const canForce = busy && !!onSendNow && hasContent;
+  const hold = useHoldToForce(canForce, () => send(true));
   const current = modes?.availableModes.find((m) => m.id === modes.currentModeId);
 
   return (
@@ -412,7 +489,7 @@ ${latest.current}` : added);
               e.preventDefault();
               const top = menu?.entries[0]?.entry;
               if (top) pickCommand(top);
-              else send();
+              else send(false);
             }
           }}
         />
@@ -503,8 +580,22 @@ ${latest.current}` : added);
                 <StopIcon />
               </button>
             ) : (
-              <button type="button" {...keepFocus} className="chat-round is-send" aria-label={t("chatSend")} disabled={attach.blocked || (!text.trim() && !picked && !attach.ready)} onClick={send}>
-                <SendIcon />
+              <button
+                type="button"
+                {...keepFocus}
+                {...hold.handlers}
+                className={"chat-round is-send" + (hold.holding ? " is-holding" : "") + (hold.flick ? " is-flick" : "")}
+                aria-label={t("chatSend")}
+                title={canForce ? t("chatHoldHint") : undefined}
+                aria-description={canForce ? t("chatHoldHint") : undefined}
+                disabled={attach.blocked || (!text.trim() && !picked && !attach.ready)}
+                onClick={() => hold.onClick(() => send(false))}
+              >
+                <span className="send-ico send-ico-a"><SendIcon /></span>
+                <span className="send-ico send-ico-b"><FastIcon /></span>
+                <svg className="send-ring" viewBox="0 0 56 56" aria-hidden="true">
+                  <circle cx="28" cy="28" r="26" pathLength="100" />
+                </svg>
               </button>
             )}
           </div>

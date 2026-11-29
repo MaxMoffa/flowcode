@@ -2496,6 +2496,141 @@ button.chat-step-row {
   opacity: 0.35;
 }
 
+/* Hold to force-send: a ring fills around the button, the button presses in, the arrow doubles near the end. */
+.chat-round.is-send {
+  position: relative;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  transition: transform 0.18s ease;
+}
+
+.chat-round.is-send .send-ico {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+}
+
+.chat-round.is-send .send-ico-b {
+  opacity: 0;
+}
+
+.chat-round.is-send .send-ring {
+  position: absolute;
+  inset: -3px;
+  width: calc(100% + 6px);
+  height: calc(100% + 6px);
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transform: rotate(-90deg);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.chat-round.is-send.is-holding {
+  transform: scale(0.92);
+}
+
+.chat-round.is-send.is-holding .send-ring {
+  opacity: 1;
+  animation: chat-hold-ring 0.5s linear forwards;
+}
+
+.chat-round.is-send.is-holding .send-ico-a {
+  animation: chat-hold-out 0.5s linear forwards;
+}
+
+.chat-round.is-send.is-holding .send-ico-b {
+  animation: chat-hold-in 0.5s linear forwards;
+}
+
+.chat-round.is-send.is-flick {
+  animation: chat-hold-flick 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes chat-hold-ring {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes chat-hold-out {
+  0%, 60% {
+    opacity: 1;
+  }
+  80%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes chat-hold-in {
+  0%, 60% {
+    opacity: 0;
+  }
+  80%, 100% {
+    opacity: 1;
+  }
+}
+
+@keyframes chat-hold-flick {
+  0% {
+    transform: scale(0.92);
+  }
+  45% {
+    transform: translateY(-7px) scale(1.08);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-round.is-send.is-holding .send-ring,
+  .chat-round.is-send.is-holding .send-ico-a,
+  .chat-round.is-send.is-holding .send-ico-b,
+  .chat-round.is-send.is-flick {
+    animation: none;
+  }
+  .chat-round.is-send.is-holding .send-ring {
+    display: none;
+  }
+}
+
+/* The one-time tip under the first queued message. */
+.chat-hold-tip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-end;
+  max-width: 100%;
+  padding: 2px 2px 2px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.chat-hold-tip button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.chat-hold-tip button svg {
+  width: 14px;
+  height: 14px;
+}
+
 @keyframes chat-mic-pulse {
   from {
     opacity: 1;
