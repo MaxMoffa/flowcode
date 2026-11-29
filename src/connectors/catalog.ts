@@ -13,7 +13,11 @@ export interface CatalogItem {
   def: ServerDef;
   /** The env var that takes the key (auth "key"). */
   envKey?: string;
+  /** An example value inside the command that the user must replace: the dialog does not go on while it is still there. */
+  placeholder?: string;
 }
+
+const PG_PLACEHOLDER = "postgresql://USER:PASSWORD@HOST/DATABASE";
 
 export const CATALOG: readonly CatalogItem[] = [
   { id: "github", name: "GitHub", note: "connectors.catalog.github", color: "#3a3f46", letter: "G", auth: "browser", def: { kind: "remote", url: "https://api.githubcopilot.com/mcp/" } },
@@ -37,7 +41,8 @@ export const CATALOG: readonly CatalogItem[] = [
     color: "#336791",
     letter: "P",
     auth: "local",
-    def: { kind: "local", command: "npx", args: ["-y", "@modelcontextprotocol/server-postgres", "postgresql://dev@localhost/mydb"] },
+    placeholder: PG_PLACEHOLDER,
+    def: { kind: "local", command: "npx", args: ["-y", "@modelcontextprotocol/server-postgres", PG_PLACEHOLDER] },
   },
 ];
 

@@ -608,6 +608,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   const [termOutId, setTermOutId] = useState<string | null>(null);
   useEffect(() => {
     if (navZone === "sub" && runningSubs.length === 0) setNavZone("input");
+    if (runningSubs.length === 0) setSubsOpen(false);
     if (terminals.length === 0) {
       if (navZone === "term") setNavZone("input");
       setTermsOpen(false);
@@ -636,12 +637,16 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   // The status line under the box opens one card at a time, above the box; outside click and Escape close it.
   const showSubsCard = subsOpen && runningSubs.length > 0;
   const showTermsCard = termsOpen && !showSubsCard && terminals.length > 0;
+  // The card that was last open keeps its content while the card collapses, so the other one doesn't flash.
+  const dockKindRef = useRef<"subs" | "terms">("terms");
+  if (showSubsCard) dockKindRef.current = "subs";
+  else if (showTermsCard) dockKindRef.current = "terms";
   const dockCardRef = useRef<HTMLDivElement>(null);
   const dockStatusRef = useRef<HTMLDivElement>(null);
   useOutsideClose(showSubsCard || showTermsCard, [dockCardRef, dockStatusRef], () => {
     closeSubs();
     closeTerms();
-  }, { escape: true });
+  }, { escape: true, skipHandled: true });
   const toggleSubsCard = () => {
     if (subsOpen) closeSubs();
     else {
@@ -704,7 +709,9 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
       for (const entry of await navigator.clipboard.read()) {
         const type = entry.types.find((x) => x.startsWith("image/"));
         if (!type) continue;
-        files.push(new File([await entry.getType(type)], `pasted-${Date.now()}-${files.length}.${type.slice(6).replace("jpeg", "jpg") || "png"}`, { type }));
+        const sub = type.slice(6);
+        const ext = ({ jpeg: "jpg", "svg+xml": "svg" } as Record<string, string>)[sub] ?? (sub || "png");
+        files.push(new File([await entry.getType(type)], `pasted-${Date.now()}-${files.length}.${ext}`, { type }));
       }
       if (files.length > 0) void addFiles(files);
     } catch {
@@ -1367,7 +1374,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
             {/* The status line's card: as wide as the box, tucked behind its top edge. One at a time, opaque. */}
             <Reveal show={showSubsCard || showTermsCard} className="is-dockcard">
               <div className="chat-dockcard chat-bleed" ref={dockCardRef}>
-                {showSubsCard ? (
+                {dockKindRef.current === "subs" ? (
                   <SubagentTray
                     headless
                     items={runningSubs}

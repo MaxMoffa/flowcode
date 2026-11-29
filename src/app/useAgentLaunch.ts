@@ -300,7 +300,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
     // `background`: the tab opens behind the one in front (the browser's toast offers the way to it).
     if (!background) setActiveTabId(id);
     if (replaceTabId) dropTerminal(replaceTabId);
-    if (!background) recordRecentAgent(cwd, shell, "chat", cli);
+    if (!background && !diagnosis) recordRecentAgent(cwd, shell, "chat", cli);
     onCreated?.(id);
     return true;
   }

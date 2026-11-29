@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { CLI_INFO } from "../agents/cliInfo";
 import { useProfiles } from "../profiles/profiles";
+import { useOutsideClose } from "../hooks/useOutsideClose";
 import { logoOf } from "./catalog";
 import type { Equivalent, EquivalentCtx } from "./connectorCommands";
+import { loginHint } from "./connectorCommands";
 import type { ConnAgent } from "./connectorsApi";
 import "./connectors.css";
 
@@ -34,8 +36,9 @@ export function useProfileOptions(): ProfileOption[] {
 export const isWindows = () => typeof navigator !== "undefined" && /windows/i.test(navigator.userAgent);
 
 export function useEquivalentCtx(): (profile: string | null) => EquivalentCtx {
+  const { t } = useI18n();
   const options = useProfileOptions();
-  return (profile) => ({ profileDir: options.find((o) => o.id === profile)?.dir ?? null, windows: isWindows() });
+  return (profile) => ({ profileDir: options.find((o) => o.id === profile)?.dir ?? null, windows: isWindows(), removedMark: t("connectors.equiv.removed") });
 }
 
 export function ConnLogo({ name, size = 28 }: { name: string; size?: number }) {
@@ -95,6 +98,7 @@ export function EquivalentBox({ items }: { items: Equivalent[] }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const text = items.map((i) => (i.sh ? `$ ${i.sh}` : `${i.file}\n${i.text}`)).join("\n");
+  const copyText = items.map((i) => i.sh ?? (i.file ? `${i.file}\n${i.text ?? ""}` : i.text ?? "")).join("\n");
   useEffect(() => {
     if (!copied) return;
     const id = window.setTimeout(() => setCopied(false), 1500);
@@ -107,7 +111,7 @@ export function EquivalentBox({ items }: { items: Equivalent[] }) {
         <button
           type="button"
           className="cn-link"
-          onClick={() => void navigator.clipboard.writeText(items.map((i) => i.sh ?? i.text ?? "").join("\n")).then(() => setCopied(true))}
+          onClick={() => void navigator.clipboard.writeText(copyText).then(() => setCopied(true)).catch(() => {})}
         >
           {copied ? t("common.copied") : t("connectors.copy")}
         </button>
@@ -128,23 +132,15 @@ export function EquivalentBox({ items }: { items: Equivalent[] }) {
   );
 }
 
-/** Closes `onClose` on a press outside `ref` or Escape. */
-export function useDismiss(ref: React.RefObject<HTMLElement | null>, active: boolean, onClose: () => void) {
-  useEffect(() => {
-    if (!active) return;
-    const down = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
-    };
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("mousedown", down);
-    document.addEventListener("keydown", key);
-    return () => {
-      document.removeEventListener("mousedown", down);
-      document.removeEventListener("keydown", key);
-    };
-  }, [active, onClose, ref]);
+/** The login command of a server, shown under its row until the user has run it. */
+export function LoginHint({ agent, name, menu }: { agent: ConnAgent; name: string; menu?: boolean }) {
+  const { t } = useI18n();
+  const hint = loginHint(agent, name);
+  return (
+    <div className={"cn-note" + (menu ? " is-menu" : "")}>
+      {hint.sh ? t("connectors.loginTerminal", { agent: agentName(agent) }) : t("connectors.loginChat", { agent: agentName(agent) })} <code>{hint.sh ?? hint.chat}</code>
+    </div>
+  );
 }
 
 export interface RowAction {
@@ -159,7 +155,7 @@ export function RowMenu({ actions }: { actions: RowAction[] }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
-  useDismiss(ref, open, () => setOpen(false));
+  useOutsideClose(open, [ref], () => setOpen(false), { escape: true });
   return (
     <span className="cn-more-wrap" ref={ref}>
       <button type="button" className={"cn-more" + (open ? " is-open" : "")} aria-haspopup="menu" aria-expanded={open} title={t("connectors.more")} onClick={() => setOpen((o) => !o)}>

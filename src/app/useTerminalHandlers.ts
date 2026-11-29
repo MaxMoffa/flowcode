@@ -10,8 +10,11 @@ import { recordCommand } from "../newtab/commandHistory";
 import { profileForPath } from "../profiles/profiles";
 import { resolveTitle } from "../terminal/titleResolver";
 import { patchTermTab } from "../tabs/tabState";
-import type { AgentCli } from "../agents/cliInfo";
+import { AGENT_CLIS, type AgentCli } from "../agents/cliInfo";
 import type { TerminalHandlersCtx } from "./shellContext";
+
+/** A bare agent name typed at a prompt (`claude`, `codex.exe`...), built from the agent list. */
+const TYPED_AGENT = new RegExp(`^(${AGENT_CLIS.map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?:\\.exe)?$`, "i");
 
 /** What terminal tabs report (title, busy, command lines) and the explorer driving their shell. */
 export function useTerminalHandlers(S: TerminalHandlersCtx) {
@@ -108,7 +111,7 @@ export function useTerminalHandlers(S: TerminalHandlersCtx) {
     // tab's folder is really where the command ran.
     if (commandTab && !commandTab.busy && (!commandTab.nestedShell || commandTab.nestedShell === "wsl")) {
       // A bare agent name is an agent started here; any other line is a command.
-      const typedAgent = trimmed.match(/^(claude|codex|vibe|gemini|opencode|cline)(?:\.exe)?$/i);
+      const typedAgent = trimmed.match(TYPED_AGENT);
       if (typedAgent) recordRecentAgent(commandTab.cwd, tabShell(commandTab), "agent", typedAgent[1].toLowerCase());
       else recordRecentTerminal(commandTab.cwd, tabShell(commandTab), trimmed);
       recordCommand(tabShell(commandTab), trimmed);

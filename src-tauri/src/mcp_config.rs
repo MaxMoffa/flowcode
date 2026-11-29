@@ -5,7 +5,8 @@
 //! `opencode.json`, Cline's `cline_mcp_settings.json`), and every action is the
 //! same as a terminal command (`claude mcp add -s user ...`) or a file edit.
 //! Files are edited in place (key order and TOML comments kept), a
-//! `<file>.flowcode-bak` copy is written before the first change of a call,
+//! `<file>.flowcode-bak` copy of the file as it was before this edit is written
+//! (it holds the state before the last Flowcode edit, older ones are replaced),
 //! and secrets (env values, headers) are never returned to the UI.
 //!
 //! TODO(wsl): agents running in WSL are handled through `wsl_distro` (the
@@ -48,6 +49,9 @@ pub struct ConnEntry {
     pub target: String,
     /// True when env values or headers exist (their values are never sent).
     pub secrets: bool,
+    /// True when the url or an arg was altered to hide credentials, so copying
+    /// the entry elsewhere would lose data.
+    pub args_masked: bool,
     /// Switched on in the file itself (`enabled`/`disabled`); always true for Claude.
     pub enabled: bool,
     /// Claude only: projects where it is switched off.
@@ -203,6 +207,7 @@ struct Parsed {
     kind: &'static str,
     target: String,
     secrets: bool,
+    masked: bool,
     enabled: bool,
     headers: bool,
 }
@@ -211,12 +216,54 @@ fn non_empty_obj(v: Option<&Value>) -> bool {
     v.and_then(|v| v.as_object()).is_some_and(|m| !m.is_empty())
 }
 
-fn mask_arg(a: &str) -> String {
+const MASK: &str = "\u{2022}\u{2022}\u{2022}";
+const SECRET_WORDS: [&str; 6] = ["key", "token", "secret", "password", "auth", "bearer"];
+
+fn is_secret_flag(f: &str) -> bool {
+    let f = f.to_lowercase();
+    SECRET_WORDS.iter().any(|w| f.contains(w))
+}
+
+/// `a` with credentials hidden; `prev` is the arg before it (`--token <value>`).
+fn mask_arg(a: &str, prev: Option<&str>) -> String {
+    if a.starts_with('-') {
+        if let Some((flag, _)) = a.split_once('=') {
+            if is_secret_flag(flag) {
+                return format!("{flag}={MASK}");
+            }
+        }
+    } else if prev.is_some_and(|p| p.starts_with('-') && !p.contains('=') && is_secret_flag(p)) {
+        return MASK.to_string();
+    }
+    if a.starts_with("sk-") || a.starts_with("ghp_") || a.starts_with("Bearer ") {
+        return MASK.to_string();
+    }
     if a.contains("://") {
         sanitize_url(a)
     } else {
         a.to_string()
     }
+}
+
+/// The command line of `parts` with credentials hidden, and whether anything was hidden.
+fn mask_args(parts: &[String]) -> (String, bool) {
+    let (mut masked, mut prev) = (false, None::<&str>);
+    let v: Vec<String> = parts
+        .iter()
+        .map(|a| {
+            let m = mask_arg(a, prev);
+            masked |= m != *a;
+            prev = Some(a);
+            m
+        })
+        .collect();
+    (v.join(" "), masked)
+}
+
+fn masked_url(u: &str) -> (String, bool) {
+    let s = sanitize_url(u);
+    let masked = s != u.trim();
+    (s, masked)
 }
 
 /// The servers of a JSON `mcpServers` / `mcp` object of `agent`.
@@ -244,18 +291,22 @@ fn parse_json_servers(agent: &str, servers: Option<&Value>) -> Vec<Parsed> {
             "cline" => def.get("disabled").and_then(|e| e.as_bool()) != Some(true),
             _ => true,
         };
-        let (kind, target) = match url {
-            Some(u) => ("remote", sanitize_url(u)),
-            None => ("local", parts.iter().map(|p| mask_arg(p)).collect::<Vec<_>>().join(" ")),
+        let (kind, (target, masked)) = match url {
+            Some(u) => ("remote", masked_url(u)),
+            None => ("local", mask_args(&parts)),
         };
-        out.push(Parsed { name: name.clone(), kind, target, secrets: headers || env, enabled, headers });
+        out.push(Parsed { name: name.clone(), kind, target, secrets: headers || env, masked, enabled, headers });
     }
     out
 }
 
-/// The `[mcp_servers.*]` tables of a Codex `config.toml`.
+#[cfg(test)]
 fn parse_codex(text: &str) -> Vec<Parsed> {
-    let Ok(doc) = text.parse::<DocumentMut>() else { return Vec::new() };
+    text.parse::<DocumentMut>().map(|d| parse_codex_doc(&d)).unwrap_or_default()
+}
+
+/// The `[mcp_servers.*]` tables of a Codex `config.toml`.
+fn parse_codex_doc(doc: &DocumentMut) -> Vec<Parsed> {
     let Some(table) = doc.as_table().get("mcp_servers").and_then(|i| i.as_table_like()) else { return Vec::new() };
     let mut out = Vec::new();
     for (name, item) in table.iter() {
@@ -271,15 +322,16 @@ fn parse_codex(text: &str) -> Vec<Parsed> {
         let tbl = |k: &str| def.get(k).and_then(|i| i.as_table_like()).is_some_and(|t| !t.is_empty());
         let headers = tbl("http_headers") || tbl("env_http_headers");
         let secrets = headers || tbl("env");
-        let (kind, target) = match url {
-            Some(u) => ("remote", sanitize_url(u)),
-            None => ("local", parts.iter().map(|p| mask_arg(p)).collect::<Vec<_>>().join(" ")),
+        let (kind, (target, masked)) = match url {
+            Some(u) => ("remote", masked_url(u)),
+            None => ("local", mask_args(&parts)),
         };
         out.push(Parsed {
             name: name.to_string(),
             kind,
             target,
             secrets,
+            masked,
             enabled: def.get("enabled").and_then(|e| e.as_bool()) != Some(false),
             headers,
         });
@@ -291,10 +343,14 @@ fn read_text(p: &Path) -> Option<String> {
     std::fs::read_to_string(p).ok()
 }
 
+fn strip_bom(s: &str) -> &str {
+    s.strip_prefix('\u{feff}').unwrap_or(s)
+}
+
+/// OpenCode accepts comments and trailing commas in `opencode.json` too; `strip_jsonc` leaves plain JSON as it is.
 fn read_jsonc(p: &Path) -> Option<Value> {
     let raw = read_text(p)?;
-    let text = if p.extension().is_some_and(|e| e == "jsonc") { crate::opencode_db::strip_jsonc(&raw) } else { raw };
-    serde_json::from_str(&text).ok()
+    serde_json::from_str(&crate::opencode_db::strip_jsonc(strip_bom(&raw))).ok()
 }
 
 fn disabled_names(v: Option<&Value>) -> Vec<String> {
@@ -324,6 +380,7 @@ fn push_entries(out: &mut Vec<ConnEntry>, cx: &Ctx, agent: &str, scope: &str, pr
             kind: p.kind.into(),
             target: p.target,
             secrets: p.secrets,
+            args_masked: p.masked,
             enabled: p.enabled,
             needs_login,
         });
@@ -345,19 +402,22 @@ fn read_home(home: &Home, out: &mut Vec<ConnEntry>, claude_projects: &mut Vec<St
     let cx = Ctx { home, needs_login: claude_needs_login(home) };
     let cj = read_json(&home.claude_json);
     let projects = cj.as_ref().and_then(|j| j.get("projects")).and_then(|p| p.as_object());
-    let disabled_in = |name: &str| -> Vec<String> {
-        projects
-            .map(|m| m.iter().filter(|(_, p)| disabled_names(p.get("disabledMcpServers")).iter().any(|n| n == name)).map(|(k, _)| k.clone()).collect())
-            .unwrap_or_default()
-    };
+    let mut off_by_name: HashMap<String, Vec<String>> = HashMap::new();
+    for (k, p) in projects.into_iter().flatten() {
+        for n in disabled_names(p.get("disabledMcpServers")) {
+            off_by_name.entry(n).or_default().push(k.clone());
+        }
+    }
+    let disabled_in = |name: &str| -> Vec<String> { off_by_name.get(name).cloned().unwrap_or_default() };
     push_entries(out, &cx, "claude", "user", None, &home.claude_json, parse_json_servers("claude", cj.as_ref().and_then(|j| j.get("mcpServers"))), &disabled_in);
     if let Some(m) = projects {
         for (key, p) in m {
             claude_projects.push(key.clone());
             let parsed = parse_json_servers("claude", p.get("mcpServers"));
             let k = key.clone();
+            let off: HashSet<String> = disabled_names(p.get("disabledMcpServers")).into_iter().collect();
             push_entries(out, &cx, "claude", "local", Some(key), &home.claude_json, parsed, &move |name| {
-                if disabled_names(p.get("disabledMcpServers")).iter().any(|n| n == name) {
+                if off.contains(name) {
                     vec![k.clone()]
                 } else {
                     Vec::new()
@@ -367,8 +427,8 @@ fn read_home(home: &Home, out: &mut Vec<ConnEntry>, claude_projects: &mut Vec<St
     }
     let none = |_: &str| Vec::new();
     if let Some(text) = read_text(&home.codex_toml) {
-        push_entries(out, &cx, "codex", "user", None, &home.codex_toml, parse_codex(&text), &none);
         if let Ok(doc) = text.parse::<DocumentMut>() {
+            push_entries(out, &cx, "codex", "user", None, &home.codex_toml, parse_codex_doc(&doc), &none);
             if let Some(t) = doc.as_table().get("projects").and_then(|i| i.as_table_like()) {
                 for (k, item) in t.iter() {
                     let trust = item.as_table_like().and_then(|x| x.get("trust_level")).and_then(|v| v.as_str()).map(str::to_string);
@@ -386,15 +446,17 @@ fn read_home(home: &Home, out: &mut Vec<ConnEntry>, claude_projects: &mut Vec<St
 
 /// Project-level files of one folder: Claude `.mcp.json`, Codex
 /// `.codex/config.toml`, OpenCode `opencode.json`.
-fn read_project(home: &Home, project: &str, out: &mut Vec<ConnEntry>) {
-    let cx = Ctx { home, needs_login: claude_needs_login(home) };
-    let dir = project_fs(home, project);
+fn read_project(cx: &Ctx, project: &str, out: &mut Vec<ConnEntry>) {
+    let dir = project_fs(cx.home, project);
+    if !dir.is_dir() {
+        return;
+    }
     let mcp = dir.join(".mcp.json");
     let local_settings = read_json(&dir.join(".claude").join("settings.local.json"));
-    let off: Vec<String> = disabled_names(local_settings.as_ref().and_then(|s| s.get("disabledMcpjsonServers")));
+    let off: HashSet<String> = disabled_names(local_settings.as_ref().and_then(|s| s.get("disabledMcpjsonServers"))).into_iter().collect();
     let proj = project.to_string();
-    push_entries(out, &cx, "claude", "project", Some(project), &mcp, parse_json_servers("claude", read_json(&mcp).as_ref().and_then(|j| j.get("mcpServers"))), &|n| {
-        if off.iter().any(|x| x == n) {
+    push_entries(out, cx, "claude", "project", Some(project), &mcp, parse_json_servers("claude", read_json(&mcp).as_ref().and_then(|j| j.get("mcpServers"))), &|n| {
+        if off.contains(n) {
             vec![proj.clone()]
         } else {
             Vec::new()
@@ -402,12 +464,12 @@ fn read_project(home: &Home, project: &str, out: &mut Vec<ConnEntry>) {
     });
     let none = |_: &str| Vec::new();
     let ctoml = dir.join(".codex").join("config.toml");
-    if let Some(text) = read_text(&ctoml) {
-        push_entries(out, &cx, "codex", "project", Some(project), &ctoml, parse_codex(&text), &none);
+    if let Some(doc) = read_text(&ctoml).and_then(|t| t.parse::<DocumentMut>().ok()) {
+        push_entries(out, cx, "codex", "project", Some(project), &ctoml, parse_codex_doc(&doc), &none);
     }
     let of = opencode_file(&dir);
     let oc = read_jsonc(&of);
-    push_entries(out, &cx, "opencode", "project", Some(project), &of, parse_json_servers("opencode", oc.as_ref().and_then(|c| c.get("mcp"))), &none);
+    push_entries(out, cx, "opencode", "project", Some(project), &of, parse_json_servers("opencode", oc.as_ref().and_then(|c| c.get("mcp"))), &none);
 }
 
 pub fn overview(app: &AppHandle, extra_projects: &[String], wsl: Option<&str>) -> Result<Overview, String> {
@@ -446,9 +508,10 @@ pub fn overview(app: &AppHandle, extra_projects: &[String], wsl: Option<&str>) -
     let mut projects: Vec<ProjectInfo> = order.iter().filter_map(|k| seen.remove(k)).collect();
     projects.sort_by_key(|p| p.name.to_lowercase());
     if let Some(h) = homes.first() {
+        let cx = Ctx { home: h, needs_login: claude_needs_login(h) };
         for p in &projects {
             // Local entries come from the profiles' files, project files once.
-            read_project(h, &p.path, &mut entries);
+            read_project(&cx, &p.path, &mut entries);
         }
     }
     Ok(Overview { projects, entries })
@@ -461,7 +524,7 @@ pub fn overview(app: &AppHandle, extra_projects: &[String], wsl: Option<&str>) -
 fn indent_of(text: &str) -> Vec<u8> {
     for line in text.lines() {
         let ws: String = line.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
-        if !ws.is_empty() && line.trim().len() > 0 {
+        if !ws.is_empty() && !line.trim().is_empty() {
             return ws.into_bytes();
         }
     }
@@ -483,12 +546,15 @@ fn to_json_text(root: &Value, indent: &[u8], trailing_newline: bool) -> Result<S
 /// Parses `text` (empty = `{}`), runs `f`, and writes it back with the same
 /// indent and key order. A file that doesn't parse is an error, never rewritten.
 fn json_edit(text: &str, f: impl FnOnce(&mut Value) -> Result<(), String>) -> Result<String, String> {
+    let bom = text.starts_with('\u{feff}');
+    let text = strip_bom(text);
     let mut root: Value = if text.trim().is_empty() { Value::Object(Map::new()) } else { serde_json::from_str(text).map_err(|e| format!("invalid JSON: {e}"))? };
     if !root.is_object() {
         return Err("config is not a JSON object".into());
     }
     f(&mut root)?;
-    to_json_text(&root, &indent_of(text), text.is_empty() || text.ends_with('\n'))
+    let out = to_json_text(&root, &indent_of(text), text.is_empty() || text.ends_with('\n'))?;
+    Ok(if bom { format!("\u{feff}{out}") } else { out })
 }
 
 fn obj_at<'a>(root: &'a mut Value, path: &[&str]) -> Result<&'a mut Map<String, Value>, String> {
@@ -594,6 +660,12 @@ fn apply_json(agent: &str, scope: &str, project: Option<&str>, text: &str, name:
                 if servers.shift_remove(name).is_none() {
                     return Err(format!("{name} not found in this file"));
                 }
+                if let Some(k) = key.as_deref() {
+                    let off = root.get_mut("projects").and_then(|p| p.get_mut(k)).and_then(|p| p.get_mut("disabledMcpServers")).and_then(|a| a.as_array_mut());
+                    if let Some(arr) = off {
+                        set_listed(arr, name, false);
+                    }
+                }
             }
             Op::SetEnabled(on) => {
                 let servers = obj_at(root, &path)?;
@@ -633,12 +705,19 @@ fn claude_disable_in_project(text: &str, project: &str, name: &str, disabled: bo
 }
 
 /// Claude's switch for `.mcp.json` servers: `<project>/.claude/settings.local.json`.
+/// Enabling also approves the server (`enabledMcpjsonServers`) unless everything is approved already.
 fn claude_disable_mcpjson(text: &str, name: &str, disabled: bool) -> Result<String, String> {
     json_edit(text, |root| {
         let m = root.as_object_mut().ok_or("not an object")?;
+        let approve_all = m.get("enableAllProjectMcpServers").and_then(|v| v.as_bool()) == Some(true);
         let list = m.entry("disabledMcpjsonServers").or_insert_with(|| Value::Array(Vec::new()));
         let arr = list.as_array_mut().ok_or("disabledMcpjsonServers is not a list")?;
         set_listed(arr, name, disabled);
+        if !approve_all {
+            let list = m.entry("enabledMcpjsonServers").or_insert_with(|| Value::Array(Vec::new()));
+            let arr = list.as_array_mut().ok_or("enabledMcpjsonServers is not a list")?;
+            set_listed(arr, name, !disabled);
+        }
         Ok(())
     })
 }
@@ -702,41 +781,77 @@ fn apply_text(r: &ConnRef, text: &str, op: Op) -> Result<String, String> {
 // Writing: files, with a backup per call
 // ---------------------------------------------------------------------------
 
-/// Edits collected in memory first, so a failure on the second file leaves the first untouched.
+/// Edits collected in memory first, so a failure while editing leaves every file untouched.
+/// `commit` writes the files one after the other: an IO error on a later file leaves the
+/// earlier ones already written.
 #[derive(Default)]
-struct Batch {
-    files: Vec<(PathBuf, Option<String>, String)>,
+struct Batch<'a> {
+    files: Vec<Slot<'a>>,
 }
 
-impl Batch {
-    fn edit(&mut self, path: &Path, f: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
-        if let Some(slot) = self.files.iter_mut().find(|(p, _, _)| p == path) {
-            slot.2 = f(&slot.2)?;
+type EditFn<'a> = Box<dyn Fn(&str) -> Result<String, String> + 'a>;
+
+struct Slot<'a> {
+    path: PathBuf,
+    orig: Option<String>,
+    new: String,
+    edits: Vec<EditFn<'a>>,
+}
+
+fn read_current(path: &Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => Ok(Some(t)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+impl<'a> Batch<'a> {
+    fn edit(&mut self, path: &Path, f: impl Fn(&str) -> Result<String, String> + 'a) -> Result<(), String> {
+        let key = norm(&path.to_string_lossy());
+        if let Some(slot) = self.files.iter_mut().find(|s| norm(&s.path.to_string_lossy()) == key) {
+            slot.new = f(&slot.new)?;
+            slot.edits.push(Box::new(f));
             return Ok(());
         }
         if path.extension().is_some_and(|e| e == "jsonc") {
             return Err(format!("{}: editing .jsonc files is not supported, move the servers to opencode.json", path.display()));
         }
-        let orig = match std::fs::read_to_string(path) {
-            Ok(t) => Some(t),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(format!("{}: {e}", path.display())),
-        };
+        let orig = read_current(path)?;
         let new = f(orig.as_deref().unwrap_or(""))?;
-        self.files.push((path.to_path_buf(), orig, new));
+        self.files.push(Slot { path: path.to_path_buf(), orig, new, edits: vec![Box::new(f)] });
         Ok(())
     }
 
     fn commit(self) -> Result<Vec<String>, String> {
         let mut written = Vec::new();
-        for (path, orig, new) in self.files {
-            if orig.as_deref() == Some(new.as_str()) {
+        for Slot { path, orig, mut new, edits } in self.files {
+            // The agent may have rewritten the file since it was read: redo the edits on what is there now.
+            let base = read_current(&path)?;
+            if base != orig {
+                let mut text = base.clone().unwrap_or_default();
+                for f in &edits {
+                    text = f(&text)?;
+                }
+                new = text;
+            }
+            if base.as_deref() == Some(new.as_str()) {
                 continue;
             }
-            if let Some(o) = &orig {
+            if let Some(o) = &base {
                 let mut bak = path.clone().into_os_string();
                 bak.push(".flowcode-bak");
-                std::fs::write(&bak, o).map_err(|e| format!("backup of {}: {e}", path.display()))?;
+                let bak = PathBuf::from(bak);
+                // A new backup starts empty with the original's permissions: it holds the same secrets.
+                #[cfg(unix)]
+                if !bak.exists() {
+                    if let Ok(meta) = std::fs::metadata(&path) {
+                        if std::fs::File::create(&bak).is_ok() {
+                            let _ = std::fs::set_permissions(&bak, meta.permissions());
+                        }
+                    }
+                }
+                crate::fs::write_atomic(&bak, o.as_bytes()).map_err(|e| format!("backup of {}: {e}", path.display()))?;
             }
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -748,20 +863,22 @@ impl Batch {
     }
 }
 
-fn check_agent(r: &ConnRef) -> Result<(), String> {
+/// Validates the agent and trims the name, so every later step uses the same spelling.
+fn check_agent(r: &ConnRef) -> Result<ConnRef, String> {
     if !AGENTS.contains(&r.agent.as_str()) {
         return Err(format!("unknown agent {}", r.agent));
     }
-    if r.name.trim().is_empty() {
+    let name = r.name.trim();
+    if name.is_empty() {
         return Err("name required".into());
     }
-    Ok(())
+    Ok(ConnRef { name: name.to_string(), ..r.clone() })
 }
 
 pub fn add(app: &AppHandle, targets: &[ConnRef], def: &ServerDef) -> Result<Vec<String>, String> {
+    let targets = targets.iter().map(check_agent).collect::<Result<Vec<_>, _>>()?;
     let mut batch = Batch::default();
-    for r in targets {
-        check_agent(r)?;
+    for r in &targets {
         let home = home_of(app, r)?;
         let file = location(&home, &r.agent, &r.scope, r.project.as_deref())?;
         batch.edit(&file, |t| apply_text(r, t, Op::Add(def)))?;
@@ -770,9 +887,9 @@ pub fn add(app: &AppHandle, targets: &[ConnRef], def: &ServerDef) -> Result<Vec<
 }
 
 pub fn remove(app: &AppHandle, targets: &[ConnRef]) -> Result<Vec<String>, String> {
+    let targets = targets.iter().map(check_agent).collect::<Result<Vec<_>, _>>()?;
     let mut batch = Batch::default();
-    for r in targets {
-        check_agent(r)?;
+    for r in &targets {
         let home = home_of(app, r)?;
         let file = location(&home, &r.agent, &r.scope, r.project.as_deref())?;
         batch.edit(&file, |t| apply_text(r, t, Op::Remove))?;
@@ -783,7 +900,7 @@ pub fn remove(app: &AppHandle, targets: &[ConnRef]) -> Result<Vec<String>, Strin
 /// Switches a server off/on without deleting it. Claude has no global switch:
 /// it needs `project` (the folder it should be off in).
 pub fn set_enabled(app: &AppHandle, r: &ConnRef, project: Option<&str>, enabled: bool) -> Result<Vec<String>, String> {
-    check_agent(r)?;
+    let r = &check_agent(r)?;
     let home = home_of(app, r)?;
     let mut batch = Batch::default();
     if r.agent == "claude" {
@@ -849,6 +966,9 @@ pub fn chat_entries(app: &AppHandle, agent: &str, cwd: &str, profile: Option<&st
 pub fn set_chat_entry(app: &AppHandle, agent: &str, cwd: &str, profile: Option<&str>, wsl: Option<&str>, id: &str, on: bool) -> Result<Vec<String>, String> {
     let entries = chat_entries(app, agent, cwd, profile, wsl)?;
     let e = entries.iter().find(|e| e.id == id).ok_or("Connector not found")?;
+    if e.needs_login {
+        return Err("Connector needs sign-in first".into());
+    }
     let r = ConnRef { agent: e.agent.clone(), scope: e.scope.clone(), profile: e.profile.clone(), wsl_distro: e.wsl_distro.clone(), project: e.project.clone(), name: e.name.clone() };
     set_enabled(app, &r, (e.agent == "claude").then_some(cwd), on)
 }
@@ -954,7 +1074,7 @@ mod tests {
         assert_eq!(v["mcp"]["a"]["environment"]["KEY"], "s3cret");
         let off = apply_text(&r("opencode", "user", None, "a"), &oc, Op::SetEnabled(false)).unwrap();
         assert_eq!(serde_json::from_str::<Value>(&off).unwrap()["mcp"]["a"]["enabled"], false);
-        assert_eq!(parse_json_servers("opencode", serde_json::from_str::<Value>(&off).unwrap().get("mcp"))[0].enabled, false);
+        assert!(!parse_json_servers("opencode", serde_json::from_str::<Value>(&off).unwrap().get("mcp"))[0].enabled);
 
         let cl = apply_text(&r("cline", "user", None, "a"), "", Op::Add(&remote())).unwrap();
         let v: Value = serde_json::from_str(&cl).unwrap();
@@ -1049,6 +1169,56 @@ mod tests {
     }
 
     #[test]
+    fn mask_arg_hides_credentials() {
+        assert_eq!(mask_arg("--api-key=abc", None), format!("--api-key={MASK}"));
+        assert_eq!(mask_arg("--TOKEN=abc", None), format!("--TOKEN={MASK}"));
+        assert_eq!(mask_arg("abc", Some("--password")), MASK);
+        assert_eq!(mask_arg("--verbose", Some("--token")), "--verbose");
+        assert_eq!(mask_arg("abc", Some("--token=x")), "abc");
+        assert_eq!(mask_arg("abc", Some("-y")), "abc");
+        assert_eq!(mask_arg("sk-123", None), MASK);
+        assert_eq!(mask_arg("ghp_123", None), MASK);
+        assert_eq!(mask_arg("Bearer xyz", None), MASK);
+        assert_eq!(mask_arg("postgresql://u:pw@h/db?pw=1", None), "postgresql://h/db");
+        assert_eq!(mask_arg("--port=80", None), "--port=80");
+        let (t, m) = mask_args(&["npx".into(), "--token".into(), "abc".into()]);
+        assert_eq!(t, format!("npx --token {MASK}"));
+        assert!(m);
+        assert!(!mask_args(&["npx".into(), "-y".into(), "pkg".into()]).1);
+    }
+
+    #[test]
+    fn bom_is_kept_and_mcpjson_enable_approves() {
+        let out = claude_disable_mcpjson("\u{feff}{\"a\":1}\n", "fig", false).unwrap();
+        assert!(out.starts_with('\u{feff}'));
+        let v: Value = serde_json::from_str(strip_bom(&out)).unwrap();
+        assert_eq!(v["enabledMcpjsonServers"], serde_json::json!(["fig"]));
+        assert_eq!(v["disabledMcpjsonServers"], serde_json::json!([]));
+        let all = claude_disable_mcpjson("{\"enableAllProjectMcpServers\":true}", "fig", false).unwrap();
+        assert!(serde_json::from_str::<Value>(&all).unwrap().get("enabledMcpjsonServers").is_none());
+    }
+
+    #[test]
+    fn remove_local_drops_project_switch_and_batch_replays_on_change() {
+        let src = "{\"projects\":{\"C:/p\":{\"mcpServers\":{\"x\":{\"command\":\"c\"}},\"disabledMcpServers\":[\"x\"]}}}";
+        let out = apply_text(&r("claude", "local", Some("C:\\p"), "x"), src, Op::Remove).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&out).unwrap()["projects"]["C:/p"]["disabledMcpServers"], serde_json::json!([]));
+
+        let dir = std::env::temp_dir().join(format!("flowcode-mcp-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(".mcp.json");
+        std::fs::write(&file, "{\"mcpServers\":{}}").unwrap();
+        let mut b = Batch::default();
+        b.edit(&file, |t| apply_json("claude", "project", None, t, "a", Op::Add(&remote()))).unwrap();
+        std::fs::write(&file, "{\"other\":1,\"mcpServers\":{}}").unwrap();
+        b.commit().unwrap();
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(v["other"], 1);
+        assert!(v["mcpServers"]["a"].is_object());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn reads_a_home_and_project() {
         let dir = std::env::temp_dir().join(format!("flowcode-mcp-{}", uuid::Uuid::new_v4()));
         let proj = dir.join("proj");
@@ -1078,7 +1248,8 @@ mod tests {
         assert!(out.iter().any(|e| e.name == "pg" && e.scope == "local"));
         assert_eq!(cp.len(), 1);
         let mut pe = Vec::new();
-        read_project(&home, &proj.to_string_lossy(), &mut pe);
+        let cx = Ctx { home: &home, needs_login: claude_needs_login(&home) };
+        read_project(&cx, &proj.to_string_lossy(), &mut pe);
         assert_eq!(pe.len(), 1);
         assert_eq!(pe[0].disabled_in.len(), 1);
         assert!(pe[0].file.ends_with(".mcp.json"));

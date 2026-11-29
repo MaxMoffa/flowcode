@@ -26,6 +26,8 @@ export interface ConnEntry {
   /** Claude only: projects where it is switched off. */
   disabledIn: string[];
   needsLogin: boolean;
+  /** The target shown above had credentials or a query stripped from its args: it cannot be rebuilt as-is. */
+  argsMasked?: boolean;
 }
 
 export interface ConnProject {
@@ -110,27 +112,39 @@ export function shortFile(file: string): string {
 
 // ---- shared cache ----------------------------------------------------------
 
-let overview: ConnOverview | null = null;
-let loadError: string | null = null;
-let loading = false;
-let lastKey = "";
+type Snapshot = Omit<ConnectorsState, "refresh">;
+const EMPTY: Snapshot = { overview: null, error: null, loading: false };
+
+/** One cache slot per (folders, distro) key, so the chat menu and the settings page never overwrite each other. */
+interface Slot {
+  snap: Snapshot;
+  /** Monotonic request id: only the newest request of the slot may write its result. */
+  seq: number;
+  args: [string[], string | null];
+}
+const slots = new Map<string, Slot>();
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
+const keyOf = (extraProjects: string[], wslDistro: string | null) => JSON.stringify([extraProjects, wslDistro]);
 
 /** Re-reads every agent's MCP files. `extraProjects` are the folders Flowcode knows (tabs, recents, favorites). */
 export async function refreshConnectors(extraProjects: string[] = [], wslDistro: string | null = null): Promise<void> {
-  lastKey = JSON.stringify([extraProjects, wslDistro]);
-  loading = true;
+  const key = keyOf(extraProjects, wslDistro);
+  let slot = slots.get(key);
+  if (!slot) {
+    slot = { snap: EMPTY, seq: 0, args: [extraProjects, wslDistro] };
+    slots.set(key, slot);
+  }
+  const id = ++slot.seq;
+  slot.snap = { ...slot.snap, loading: true };
   emit();
   try {
-    overview = await invoke<ConnOverview>("connectors_overview", { extraProjects, wslDistro });
-    loadError = null;
+    const overview = await invoke<ConnOverview>("connectors_overview", { extraProjects, wslDistro });
+    if (id === slot.seq) slot.snap = { overview, error: null, loading: false };
   } catch (e) {
-    loadError = String(e);
-  } finally {
-    loading = false;
-    emit();
+    if (id === slot.seq) slot.snap = { ...slot.snap, error: String(e), loading: false };
   }
+  if (id === slot.seq) emit();
 }
 
 const subscribe = (l: () => void) => {
@@ -147,23 +161,21 @@ export interface ConnectorsState {
 
 /** The connectors, shared by the settings page and the chat menu; read on first use and after every change made here. */
 export function useConnectors(extraProjects: string[] = [], wslDistro: string | null = null): ConnectorsState {
-  const snapshot = useSyncExternalStore(subscribe, () => overview);
-  const error = useSyncExternalStore(subscribe, () => loadError);
-  const busy = useSyncExternalStore(subscribe, () => loading);
-  const key = JSON.stringify([extraProjects, wslDistro]);
+  const key = keyOf(extraProjects, wslDistro);
+  const snap = useSyncExternalStore(subscribe, () => slots.get(key)?.snap ?? EMPTY);
   useEffect(() => {
-    if (key !== lastKey || !overview) void refreshConnectors(extraProjects, wslDistro);
+    if (!slots.get(key)?.snap.overview) void refreshConnectors(extraProjects, wslDistro);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   const refresh = useCallback(() => refreshConnectors(extraProjects, wslDistro), [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { overview: snapshot, error, loading: busy, refresh };
+  return { ...snap, refresh };
 }
 
 // ---- writes ----------------------------------------------------------------
 
 async function changed(files: Promise<string[]>): Promise<string[]> {
   const out = await files;
-  await refreshConnectors(...(JSON.parse(lastKey || "[[],null]") as [string[], string | null]));
+  await Promise.all([...slots.values()].map((s) => refreshConnectors(...s.args)));
   return out;
 }
 
@@ -186,7 +198,7 @@ export interface ConnectorsViewTarget {
 
 let viewTarget: ConnectorsViewTarget | null = null;
 
-/** Asks the Connettori settings page to show a tab (and a project): read when it opens or right away if it is open. */
+/** Asks the Connettori settings page to show a tab (and a project): the page reads it once, when it opens or right away if it is open. */
 export function requestConnectorsView(target: ConnectorsViewTarget | null): void {
   viewTarget = target;
   emit();

@@ -5,11 +5,13 @@ import android.app.Activity
 import android.content.ContentUris
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Base64
-import app.tauri.PermissionState
+import androidx.core.content.ContextCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Permission
@@ -21,6 +23,7 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.concurrent.Executors
 
 @InvokeArg
 class RecentArgs {
@@ -41,21 +44,38 @@ class ImageArgs {
 @TauriPlugin(
     permissions = [
         Permission(strings = ["android.permission.READ_MEDIA_IMAGES"], alias = "photos"),
+        Permission(strings = ["android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"], alias = "photos34"),
         Permission(strings = [Manifest.permission.READ_EXTERNAL_STORAGE], alias = "photosOld"),
     ]
 )
 class PhotosPlugin(private val activity: Activity) : Plugin(activity) {
-    private fun photosAlias() = if (Build.VERSION.SDK_INT >= 33) "photos" else "photosOld"
+    private val worker = Executors.newSingleThreadExecutor()
+
+    private fun photosAlias() = when {
+        Build.VERSION.SDK_INT >= 34 -> "photos34"
+        Build.VERSION.SDK_INT >= 33 -> "photos"
+        else -> "photosOld"
+    }
+
+    private fun has(permission: String) =
+        ContextCompat.checkSelfPermission(activity, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** Granted in full, or on Android 14+ the "Select photos" partial access (only READ_MEDIA_VISUAL_USER_SELECTED). */
+    private fun photosGranted() = when {
+        Build.VERSION.SDK_INT >= 34 -> has("android.permission.READ_MEDIA_IMAGES") || has("android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
+        Build.VERSION.SDK_INT >= 33 -> has("android.permission.READ_MEDIA_IMAGES")
+        else -> has(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
 
     @Command
     fun photosPermission(invoke: Invoke) {
-        if (getPermissionState(photosAlias()) == PermissionState.GRANTED) return invoke.resolve(JSObject().put("granted", true))
+        if (photosGranted()) return invoke.resolve(JSObject().put("granted", true))
         requestPermissionForAlias(photosAlias(), invoke, "photosAnswered")
     }
 
     @PermissionCallback
     private fun photosAnswered(invoke: Invoke) {
-        invoke.resolve(JSObject().put("granted", getPermissionState(photosAlias()) == PermissionState.GRANTED))
+        invoke.resolve(JSObject().put("granted", photosGranted()))
     }
 
     /** A picture read small: decoded at a fraction of its size, then scaled to `side` on its long side. */
@@ -67,10 +87,37 @@ class PhotosPlugin(private val activity: Activity) : Plugin(activity) {
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= side) sample *= 2
         val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) } ?: return null
-        val long = maxOf(bitmap.width, bitmap.height)
-        if (long <= side) return bitmap
+        val upright = rotated(bitmap, orientation(uri))
+        val long = maxOf(upright.width, upright.height)
+        if (long <= side) return upright
         val scale = side.toFloat() / long
-        return Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true)
+        val scaled = Bitmap.createScaledBitmap(upright, (upright.width * scale).toInt().coerceAtLeast(1), (upright.height * scale).toInt().coerceAtLeast(1), true)
+        if (scaled !== upright) upright.recycle()
+        return scaled
+    }
+
+    private fun orientation(uri: Uri): Int = try {
+        activity.contentResolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) } ?: ExifInterface.ORIENTATION_NORMAL
+    } catch (e: Exception) {
+        ExifInterface.ORIENTATION_NORMAL
+    }
+
+    /** The bitmap turned upright as its EXIF orientation says; the source is recycled when a new one is made. */
+    private fun rotated(bitmap: Bitmap, orientation: Int): Bitmap {
+        val m = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { m.postRotate(90f); m.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_TRANSVERSE -> { m.postRotate(270f); m.postScale(-1f, 1f) }
+            else -> return bitmap
+        }
+        val out = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, m, true)
+        if (out !== bitmap) bitmap.recycle()
+        return out
     }
 
     private fun jpeg(bitmap: Bitmap, quality: Int): String {
@@ -82,14 +129,14 @@ class PhotosPlugin(private val activity: Activity) : Plugin(activity) {
     /** The latest photos and screenshots, newest first, as small thumbnails; nothing until the user allows it. */
     @Command
     fun recentImages(invoke: Invoke) {
-        if (getPermissionState(photosAlias()) != PermissionState.GRANTED) {
+        if (!photosGranted()) {
             return invoke.resolve(JSObject().apply {
                 put("granted", false)
                 put("items", JSArray())
             })
         }
         val limit = invoke.parseArgs(RecentArgs::class.java).limit.coerceIn(1, 40)
-        Thread {
+        worker.execute {
             val items = JSArray()
             try {
                 val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
@@ -115,14 +162,14 @@ class PhotosPlugin(private val activity: Activity) : Plugin(activity) {
                 put("granted", true)
                 put("items", items)
             })
-        }.start()
+        }
     }
 
     /** One of those pictures for the message: the long side at 1568 px, JPEG. */
     @Command
     fun readImage(invoke: Invoke) {
         val id = invoke.parseArgs(ImageArgs::class.java).id.toLongOrNull() ?: return invoke.reject("Unknown picture")
-        Thread {
+        worker.execute {
             try {
                 val bitmap = small(ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id), 1568) ?: throw IOException("Not a picture")
                 invoke.resolve(JSObject().apply {
@@ -133,6 +180,6 @@ class PhotosPlugin(private val activity: Activity) : Plugin(activity) {
             } catch (e: Exception) {
                 invoke.reject(e.message ?: "The picture could not be read")
             }
-        }.start()
+        }
     }
 }

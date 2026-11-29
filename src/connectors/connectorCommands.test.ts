@@ -7,6 +7,11 @@ const remote = { kind: "remote" as const, url: "https://mcp.linear.app/mcp" };
 const local = { kind: "local" as const, command: "npx", args: ["-y", "pkg"], env: [["KEY", "secret"]] as [string, string][] };
 
 describe("equivalentOf", () => {
+  it("marks a removed file entry with the caller's text", () => {
+    const t = { agent: "opencode" as const, scope: "user" as const, profile: null, project: null, name: "gh" };
+    expect(equivalentOf("remove", t, null, "f", { ...posix, removedMark: "<-- gone" })[0].text).toBe('"gh": { … }  <-- gone');
+    expect(equivalentOf("remove", t, null, "f", posix)[0].text).toBe('"gh": { … }  ← removed');
+  });
   it("builds the claude commands per scope", () => {
     const t = { agent: "claude" as const, scope: "user" as const, profile: null, project: null, name: "linear" };
     expect(equivalentOf("add", t, remote, "f", posix)).toEqual([{ sh: "claude mcp add --transport http linear https://mcp.linear.app/mcp -s user" }]);

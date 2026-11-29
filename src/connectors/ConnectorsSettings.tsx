@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useI18n } from "../i18n";
+import { basename } from "../lib/path";
 import { useFavorites } from "../favorites/favoritesContext";
 import { listRecentTerminals, subscribeRecentTerminals } from "../newtab/recentTerminals";
 import { AddConnectorDialog, type AddPreset } from "./AddConnectorDialog";
 import { RemoveConnectorDialog } from "./RemoveConnectorDialog";
 import { splitCommand } from "./catalog";
-import { loginHint } from "./connectorCommands";
 import {
   openConnectorFile,
   refOf,
@@ -19,19 +19,18 @@ import {
   type ConnEntry,
   type ConnProject,
 } from "./connectorsApi";
-import { AgentTag, ConnLogo, ConnSwitch, Chip, ProfileDot, RowMenu, agentName, useProfileOptions, type ProfileOption } from "./connectorsUi";
+import { AgentTag, ConnLogo, ConnSwitch, Chip, LoginHint, ProfileDot, RowMenu, agentName, useProfileOptions, type ProfileOption } from "./connectorsUi";
 
 type Tab = "all" | "project" | "profile";
 type Mode = "project" | "profile";
 
 /** The server definition of an entry, as far as it can be read back: secrets and url queries are never returned, so they must be retyped. */
 function presetOf(e: ConnEntry): AddPreset {
-  if (e.kind === "remote") return { name: e.name, def: { kind: "remote", url: e.target }, hadSecrets: e.secrets };
+  if (e.kind === "remote") return { name: e.name, def: { kind: "remote", url: e.target }, hadSecrets: e.secrets || !!e.argsMasked };
   const { command, args } = splitCommand(e.target);
-  return { name: e.name, def: { kind: "local", command, args }, hadSecrets: e.secrets };
+  return { name: e.name, def: { kind: "local", command, args }, hadSecrets: e.secrets || !!e.argsMasked };
 }
 
-const projectName = (p: string | null) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() ?? "";
 
 export function ConnectorsSettings() {
   const { t } = useI18n();
@@ -52,6 +51,8 @@ export function ConnectorsSettings() {
   const [failure, setFailure] = useState<string | null>(null);
   const [loginFor, setLoginFor] = useState<string | null>(null);
 
+  useEffect(() => setSaved(null), [tab, openProject, openProfile]);
+
   const target = useConnectorsViewTarget();
   useEffect(() => {
     if (!target) return;
@@ -66,10 +67,11 @@ export function ConnectorsSettings() {
   const nameOfProfile = (id: string | null) => profiles.find((p) => p.id === id)?.name ?? "";
 
   const where = (e: ConnEntry) =>
-    e.scope === "user" ? t("connectors.where.global") : e.scope === "project" ? t("connectors.where.shared", { project: projectName(e.project) }) : t("connectors.where.mine", { project: projectName(e.project) });
+    e.scope === "user" ? t("connectors.where.global") : e.scope === "project" ? t("connectors.where.shared", { project: basename(e.project ?? "") }) : t("connectors.where.mine", { project: basename(e.project ?? "") });
 
   async function toggle(e: ConnEntry, on: boolean, project: string | null) {
     setFailure(null);
+    setSaved(null);
     try {
       const files = await setConnectorEnabled(refOf(e), e.agent === "claude" ? project : null, on);
       setSaved(files);
@@ -99,7 +101,6 @@ export function ConnectorsSettings() {
       control = <ConnSwitch on={on} label={e.name} onChange={(next) => void toggle(e, next, project)} />;
       note = on ? whatOf(e) : !e.enabled ? t("connectors.offInFile") : t("connectors.offHere");
     }
-    const hint = loginFor === e.id ? loginHint(e.agent, e.name) : null;
     return (
       <div key={e.id} className="cn-entry">
         <div className="cn-srow">
@@ -119,11 +120,7 @@ export function ConnectorsSettings() {
             ]}
           />
         </div>
-        {hint && (
-          <div className="cn-note">
-            {hint.sh ? t("connectors.loginTerminal", { agent: agentName(e.agent) }) : t("connectors.loginChat", { agent: agentName(e.agent) })} <code>{hint.sh ?? hint.chat}</code>
-          </div>
-        )}
+        {loginFor === e.id && <LoginHint agent={e.agent} name={e.name} />}
       </div>
     );
   }
@@ -303,12 +300,7 @@ export function ConnectorsSettings() {
                     ]}
                   />
                 </div>
-                {login && loginFor === login.id && (
-                  <div className="cn-note">
-                    {loginHint(login.agent, login.name).sh ? t("connectors.loginTerminal", { agent: agentName(login.agent) }) : t("connectors.loginChat", { agent: agentName(login.agent) })}{" "}
-                    <code>{loginHint(login.agent, login.name).sh ?? loginHint(login.agent, login.name).chat}</code>
-                  </div>
-                )}
+                {login && loginFor === login.id && <LoginHint agent={login.agent} name={login.name} />}
               </div>
             );
           })}

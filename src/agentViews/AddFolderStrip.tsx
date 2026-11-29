@@ -6,6 +6,7 @@ import { basename } from "../lib/path";
 import { addFavorite, isFavorite, removeFavorite, subscribeFavorites } from "../favorites/favoritesStore";
 import { isNeverAsk, neverAsk, subscribeNeverAsk } from "../favorites/neverAsk";
 import { FolderIcon } from "../newtab/icons";
+import { realShell } from "../newtab/recentTerminals";
 import "./add-folder-strip.css";
 
 /** How long the "added" confirmation (with its Annulla) stays. */
@@ -102,7 +103,7 @@ export function AddFolderStrip({ tabId, cwd, shell }: AddFolderStripProps) {
           type="button"
           className="add-folder-btn is-primary"
           onClick={() => {
-            addFavorite(cwd, shell);
+            addFavorite(cwd, realShell(shell));
             setInfoOpen(false);
             setPhase("added");
           }}

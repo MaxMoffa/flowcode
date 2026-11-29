@@ -18,6 +18,8 @@ interface ComposerPlusProps {
   connectors?: ChatConnector[];
   onConnectorToggle?: (id: string, on: boolean) => void;
   onReopen?: () => void;
+  /** A connector was switched in this chat and the agent has not been reopened since. */
+  connectorsChanged?: boolean;
 }
 
 const FileGlyph = () => (
@@ -49,13 +51,12 @@ type Recent = { state: "loading" } | { state: "none" } | { state: "denied" } | {
  * buttons and, when the desktop serves them, the chat's connectors. Recent photos need the Android plugin;
  * elsewhere that strip is simply not shown.
  */
-export function ComposerPlus({ open, onClose, onFiles, connectors, onConnectorToggle, onReopen }: ComposerPlusProps) {
+export function ComposerPlus({ open, onClose, onFiles, connectors, onConnectorToggle, onReopen, connectorsChanged }: ComposerPlusProps) {
   const fileInput = useRef<HTMLInputElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
   const [recent, setRecent] = useState<Recent>({ state: "loading" });
   const [taking, setTaking] = useState<string | null>(null);
-  const [changed, setChanged] = useState(false);
   useEscape(open, onClose);
   useBackHandler(open, onClose);
 
@@ -69,7 +70,6 @@ export function ComposerPlus({ open, onClose, onFiles, connectors, onConnectorTo
   useEffect(() => {
     if (!open) return;
     setRecent({ state: "loading" });
-    setChanged(false);
     void load();
   }, [open]);
 
@@ -165,12 +165,9 @@ export function ComposerPlus({ open, onClose, onFiles, connectors, onConnectorTo
           {showConns && (
             <ChatConnectors
               connectors={connectors!}
-              onToggle={(id, on) => {
-                setChanged(true);
-                onConnectorToggle!(id, on);
-              }}
+              onToggle={onConnectorToggle!}
               onReopen={onReopen}
-              changed={changed}
+              changed={!!connectorsChanged}
             />
           )}
         </div>

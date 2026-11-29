@@ -206,11 +206,11 @@ impl Conn {
             let app = shared.app.clone();
             let result = crate::blocking(move || {
                 let (agent, cwd, profile, wsl) = (chat.agent.as_str(), chat.cwd.as_str(), chat.profile.as_deref(), chat.wsl_distro.as_deref());
-                if let Some((id, on)) = &set {
-                    crate::mcp_config::set_chat_entry(&app, agent, cwd, profile, wsl, id, *on)?;
-                }
+                // A failed switch is reported, but the fresh list still goes out so the phone rolls its toggle back.
+                let set_error = set.as_ref().and_then(|(id, on)| crate::mcp_config::set_chat_entry(&app, agent, cwd, profile, wsl, id, *on).err());
                 let entries = crate::mcp_config::chat_entries(&app, agent, cwd, profile, wsl)?;
-                Ok::<_, String>(
+                Ok::<_, String>((
+                    set_error,
                     entries
                         .into_iter()
                         .map(|e| proto::ChatConnectorInfo {
@@ -223,14 +223,20 @@ impl Conn {
                             file: Some(e.file),
                         })
                         .collect::<Vec<_>>(),
-                )
+                ))
             })
             .await;
-            let msg = match result {
-                Ok(connectors) => ServerMsg::ChatConnectors { chat_id, connectors },
-                Err(message) => ServerMsg::Error { message, pty_id: None, chat_id: Some(chat_id), fatal: false },
-            };
-            let _ = out.send(msg).await;
+            match result {
+                Ok((set_error, connectors)) => {
+                    if let Some(message) = set_error {
+                        let _ = out.send(ServerMsg::Error { message, pty_id: None, chat_id: Some(chat_id.clone()), fatal: false }).await;
+                    }
+                    let _ = out.send(ServerMsg::ChatConnectors { chat_id, connectors }).await;
+                }
+                Err(message) => {
+                    let _ = out.send(ServerMsg::Error { message, pty_id: None, chat_id: Some(chat_id), fatal: false }).await;
+                }
+            }
         });
     }
 

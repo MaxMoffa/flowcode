@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { useI18n } from "../i18n";
 import { ChatConnectorsMenu, type ChatConnectorsMenuProps } from "./ChatConnectorsMenu";
-import { activeConnectorCount, useConnectors } from "./connectorsApi";
+import { activeConnectorCount, requestConnectorsView, useConnectors, type ConnectorsViewTarget } from "./connectorsApi";
 
 /** Tells the shell to open Settings on the Connettori page (the page reads the requested tab/folder itself). */
-export function openConnectorsSettings(): void {
+export function openConnectorsSettings(target?: ConnectorsViewTarget): void {
+  requestConnectorsView(target ?? null);
   window.dispatchEvent(new Event("flowcode:open-connectors"));
 }
 
@@ -41,9 +42,9 @@ export function ChatConnectorsRow({ agent, cwd, profileId, wslDistro = null, onR
               close();
               onReopen();
             }}
-            onOpenSettings={() => {
+            onOpenSettings={(target) => {
               close();
-              openConnectorsSettings();
+              openConnectorsSettings(target);
             }}
           />
         </div>

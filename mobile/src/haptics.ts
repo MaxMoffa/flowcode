@@ -60,10 +60,10 @@ export function lockFeedback(): void {
 export const tap = tapFeedback;
 
 /** What the chat makes felt: a tap to send, a soft double when an answer arrives, a warning when an agent waits for you. */
-export type Buzz = "tap" | "send" | "arrive" | "ask" | "ok" | "deny" | "error" | "tick";
-const IMPACT: Partial<Record<Buzz, string>> = { tap: "light", send: "medium", deny: "heavy" };
+export type Buzz = "tap" | "send" | "arrive" | "ask" | "ok" | "deny" | "force" | "error" | "tick";
+const IMPACT: Partial<Record<Buzz, string>> = { tap: "light", send: "medium", deny: "heavy", force: "rigid" };
 const NOTICE: Partial<Record<Buzz, string>> = { arrive: "success", ok: "success", ask: "warning", error: "error" };
-const PATTERN: Record<Buzz, number | number[]> = { tap: 8, send: 14, arrive: [10, 60, 10], ask: [18, 80, 18, 80, 18], ok: [12, 50, 24], deny: 30, error: [40, 60, 40], tick: 5 };
+const PATTERN: Record<Buzz, number | number[]> = { tap: 8, send: 14, arrive: [10, 60, 10], ask: [18, 80, 18, 80, 18], ok: [12, 50, 24], deny: 30, force: [30, 40, 30], error: [40, 60, 40], tick: 5 };
 
 export function buzz(kind: Buzz): void {
   const impact = IMPACT[kind];

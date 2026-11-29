@@ -43,51 +43,51 @@ export function TerminalAgentHeader({ cli, session, title, cwd, shell, tabId, on
 
   return (
     <>
-    <AgentHeader icon={agentCliIcon(cli)} title={name} subtitle={subtitle} status={status} keepFocus extra={<AgentContextPill tabId={tabId} />}>
-      {(close) => {
-        const act = (action: () => void) => {
-          close();
-          action();
-        };
-        return (
-          <>
-            <SessionMenuHead title={name} lines={[`${label} · ${folder}`]} path={cwd} />
-            <ViewSwitch
-              label={t("agentViews.viewAs")}
-              options={views
-                .filter((view) => view.devices.includes("desktop"))
-                .map((view) => ({
-                  id: view.id,
-                  label: viewLabel(view, t, language),
-                  icon: viewIcon(view),
-                  checked: view.transport === "pty",
-                  disabled: view.transport !== "pty" && !!chatBlock,
-                  title: view.transport !== "pty" ? chatBlock : undefined,
-                  onPick: () => (view.transport === "pty" ? close() : act(() => onSwitchToChat(view.id))),
-                }))}
-              hint={chatBlock ? <span>{chatBlock}</span> : <><span>{t("agentViews.switchHint")}</span><kbd>Ctrl+`</kbd></>}
-            />
-            <div className="chat-menu-sep" role="separator" />
-            <button
-              type="button"
-              role="menuitem"
-              className="chat-menu-item"
-              disabled={!session.session_id}
-              onClick={() => act(() => session.session_id && void navigator.clipboard.writeText(session.session_id).catch(() => {}))}
-            >
-              <CopyIcon />
-              <span>{t("chat.menu.copyId")}</span>
-            </button>
-            <div className="chat-menu-sep" role="separator" />
-            <button type="button" role="menuitem" className="chat-menu-item is-danger" disabled={!working} onClick={() => act(onStop)}>
-              <StopIcon />
-              <span>{t("chat.menu.stop")}</span>
-            </button>
-          </>
-        );
-      }}
-    </AgentHeader>
-    <AddFolderStrip tabId={tabId} cwd={cwd} shell={shell} />
+      <AgentHeader icon={agentCliIcon(cli)} title={name} subtitle={subtitle} status={status} keepFocus extra={<AgentContextPill tabId={tabId} />}>
+        {(close) => {
+          const act = (action: () => void) => {
+            close();
+            action();
+          };
+          return (
+            <>
+              <SessionMenuHead title={name} lines={[`${label} · ${folder}`]} path={cwd} />
+              <ViewSwitch
+                label={t("agentViews.viewAs")}
+                options={views
+                  .filter((view) => view.devices.includes("desktop"))
+                  .map((view) => ({
+                    id: view.id,
+                    label: viewLabel(view, t, language),
+                    icon: viewIcon(view),
+                    checked: view.transport === "pty",
+                    disabled: view.transport !== "pty" && !!chatBlock,
+                    title: view.transport !== "pty" ? chatBlock : undefined,
+                    onPick: () => (view.transport === "pty" ? close() : act(() => onSwitchToChat(view.id))),
+                  }))}
+                hint={chatBlock ? <span>{chatBlock}</span> : <><span>{t("agentViews.switchHint")}</span><kbd>Ctrl+`</kbd></>}
+              />
+              <div className="chat-menu-sep" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                className="chat-menu-item"
+                disabled={!session.session_id}
+                onClick={() => act(() => session.session_id && void navigator.clipboard.writeText(session.session_id).catch(() => {}))}
+              >
+                <CopyIcon />
+                <span>{t("chat.menu.copyId")}</span>
+              </button>
+              <div className="chat-menu-sep" role="separator" />
+              <button type="button" role="menuitem" className="chat-menu-item is-danger" disabled={!working} onClick={() => act(onStop)}>
+                <StopIcon />
+                <span>{t("chat.menu.stop")}</span>
+              </button>
+            </>
+          );
+        }}
+      </AgentHeader>
+      <AddFolderStrip tabId={tabId} cwd={cwd} shell={shell} />
     </>
   );
 }

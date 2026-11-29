@@ -63,8 +63,9 @@ function Drawer({ open, onClose, title, count, empty, children }: { open: boolea
 /** A background terminal as a drawer card: what it is for, the command, how long, and the last lines the agent read (not for ended ones). */
 function TermCard({ term, now, onPick }: { term: BackgroundTerminal; now: number; onPick: (term: BackgroundTerminal) => void }) {
   const output = term.running ? tailLines(term.output, CARD_LINES) : "";
+  const Tag = term.running ? "button" : "div"; // an ended terminal has no block to jump to: not interactive
   return (
-    <button type="button" className={"chat-act-card is-term" + (term.running ? "" : " is-ended")} onClick={() => onPick(term)}>
+    <Tag {...(term.running ? { type: "button" as const, onClick: () => onPick(term) } : {})} className={"chat-act-card is-term" + (term.running ? "" : " is-ended")}>
       <span className="chat-act-top">
         <span className={"chat-subtray-dot" + (term.running ? "" : " is-ended")} aria-hidden="true" />
         <span className="chat-act-ttl">
@@ -74,7 +75,7 @@ function TermCard({ term, now, onPick }: { term: BackgroundTerminal; now: number
         <span className="chat-act-time">{term.running ? elapsed(term.startedAt, now) : t("chatTermEnded")}</span>
       </span>
       {term.running && <pre className={"chat-act-out" + (output ? " mono" : " is-empty")}>{output || t("chatTermNoOutput")}</pre>}
-    </button>
+    </Tag>
   );
 }
 
@@ -127,7 +128,7 @@ export function ChatActivity({ terminals, subs, scrollRef, onOpenSub }: { termin
               <span className="chat-act-top">
                 <span className="chat-subtray-dot" aria-hidden="true" />
                 <span className="chat-act-ttl">
-                  <b>{type ?? "agent"}</b>
+                  <b>{type ?? t("chatActSubDefault")}</b>
                   <small>{description}</small>
                 </span>
                 <span className="chat-act-time">{elapsed(item.call.startedAt ?? null, now)}</span>

@@ -1,4 +1,4 @@
-import { basename, trimTrailingSeparators } from "../lib/path";
+import { basename, comparablePath } from "../lib/path";
 import { createListStore } from "../lib/createListStore";
 
 const STORAGE_KEY = "flowcode.recentTerminals";
@@ -40,8 +40,12 @@ const store = createListStore<RecentTerminal>(
   MAX_RECENTS,
 );
 
+/** Chat tabs carry the pseudo-shell "host" (no WSL); it isn't a real
+ * `pty_spawn` shell, so it means the configured default. */
+export const realShell = (shell: string | undefined) => (shell && shell !== "host" ? shell : undefined);
+
 const sameEntry = (a: { cwd: string; shell?: string }, b: { cwd: string; shell?: string }) =>
-  trimTrailingSeparators(a.cwd) === trimTrailingSeparators(b.cwd) && (a.shell ?? "") === (b.shell ?? "");
+  comparablePath(a.cwd) === comparablePath(b.cwd) && (realShell(a.shell) ?? "") === (realShell(b.shell) ?? "");
 
 /** Records `command` as the latest one typed in `cwd` - one entry per
  * folder and shell, most recent first. */
@@ -56,7 +60,8 @@ export function recordRecentTerminal(cwd: string, shell: string | undefined, com
  * `cwd`: the row shows what it was and opens the folder, with no command. */
 export function recordRecentAgent(cwd: string, shell: string | undefined, kind: "chat" | "agent", agent: string) {
   if (!cwd) return;
-  const entry: RecentTerminal = { cwd, name: basename(cwd) || cwd, command: "", kind, agent, at: Date.now(), ...(shell ? { shell } : {}) };
+  const real = realShell(shell);
+  const entry: RecentTerminal = { cwd, name: basename(cwd) || cwd, command: "", kind, agent, at: Date.now(), ...(real ? { shell: real } : {}) };
   store.set([entry, ...store.get().filter((r) => !sameEntry(r, entry))]);
 }
 

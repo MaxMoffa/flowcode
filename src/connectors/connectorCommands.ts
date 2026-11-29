@@ -20,6 +20,8 @@ export interface EquivalentCtx {
   profileDir: string | null;
   /** The shell syntax of env prefixes: PowerShell on Windows. */
   windows: boolean;
+  /** Marks the line a removal deletes in a file (`← removed`); the caller translates it. */
+  removedMark?: string;
 }
 
 const quote = (s: string) => (/[\s"'$&|;<>()]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s);
@@ -41,8 +43,8 @@ function envPrefix(t: EquivalentTarget, ctx: EquivalentCtx): string {
 const jsonArgs = (def: ServerDef) => (def.args ?? []).map((a) => JSON.stringify(a)).join(", ");
 
 /** The file edit equivalent for agents (or scopes) that have no command for it. */
-function fileEdit(op: "add" | "remove", t: EquivalentTarget, def: ServerDef | null, file: string): Equivalent {
-  if (op === "remove") return { file, text: t.agent === "codex" ? `[mcp_servers.${t.name}]  ← tolta` : `"${t.name}": { … }  ← tolto` };
+function fileEdit(op: "add" | "remove", t: EquivalentTarget, def: ServerDef | null, file: string, mark = "← removed"): Equivalent {
+  if (op === "remove") return { file, text: t.agent === "codex" ? `[mcp_servers.${t.name}]  ${mark}` : `"${t.name}": { … }  ${mark}` };
   const d = def ?? { kind: "remote" as const };
   const remote = d.kind === "remote";
   if (t.agent === "codex") {
@@ -86,7 +88,7 @@ export function equivalentOf(op: "add" | "remove", t: EquivalentTarget, def: Ser
       },
     ];
   }
-  return [fileEdit(op, t, def, file)];
+  return [fileEdit(op, t, def, file, ctx.removedMark)];
 }
 
 /** The command that signs an agent in to a remote server, when the agent has one. */

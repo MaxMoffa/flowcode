@@ -1,6 +1,8 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useExitGhost } from "../hooks/useExitGhost";
+import { useOutsideClose } from "../hooks/useOutsideClose";
+import { basename } from "../lib/path";
 import { useI18n } from "../i18n";
 import "../dialog/modal.css";
 import { equivalentOf } from "./connectorCommands";
@@ -13,6 +15,9 @@ export function RemoveConnectorDialog({ entries, onClose, onDone }: { entries: C
   const exitRef = useExitGhost<HTMLDivElement>();
   const profiles = useProfileOptions();
   const ctxOf = useEquivalentCtx();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const inflight = useRef(false);
+  useOutsideClose(true, [panelRef], onClose, { escape: true });
   const [sel, setSel] = useState<string[]>(entries.length === 1 ? [entries[0].id] : []);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -27,9 +32,11 @@ export function RemoveConnectorDialog({ entries, onClose, onDone }: { entries: C
   const title = entries[0]?.name ?? "";
   const profileName = (id: string | null) => profiles.find((p) => p.id === id)?.name ?? id ?? "";
   const scopeText = (e: ConnEntry) =>
-    e.scope === "user" ? t("connectors.where.global") : e.scope === "project" ? t("connectors.where.shared", { project: projectName(e) }) : t("connectors.where.mine", { project: projectName(e) });
+    e.scope === "user" ? t("connectors.where.global") : e.scope === "project" ? t("connectors.where.shared", { project: basename(e.project ?? "") }) : t("connectors.where.mine", { project: basename(e.project ?? "") });
 
   async function remove() {
+    if (inflight.current) return;
+    inflight.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -38,13 +45,14 @@ export function RemoveConnectorDialog({ entries, onClose, onDone }: { entries: C
       onClose();
     } catch (e) {
       setError(String(e));
+      inflight.current = false;
       setBusy(false);
     }
   }
 
   return createPortal(
     <div className="modal-backdrop" ref={exitRef} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal-panel cn-dialog is-small" role="dialog" aria-modal="true" aria-label={t("connectors.remove.title", { name: title })}>
+      <div className="modal-panel cn-dialog is-small" ref={panelRef} role="dialog" aria-modal="true" aria-label={t("connectors.remove.title", { name: title })}>
         <div className="cn-dialog-head">
           <h3>{t("connectors.remove.title", { name: title })}</h3>
           <button type="button" className="cn-x" aria-label={t("common.close")} onClick={onClose}>
@@ -84,8 +92,4 @@ export function RemoveConnectorDialog({ entries, onClose, onDone }: { entries: C
     </div>,
     document.body,
   );
-}
-
-function projectName(e: ConnEntry): string {
-  return (e.project ?? "").replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() ?? "";
 }

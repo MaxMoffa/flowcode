@@ -44,10 +44,10 @@ export const FileLinkCwdContext = createContext<string | null>(null);
 /** The WSL distro a chat's agent runs in: its Linux paths are mapped to Windows ones before they're checked or opened. `null` = a Windows chat. */
 export const FileLinkWslContext = createContext<string | null>(null);
 
-/** How long an answer is trusted: a file can be created or deleted meanwhile. */
 /** Pages the system browser renders, as BROWSER_VIEWABLE_EXT in src-tauri/src/system.rs. */
 const isBrowserPage = (path: string) => /\.(html?|xhtml|svg)$/i.test(path);
 
+/** How long an answer is trusted: a file can be created or deleted meanwhile. */
 const CHECK_TTL_MS = 60_000;
 /** A negative answer is trusted only briefly: the file is often created right after. */
 const MISS_TTL_MS = 4_000;

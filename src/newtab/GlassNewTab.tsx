@@ -219,7 +219,7 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
     // A recent of another PC has no command: its folder says what it is.
     detail: recentDetail(r, t) || shownPath(r.cwd),
     path: r.cwd,
-    texts: [r.name, r.command, r.cwd],
+    texts: [r.name, r.command, r.cwd, recentDetail(r, t)],
     icon: <HistoryIcon size={16} />,
     run: () => launch({ shell: r.shell, cwd: r.cwd, command: r.command, typeOnly: true }),
   });

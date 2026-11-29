@@ -19,7 +19,8 @@ export default function ChatAttachMenu({
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLDivElement>(null);
   // A dialog opened from a row (the connectors "add" dialog, in a portal) is part of the menu: pressing in it must not unmount it.
-  useOutsideClose(open, [anchorRef], () => setOpen(false), { escape: true, ignore: (el) => !!el.closest(".modal-backdrop") });
+  // Escape is left to that dialog while it is open: it closes itself, the menu (and its "saved" banner) stays.
+  useOutsideClose(open, [anchorRef], () => { if (!document.querySelector(".modal-backdrop")) setOpen(false); }, { escape: true, ignore: (el) => !!el.closest(".modal-backdrop") });
   const close = () => setOpen(false);
   const pick = (action: () => void) => () => {
     close();

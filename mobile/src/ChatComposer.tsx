@@ -63,6 +63,7 @@ function useHoldToForce(enabled: boolean, onDone: () => void) {
   const [flick, setFlick] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const done = useRef(false);
+  const flickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const origin = useRef({ x: 0, y: 0 });
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
@@ -71,7 +72,15 @@ function useHoldToForce(enabled: boolean, onDone: () => void) {
     timer.current = null;
     setHolding(false);
   };
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+    if (flickTimer.current) clearTimeout(flickTimer.current);
+  }, []);
+  // The click that follows a completed hold comes right after the lift; when none does, done must not outlive it.
+  const lift = () => {
+    cancel();
+    setTimeout(() => { done.current = false; }, 0);
+  };
   useEffect(() => {
     if (!enabled) cancel();
   }, [enabled]);
@@ -87,16 +96,16 @@ function useHoldToForce(enabled: boolean, onDone: () => void) {
         done.current = true;
         setHolding(false);
         setFlick(true);
-        setTimeout(() => setFlick(false), 280);
+        flickTimer.current = setTimeout(() => setFlick(false), 280);
         doneRef.current();
       }, HOLD_MS);
     },
     onPointerMove: (e: React.PointerEvent) => {
       if (timer.current && Math.hypot(e.clientX - origin.current.x, e.clientY - origin.current.y) > HOLD_SLOP) cancel();
     },
-    onPointerUp: cancel,
-    onPointerLeave: cancel,
-    onPointerCancel: cancel,
+    onPointerUp: lift,
+    onPointerLeave: lift,
+    onPointerCancel: lift,
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   };
   return {
@@ -385,7 +394,7 @@ ${latest.current}` : added);
   };
   const send = (now = false) => {
     if ((!text.trim() && !picked && !attach.ready) || attach.blocked) return;
-    buzz(now ? "deny" : "send");
+    buzz(now ? "force" : "send");
     dictation.cancel();
     // Flowcode's own commands take no instructions.
     (now && onSendNow ? onSendNow : onSend)(picked ? commandText(picked) + (text.trim() && picked.kind !== "flowcode" ? ` ${text}` : "") : text, attach.items.flatMap((i) => (i.ref ? [i.ref] : [])));
@@ -564,7 +573,7 @@ ${latest.current}` : added);
           <div className="chat-actions-end">
             {attachSupported && (
               <>
-                <ComposerPlus open={plusOpen} onClose={() => setPlusOpen(false)} onFiles={attach.add} connectors={connectorsOn ? conns.connectors : undefined} onConnectorToggle={conns.toggle} onReopen={conns.reopen} />
+                <ComposerPlus open={plusOpen} onClose={() => setPlusOpen(false)} onFiles={attach.add} connectors={connectorsOn ? conns.connectors : undefined} onConnectorToggle={conns.toggle} onReopen={conns.reopen} connectorsChanged={conns.changed} />
                 <button type="button" {...keepFocus} className="chat-round chat-mic chat-attach" aria-label={t("plusTitle")} aria-haspopup="dialog" aria-expanded={plusOpen} onClick={() => setPlusOpen(true)}>
                   <PlusIcon />
                 </button>

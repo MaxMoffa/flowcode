@@ -1,13 +1,12 @@
 import { useMemo, useState } from "react";
 import { useI18n } from "../i18n";
+import { basename } from "../lib/path";
 import { AddConnectorDialog } from "./AddConnectorDialog";
-import { loginHint } from "./connectorCommands";
 import {
   CONN_AGENTS,
   appliesTo,
   isOn,
   refOf,
-  requestConnectorsView,
   setConnectorEnabled,
   shortFile,
   useConnectors,
@@ -16,7 +15,7 @@ import {
   type ConnEntry,
   type ConnectorsViewTarget,
 } from "./connectorsApi";
-import { AgentDot, ConnLogo, ConnSwitch, ProfileDot, agentName, useProfileOptions } from "./connectorsUi";
+import { AgentDot, ConnLogo, ConnSwitch, LoginHint, ProfileDot, agentName, useProfileOptions } from "./connectorsUi";
 
 export interface ChatConnectorsMenuProps {
   /** The chat's agent (`claude`, `codex`, ...). Agents without managed MCP config get a short note. */
@@ -33,7 +32,6 @@ export interface ChatConnectorsMenuProps {
   onOpenSettings: (target: ConnectorsViewTarget) => void;
 }
 
-const baseName = (p: string | null) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() ?? "";
 
 /**
  * The body of the "+" menu's "Connettori ›" submenu: the connectors this chat's agent
@@ -54,7 +52,7 @@ export function ChatConnectorsMenu({ agent, cwd, profileId, wslDistro = null, on
   const a = agent as ConnAgent;
   const profile = profiles.find((p) => p.id === profileId) ?? profiles[0];
   const here = known ? (overview?.entries ?? []).filter((e) => appliesTo(e, a, cwd, profileId)) : [];
-  const project = baseName(cwd);
+  const project = basename(cwd ?? "");
   const active = 1 + here.filter((e) => isOn(e, cwd)).length;
 
   async function toggle(e: ConnEntry, on: boolean) {
@@ -68,7 +66,6 @@ export function ChatConnectorsMenu({ agent, cwd, profileId, wslDistro = null, on
 
   const row = (e: ConnEntry) => {
     const on = isOn(e, cwd);
-    const hint = loginFor === e.id ? loginHint(e.agent, e.name) : null;
     return (
       <div key={e.id}>
         <div className="cn-mrow">
@@ -85,11 +82,7 @@ export function ChatConnectorsMenu({ agent, cwd, profileId, wslDistro = null, on
             <ConnSwitch on={on} label={e.name} onChange={(next) => void toggle(e, next)} />
           )}
         </div>
-        {hint && (
-          <div className="cn-note is-menu">
-            {hint.sh ? t("connectors.loginTerminal", { agent: agentName(e.agent) }) : t("connectors.loginChat", { agent: agentName(e.agent) })} <code>{hint.sh ?? hint.chat}</code>
-          </div>
-        )}
+        {loginFor === e.id && <LoginHint agent={e.agent} name={e.name} menu />}
       </div>
     );
   };
@@ -105,10 +98,7 @@ export function ChatConnectorsMenu({ agent, cwd, profileId, wslDistro = null, on
       </>
     );
 
-  const openSettings = (target: ConnectorsViewTarget) => {
-    requestConnectorsView(target);
-    onOpenSettings(target);
-  };
+  const openSettings = (target: ConnectorsViewTarget) => onOpenSettings(target);
 
   if (!known) return <div className="cn-menu-body"><div className="cn-note is-menu">{t("connectors.menu.unsupported")}</div></div>;
 

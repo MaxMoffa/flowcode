@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useExitGhost } from "../hooks/useExitGhost";
+import { useOutsideClose } from "../hooks/useOutsideClose";
 import { useI18n } from "../i18n";
 import "../dialog/modal.css";
 import { CATALOG, splitCommand, type CatalogItem } from "./catalog";
@@ -48,6 +49,10 @@ export function AddConnectorDialog({ project, projects, entries, agent, profile,
   const exitRef = useExitGhost<HTMLDivElement>();
   const profiles = useProfileOptions();
   const ctxOf = useEquivalentCtx();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const inflight = useRef(false);
+  // Escape closes only this dialog (the "+" menu it was opened from leaves it to us while it is open).
+  useOutsideClose(true, [panelRef], onClose, { escape: true });
 
   const [step, setStep] = useState<1 | 2 | 3>(preset ? 2 : 1);
   const [pick, setPick] = useState<string | null>(preset ? "custom" : null);
@@ -66,6 +71,12 @@ export function AddConnectorDialog({ project, projects, entries, agent, profile,
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [files, setFiles] = useState<string[]>([]);
+
+  // The folders arrive after the dialog opens when the overview was still loading.
+  useEffect(() => {
+    if (!targetProject && projects[0]) setTargetProject(projects[0].path);
+  }, [projects, targetProject]);
+  useEffect(() => setError(null), [step]);
 
   function choose(id: string) {
     setPick(id);
@@ -93,7 +104,8 @@ export function AddConnectorDialog({ project, projects, entries, agent, profile,
   }, [kind, url, cmdLine, env]);
 
   const nameOk = NAME_RE.test(name.trim());
-  const defOk = kind === "remote" ? /^https?:\/\/\S+$/.test(url.trim()) : !!splitCommand(cmdLine).command && (item?.auth !== "key" || !!env[0]?.[1]);
+  const placeholderLeft = kind === "local" && !!item?.placeholder && cmdLine.includes(item.placeholder);
+  const defOk = kind === "remote" ? /^https?:\/\/\S+$/.test(url.trim()) : !!splitCommand(cmdLine).command && (item?.auth !== "key" || !!env[0]?.[1]) && !placeholderLeft;
   const ready = nameOk && defOk;
 
   const allowed = SCOPES_OK[scope];
@@ -133,6 +145,8 @@ export function AddConnectorDialog({ project, projects, entries, agent, profile,
   const has = (id: string) => [...new Set(entries.filter((e) => e.name === id).map((e) => agentName(e.agent)))];
 
   async function confirm() {
+    if (inflight.current) return;
+    inflight.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -141,6 +155,7 @@ export function AddConnectorDialog({ project, projects, entries, agent, profile,
       onClose();
     } catch (e) {
       setError(String(e));
+      inflight.current = false;
       setBusy(false);
     }
   }
@@ -158,7 +173,7 @@ export function AddConnectorDialog({ project, projects, entries, agent, profile,
 
   return createPortal(
     <div className="modal-backdrop" ref={exitRef} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal-panel cn-dialog" role="dialog" aria-modal="true" aria-label={t("connectors.add.title")}>
+      <div className="modal-panel cn-dialog" ref={panelRef} role="dialog" aria-modal="true" aria-label={t("connectors.add.title")}>
         <div className="cn-dialog-head">
           <h3>{t("connectors.add.title")}</h3>
           <button type="button" className="cn-x" aria-label={t("common.close")} onClick={onClose}>
@@ -213,7 +228,7 @@ export function AddConnectorDialog({ project, projects, entries, agent, profile,
                 <div className="cn-row2">
                   <label className="cn-field">
                     <span>{t("connectors.add.name")}</span>
-                    <input className="settings-text-input cn-mono" value={name} placeholder="mio-server" onChange={(e) => setName(e.target.value)} autoFocus />
+                    <input className="settings-text-input cn-mono" value={name} placeholder={t("connectors.add.namePlaceholder")} onChange={(e) => setName(e.target.value)} autoFocus />
                     {name && !nameOk && <small className="cn-err">{t("connectors.add.nameHint")}</small>}
                   </label>
                   <div className="cn-field">
@@ -237,6 +252,7 @@ export function AddConnectorDialog({ project, projects, entries, agent, profile,
                 <label className="cn-field">
                   <span>{t("connectors.add.command")}</span>
                   <input className="settings-text-input cn-mono" value={cmdLine} placeholder="npx -y @acme/mcp-server" onChange={(e) => setCmdLine(e.target.value)} />
+                  {placeholderLeft && <small className="cn-err">{t("connectors.add.placeholderHint")}</small>}
                 </label>
               )}
               {item?.auth === "browser" && <div className="cn-note">{t("connectors.add.browserAuth", { name: item.name })}</div>}
@@ -277,7 +293,7 @@ export function AddConnectorDialog({ project, projects, entries, agent, profile,
             <div className="cn-form">
               <div className="cn-h5">{t("connectors.add.where")}</div>
               {(["user", "project", "local"] as const).map((s) => {
-                const disabled = s !== "user" && !targetProject && projects.length === 0;
+                const disabled = s !== "user" && !targetProject;
                 return (
                   <button key={s} type="button" disabled={disabled} className={"cn-preset" + (scope === s ? " is-on" : "")} onClick={() => setScope(s)}>
                     <span className="cn-radio" />
