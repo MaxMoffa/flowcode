@@ -407,6 +407,63 @@ const COVERS = {
     for (const [x, y] of [[24, 40], [60, 30], [100, 34], [150, 36]]) firefly(c, x, y);
     return c;
   },
+
+  /** 0.43.0 "Plug in your tools": a hub with three glowing sockets on the big pad, the frog
+   * pushing a plug into the middle one; two connector plugs on side pads send dotted links
+   * to it, each lit in its own colour. */
+  "v0.43.0"() {
+    const c = nightPond(43);
+    wordmark(c, "0.43");
+    reeds(c, 4, 86, 14, 1); reeds(c, 151, 86, 12, -1);
+    lilyPad(c, 84, 85, 28, 5);
+    lilyPad(c, 30, 82, 16, 4);
+    lilyPad(c, 134, 80, 15, 4);
+    // the hub (x 96..123, y 40..79): three socket rows with LEDs
+    const L = 96, T = 40, R = 123, B = 79;
+    c.rect(L - 1, T - 1, R - L + 3, B - T + 3, C.shadow);
+    c.rect(L, T, R - L + 1, B - T + 1, C.screenEdge);
+    c.rect(L + 1, T + 1, R - L - 1, B - T - 1, C.screen);
+    c.hline(L, R, B, C.screenEdgeDark);
+    const lit = ["#7fb0e0", C.prompt, C.amber];
+    lit.forEach((col, k) => {
+      const y = T + 4 + k * 12;
+      c.rect(L + 1, y - 1, 9, 9, C.shadow); // socket well
+      c.rect(L + 2, y, 7, 7, C.screenEdgeDark);
+      c.rect(L + 3, y + 2, 5, 3, C.shadow);
+      c.hline(L + 13, L + 22, y + 1, C.inkDim); // label
+      c.hline(L + 13, L + 18, y + 4, C.screenEdgeDark);
+      c.rect(R - 4, y + 1, 2, 2, col); // LED
+      c.set(R - 5, y + 2, C.flyGlow);
+    });
+    // glow on the middle socket the frog is plugging into
+    const my = T + 4 + 12;
+    for (let x = L - 2; x <= L + 11; x++) { c.set(x, my - 2, C.flyGlow); c.set(x, my + 8, C.flyGlow); }
+    // the cable: from the frog's reach to a plug sliding into the socket
+    c.dots(curve(70, 76, 80, 80, 86, my + 4), 1, C.ink);
+    c.rect(86, my + 1, 8, 6, C.shadow);
+    c.rect(87, my + 2, 6, 4, C.amber);
+    c.hline(93, 95, my + 3, C.ink); c.hline(93, 95, my + 5, C.ink); // prongs
+    // a spark where it connects
+    for (const [dx, dy] of [[-2, -1], [-2, 9], [0, -3]]) c.set(L + dx, my + dy, C.fly);
+    // connector plugs on the side pads: body + two prongs, lit
+    const plug = (x, y, col) => {
+      c.rect(x - 1, y - 1, 13, 10, C.shadow);
+      c.rect(x, y, 11, 8, C.screenEdge);
+      c.rect(x + 2, y + 2, 7, 4, col);
+      c.rect(x + 2, y - 3, 2, 3, C.inkDim); c.rect(x + 7, y - 3, 2, 3, C.inkDim);
+      c.hline(x, x + 10, y + 7, C.screenEdgeDark);
+      for (const [dx, dy] of [[-3, 0], [14, 0], [-3, 7], [14, 7]]) c.set(x + dx, y + dy, C.flyGlow);
+    };
+    plug(24, 70, "#7fb0e0");
+    plug(128, 68, C.prompt);
+    // dotted links to the hub
+    c.dots(curve(30, 64, 46, 30, 96, 44), 2, C.moss);
+    c.dots(curve(134, 62, 128, 40, 123, 46), 2, C.amber);
+    c.hline(14, 46, 88, C.ripple); c.hline(122, 148, 88, C.ripple); c.hline(60, 100, 90, C.rippleHi);
+    frog(c, 52, 66, { cols: 20, rows: 16 });
+    for (const [x, y] of [[20, 44], [70, 34], [90, 28], [150, 50]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
