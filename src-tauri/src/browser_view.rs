@@ -361,6 +361,29 @@ fn linux_float(child: gtk::Widget, x: i32, y: i32, w: i32, h: i32) {
     fixed.put(&child, x, y);
 }
 
+/// Runs `f` - a call that waits for the main thread (`add_child`, webview and
+/// window getters) - on the blocking pool, giving up after `max`. A round trip
+/// that never comes back then holds one spare thread instead of an async
+/// runtime worker: with every worker held, no `invoke` of the app answers
+/// while events still flow (the 2026-11-30 freeze, see `stall_watch`).
+async fn off_runtime<T: Send + 'static>(
+    max: Duration,
+    what: &str,
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    match tokio::time::timeout(max, tauri::async_runtime::spawn_blocking(f)).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err(format!("{what} did not finish in time")),
+    }
+}
+
+/// How long a new page's webview may take to be created (a cold WebView2
+/// environment takes a few seconds).
+const BUILD_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long a quick getter round trip to the main thread may take.
+const GETTER_TIMEOUT: Duration = Duration::from_secs(3);
+
 fn webview_of(app: &AppHandle, label: &str) -> Result<tauri::Webview, String> {
     app.get_webview(label).ok_or_else(|| "browser view not found".to_string())
 }
@@ -533,7 +556,8 @@ async fn current_url(wv: &tauri::Webview) -> Option<tauri::Url> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        wv.url().ok()
+        let wv = wv.clone();
+        off_runtime(GETTER_TIMEOUT, "reading the url", move || wv.url().map_err(|e| e.to_string())).await.ok()
     }
 }
 
@@ -693,7 +717,12 @@ pub async fn browser_view_show(
         wv.show().map_err(|e| e.to_string())?;
         lock(&HIDDEN).remove(&label);
     } else {
-        build_child(&app, &window, &label, &page_id, url, (x, y, width, height))?;
+        // A child that finishes after the timeout is picked up by the next show (`get_webview` above).
+        let (app, window, label, page_id) = (app.clone(), window.clone(), label.clone(), page_id.clone());
+        off_runtime(BUILD_TIMEOUT, "creating the page", move || {
+            build_child(&app, &window, &label, &page_id, url, (x, y, width, height))
+        })
+        .await?;
     }
 
     let mut doomed = Vec::new();
@@ -990,13 +1019,19 @@ pub async fn browser_view_set_holes(
     {
         let Some(label) = find_label(&state, window.label(), &page_id) else { return Ok(()) };
         let wv = webview_of(&app, &label)?;
-        let scale = window.scale_factor().map_err(|e| e.to_string())?;
+        let scale = {
+            let window = window.clone();
+            off_runtime(GETTER_TIMEOUT, "reading the scale", move || window.scale_factor().map_err(|e| e.to_string())).await?
+        };
         let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
         wv.with_webview(move |pw| {
             let _ = tx.send(unsafe { apply_holes(pw, &holes, scale) });
         })
         .map_err(|e| e.to_string())?;
-        rx.await.map_err(|_| "holes request dropped".to_string())?
+        match tokio::time::timeout(GETTER_TIMEOUT, rx).await {
+            Ok(answer) => answer.map_err(|_| "holes request dropped".to_string())?,
+            Err(_) => Err("the page did not apply its holes in time".to_string()),
+        }
     }
     #[cfg(not(windows))]
     {

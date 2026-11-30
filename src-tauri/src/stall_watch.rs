@@ -5,14 +5,32 @@
 //! thread posts a tick to the main thread (`run_on_main_thread`) and one to the
 //! async runtime (`async_runtime::spawn`); a tick older than `STALL` is written
 //! to `stall.log` once, and again when it comes back, with how long it took.
+//! The app windows also `invoke("diag_ping")` every 10 s: no ping for
+//! `IPC_STALL_MS` while both executors tick means the invoke path itself is
+//! dead (or every window is hidden and its timers throttled - read it so).
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 const PROBE: Duration = Duration::from_secs(2);
 const STALL_MS: u64 = 5_000;
+/// Hidden windows' timers are throttled to about once a minute.
+const IPC_STALL_MS: u64 = 90_000;
 const LOG_CAP_BYTES: u64 = 128 * 1024;
+
+/// When a window last pinged (shared with the watcher's probe).
+fn ipc_last() -> &'static Arc<AtomicU64> {
+    static LAST: OnceLock<Arc<AtomicU64>> = OnceLock::new();
+    LAST.get_or_init(|| Arc::new(AtomicU64::new(crate::util::now_ms())))
+}
+
+/// The app windows' heartbeat (src/diagPing.ts). Sync on purpose: it needs
+/// nothing but the invoke path, not the async runtime.
+#[tauri::command]
+pub fn diag_ping() {
+    ipc_last().store(crate::util::now_ms(), Ordering::Relaxed);
+}
 
 pub(crate) fn start(app: &tauri::AppHandle) {
     use tauri::Manager;
@@ -27,12 +45,13 @@ pub(crate) fn start(app: &tauri::AppHandle) {
 struct Probe {
     name: &'static str,
     last: Arc<AtomicU64>,
+    stall_ms: u64,
     stalled_since: Option<u64>,
 }
 
 impl Probe {
     fn new(name: &'static str, now: u64) -> Self {
-        Self { name, last: Arc::new(AtomicU64::new(now)), stalled_since: None }
+        Self { name, last: Arc::new(AtomicU64::new(now)), stall_ms: STALL_MS, stalled_since: None }
     }
 
     /// Compares the last tick with `now`; the line to log on a change of state.
@@ -40,11 +59,11 @@ impl Probe {
         let last = self.last.load(Ordering::Relaxed);
         let late = now.saturating_sub(last);
         match self.stalled_since {
-            None if late > STALL_MS => {
+            None if late > self.stall_ms => {
                 self.stalled_since = Some(last);
                 Some(format!("{} stalled: no tick for {} s", self.name, late / 1000))
             }
-            Some(since) if late <= STALL_MS => {
+            Some(since) if late <= self.stall_ms => {
                 self.stalled_since = None;
                 Some(format!("{} back after {} s", self.name, last.saturating_sub(since) / 1000))
             }
@@ -57,14 +76,16 @@ fn run(app: tauri::AppHandle, log: std::path::PathBuf) {
     let now = crate::util::now_ms;
     let mut main = Probe::new("main thread", now());
     let mut runtime = Probe::new("async runtime", now());
+    let mut ipc = Probe { last: ipc_last().clone(), stall_ms: IPC_STALL_MS, ..Probe::new("invoke from the windows", now()) };
     let mut round = now();
     loop {
         std::thread::sleep(PROBE);
         // This thread itself was frozen (PC asleep): every tick is old, none is a stall.
         let woke = now();
         if woke.saturating_sub(round) > STALL_MS {
-            main.last.store(woke, Ordering::Relaxed);
-            runtime.last.store(woke, Ordering::Relaxed);
+            for probe in [&main, &runtime, &ipc] {
+                probe.last.store(woke, Ordering::Relaxed);
+            }
         }
         round = woke;
         let last = main.last.clone();
@@ -75,7 +96,7 @@ fn run(app: tauri::AppHandle, log: std::path::PathBuf) {
         drop(tauri::async_runtime::spawn(async move { last.store(crate::util::now_ms(), Ordering::Relaxed) }));
         // Ticks posted now land by the next round; judge the previous ones.
         let t = now();
-        for probe in [&mut main, &mut runtime] {
+        for probe in [&mut main, &mut runtime, &mut ipc] {
             if let Some(line) = probe.check(t) {
                 let line = format!("{} {line}", crate::remote::connlog::format_utc(t));
                 eprintln!("stall: {line}");

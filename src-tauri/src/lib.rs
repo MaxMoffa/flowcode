@@ -321,6 +321,7 @@ pub fn run() {
             fs::is_directory,
             fs::project_markers,
             fs::missing_dirs,
+            stall_watch::diag_ping,
             fs::search_dir,
             fs::home_dir,
             fs::config_dir,
