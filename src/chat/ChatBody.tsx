@@ -1029,6 +1029,16 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
       fileInputRef.current?.click();
       return;
     }
+    // Alt+T / Alt+S: the status line's terminals / subagents card (Ctrl+Shift+T is "new tab with profile").
+    if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && (e.code === "KeyT" || e.code === "KeyS")) {
+      const terms = e.code === "KeyT";
+      if (terms ? terminals.length > 0 : runningSubs.length > 0) {
+        e.preventDefault();
+        if (terms) toggleTermsCard();
+        else toggleSubsCard();
+      }
+      return;
+    }
     if (dictation.supported && e.ctrlKey && e.shiftKey && e.code === "Space") {
       e.preventDefault();
       dictation.toggle();
@@ -1650,6 +1660,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                     <span className="chat-subtray-dot" aria-hidden="true" />
                     <span>{t("chat.status.subagents")}</span>
                     <b>{runningSubs.length}</b>
+                    <kbd>Alt S</kbd>
                   </button>
                 )}
                 {runningSubs.length > 0 && terminals.length > 0 && <span className="chat-dockstatus-sep" aria-hidden="true">{"·"}</span>}
@@ -1658,6 +1669,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                     <span className="chat-subtray-dot is-term" aria-hidden="true" />
                     <span>{t("chat.status.terminals")}</span>
                     <b>{terminals.length}</b>
+                    <kbd>Alt T</kbd>
                   </button>
                 )}
               </div>

@@ -1848,8 +1848,9 @@ summary.chat-step-row {
   position: sticky;
   bottom: 0;
   z-index: 2;
+  --chat-footer-pb: 20px;
   margin: 0 -24px;
-  padding: 0 24px 20px;
+  padding: 0 24px var(--chat-footer-pb);
 }
 
 .chat-composer-wrap,
@@ -4251,8 +4252,9 @@ summary.chat-step-row {
   }
 
   .chat-footer {
+    --chat-footer-pb: 14px;
     margin: 0 -14px;
-    padding: 0 14px 14px;
+    padding: 0 14px var(--chat-footer-pb);
   }
 
   .chat-composer {
@@ -4830,12 +4832,16 @@ summary.chat-step-row {
 }
 
 /* Status line under the box: dot + label + count per running thing. */
+/* Centred in the gap between the box and the pane's bottom edge: the footer's
+   bottom padding (--chat-footer-pb) and the 4px over the line are shared evenly.
+   A shift, not a margin, so the footer keeps its height. */
 .chat-dockstatus {
   display: flex;
   justify-content: center;
   gap: 4px;
   height: 26px;
   margin-top: 4px;
+  transform: translateY(calc(var(--chat-footer-pb, 20px) / 2 - 2px));
   color: var(--fg-muted);
   font-size: 12px;
 }
@@ -4863,6 +4869,14 @@ summary.chat-step-row {
   color: var(--fg);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+}
+
+.chat-dockstatus-item kbd {
+  padding: 0 5px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--border);
+  font: 10.5px ui-monospace, Consolas, monospace;
+  opacity: 0.8;
 }
 
 .chat-dockstatus-sep {
