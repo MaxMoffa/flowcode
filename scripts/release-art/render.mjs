@@ -464,6 +464,36 @@ const COVERS = {
     for (const [x, y] of [[20, 44], [70, 34], [90, 28], [150, 50]]) firefly(c, x, y);
     return c;
   },
+  /** 0.43.1 "Flowcode in a box": a crate on a pad with a lit terminal inside (the
+   * headless host), dotted links to a far PC; the frog sits by it. */
+  "v0.43.1"() {
+    const c = nightPond(431);
+    wordmark(c, "0.43.1");
+    reeds(c, 4, 86, 14, 1); reeds(c, 151, 86, 12, -1);
+    lilyPad(c, 84, 84, 38, 5);
+    lilyPad(c, 136, 74, 14, 3);
+    // the crate (x 90..119, y 52..81): planks, corner posts, a lit terminal in a window
+    const L = 90, T = 52, R = 119, B = 81, wood = "#6b4a2c", woodHi = "#8a6238", woodDark = "#3f2a18";
+    c.rect(L - 1, T - 1, R - L + 3, B - T + 3, C.shadow);
+    c.rect(L, T, R - L + 1, B - T + 1, wood);
+    for (let y = T + 4; y < B; y += 6) c.hline(L, R, y, woodDark);
+    c.hline(L, R, T, woodHi);
+    c.rect(L, T, 2, B - T + 1, woodDark); c.rect(R - 1, T, 2, B - T + 1, woodDark);
+    c.dots(curve(L + 2, B - 1, L + 14, T + 14, R - 2, T + 1), 1, woodDark);
+    // window with the terminal
+    c.rect(L + 7, T + 6, 16, 13, C.shadow);
+    terminal(c, L + 15, T + 17);
+    for (const [dx, dy] of [[5, 5], [24, 5], [5, 19], [24, 19]]) c.set(L + dx, T + dy, C.flyGlow);
+    // a far PC on the small pad, linked by dots (the remote connection)
+    terminal(c, 136, 68);
+    c.dots(curve(120, 56, 128, 44, 134, 58), 2, C.moss);
+    // a plug on the crate's side: connectors over the wire
+    c.rect(L - 6, T + 24, 6, 4, C.amber); c.hline(L - 9, L - 7, T + 25, C.ink); c.hline(L - 9, L - 7, T + 27, C.ink);
+    c.hline(30, 60, 88, C.ripple); c.hline(70, 120, 90, C.rippleHi); c.hline(124, 150, 82, C.ripple);
+    frog(c, 56, 66, { cols: 20, rows: 16 });
+    for (const [x, y] of [[22, 44], [72, 34], [100, 30], [150, 48]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
