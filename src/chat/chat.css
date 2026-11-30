@@ -4897,9 +4897,7 @@ summary.chat-step-row {
   padding: 8px 12px 32px;
   border-radius: 18px 18px 0 0;
   background: color-mix(in srgb, var(--fg) 6%, rgb(var(--surface-rgb)));
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent),
-    0 -10px 30px -18px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent);
 }
 
 .chat-dockcard .chat-subtray.is-headless,
