@@ -26,6 +26,8 @@ RUN --mount=type=cache,target=/cargo/registry \
 # ---- runtime -------------------------------------------------------------
 FROM node:22-bookworm-slim AS node
 FROM debian:bookworm-slim
+LABEL org.opencontainers.image.source="https://github.com/MaxMoffa/flowcode" \
+      org.opencontainers.image.description="Flowcode headless host: agents in sandboxes, reachable as a remote PC and over MCP"
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 librsvg2-2 libasound2 \
