@@ -318,6 +318,7 @@ pub fn run() {
             fs::read_dir,
             fs::is_directory,
             fs::project_markers,
+            fs::missing_dirs,
             fs::search_dir,
             fs::home_dir,
             fs::config_dir,

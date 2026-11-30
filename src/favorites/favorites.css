@@ -85,3 +85,20 @@
   stroke: currentColor;
   fill: none;
 }
+
+/* A favorite whose folder is gone: name struck through, tag, ✕ in red. */
+.favorites-row.is-missing { cursor: default; }
+.favorites-row.is-missing .context-menu-label {
+  color: var(--fg-muted);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--fg-muted) 50%, transparent);
+}
+.favorites-missing-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.favorites-row.is-missing .favorites-row-remove { opacity: 1; color: var(--danger); }

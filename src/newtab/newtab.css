@@ -265,6 +265,16 @@
   white-space: nowrap;
 }
 
+/* A favorite whose folder is gone: dimmed, tagged, not clickable. */
+.newtab-row.is-missing {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.newtab-row-missing {
+  color: var(--danger);
+}
+
 .newtab-shell-icon {
   display: inline-flex;
   width: 13px;

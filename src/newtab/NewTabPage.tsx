@@ -35,6 +35,8 @@ import { useRelativeTime } from "./useRelativeTime";
 import { useNewTabSettings } from "./newTabSettings";
 import { useNewTabSource } from "./newTabSource";
 import type { NewTabLaunch, NewTabLayoutProps } from "./types";
+import { useOpenContextMenu } from "../context-menu/ContextMenuContext";
+import { isMissing, useMissingFolders } from "../favorites/useMissingFolders";
 import "./newtab.css";
 
 /** The page draws the terminal's banner and prompt on the cells the terminal
@@ -66,6 +68,8 @@ export function NewTabPage({ hidden, defaultShell, startDir, termFontSize, onLau
   const { t } = useI18n();
   const source = useNewTabSource();
   const { favorites: allFavorites, recents: allRecents, profiles, defaultAccounts } = source.useLists(profileId);
+  const openMenu = useOpenContextMenu();
+  const missingFolders = useMissingFolders(allFavorites.map((f) => f.path), !!source.checksMissing);
   const { bannerEnabled } = useTerminalSettings();
   const { theme, paletteId, terminalPaletteId, contrast } = useTheme();
   // The page is the terminal's first screen: in the terminal's own palette,
@@ -427,7 +431,18 @@ export function NewTabPage({ hidden, defaultShell, startDir, termFontSize, onLau
 
   const launchRecent = (r: RecentTerminal) =>
     launch({ shell: r.shell, cwd: r.cwd, command: r.command, typeOnly: true });
-  const launchFavorite = (f: FavoriteFolder) => launch({ shell: f.shell, cwd: f.path });
+  // A folder that is gone can't be opened (the row says so; the menu can remove it).
+  const launchFavorite = (f: FavoriteFolder) => {
+    if (!isMissing(missingFolders, f.path)) launch({ shell: f.shell, cwd: f.path });
+  };
+  const favoriteMenu = (e: React.MouseEvent, f: FavoriteFolder) => {
+    const remove = source.removeFavorite;
+    if (!remove) return;
+    openMenu(e, [
+      ...(isMissing(missingFolders, f.path) ? [] : [{ label: t("files.open"), onSelect: () => launchFavorite(f) }]),
+      { label: t("favorites.remove"), danger: true, onSelect: () => remove(f.path) },
+    ]);
+  };
   /** Recents first, then favorites: one list, walked with the arrow keys and
    * numbered in that order. */
   const rowCount = recents.length + favorites.length;
@@ -497,15 +512,16 @@ export function NewTabPage({ hidden, defaultShell, startDir, termFontSize, onLau
     }
   }
 
-  const row = (i: number, name: string, detail: string, isPath: boolean, shellId: string | undefined, when: string, title: string, onClick: () => void) => (
+  const row = (i: number, name: string, detail: string, isPath: boolean, shellId: string | undefined, when: string, title: string, onClick: () => void, extra?: { missing?: boolean; onContextMenu?: (e: React.MouseEvent) => void }) => (
     <button
       key={rowId(i)}
       id={rowId(i)}
       type="button"
-      className={"newtab-row" + (i === selected ? " is-selected" : "")}
-      title={title}
+      className={"newtab-row" + (i === selected ? " is-selected" : "") + (extra?.missing ? " is-missing" : "")}
+      title={extra?.missing ? t("favorites.missingTitle", { path: title }) : title}
       tabIndex={-1}
       onClick={onClick}
+      onContextMenu={extra?.onContextMenu}
       onMouseDown={(e) => e.preventDefault()}
     >
       <span className="newtab-row-mark" aria-hidden="true">
@@ -518,7 +534,7 @@ export function NewTabPage({ hidden, defaultShell, startDir, termFontSize, onLau
         <span className="newtab-shell-icon">{shellOptionIcon(shellId ?? defaultShell)}</span>
         {labelOf(shellId)}
       </span>
-      <span className="newtab-row-when">{when}</span>
+      <span className="newtab-row-when">{extra?.missing ? <span className="newtab-row-missing">{t("favorites.missing")}</span> : when}</span>
     </button>
   );
 
@@ -642,7 +658,10 @@ export function NewTabPage({ hidden, defaultShell, startDir, termFontSize, onLau
                 <p className="newtab-empty">{t("newTab.favoritesEmpty")}</p>
               ) : (
                 favorites.map((f, i) =>
-                  row(recents.length + i, f.name, shownPath(f.path), true, f.shell, "", f.path, () => launchFavorite(f)),
+                  row(recents.length + i, f.name, shownPath(f.path), true, f.shell, "", f.path, () => launchFavorite(f), {
+                    missing: isMissing(missingFolders, f.path),
+                    onContextMenu: (e) => favoriteMenu(e, f),
+                  }),
                 )
               )}
             </section>

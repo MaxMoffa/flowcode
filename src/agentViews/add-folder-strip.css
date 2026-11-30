@@ -42,6 +42,9 @@
   color: var(--fg-muted);
   background: color-mix(in srgb, var(--fg) 8%, transparent);
 }
+/* The "?" and its popover: the popover hangs from this anchor, left-aligned
+ * under the icon (variant A, docs/design/add-folder-info-fix.html). */
+.add-folder-info-anchor { position: relative; flex: none; display: inline-flex; }
 .add-folder-info {
   flex: none;
   width: 22px;
@@ -52,13 +55,11 @@
   display: grid;
   place-items: center;
   background: none;
-  font: italic 700 12px Georgia, serif;
   color: var(--fg-muted);
   cursor: pointer;
-  box-shadow: inset 0 0 0 1.3px color-mix(in srgb, var(--fg) 28%, transparent);
 }
 .add-folder-info:hover,
-.add-folder-info.is-on { color: var(--fg); box-shadow: inset 0 0 0 1.3px var(--fg-muted); }
+.add-folder-info.is-on { color: var(--fg); background: color-mix(in srgb, var(--fg) 9%, transparent); }
 .add-folder-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
 .add-folder-btn {
   height: 28px;
@@ -98,8 +99,8 @@
 .add-folder-link:hover { color: var(--fg); }
 .add-folder-pop {
   position: absolute;
-  top: calc(100% + 8px);
-  right: 44px;
+  top: calc(100% + 10px);
+  left: -10px;
   z-index: 6;
   width: 290px;
   max-width: calc(100vw - 24px);
@@ -115,7 +116,7 @@
   content: "";
   position: absolute;
   top: -6px;
-  right: 14px;
+  left: 15px;
   width: 11px;
   height: 11px;
   transform: rotate(45deg);

@@ -201,6 +201,8 @@ export const it = {
   "favorites.add": "Aggiungi ai preferiti",
   "favorites.remove": "Rimuovi dai preferiti",
   "favorites.removeNamed": "Rimuovi {name} dai preferiti",
+  "favorites.missing": "non trovata",
+  "favorites.missingTitle": "Cartella non trovata: {path}",
   "favorites.addCurrent": "Aggiungi cartella corrente ai preferiti",
   "favorites.removeCurrent": "Rimuovi cartella corrente dai preferiti",
   "favorites.addCurrentShort": "Aggiungi cartella corrente",
@@ -220,7 +222,7 @@ export const it = {
   "addFolder.infoBody1a": "Hai aperto un agente in una cartella nuova. Se la aggiungi, la trovi pronta nella",
   "addFolder.infoBody1b": "Nuova scheda",
   "addFolder.infoBody1c": ", senza doverla cercare.",
-  "addFolder.infoBody2": "Nella cartella non cambia niente. Puoi toglierla quando vuoi.",
+  "addFolder.infoBody2": "Nella cartella non cambia niente. Puoi toglierla quando vuoi dalla ★ in alto o dalla Nuova scheda.",
   "addFolder.add": "Aggiungi",
   "addFolder.notNow": "Non ora",
   "addFolder.never": "Non chiedere più per questa cartella",
@@ -978,6 +980,10 @@ export const it = {
   "settings.header.favorites": "Scorciatoia Preferiti nell'intestazione",
   "settings.header.favorites.desc":
     "Pulsante a forma di stella nell'intestazione per aprire rapidamente i preferiti. Sempre disponibile anche dal menu \"···\", anche se nascosto qui.",
+  "settings.neverAsk.label": "Non chiedere più per queste cartelle",
+  "settings.neverAsk.desc": "La striscia «Tenere … fra le tue cartelle?» non comparirà per queste cartelle. Togline una per farla tornare.",
+  "settings.neverAsk.empty": "Nessuna cartella",
+  "settings.neverAsk.again": "Chiedi di nuovo per {path}",
   "settings.explorer.label": "Modalità sidebar",
   "settings.explorer.fieldDesc":
     "\"Automatica\" passa da fissata a flottante in base alla larghezza della finestra; le altre due la bloccano sempre in uno dei due modi.",

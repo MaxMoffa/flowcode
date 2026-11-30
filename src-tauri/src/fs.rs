@@ -81,6 +81,27 @@ pub async fn is_directory(path: String) -> bool {
     blocking(move || Ok(Path::new(&path).is_dir())).await.unwrap_or(false)
 }
 
+/// Which of `paths` are gone: absolute on this OS, their drive/root still
+/// there, the folder itself not. A path of another kind (a WSL `/home/..`
+/// seen from Windows) or on a missing volume (unplugged disk, unmapped
+/// share) is never reported - "can't tell" must not read as "deleted".
+#[tauri::command]
+pub async fn missing_dirs(paths: Vec<String>) -> Vec<String> {
+    blocking(move || Ok(paths.into_iter().filter(|p| is_missing_dir(Path::new(p))).collect::<Vec<_>>()))
+        .await
+        .unwrap_or_default()
+}
+
+fn is_missing_dir(path: &Path) -> bool {
+    if !path.is_absolute() || path.is_dir() {
+        return false;
+    }
+    match path.ancestors().last() {
+        Some(root) => root.exists(),
+        None => false,
+    }
+}
+
 /// Files and folders whose presence says a folder is a project an agent
 /// works in (the add-folder strip).
 const PROJECT_MARKERS: &[&str] = &["CLAUDE.md", "AGENTS.md", ".mcp.json", ".claude", ".codex", "opencode.json", ".clinerules", ".git"];
@@ -887,6 +908,16 @@ pub async fn path_kinds(queries: Vec<PathQuery>) -> Vec<Option<PathTarget>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn missing_dirs_only_reports_gone_folders() {
+        let dir = std::env::temp_dir();
+        assert!(!super::is_missing_dir(&dir));
+        assert!(super::is_missing_dir(&dir.join("flowcode-surely-not-here-7f3a")));
+        assert!(!super::is_missing_dir(std::path::Path::new("relative/path")));
+        #[cfg(windows)]
+        assert!(!super::is_missing_dir(std::path::Path::new("/home/someone/project")));
+    }
+
     use super::*;
 
     struct Scratch(PathBuf);

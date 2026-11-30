@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useContextMenu, type ContextMenuItem } from "../context-menu/ContextMenuContext";
 import { addFavorite, listFavorites, removeFavorite, subscribeFavorites, type FavoriteFolder } from "./favoritesStore";
 import { useI18n } from "../i18n";
+import { isMissing, useMissingFolders } from "./useMissingFolders";
 import "./favorites.css";
 
 interface FavoritesButtonProps {
@@ -66,6 +67,7 @@ function FavoritesMenuContent({ activeCwd, activeShell, onOpenFolder, hide }: Fa
   const { t } = useI18n();
   const favorites = useSyncExternalStore(subscribeFavorites, listFavorites, listFavorites);
   const [query, setQuery] = useState("");
+  const missing = useMissingFolders(favorites.map((f) => f.path));
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -87,20 +89,25 @@ function FavoritesMenuContent({ activeCwd, activeShell, onOpenFolder, hide }: Fa
       <div className="favorites-list">
         {favorites.length === 0 && <div className="favorites-empty">{t("favorites.empty")}</div>}
         {favorites.length > 0 && filtered.length === 0 && <div className="favorites-empty">{t("common.noResults")}</div>}
-        {filtered.map((fav) => (
+        {filtered.map((fav) => {
+          const gone = isMissing(missing, fav.path);
+          return (
           <div
             key={fav.path}
-            className="favorites-row"
+            className={"favorites-row" + (gone ? " is-missing" : "")}
             onClick={() => {
+              // A folder that is gone can't be opened: the row only offers its ✕.
+              if (gone) return;
               hide();
               onOpenFolder(fav);
             }}
-            title={fav.shell?.startsWith("wsl") ? `${fav.path} (WSL)` : fav.path}
+            title={gone ? t("favorites.missingTitle", { path: fav.path }) : fav.shell?.startsWith("wsl") ? `${fav.path} (WSL)` : fav.path}
           >
             <span className="context-menu-icon">
               <FolderIcon />
             </span>
             <span className="context-menu-label">{fav.name}</span>
+            {gone && <span className="favorites-missing-tag">{t("favorites.missing")}</span>}
             <button
               type="button"
               className="favorites-row-remove"
@@ -120,7 +127,8 @@ function FavoritesMenuContent({ activeCwd, activeShell, onOpenFolder, hide }: Fa
               </svg>
             </button>
           </div>
-        ))}
+          );
+        })}
       </div>
       {activeCwd && (
         <div className="favorites-footer">

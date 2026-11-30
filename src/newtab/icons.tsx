@@ -66,3 +66,11 @@ export const CheckIcon = ({ size }: { size?: number }) => (
     <path d="m5 12.5 4.5 4.5L19 7.5" />
   </Icon>
 );
+
+export const WarningIcon = ({ size }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M12 4.5 3.5 19h17z" />
+    <path d="M12 10v4" />
+    <path d="M12 16.6v.1" />
+  </Icon>
+);

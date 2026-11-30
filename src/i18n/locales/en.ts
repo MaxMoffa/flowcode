@@ -203,6 +203,8 @@ export const en: Record<MessageKey, string> = {
   "favorites.add": "Add to favorites",
   "favorites.remove": "Remove from favorites",
   "favorites.removeNamed": "Remove {name} from favorites",
+  "favorites.missing": "not found",
+  "favorites.missingTitle": "Folder not found: {path}",
   "favorites.addCurrent": "Add current folder to favorites",
   "favorites.removeCurrent": "Remove current folder from favorites",
   "favorites.addCurrentShort": "Add current folder",
@@ -222,7 +224,7 @@ export const en: Record<MessageKey, string> = {
   "addFolder.infoBody1a": "You opened an agent in a new folder. If you add it, you will find it ready in the",
   "addFolder.infoBody1b": "New tab",
   "addFolder.infoBody1c": ", without having to look for it.",
-  "addFolder.infoBody2": "Nothing changes in the folder. You can remove it whenever you like.",
+  "addFolder.infoBody2": "Nothing changes in the folder. You can remove it whenever you like from the ★ at the top or from the New tab.",
   "addFolder.add": "Add",
   "addFolder.notNow": "Not now",
   "addFolder.never": "Do not ask again for this folder",
@@ -979,6 +981,10 @@ export const en: Record<MessageKey, string> = {
   "settings.header.favorites": "Favorites shortcut in the header",
   "settings.header.favorites.desc":
     "Star-shaped button in the header to open your favorites quickly. Always available from the \"···\" menu too, even when hidden here.",
+  "settings.neverAsk.label": "Don't ask again for these folders",
+  "settings.neverAsk.desc": "The \"Keep … among your folders?\" strip won't appear for these folders. Remove one to bring it back.",
+  "settings.neverAsk.empty": "No folders",
+  "settings.neverAsk.again": "Ask again for {path}",
   "settings.explorer.label": "Sidebar mode",
   "settings.explorer.fieldDesc":
     "\"Automatic\" switches between docked and floating based on the window width; the other two always lock it in one of the two modes.",

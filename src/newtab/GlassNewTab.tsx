@@ -9,7 +9,9 @@ import { CLI_INFO, type AgentCli } from "../agents/cliInfo";
 import { agentCliIcon } from "../plugins/icons";
 import { ProfileSelect } from "../profiles/ProfileSelect";
 import { useI18n } from "../i18n";
-import { CheckIcon, FolderIcon, HistoryIcon, PencilIcon, SearchIcon } from "./icons";
+import { CheckIcon, CloseIcon, FolderIcon, HistoryIcon, PencilIcon, SearchIcon, WarningIcon } from "./icons";
+import { useOpenContextMenu } from "../context-menu/ContextMenuContext";
+import { isMissing, useMissingFolders } from "../favorites/useMissingFolders";
 import { fuzzyFilter } from "./fuzzy";
 import { useNewTabSettings } from "./newTabSettings";
 import { useNewTabBackgroundImage } from "./newTabBackground";
@@ -65,6 +67,8 @@ interface Entry {
   /** What the fuzzy search looks at. */
   texts: string[];
   icon: ReactNode;
+  /** A favorite whose folder is gone from this PC: shown marked, never launched. */
+  missing?: boolean;
   run: () => void;
 }
 
@@ -128,6 +132,8 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
   const { t } = useI18n();
   const source = useNewTabSource();
   const { favorites, recents: allRecents, profiles, defaultAccounts, agents: clis } = source.useLists(profileId);
+  const openMenu = useOpenContextMenu();
+  const missingFolders = useMissingFolders(favorites.map((f) => f.path), !!source.checksMissing);
   const [{ sections, background, grain, blur }] = useNewTabSettings();
   const image = useNewTabBackgroundImage();
   const relativeTime = useRelativeTime();
@@ -202,16 +208,23 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
     inputRef.current?.focus();
   }
 
-  const favoriteEntry = (f: FavoriteFolder): Entry => ({
-    id: `favorite:${f.path}`,
-    kind: "favorite",
-    label: f.name,
-    detail: shownPath(f.path),
-    path: f.path,
-    texts: [f.name, f.path],
-    icon: <FolderIcon size={18} />,
-    run: () => launch({ shell: f.shell, cwd: f.path }),
-  });
+  const favoriteEntry = (f: FavoriteFolder): Entry => {
+    const gone = isMissing(missingFolders, f.path);
+    return {
+      id: `favorite:${f.path}`,
+      kind: "favorite",
+      label: f.name,
+      detail: shownPath(f.path),
+      path: f.path,
+      texts: [f.name, f.path],
+      icon: gone ? <WarningIcon size={18} /> : <FolderIcon size={18} />,
+      missing: gone,
+      // A folder that is gone can't be opened: the chip only offers its ✕.
+      run: () => {
+        if (!gone) launch({ shell: f.shell, cwd: f.path });
+      },
+    };
+  };
   const recentEntry = (r: RecentTerminal): Entry => ({
     id: `recent:${r.shell ?? ""}:${r.cwd}`,
     kind: "recent",
@@ -283,7 +296,7 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
   const folderPending = wantFolders && folderHits?.query !== q;
   const localMatches =
     searching && !pathMode
-      ? fuzzyFilter([...agentEntries, ...recentEntries, ...favoriteEntries, ...chips.map(shellEntry)].filter((e) => kinds.has(e.kind)), query, (e) => e.texts).slice(0, RESULTS_SHOWN)
+      ? fuzzyFilter([...agentEntries, ...recentEntries, ...favoriteEntries, ...chips.map(shellEntry)].filter((e) => kinds.has(e.kind) && !e.missing), query, (e) => e.texts).slice(0, RESULTS_SHOWN)
       : [];
   const folderEntries =
     wantFolders && folderHits?.query === q
@@ -416,7 +429,7 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
     }
   }
 
-  const entryButton = (entry: Entry, className: string, children: ReactNode) => (
+  const entryButton = (entry: Entry, className: string, children: ReactNode, onContextMenu?: (e: React.MouseEvent) => void) => (
     <button
       key={entry.id}
       id={entryDomId(entry)}
@@ -426,12 +439,50 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
       aria-pressed={entry.kind === "agent" ? agent === entry.id.slice("agent:".length) : undefined}
       className={className + (entry === active ? " is-selected" : "") + (entry.kind === "agent" && agent === entry.id.slice("agent:".length) ? " is-picked" : "")}
       tabIndex={-1}
+      title={entry.missing ? t("favorites.missingTitle", { path: entry.path ?? "" }) : undefined}
       onClick={entry.run}
       onMouseDown={(e) => e.preventDefault()}
+      onContextMenu={onContextMenu}
     >
       {children}
     </button>
   );
+
+  /** A favorite chip: right-click menu, and a ✕ badge (a sibling - a button can't hold one) on hover. */
+  const favoriteChip = (entry: Entry) => {
+    const remove = source.removeFavorite;
+    const path = entry.path ?? "";
+    const menu = (e: React.MouseEvent) =>
+      openMenu(e, [
+        ...(entry.missing ? [] : [{ label: t("files.open"), icon: <FolderIcon size={14} />, onSelect: entry.run }]),
+        ...(remove ? [{ label: t("favorites.remove"), icon: <CloseIcon size={14} />, danger: true, onSelect: () => remove(path) }] : []),
+      ]);
+    return (
+      <span key={entry.id} className={"glass-favorite-wrap" + (entry.missing ? " is-missing" : "")}>
+        {entryButton(
+          entry,
+          "glass-favorite" + (entry.missing ? " is-missing" : ""),
+          <>
+            <span className="glass-icon">{entry.icon}</span>
+            {entry.label}
+          </>,
+          menu,
+        )}
+        {remove && (
+          <button
+            type="button"
+            className="glass-favorite-remove"
+            tabIndex={-1}
+            aria-label={t("favorites.removeNamed", { name: entry.label })}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => remove(path)}
+          >
+            <CloseIcon size={10} />
+          </button>
+        )}
+      </span>
+    );
+  };
 
   const style = {
     "--glass-newtab-grain": grain,
@@ -639,16 +690,7 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
                         <p className="glass-empty">{t("newTab.favoritesEmpty")}</p>
                       ) : (
                         <div className="glass-favorites">
-                          {favoriteEntries.map((entry) =>
-                            entryButton(
-                              entry,
-                              "glass-favorite",
-                              <>
-                                <span className="glass-icon">{entry.icon}</span>
-                                {entry.label}
-                              </>,
-                            ),
-                          )}
+                          {favoriteEntries.map(favoriteChip)}
                         </div>
                       )}
                     </section>

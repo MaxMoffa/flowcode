@@ -15,3 +15,9 @@ export function isNeverAsk(path: string): boolean {
 export function neverAsk(path: string) {
   if (path && !isNeverAsk(path)) store.set([...store.get(), path]);
 }
+
+/** Undo of `neverAsk`: the strip may offer `path` again (Settings list). */
+export function askAgain(path: string) {
+  const target = trimTrailingSeparators(path);
+  store.set(store.get().filter((p) => trimTrailingSeparators(p) !== target));
+}

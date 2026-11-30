@@ -2,7 +2,7 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { AgentCli } from "../agents/cliInfo";
 import { useAvailableClis } from "../agents/useAvailableClis";
-import { listFavorites, subscribeFavorites, type FavoriteFolder } from "../favorites/favoritesStore";
+import { listFavorites, removeFavorite, subscribeFavorites, type FavoriteFolder } from "../favorites/favoritesStore";
 import { isWindowsPlatform } from "../lib/path";
 import { useProfiles, type Accounts, type ProfileInfo } from "../profiles/profiles";
 import { rememberBannerInfo, type BannerSystemInfo } from "../terminal/asciiBanner";
@@ -32,6 +32,10 @@ export interface NewTabSource {
   canRunCommand: boolean;
   /** The PC keeps a list of favorite folders (false: no favorites section). */
   hasFavorites: boolean;
+  /** Takes a folder out of the favorites (absent: the page can't remove them). */
+  removeFavorite?: (path: string) => void;
+  /** The favorites are folders of this PC, so `missing_dirs` can tell which are gone (false/absent: no check). */
+  checksMissing?: boolean;
   /** A hook (it reads stores): one source stays in place for the page's life. */
   useLists: (profileId?: string) => NewTabSourceLists;
   /** The shells to pick from; none: no shell chips. */
@@ -59,6 +63,8 @@ function useLocalLists(profileId?: string): NewTabSourceLists {
 export const localNewTabSource: NewTabSource = {
   canRunCommand: true,
   hasFavorites: true,
+  removeFavorite,
+  checksMissing: true,
   useLists: useLocalLists,
   listShells: listShellOptions,
   homeDir: () => invoke<string>("home_dir"),

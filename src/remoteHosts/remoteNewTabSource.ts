@@ -102,6 +102,7 @@ export function createRemoteNewTabSource(hostId: string, hostName: string, homeH
     hostName,
     canRunCommand: hostCaps.includes("newTabShell"),
     hasFavorites: true,
+    removeFavorite: (p) => remoteFavorites(hostId).remove(p),
     useLists(profileId?: string): NewTabSourceLists {
       const host = useHost(hostId);
       const state = useHostState(hostId);

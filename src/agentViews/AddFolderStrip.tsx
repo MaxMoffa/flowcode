@@ -11,6 +11,10 @@ import "./add-folder-strip.css";
 
 /** How long the "added" confirmation (with its Annulla) stays. */
 const DONE_MS = 6000;
+/** Hover delays of the "?" popover: a pass over it doesn't flash it open,
+ * and the gap to the popover doesn't close it. */
+const HOVER_OPEN_MS = 300;
+const HOVER_CLOSE_MS = 150;
 
 /** Tabs whose strip was set aside with "Non ora": gone for the rest of the session. */
 const notNow = new Set<string>();
@@ -30,6 +34,9 @@ export function AddFolderStrip({ tabId, cwd, shell }: AddFolderStripProps) {
   const [markers, setMarkers] = useState<string[]>([]);
   const [phase, setPhase] = useState<"ask" | "added" | "gone">("ask");
   const [infoOpen, setInfoOpen] = useState(false);
+  /** Opened by a click (stays) rather than by hovering (closes on leave). */
+  const [pinned, setPinned] = useState(false);
+  const hoverTimer = useRef<number | undefined>(undefined);
   const [, setHiddenTick] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const favorite = useSyncExternalStore(subscribeFavorites, () => isFavorite(cwd));
@@ -54,6 +61,17 @@ export function AddFolderStrip({ tabId, cwd, shell }: AddFolderStripProps) {
   }, [phase]);
 
   useOutsideClose(infoOpen, [rootRef], () => setInfoOpen(false), { escape: true });
+
+  const clearHover = () => window.clearTimeout(hoverTimer.current);
+  useEffect(() => clearHover, []);
+  const hoverIn = () => {
+    clearHover();
+    if (!infoOpen) hoverTimer.current = window.setTimeout(() => setInfoOpen(true), HOVER_OPEN_MS);
+  };
+  const hoverOut = () => {
+    clearHover();
+    if (!pinned) hoverTimer.current = window.setTimeout(() => setInfoOpen(false), HOVER_CLOSE_MS);
+  };
 
   const name = basename(cwd) || cwd;
   if (phase === "added") {
@@ -88,16 +106,40 @@ export function AddFolderStrip({ tabId, cwd, shell }: AddFolderStripProps) {
           ))}
         </span>
       </span>
-      <button
-        type="button"
-        className={"add-folder-info" + (infoOpen ? " is-on" : "")}
-        title={t("addFolder.infoTitle")}
-        aria-label={t("addFolder.infoTitle")}
-        aria-expanded={infoOpen}
-        onClick={() => setInfoOpen((open) => !open)}
-      >
-        i
-      </button>
+      <span className="add-folder-info-anchor" onMouseEnter={hoverIn} onMouseLeave={hoverOut}>
+        <button
+          type="button"
+          className={"add-folder-info" + (infoOpen ? " is-on" : "")}
+          title={infoOpen ? undefined : t("addFolder.infoTitle")}
+          aria-label={t("addFolder.infoTitle")}
+          aria-expanded={infoOpen}
+          onClick={() => {
+            clearHover();
+            // Opened by hover: the click pins it instead of closing it.
+            if (infoOpen && !pinned) setPinned(true);
+            else {
+              setPinned(!infoOpen);
+              setInfoOpen(!infoOpen);
+            }
+          }}
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6" />
+            <circle cx="12" cy="17" r="1.1" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+        {infoOpen && (
+          <div className="add-folder-pop" role="dialog">
+            <b>{t("addFolder.infoHeading")}</b>
+            <p>
+              {t("addFolder.infoBody1a")} <span className="is-strong">{t("addFolder.infoBody1b")}</span>
+              {t("addFolder.infoBody1c")}
+            </p>
+            <p>{t("addFolder.infoBody2")}</p>
+          </div>
+        )}
+      </span>
       <span className="add-folder-actions">
         <button
           type="button"
@@ -105,6 +147,7 @@ export function AddFolderStrip({ tabId, cwd, shell }: AddFolderStripProps) {
           onClick={() => {
             addFavorite(cwd, realShell(shell));
             setInfoOpen(false);
+            setPinned(false);
             setPhase("added");
           }}
         >
@@ -126,16 +169,6 @@ export function AddFolderStrip({ tabId, cwd, shell }: AddFolderStripProps) {
           <path d="M6 6l12 12M18 6L6 18" />
         </svg>
       </button>
-      {infoOpen && (
-        <div className="add-folder-pop" role="dialog">
-          <b>{t("addFolder.infoHeading")}</b>
-          <p>
-            {t("addFolder.infoBody1a")} <span className="is-strong">{t("addFolder.infoBody1b")}</span>
-            {t("addFolder.infoBody1c")}
-          </p>
-          <p>{t("addFolder.infoBody2")}</p>
-        </div>
-      )}
     </div>
   );
 }

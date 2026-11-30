@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Striscia "aggiungi cartella" · fix info + gestione preferiti</title>
+<style>
+  :root { --bg:#15110e; --surface:#1f1a16; --menu:#241e19; --fg:#ece4da; --fg-muted:#a39887; --border:rgba(236,228,218,.1); --accent:#d9a35b; --on-accent:#1a140f; --danger:#e07a6a; }
+  body.carta { --bg:#f3ece1; --surface:#fdf8f0; --menu:#fffaf2; --fg:#2b241d; --fg-muted:#7a6d5d; --border:rgba(43,36,29,.12); --accent:#b07a2f; --on-accent:#fff; --danger:#b8503f; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 "Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--fg); padding:28px 32px 60px; }
+  h1 { margin:0 0 6px; font-size:22px; }
+  .lead { margin:0; color:var(--fg-muted); max-width:980px; }
+  .ctl { margin:14px 0 26px; display:flex; gap:6px; }
+  .ctl button { font:inherit; font-size:12.5px; padding:5px 11px; border-radius:8px; border:0; cursor:pointer; color:var(--fg-muted); background:color-mix(in srgb,var(--fg) 7%,transparent); }
+  .ctl button.on { color:var(--on-accent); background:var(--accent); }
+  h2.part { margin:40px 0 4px; font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--accent); }
+  section.v { margin-bottom:40px; }
+  section.v > h3 { margin:0 0 4px; font-size:17px; }
+  section.v > h3 .rec { font-size:11px; font-weight:700; color:var(--accent); margin-left:8px; vertical-align:2px; }
+  section.v > p { margin:0 0 12px; color:var(--fg-muted); max-width:980px; font-size:13px; }
+  .cap { font-size:11.5px; color:var(--fg-muted); margin:0 0 6px; }
+  .row { display:flex; gap:22px; flex-wrap:wrap; align-items:flex-start; }
+
+  .win { position:relative; width:760px; height:230px; border-radius:14px; overflow:hidden; background:var(--surface); box-shadow:0 0 0 1px var(--border),0 20px 50px -20px rgba(0,0,0,.6); }
+  .win.small { width:470px; height:300px; }
+  .hdr { height:38px; display:flex; align-items:center; gap:8px; padding:0 14px; font-size:12.5px; color:var(--fg-muted); border-bottom:1px solid var(--border); }
+  .hdr b { color:var(--fg); }
+  .term { padding:12px 18px; font:12px/1.65 ui-monospace,Consolas,monospace; color:var(--fg-muted); }
+
+  /* strip = same as add-folder-strip.css */
+  .strip { position:relative; display:flex; align-items:center; gap:10px; padding:8px 12px 8px 14px; font-size:12.5px; line-height:1.4; background:color-mix(in srgb,var(--accent) 9%,var(--menu)); border-bottom:1px solid color-mix(in srgb,var(--accent) 25%,transparent); }
+  .ic { flex:none; width:24px; height:24px; border-radius:6px; display:grid; place-items:center; color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); }
+  .txt { min-width:0; display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; }
+  .txt b { font-weight:700; }
+  .files { display:inline-flex; gap:4px; }
+  .files span { padding:0 5px; border-radius:4px; font:10.5px ui-monospace,Consolas,monospace; color:var(--fg-muted); background:color-mix(in srgb,var(--fg) 8%,transparent); }
+  .acts { margin-left:auto; display:flex; gap:6px; flex:none; align-items:center; }
+  .btn { height:28px; padding:0 11px; border:0; border-radius:8px; font:inherit; font-size:12px; font-weight:600; background:none; color:var(--fg-muted); cursor:pointer; white-space:nowrap; }
+  .btn.pri { background:var(--accent); color:var(--on-accent); }
+  .x { flex:none; width:24px; height:24px; border:0; border-radius:6px; display:grid; place-items:center; background:none; color:var(--fg-muted); cursor:pointer; }
+  .x:hover { color:var(--fg); background:color-mix(in srgb,var(--fg) 8%,transparent); }
+
+  /* OLD info button */
+  .i-old { flex:none; width:22px; height:22px; border-radius:50%; display:grid; place-items:center; font:italic 700 12px Georgia,serif; color:var(--fg-muted); box-shadow:inset 0 0 0 1.3px color-mix(in srgb,var(--fg) 28%,transparent); }
+
+  /* NEW info triggers */
+  .q { flex:none; width:20px; height:20px; border:0; padding:0; border-radius:50%; display:grid; place-items:center; background:none; color:var(--fg-muted); cursor:pointer; }
+  .q:hover,.q.on { color:var(--fg); background:color-mix(in srgb,var(--fg) 9%,transparent); }
+  .why { border:0; padding:0; background:none; font:inherit; font-size:11.5px; color:var(--fg-muted); cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px; }
+  .why:hover,.why.on { color:var(--fg); }
+  .sub { display:block; font-size:11.5px; color:var(--fg-muted); font-weight:400; }
+
+  /* popover: anchored to its trigger */
+  .anchor { position:relative; display:inline-flex; }
+  .pop { position:absolute; top:calc(100% + 10px); z-index:6; width:280px; padding:12px 14px 11px; border-radius:12px; background:var(--menu); box-shadow:0 0 0 1px var(--border),0 16px 40px rgba(0,0,0,.45); font-size:12.5px; line-height:1.5; }
+  .pop::before { content:""; position:absolute; top:-6px; width:11px; height:11px; transform:rotate(45deg); background:var(--menu); box-shadow:-1px -1px 0 var(--border); }
+  .pop.l { left:-10px; } .pop.l::before { left:14px; }
+  .pop.r { right:-8px; } .pop.r::before { right:12px; }
+  .pop b { display:block; margin-bottom:4px; font-size:13px; }
+  .pop p { margin:0 0 6px; color:var(--fg-muted); }
+  .pop p:last-child { margin:0; }
+  .pop .s { color:var(--fg); }
+  .bad { position:absolute; z-index:6; top:46px; right:44px; width:280px; padding:12px 14px; border-radius:12px; background:var(--menu); box-shadow:0 0 0 2px var(--danger),0 16px 40px rgba(0,0,0,.45); font-size:12.5px; }
+  .bad::before { content:""; position:absolute; top:-6px; right:14px; width:11px; height:11px; transform:rotate(45deg); background:var(--menu); }
+  .arrow-note { position:absolute; font-size:11px; color:var(--danger); font-weight:700; }
+
+  /* part 2 */
+  .menu { width:300px; border-radius:12px; padding:6px; background:var(--menu); box-shadow:0 0 0 1px var(--border),0 16px 40px rgba(0,0,0,.45); font-size:12.5px; }
+  .menu .h { padding:6px 10px 4px; font-size:11px; color:var(--fg-muted); text-transform:uppercase; letter-spacing:.06em; }
+  .mrow { display:flex; align-items:center; gap:9px; height:32px; padding:0 8px 0 10px; border-radius:7px; }
+  .mrow:hover { background:color-mix(in srgb,var(--fg) 7%,transparent); }
+  .mrow .n { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mrow .rm { opacity:0; color:var(--fg-muted); }
+  .mrow:hover .rm { opacity:1; }
+  .mrow.gone .n { color:var(--fg-muted); text-decoration:line-through; text-decoration-color:color-mix(in srgb,var(--fg-muted) 50%,transparent); }
+  .mrow.gone .tag { font-size:10.5px; padding:1px 6px; border-radius:5px; color:var(--danger); background:color-mix(in srgb,var(--danger) 14%,transparent); }
+  .mrow.gone .rm { opacity:1; color:var(--danger); }
+  .sep { height:1px; margin:5px 6px; background:var(--border); }
+  .foot { padding:6px 10px; font-size:11.5px; color:var(--fg-muted); }
+
+  .nt { padding:18px 20px; }
+  .nt h4 { margin:0 0 8px; font-size:12px; color:var(--fg-muted); font-weight:600; }
+  .favs { display:flex; flex-wrap:wrap; gap:8px; }
+  .fav { position:relative; display:inline-flex; align-items:center; gap:7px; height:32px; padding:0 12px; border-radius:9px; font-size:12.5px; background:color-mix(in srgb,var(--fg) 6%,transparent); }
+  .fav .del { position:absolute; top:-6px; right:-6px; width:18px; height:18px; border-radius:50%; display:grid; place-items:center; background:var(--menu); color:var(--fg-muted); box-shadow:0 0 0 1px var(--border); }
+  .fav.gone { color:var(--fg-muted); opacity:.65; border:1px dashed color-mix(in srgb,var(--danger) 55%,transparent); background:none; }
+  .ctx { position:absolute; left:150px; top:96px; width:210px; padding:5px; border-radius:10px; background:var(--menu); box-shadow:0 0 0 1px var(--border),0 14px 34px rgba(0,0,0,.45); font-size:12.5px; }
+  .ctx div { padding:6px 10px; border-radius:6px; }
+  .ctx div.hl { background:color-mix(in srgb,var(--fg) 7%,transparent); }
+  .ctx .dz { color:var(--danger); }
+
+  .set { padding:14px 18px; font-size:12.5px; }
+  .set .t { font-weight:700; margin-bottom:2px; }
+  .set .d { color:var(--fg-muted); font-size:11.5px; margin-bottom:10px; }
+  .chip { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 6px 0 10px; margin:0 6px 6px 0; border-radius:7px; font:11.5px ui-monospace,Consolas,monospace; background:color-mix(in srgb,var(--fg) 7%,transparent); }
+  .chip span { color:var(--fg-muted); }
+</style>
+</head>
+<body>
+<h1>Striscia "aggiungi cartella" · tasto info + gestione preferiti</h1>
+<p class="lead">Bug attuale: il popup ha <code>right: 44px</code> fisso, ma il tasto "i" sta subito dopo il titolo (a sinistra). Quindi la freccia punta al vuoto, dal lato opposto. Nelle varianti qui sotto il popup è ancorato al proprio tasto (wrapper <code>position: relative</code>) e si apre verso l'interno della finestra.</p>
+<div class="ctl"><button class="on" onclick="theme(this,'')">Scuro</button><button onclick="theme(this,'carta')">Carta</button></div>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+  <symbol id="fold" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="help" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6"/></g><circle cx="12" cy="17" r="1.1" fill="currentColor"/></symbol>
+  <symbol id="star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="warn" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4l9 16H3z" stroke-linejoin="round"/><path d="M12 10v4"/></g><circle cx="12" cy="17" r="1" fill="currentColor"/></symbol>
+</defs></svg>
+
+<template id="popbody">
+  <b>A cosa serve?</b>
+  <p>Hai aperto un agente in una cartella nuova. Se la aggiungi, la trovi pronta nella <span class="s">Nuova scheda</span>, senza doverla cercare.</p>
+  <p>Nella cartella non cambia niente. Puoi toglierla quando vuoi dalla ★ in alto.</p>
+</template>
+
+<!-- ─────────────── OGGI ─────────────── -->
+<section class="v">
+  <h3>Oggi</h3>
+  <p>Cerchio "i" in corsivo serif: stile diverso dal resto dell'app (icone a tratto). Popup agganciato a destra mentre il tasto è a sinistra.</p>
+  <div class="win">
+    <div class="hdr"><b>Claude</b> · flowcode</div>
+    <div class="strip">
+      <span class="ic"><svg width="14" height="14"><use href="#fold"/></svg></span>
+      <span class="txt"><b>Tenere flowcode fra le tue cartelle?</b><span class="files"><span>package.json</span><span>.git</span></span></span>
+      <span class="i-old">i</span>
+      <span class="acts"><button class="btn pri">Aggiungi</button><button class="btn">Non ora</button></span>
+      <button class="x"><svg width="14" height="14"><use href="#x"/></svg></button>
+    </div>
+    <div class="bad"><b>A cosa serve?</b><div style="color:var(--fg-muted)">…popup qui, ma il tasto è là ←</div></div>
+    <div class="term">$ claude<br>▌</div>
+  </div>
+</section>
+
+<h2 class="part">Parte 1 · tasto info</h2>
+
+<section class="v">
+  <h3>A · "?" a tratto accanto al titolo, popup sotto il tasto<span class="rec">CONSIGLIATA</span></h3>
+  <p>Stessa posizione di oggi, ma icona "?" a tratto come le altre dell'app (niente bordo fisso, hover a pillola come la ✕). Il popup parte dal tasto e si allinea al suo bordo sinistro, con la freccia sotto l'icona. Si apre anche al passaggio del mouse (ritardo 300 ms), il clic lo fissa.</p>
+  <div class="win">
+    <div class="hdr"><b>Claude</b> · flowcode</div>
+    <div class="strip">
+      <span class="ic"><svg width="14" height="14"><use href="#fold"/></svg></span>
+      <span class="txt"><b>Tenere flowcode fra le tue cartelle?</b><span class="files"><span>package.json</span><span>.git</span></span></span>
+      <span class="anchor"><button class="q on" onclick="tog(this)"><svg width="15" height="15"><use href="#help"/></svg></button><div class="pop l" data-pop></div></span>
+      <span class="acts"><button class="btn pri">Aggiungi</button><button class="btn">Non ora</button></span>
+      <button class="x"><svg width="14" height="14"><use href="#x"/></svg></button>
+    </div>
+    <div class="term">$ claude<br>▌</div>
+  </div>
+</section>
+
+<section class="v">
+  <h3>B · link testuale "A cosa serve?"</h3>
+  <p>Niente icona: un link sottile dopo i file trovati. Più chiaro per chi non sa cosa sia la striscia, occupa un po' più di spazio. Popup ancorato al link.</p>
+  <div class="win">
+    <div class="hdr"><b>Claude</b> · flowcode</div>
+    <div class="strip">
+      <span class="ic"><svg width="14" height="14"><use href="#fold"/></svg></span>
+      <span class="txt"><b>Tenere flowcode fra le tue cartelle?</b><span class="files"><span>package.json</span><span>.git</span></span>
+        <span class="anchor"><button class="why on" onclick="tog(this)">A cosa serve?</button><div class="pop l" data-pop></div></span></span>
+      <span class="acts"><button class="btn pri">Aggiungi</button><button class="btn">Non ora</button></span>
+      <button class="x"><svg width="14" height="14"><use href="#x"/></svg></button>
+    </div>
+    <div class="term">$ claude<br>▌</div>
+  </div>
+</section>
+
+<section class="v">
+  <h3>C · niente popup, sottotitolo</h3>
+  <p>La spiegazione sta in una seconda riga fissa. Zero clic, ma la striscia diventa più alta (circa 12 px in più).</p>
+  <div class="win">
+    <div class="hdr"><b>Claude</b> · flowcode</div>
+    <div class="strip">
+      <span class="ic"><svg width="14" height="14"><use href="#fold"/></svg></span>
+      <span class="txt" style="display:block"><b>Tenere flowcode fra le tue cartelle?</b> <span class="files"><span>package.json</span><span>.git</span></span>
+        <span class="sub">La trovi pronta nella Nuova scheda. Nella cartella non cambia niente, puoi toglierla dalla ★ quando vuoi.</span></span>
+      <span class="acts"><button class="btn pri">Aggiungi</button><button class="btn">Non ora</button></span>
+      <button class="x"><svg width="14" height="14"><use href="#x"/></svg></button>
+    </div>
+    <div class="term">$ claude<br>▌</div>
+  </div>
+</section>
+
+<h2 class="part">Parte 2 · togliere un preferito / cartella cancellata</h2>
+
+<section class="v">
+  <h3>Oggi esiste già: ★ in alto e Esplora</h3>
+  <p>Togliere si può già fare: dal menu ★ nell'header (✕ sulla riga, al passaggio del mouse) e dal clic destro in Esplora ("Rimuovi dai preferiti"). Mancano tre cose: (1) la Nuova scheda, dove i preferiti si vedono, non permette di toglierli; (2) una cartella cancellata resta in lista per sempre e, aperta, fallisce; (3) "Non chiedere più" (✕ della striscia) non si può annullare da nessuna parte.</p>
+</section>
+
+<section class="v">
+  <h3>D · cartella sparita segnata, rimozione in un clic</h3>
+  <p>All'apertura del menu ★ e della Nuova scheda si controlla se la cartella esiste ancora. Se no: nome barrato + etichetta "non trovata" + ✕ sempre visibile. Nessuna rimozione automatica (un disco esterno o WSL spento non deve far sparire i preferiti).</p>
+  <div class="row">
+    <div>
+      <p class="cap">Menu ★ nell'header</p>
+      <div class="menu">
+        <div class="h">Preferiti</div>
+        <div class="mrow"><svg width="14" height="14"><use href="#fold"/></svg><span class="n">flowcode</span><svg class="rm" width="13" height="13"><use href="#x"/></svg></div>
+        <div class="mrow gone"><svg width="14" height="14"><use href="#fold"/></svg><span class="n">vecchio-progetto</span><span class="tag">non trovata</span><svg class="rm" width="13" height="13"><use href="#x"/></svg></div>
+        <div class="mrow"><svg width="14" height="14"><use href="#fold"/></svg><span class="n">sito-cliente</span><svg class="rm" width="13" height="13"><use href="#x"/></svg></div>
+        <div class="sep"></div>
+        <div class="mrow"><svg width="14" height="14"><use href="#star"/></svg><span class="n">Aggiungi la cartella corrente</span></div>
+      </div>
+    </div>
+    <div>
+      <p class="cap">Nuova scheda: ✕ al passaggio del mouse + clic destro</p>
+      <div class="win small">
+        <div class="nt">
+          <h4>Preferiti</h4>
+          <div class="favs">
+            <span class="fav"><svg width="14" height="14"><use href="#fold"/></svg>flowcode</span>
+            <span class="fav"><svg width="14" height="14"><use href="#fold"/></svg>sito-cliente<span class="del"><svg width="10" height="10"><use href="#x"/></svg></span></span>
+            <span class="fav gone" title="Cartella non trovata"><svg width="14" height="14"><use href="#warn"/></svg>vecchio-progetto</span>
+          </div>
+        </div>
+        <div class="ctx"><div class="hl">Apri</div><div>Mostra in Esplora</div><div class="dz">Rimuovi dai preferiti</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="v">
+  <h3>E · Impostazioni → "Cartelle per cui non chiedo più"</h3>
+  <p>Un piccolo elenco nella sezione Nuova scheda delle impostazioni, per riattivare la striscia su una cartella dopo aver premuto la ✕.</p>
+  <div class="win small" style="height:150px">
+    <div class="set">
+      <div class="t">Non chiedere più per queste cartelle</div>
+      <div class="d">La striscia "Tenere … fra le tue cartelle?" non comparirà qui. Togli una cartella per farla tornare.</div>
+      <span class="chip">C:\Users\massi\tmp<span>✕</span></span><span class="chip">~/scratch<span>✕</span></span>
+    </div>
+  </div>
+</section>
+
+<script>
+  const body = document.getElementById("popbody").innerHTML;
+  document.querySelectorAll("[data-pop]").forEach(p => p.innerHTML = body);
+  function tog(b){ b.classList.toggle("on"); const p=b.parentElement.querySelector(".pop"); p.style.display = b.classList.contains("on") ? "" : "none"; }
+  function theme(b,c){ document.body.className=c; document.querySelectorAll(".ctl button").forEach(x=>x.classList.toggle("on",x===b)); }
+</script>
+</body>
+</html>

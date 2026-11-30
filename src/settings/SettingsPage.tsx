@@ -27,6 +27,7 @@ import { useUpdater, type UpdateStatus } from "../update/UpdateContext";
 import pkg from "../../package.json";
 import { LANGUAGES, t, useI18n, type LanguagePreference, type MessageKey } from "../i18n";
 import { SECTION_DESCRIPTION_KEYS, SECTION_TITLE_KEYS } from "./settingsIndex";
+import { NeverAskSettings } from "../favorites/NeverAskSettings";
 import { Segmented, SettingRow, SettingsGroup, Switch, settingDomId } from "./SettingsControls";
 import { ShortcutsSettings } from "../shortcuts/ShortcutsSettings";
 import { layoutLabel, resolveNewTabLayout, useNewTabLayouts } from "../newtab/layouts";
@@ -428,6 +429,8 @@ export function SettingsPage({
                 />
               </SettingRow>
             </SettingsGroup>
+
+            <NeverAskSettings />
           </>
         )}
 

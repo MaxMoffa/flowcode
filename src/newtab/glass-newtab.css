@@ -456,6 +456,60 @@
   color: var(--accent);
 }
 
+/* The chip and its ✕ badge: siblings, since a button can't hold a button. */
+.glass-favorite-wrap {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+}
+
+.glass-favorite-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--glass-edge);
+  border-radius: 50%;
+  background: var(--bg-elevated, var(--bg));
+  color: var(--fg-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.glass-favorite-wrap:hover .glass-favorite-remove,
+.glass-favorite-wrap:focus-within .glass-favorite-remove,
+.glass-favorite-remove:focus-visible {
+  opacity: 1;
+}
+
+.glass-favorite-remove:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+/* A favorite whose folder is gone: dimmed, dashed red edge, ✕ always shown in red. */
+.glass-favorite.is-missing {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  color: var(--fg-muted);
+  cursor: default;
+}
+
+.glass-favorite.is-missing .glass-icon {
+  color: var(--danger);
+}
+
+.glass-favorite-wrap.is-missing .glass-favorite-remove {
+  opacity: 1;
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
 .glass-agent:hover,
 .glass-favorite:hover,
 .glass-result:hover {
