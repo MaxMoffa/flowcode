@@ -14,6 +14,7 @@ import { expectNewTab, terminalLike, selectRemoteKey, sendToHost, useHost, useHo
 import { useRemoteChat } from "./useRemoteChat";
 import { RemoteChatImageProvider } from "../chat/chatImages";
 import { RemoteLinks } from "./RemoteLinks";
+import { RemoteContextPill } from "./RemoteContextPill";
 import { openRemoteFile } from "./remoteFiles";
 import { subagentHeader, useOpenSubagent } from "../chat/useOpenSubagent";
 
@@ -66,7 +67,7 @@ export function RemoteChatView({ hostId, chatId, hidden }: { hostId: string; cha
     <RemoteChatImageProvider hostId={hostId} chatId={chatId}>
       <RemoteLinks hostId={hostId} chatId={chatId} cwd={info.cwd}>
       <div className="chat-view" style={hidden ? { display: "none" } : undefined} onKeyDown={onViewKeyDown}>
-        <AgentHeader icon={agentCliIcon(agent)} title={info.label} subtitle={`${label} · ${basename(info.cwd)} · ${host?.hostName ?? ""}`} status={status} subagent={nav.sub ? subagentHeader(nav.sub, nav.back) : null}>
+        <AgentHeader icon={agentCliIcon(agent)} title={info.label} subtitle={`${label} · ${basename(info.cwd)} · ${host?.hostName ?? ""}`} status={status} subagent={nav.sub ? subagentHeader(nav.sub, nav.back) : null} extra={<RemoteContextPill hostId={hostId} chatId={chatId} cli={agent} profile={info.profile} label={info.label} busy={working} />}>
           {(close) => {
             const menuAction = (action: () => void) => {
               close();

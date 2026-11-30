@@ -123,7 +123,7 @@ impl Conn {
                 chats
                     .into_iter()
                     .find(|c| Some(c.chat_id.as_str()) == chat_id.as_deref())
-                    .map(|c| (c.agent.clone(), c.session_id.clone(), c.profile.clone(), c.cwd.clone(), false))
+                    .map(|c| (c.agent.clone(), c.session_id.clone(), c.profile.clone(), c.cwd.clone(), c.wsl_distro.is_some()))
             };
             let Some((cli, session_id, profile, cwd, wsl)) = target else {
                 let _ = out.send(ServerMsg::AgentInsight { key, cli: None, context: None, usage: None, tools: None }).await;
