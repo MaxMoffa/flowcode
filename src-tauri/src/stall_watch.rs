@@ -1,0 +1,102 @@
+//! Logs when the main thread or the async runtime stops answering.
+//!
+//! A hang where the window still streams events but no `invoke` returns can't
+//! be told apart from outside (2026-11-30, browser control). Every `PROBE` this
+//! thread posts a tick to the main thread (`run_on_main_thread`) and one to the
+//! async runtime (`async_runtime::spawn`); a tick older than `STALL` is written
+//! to `stall.log` once, and again when it comes back, with how long it took.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+const PROBE: Duration = Duration::from_secs(2);
+const STALL_MS: u64 = 5_000;
+const LOG_CAP_BYTES: u64 = 128 * 1024;
+
+pub(crate) fn start(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let Ok(dir) = app.path().app_data_dir() else { return };
+    let app = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("stall-watch".into())
+        .spawn(move || run(app, dir.join("stall.log")));
+}
+
+/// One probed executor: when it last ran a tick, and whether its stall is logged.
+struct Probe {
+    name: &'static str,
+    last: Arc<AtomicU64>,
+    stalled_since: Option<u64>,
+}
+
+impl Probe {
+    fn new(name: &'static str, now: u64) -> Self {
+        Self { name, last: Arc::new(AtomicU64::new(now)), stalled_since: None }
+    }
+
+    /// Compares the last tick with `now`; the line to log on a change of state.
+    fn check(&mut self, now: u64) -> Option<String> {
+        let last = self.last.load(Ordering::Relaxed);
+        let late = now.saturating_sub(last);
+        match self.stalled_since {
+            None if late > STALL_MS => {
+                self.stalled_since = Some(last);
+                Some(format!("{} stalled: no tick for {} s", self.name, late / 1000))
+            }
+            Some(since) if late <= STALL_MS => {
+                self.stalled_since = None;
+                Some(format!("{} back after {} s", self.name, last.saturating_sub(since) / 1000))
+            }
+            _ => None,
+        }
+    }
+}
+
+fn run(app: tauri::AppHandle, log: std::path::PathBuf) {
+    let now = crate::util::now_ms;
+    let mut main = Probe::new("main thread", now());
+    let mut runtime = Probe::new("async runtime", now());
+    let mut round = now();
+    loop {
+        std::thread::sleep(PROBE);
+        // This thread itself was frozen (PC asleep): every tick is old, none is a stall.
+        let woke = now();
+        if woke.saturating_sub(round) > STALL_MS {
+            main.last.store(woke, Ordering::Relaxed);
+            runtime.last.store(woke, Ordering::Relaxed);
+        }
+        round = woke;
+        let last = main.last.clone();
+        if app.run_on_main_thread(move || last.store(crate::util::now_ms(), Ordering::Relaxed)).is_err() {
+            return; // the event loop is gone: the app is quitting
+        }
+        let last = runtime.last.clone();
+        drop(tauri::async_runtime::spawn(async move { last.store(crate::util::now_ms(), Ordering::Relaxed) }));
+        // Ticks posted now land by the next round; judge the previous ones.
+        let t = now();
+        for probe in [&mut main, &mut runtime] {
+            if let Some(line) = probe.check(t) {
+                let line = format!("{} {line}", crate::remote::connlog::format_utc(t));
+                eprintln!("stall: {line}");
+                crate::remote::connlog::append_capped(&log, &line, LOG_CAP_BYTES);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stall_is_logged_once_and_its_end_once() {
+        let mut p = Probe::new("main thread", 0);
+        assert_eq!(p.check(4_000), None);
+        assert_eq!(p.check(6_000).as_deref(), Some("main thread stalled: no tick for 6 s"));
+        assert_eq!(p.check(30_000), None);
+        p.last.store(31_000, Ordering::Relaxed);
+        assert_eq!(p.check(32_000).as_deref(), Some("main thread back after 31 s"));
+        assert_eq!(p.check(33_000), None);
+    }
+}
