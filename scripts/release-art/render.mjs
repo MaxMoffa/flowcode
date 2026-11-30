@@ -494,6 +494,40 @@ const COVERS = {
     for (const [x, y] of [[22, 44], [72, 34], [100, 30], [150, 48]]) firefly(c, x, y);
     return c;
   },
+  /** 0.43.2 "Travel light": the frog with a tiny bundle (smaller installer), a starred
+   * folder on its own pad (favorites), and a steady heartbeat over the water (stall watch). */
+  "v0.43.2"() {
+    const c = nightPond(432);
+    wordmark(c, "0.43.2");
+    reeds(c, 4, 86, 14, 1); reeds(c, 151, 86, 12, -1);
+    lilyPad(c, 62, 80, 30, 5);
+    lilyPad(c, 118, 74, 18, 4);
+    frog(c, 50, 62, { cols: 20, rows: 16 });
+    // the small bundle beside the frog: a knotted cloth sack
+    const sx = 74, sy = 70, cloth = "#8a6238", clothDark = "#3f2a18";
+    c.rect(sx, sy, 8, 7, cloth);
+    c.hline(sx, sx + 7, sy + 6, clothDark);
+    c.rect(sx + 2, sy - 2, 4, 2, clothDark);
+    c.set(sx + 1, sy - 3, cloth); c.set(sx + 6, sy - 3, cloth);
+    // a folder on the far pad with a star above it
+    const fx = 110, fy = 62;
+    c.rect(fx - 1, fy - 1, 18, 12, C.shadow);
+    c.rect(fx, fy + 1, 16, 9, C.amber);
+    c.rect(fx, fy - 1, 6, 2, C.amber);
+    c.hline(fx, fx + 15, fy + 9, "#a8802f");
+    const st = [[0, -3], [0, -2], [-1, -1], [0, -1], [1, -1], [-3, 0], [-2, 0], [-1, 0], [0, 0], [1, 0], [2, 0], [3, 0], [-1, 1], [0, 1], [1, 1], [-2, 2], [2, 2]];
+    for (const [dx, dy] of st) c.set(fx + 8 + dx, fy - 8 + dy, C.star);
+    // a steady heartbeat line across the sky edge
+    const beat = [[20, 46], [34, 46], [36, 42], [38, 50], [40, 46], [60, 46], [62, 43], [64, 49], [66, 46], [84, 46]];
+    for (let k = 0; k + 1 < beat.length; k++) {
+      const [x0, y0] = beat[k], [x1, y1] = beat[k + 1];
+      const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+      for (let s = 0; s <= n; s++) c.set(Math.round(x0 + ((x1 - x0) * s) / n), Math.round(y0 + ((y1 - y0) * s) / n), C.prompt);
+    }
+    c.hline(28, 52, 88, C.ripple); c.hline(70, 100, 89, C.rippleHi); c.hline(110, 140, 84, C.ripple);
+    for (const [x, y] of [[96, 34], [146, 46], [28, 30]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
