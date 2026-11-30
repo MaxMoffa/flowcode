@@ -1913,7 +1913,7 @@ summary.chat-step-row {
 }
 
 .chat-slot > .chat-composer {
-  transition: opacity var(--dur-2) var(--ease-out);
+  transition: opacity var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out);
 }
 
 .chat-exited {
@@ -2288,12 +2288,10 @@ summary.chat-step-row {
 }
 
 /* The glass box: messages scrolling behind it show through, blurred. Wider than the
-   message column by --chat-bleed per side (see .chat-bleed); squircle corners where
-   the engine knows corner-shape (WebView2), plain round ones elsewhere. */
+   message column by --chat-bleed per side (see .chat-bleed); slightly rounded corners. */
 .chat-composer {
   padding: 14px 16px 10px 22px;
-  border-radius: 34px;
-  corner-shape: squircle;
+  border-radius: 18px;
   /* Mostly opaque and tinted toward --fg so the box reads apart from the chat
      surface (--term-bg is itself see-through); the blur only softens what's left. */
   background: color-mix(in srgb, var(--fg) 8%, rgb(var(--surface-rgb) / 0.9));
@@ -2302,9 +2300,14 @@ summary.chat-step-row {
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--fg) 12%, transparent),
     0 0 0 1px color-mix(in srgb, var(--fg) 13%, transparent);
+  transition: background-color var(--dur-2) var(--ease-out);
 }
 
-.chat-composer:focus-within,
+/* Focus: no ring, the box just gets a touch lighter (darker on Carta). */
+.chat-composer:focus-within {
+  background: color-mix(in srgb, var(--fg) 13%, rgb(var(--surface-rgb) / 0.92));
+}
+
 .chat-composer.is-listening {
   box-shadow: 0 0 0 1.5px var(--accent);
 }
@@ -4894,8 +4897,7 @@ summary.chat-step-row {
   position: relative;
   z-index: 0;
   padding: 8px 12px 32px;
-  border-radius: 34px 34px 0 0;
-  corner-shape: squircle;
+  border-radius: 18px 18px 0 0;
   background: color-mix(in srgb, var(--fg) 6%, rgb(var(--surface-rgb)));
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent),
