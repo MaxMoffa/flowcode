@@ -1,0 +1,25 @@
+# TrueNAS SCALE Custom App ("Install via YAML") for the Flowcode headless host.
+# Before installing, create the datasets and hand them to the image's user (uid 1000):
+#   sudo mkdir -p /mnt/Archivio/flowcode-host/home /mnt/Archivio/flowcode-host/work
+#   sudo chown -R 1000:1000 /mnt/Archivio/flowcode-host
+# Pairing ticket and MCP token: the app's logs (or `sudo docker logs flowcode-host`).
+services:
+  flowcode-host:
+    image: ghcr.io/maxmoffa/flowcode-host:latest
+    container_name: flowcode-host
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    environment:
+      FLOWCODE_HEADLESS: "1"
+    volumes:
+      - /mnt/Archivio/flowcode-host/home:/home/flowcode
+      - /mnt/Archivio/flowcode-host/work:/work
+    # MCP only on the tailnet address: phones and the desktop reach the host through iroh, no port needed.
+    ports:
+      - "100.110.8.72:30777:7777"
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 4G
