@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Nuova scheda · cartelle che si aggiungono da sole</title>
+<style>
+  :root { --bg: #15110e; --surface: #1f1a16; --menu: #241e19; --fg: #ece4da; --fg-muted: #a39887; --border: rgba(236,228,218,.1); --accent: #d9a35b; --on-accent: #1a140f; --blue: #8fb3c9; }
+  body.carta { --bg: #f3ece1; --surface: #fdf8f0; --menu: #fffaf2; --fg: #2b241d; --fg-muted: #7a6d5d; --border: rgba(43,36,29,.12); --accent: #b07a2f; --on-accent: #fff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); padding: 28px 32px 60px; }
+  header h1 { margin: 0 0 6px; font-size: 22px; }
+  header p { margin: 0 0 6px; color: var(--fg-muted); max-width: 980px; }
+  .ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 14px 0 22px; }
+  .ctl .lab { font-size: 12px; color: var(--fg-muted); margin: 0 4px 0 12px; }
+  .ctl .lab:first-child { margin-left: 0; }
+  .ctl button { font: inherit; font-size: 12.5px; padding: 5px 11px; border-radius: 8px; border: 0; cursor: pointer; color: var(--fg-muted); background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .ctl button.on { color: var(--on-accent); background: var(--accent); }
+  .base { max-width: 1100px; padding: 14px 16px; margin-bottom: 26px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); font-size: 13px; }
+  .base b { color: var(--fg); }
+  .base ul { margin: 6px 0 0; padding-left: 18px; color: var(--fg-muted); }
+  section.v { margin-bottom: 44px; }
+  section.v > h2 { margin: 0 0 4px; font-size: 17px; }
+  section.v > h2 .rec { font-size: 11px; font-weight: 700; color: var(--accent); margin-left: 8px; vertical-align: 2px; }
+  section.v > p { margin: 0 0 12px; color: var(--fg-muted); max-width: 980px; font-size: 13px; }
+  .row { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+  .cap { font-size: 11.5px; color: var(--fg-muted); margin: 0 0 6px; }
+
+  /* app window */
+  .win { position: relative; width: 720px; height: 470px; border-radius: 14px; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--border), 0 20px 50px -20px rgba(0,0,0,.6); }
+  .tabs { display: flex; gap: 2px; height: 36px; align-items: flex-end; padding: 0 10px; background: color-mix(in srgb, var(--fg) 4%, transparent); border-bottom: 1px solid var(--border); }
+  .tab { height: 28px; padding: 0 14px; display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--fg-muted); border-radius: 8px 8px 0 0; }
+  .tab.on { background: var(--surface); color: var(--fg); }
+  .tab .d { width: 8px; height: 8px; border-radius: 2px; }
+
+  /* new tab page (glass layout: prompt, then Recenti | Preferiti) */
+  .nt { padding: 26px 34px; }
+  .prompt { height: 44px; border-radius: 12px; display: flex; align-items: center; gap: 10px; padding: 0 14px; font: 14px ui-monospace, Consolas, monospace; color: var(--fg-muted); background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 0 0 0 1px var(--border); }
+  .prompt .p { color: var(--accent); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 22px; }
+  .gh { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--fg-muted); margin: 0 0 8px; display: flex; align-items: center; gap: 6px; }
+  .gh .n { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--accent); }
+  .fr { display: flex; align-items: center; gap: 10px; padding: 7px 9px; border-radius: 9px; }
+  .fr:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+  .fr .ic { flex: none; width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg-muted); }
+  .fr .tx { flex: 1; min-width: 0; }
+  .fr .tx b { display: block; font-size: 13px; font-weight: 600; }
+  .fr .tx small { display: block; font-size: 11.5px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fr .how { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--fg-muted); padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--fg) 6%, transparent); }
+  .fr .how i { width: 7px; height: 7px; border-radius: 2px; }
+  .fr .new { flex: none; font-size: 10px; font-weight: 700; color: var(--accent); padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .fr .x { flex: none; opacity: 0; color: var(--fg-muted); cursor: pointer; padding: 0 4px; }
+  .fr:hover .x { opacity: 1; }
+  .fr.fresh { animation: in .4s ease-out; }
+  @keyframes in { from { opacity: 0; transform: translateY(-4px); background: color-mix(in srgb, var(--accent) 18%, transparent); } }
+  .empty { font-size: 12px; color: var(--fg-muted); padding: 6px 9px; }
+
+  /* A: toast */
+  .toast { position: absolute; right: 16px; bottom: 16px; width: 330px; padding: 13px 14px 12px; border-radius: 13px; background: var(--menu); box-shadow: 0 0 0 1px var(--border), 0 16px 40px rgba(0,0,0,.45); animation: tin .25s ease-out; }
+  @keyframes tin { from { opacity: 0; transform: translateY(8px); } }
+  .toast b { display: block; font-size: 13.5px; }
+  .toast p { margin: 4px 0 10px; font-size: 12px; color: var(--fg-muted); }
+  .toast code, .base code, section code { font: 11.5px ui-monospace, Consolas, monospace; }
+  .acts { display: flex; gap: 6px; align-items: center; }
+  .btn { height: 28px; padding: 0 11px; border-radius: 8px; display: inline-flex; align-items: center; font-size: 12px; font-weight: 600; cursor: pointer; color: var(--fg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 16%, transparent); }
+  .btn.pri { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+  .lnk { margin-left: auto; font-size: 11.5px; color: var(--fg-muted); cursor: pointer; }
+  .chatmock { padding: 22px 34px; }
+  .bub { max-width: 440px; padding: 10px 13px; border-radius: 12px; font-size: 13px; background: color-mix(in srgb, var(--fg) 7%, transparent); margin-bottom: 10px; }
+  .bub.me { margin-left: auto; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .comp { position: absolute; left: 34px; right: 34px; bottom: 16px; height: 74px; border-radius: 22px; background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 0 0 0 1px var(--border); padding: 12px 16px; font-size: 13px; color: var(--fg-muted); }
+  .term { padding: 16px 20px; font: 12.5px/1.6 ui-monospace, Consolas, monospace; color: var(--fg-muted); }
+  .term .pr { color: var(--accent); }
+
+  /* C: suggestions strip */
+  .sugg { margin-top: 18px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .sugg .sh { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-muted); margin-bottom: 8px; }
+  .sugg .sh b { color: var(--fg); font-size: 12.5px; }
+  .sugg .sh .lnk { margin-left: auto; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .sc { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 10px; border-radius: 9px; font-size: 12.5px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); }
+  .sc small { color: var(--fg-muted); font-size: 11px; }
+  .sc .ok, .sc .no { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; cursor: pointer; font-size: 12px; }
+  .sc .ok { background: var(--accent); color: var(--on-accent); }
+  .sc .no { color: var(--fg-muted); }
+  .sc .no:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+
+  /* settings snippet */
+  .set { width: 360px; padding: 14px 16px; border-radius: 13px; background: var(--surface); box-shadow: 0 0 0 1px var(--border); font-size: 12.5px; }
+  .set h4 { margin: 0 0 10px; font-size: 13px; }
+  .opt { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; }
+  .opt + .opt { border-top: 1px solid var(--border); }
+  .opt .tx { flex: 1; }
+  .opt small { display: block; color: var(--fg-muted); font-size: 11.5px; }
+  .sw { flex: none; width: 30px; height: 18px; margin-top: 2px; border-radius: 9px; background: color-mix(in srgb, var(--fg) 18%, transparent); position: relative; cursor: pointer; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--fg); transition: transform .15s; }
+  .sw.on { background: var(--accent); }
+  .sw.on::after { transform: translateX(12px); background: var(--on-accent); }
+  .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: color-mix(in srgb, var(--fg) 7%, transparent); margin-top: 6px; }
+  .seg span { padding: 3px 9px; border-radius: 6px; font-size: 11.5px; color: var(--fg-muted); cursor: pointer; }
+  .seg span.on { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+  .files { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .files span { font: 10.5px ui-monospace, Consolas, monospace; padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg-muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Nuova scheda · cartelle che si aggiungono da sole</h1>
+  <p>Oggi "Recenti" segna solo i terminali in cui <b>scrivi un comando</b> (massimo 8). Le chat e gli agenti avviati in una cartella non contano, quindi l'elenco resta fermo e le cartelle nuove si cercano a mano. Tre modi per farle entrare da sole quando ci lavora un agente.</p>
+</header>
+<div class="ctl" id="ctl">
+  <span class="lab">Avvio</span>
+  <button data-s="chat" class="on">Chat di Claude in flow-os</button>
+  <button data-s="term">Codex in un terminale in sito</button>
+  <button data-s="none">Nessuno</button>
+  <span class="lab">Tema</span>
+  <button data-t="dark" class="on">Scuro</button>
+  <button data-t="carta">Carta</button>
+</div>
+
+<div class="base"><b>In tutte e tre le varianti</b>
+  <ul>
+    <li><b>Recenti</b> conta ogni cartella in cui parte qualcosa: un comando, una chat, un agente in un terminale. Ogni riga dice cosa ci hai aperto (Claude, Codex, terminale).</li>
+    <li>Una cartella è <b>un progetto</b> se ha file degli agenti o di un repository: <code>CLAUDE.md</code>, <code>AGENTS.md</code>, <code>.mcp.json</code>, <code>.claude/</code>, <code>.codex/</code>, <code>opencode.json</code>, <code>.clinerules</code>, <code>.git</code>. Le cartelle senza questi file (Download, home…) non vengono mai proposte.</li>
+    <li>Le cartelle tenute finiscono in <b>"Le tue cartelle"</b>, lo stesso elenco di Impostazioni → Connettori → Per progetto.</li>
+  </ul>
+</div>
+
+<section class="v"><h2>A · Chiede subito</h2>
+  <p>La prima volta che un agente parte in un progetto nuovo compare un avviso in basso a destra, nella scheda dove stai lavorando. Una risposta e non chiede più per quella cartella.</p>
+  <div class="row"><div><div class="cap">Dove stai lavorando</div><div class="win" id="a1"></div></div><div><div class="cap">Nuova scheda, dopo "Aggiungi"</div><div class="win" id="a2"></div></div></div>
+</section>
+
+<section class="v"><h2>B · Le aggiunge da sola</h2>
+  <p>Nessuna domanda: i progetti in cui parte un agente entrano in "Le tue cartelle" con l'etichetta <b>nuova</b>. Se non la vuoi, la togli con la ✕ passandoci sopra. Comodo, ma l'elenco può riempirsi di cartelle provate una volta.</p>
+  <div class="row"><div><div class="cap">Nuova scheda</div><div class="win" id="b1"></div></div></div>
+</section>
+
+<section class="v"><h2>C · Proposte nella Nuova scheda <span class="rec">CONSIGLIATA</span></h2>
+  <p>Mentre lavori non compare nulla. Quando apri una Nuova scheda, cioè proprio quando cerchi una cartella, una riga propone i progetti in cui hai lavorato e che non hai ancora tenuto: ✓ la tieni, ✕ non la propone più.</p>
+  <div class="row"><div><div class="cap">Nuova scheda</div><div class="win" id="c1"></div></div>
+    <div><div class="cap">Impostazioni → Generale → Cartelle</div><div class="set" id="set"></div></div></div>
+</section>
+
+<script>
+const S = { start: 'chat', a: 'ask', c: { 'flow-os': 'ask', sito: 'ask' }, setMode: 'suggest' };
+const IC = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+const AG = { Claude: '#c9975a', Codex: '#8fb3c9', Terminale: '#7d8a7a' };
+const NEW = { chat: { name: 'flow-os', path: '~/Documents/Progetti/flow-os', how: 'Claude', files: ['CLAUDE.md', '.mcp.json', '.git'] }, term: { name: 'sito', path: '~/Documents/Progetti/sito', how: 'Codex', files: ['AGENTS.md', '.git'] } };
+const BASE_RECENT = [
+  { name: 'flowcode', path: '~/Documents/Progetti/flowcode', how: 'Claude', t: 'adesso' },
+  { name: 'mobile', path: '~/Documents/Progetti/flowcode/mobile', how: 'Terminale', t: 'ieri' },
+  { name: 'Downloads', path: '~/Downloads', how: 'Terminale', t: '3 giorni fa' },
+];
+const MINE = [{ name: 'flowcode', path: '~/Documents/Progetti/flowcode' }, { name: 'dotfiles', path: '~/dotfiles' }];
+const how = h => `<span class="how"><i style="background:${AG[h]}"></i>${h}</span>`;
+const fr = (f, extra = '', cls = '') => `<div class="fr ${cls}"><span class="ic">${IC}</span><span class="tx"><b>${f.name}</b><small>${f.path}</small></span>${extra}</div>`;
+function recents() {
+  const n = NEW[S.start];
+  const list = n ? [{ ...n, t: 'adesso' }, ...BASE_RECENT.map(r => ({ ...r, t: r.name === 'flowcode' ? '1 ora fa' : r.t }))] : BASE_RECENT;
+  return list.map((r, i) => fr(r, how(r.how), i === 0 && n ? 'fresh' : '')).join('');
+}
+const tabs = (on) => `<div class="tabs">${[['flowcode', 'Claude'], [NEW.chat.name, 'Claude'], [NEW.term.name, 'Codex'], ['Nuova scheda', null]].filter((t, i) => i === 0 || (i === 1 && S.start === 'chat') || (i === 2 && S.start === 'term') || i === 3).map(([n, a]) => `<span class="tab ${n === on ? 'on' : ''}">${a ? `<span class="d" style="background:${AG[a]}"></span>` : '+'} ${n}</span>`).join('')}</div>`;
+function newtab(mine, sugg = '') {
+  return `${tabs('Nuova scheda')}<div class="nt"><div class="prompt"><span class="p">›</span>cosa vuoi eseguire?</div>${sugg}
+    <div class="cols"><div><div class="gh">Recenti</div>${recents()}</div>
+    <div><div class="gh">Le tue cartelle</div>${mine}</div></div></div>`;
+}
+function workView() {
+  const n = NEW[S.start];
+  if (!n) return `${tabs('flowcode')}<div class="chatmock"><div class="bub">Nessun agente nuovo avviato: niente da proporre.</div></div>`;
+  const body = S.start === 'chat'
+    ? `<div class="chatmock"><div class="bub me">Sistemiamo il menu della home</div><div class="bub">Leggo CLAUDE.md e la struttura di apps/flow-home…</div></div><div class="comp">Scrivi a Claude…</div>`
+    : `<div class="term"><span class="pr">sito ›</span> codex<br>▌ Codex · gpt-5.5 · ~/Documents/Progetti/sito<br>&gt; aggiorna la pagina dei prezzi</div>`;
+  const toast = S.a === 'ask' ? `<div class="toast"><b>Aggiungere ${n.name} alle tue cartelle?</b>
+      <p>Ci hai appena aperto ${n.how}. La ritrovi nella Nuova scheda e nei Connettori. <span class="files" style="display:inline-flex">${n.files.map(f => `<span>${f}</span>`).join('')}</span></p>
+      <div class="acts"><span class="btn pri" data-a="add">Aggiungi</span><span class="btn" data-a="later">Non ora</span><span class="lnk" data-a="never">Non chiedere per questa</span></div></div>` : '';
+  return tabs(n.name) + body + toast;
+}
+function render() {
+  const n = NEW[S.start];
+  document.getElementById('a1').innerHTML = workView();
+  const aMine = MINE.map(f => fr(f)).join('') + (n && S.a === 'added' ? fr(n, '', 'fresh') : '');
+  document.getElementById('a2').innerHTML = newtab(aMine);
+  const bMine = (n ? fr(n, '<span class="new">nuova</span><span class="x" title="Togli">✕</span>', 'fresh') : '') + MINE.map(f => fr(f, '<span class="x" title="Togli">✕</span>')).join('');
+  document.getElementById('b1').innerHTML = newtab(bMine);
+  const pend = Object.entries(S.c).filter(([k, v]) => v === 'ask' && (k === 'flow-os' ? S.start !== 'none' || true : true));
+  const sugg = pend.length ? `<div class="sugg"><div class="sh"><b>Ci hai lavorato di recente</b><span>· tienile fra le tue cartelle?</span><span class="lnk" data-c="all">Tienile tutte</span></div>
+      <div class="chips">${pend.map(([k]) => { const f = k === 'flow-os' ? NEW.chat : NEW.term; return `<span class="sc">${IC}<span>${k}</span><small>${f.how} · ${k === 'flow-os' ? '3 chat' : '1 terminale'}</small><span class="ok" data-c="${k}|keep" title="Tieni">✓</span><span class="no" data-c="${k}|drop" title="Non proporla più">✕</span></span>`; }).join('')}</div></div>` : '';
+  const cMine = MINE.map(f => fr(f)).join('') + Object.entries(S.c).filter(([, v]) => v === 'keep').map(([k]) => fr(k === 'flow-os' ? NEW.chat : NEW.term, '', 'fresh')).join('');
+  document.getElementById('c1').innerHTML = newtab(cMine, sugg);
+  document.getElementById('set').innerHTML = `<h4>Cartelle</h4>
+    <div class="opt"><span class="tx">Quando un agente lavora in un progetto nuovo
+      <div class="seg">${[['suggest', 'Proponilo'], ['auto', 'Aggiungilo'], ['off', 'Niente']].map(([k, t]) => `<span class="${S.setMode === k ? 'on' : ''}" data-m="${k}">${t}</span>`).join('')}</div>
+      <small>${{ suggest: 'Compare fra le proposte della Nuova scheda.', auto: 'Entra subito fra le tue cartelle, con l\'etichetta "nuova".', off: 'Resta solo in Recenti.' }[S.setMode]}</small></span></div>
+    <div class="opt"><span class="tx">Cosa rende una cartella un progetto<div class="files"><span>CLAUDE.md</span><span>AGENTS.md</span><span>.mcp.json</span><span>.claude/</span><span>.codex/</span><span>opencode.json</span><span>.clinerules</span><span>.git</span></div></span></div>
+    <div class="opt"><span class="tx">Non proposte<small>Downloads · sandbox-test · <a style="color:var(--accent);cursor:pointer">gestisci</a></small></span></div>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('#ctl button');
+  if (b) {
+    b.parentElement.querySelectorAll(b.dataset.s ? '[data-s]' : '[data-t]').forEach(x => x.classList.toggle('on', x === b));
+    if (b.dataset.s) { S.start = b.dataset.s; S.a = 'ask'; S.c = { 'flow-os': 'ask', sito: 'ask' }; if (S.start === 'chat') delete S.c.sito; if (S.start === 'term') delete S.c['flow-os']; if (S.start === 'none') S.c = {}; }
+    if (b.dataset.t) document.body.classList.toggle('carta', b.dataset.t === 'carta');
+    return render();
+  }
+  const a = e.target.closest('[data-a]'); if (a) { S.a = a.dataset.a === 'add' ? 'added' : 'done'; return render(); }
+  const c = e.target.closest('[data-c]');
+  if (c) { if (c.dataset.c === 'all') for (const k in S.c) { if (S.c[k] === 'ask') S.c[k] = 'keep'; } else { const [k, v] = c.dataset.c.split('|'); S.c[k] = v; } return render(); }
+  const m = e.target.closest('[data-m]'); if (m) { S.setMode = m.dataset.m; return render(); }
+});
+delete S.c.sito; // starts with "Chat di Claude in flow-os"
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,1100 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Flowcode desktop — E3: riga di stato, box più largo, pill segmentata</title>
+<style>
+  :root {
+    --surface-rgb: 14 10 7; --fg: #e7d8c5; --fg-muted: #a08a6f; --border: rgba(232,184,128,.12);
+    --accent: #9db984; --accent-2: #c9975a; --mag: #b48ead; --blue: #8fb3c9; --on-accent: #1a1511;
+    --code: rgba(10,7,5,.55); --wall-a: #3b4a2c; --wall-b: #5a3a22; --wall-c: #3a2c3f; --wall-bg: #140f0b;
+  }
+  body.carta {
+    --surface-rgb: 255 253 249; --fg: #3a2b17; --fg-muted: #8b7457; --border: rgba(120,80,36,.16);
+    --accent: #4f6e3a; --accent-2: #a8683a; --mag: #8a5a8a; --blue: #3f6c8a; --on-accent: #fffdf9;
+    --code: rgba(236,225,208,.6); --wall-a: #c9d8b4; --wall-b: #e8c9a6; --wall-c: #d9c6dc; --wall-bg: #efe6d8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0f0c0a; color: #e7d8c5; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body.carta { background: #d9cfc0; color: #3a2b17; }
+  header.page { max-width: 1120px; margin: 0 auto; padding: 28px 24px 0; }
+  header.page h1 { margin: 0 0 6px; font-size: 22px; }
+  header.page p { margin: 0 0 4px; opacity: .75; max-width: 900px; }
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; position: sticky; top: 0; z-index: 50; max-width: 1120px; margin: 0 auto; padding: 12px 24px; background: inherit; }
+  .controls .lab { opacity: .6; font-size: 12.5px; margin: 0 4px 0 10px; }
+  .controls .lab:first-child { margin-left: 0; }
+  .controls button { background: #302b26; color: #e7d8c5; border: 1px solid rgba(231,216,197,.2); border-radius: 10px; padding: 7px 13px; font: inherit; font-size: 13px; cursor: pointer; }
+  .controls button.on { background: color-mix(in srgb, #9db984 24%, #302b26); border-color: #9db984; }
+  section.v { max-width: 1120px; margin: 0 auto; padding: 18px 24px 18px; }
+  section.v h2 { font-size: 16px; margin: 0 0 4px; }
+  section.v h2 small { opacity: .6; font-weight: 500; }
+  section.v .why { opacity: .75; font-size: 13px; margin: 0 0 12px; max-width: 920px; }
+  section.v ul.notes { opacity: .78; font-size: 12.5px; padding-left: 18px; margin: 12px 0 0; columns: 2; }
+
+  /* ---------- window ---------- */
+  .win { position: relative; height: 580px; border-radius: 14px; overflow: hidden; color: var(--fg); background: var(--wall-bg);
+    box-shadow: 0 0 0 1px rgba(231,216,197,.14), 0 24px 60px rgba(0,0,0,.5); }
+  .win::before { content: ""; position: absolute; inset: 0;
+    background: radial-gradient(ellipse 60% 50% at 12% 20%, var(--wall-a), transparent 70%), radial-gradient(ellipse 50% 60% at 90% 80%, var(--wall-b), transparent 70%), radial-gradient(ellipse 40% 40% at 60% 30%, var(--wall-c), transparent 70%); }
+  .pane { position: absolute; inset: 0; background: rgb(var(--surface-rgb) / .6); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); }
+  .titlebar { position: absolute; top: 0; left: 0; right: 0; height: 38px; display: flex; align-items: center; gap: 4px; padding: 0 10px; z-index: 8; border-bottom: 1px solid var(--border); background: rgb(var(--surface-rgb) / .35); }
+  .ttab { height: 28px; padding: 0 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--fg-muted); }
+  .ttab.on { background: color-mix(in srgb, var(--fg) 9%, transparent); color: var(--fg); }
+  .ttab .ag { width: 12px; height: 12px; border-radius: 4px; background: var(--accent-2); }
+  .ttab .ag.cx { background: var(--blue); }
+  .wbtns { margin-left: auto; display: flex; gap: 14px; color: var(--fg-muted); font-size: 12px; }
+  .body { position: absolute; top: 38px; left: 0; right: 0; bottom: 0; display: flex; }
+  .main { position: relative; flex: 1; min-width: 0; }
+  .chathead { position: absolute; top: 0; left: 0; right: 0; height: 46px; display: flex; align-items: center; justify-content: center; gap: 10px; z-index: 7; font-size: 13px;
+    background: linear-gradient(rgb(var(--surface-rgb) / .55), transparent); }
+  .chathead b { font-weight: 650; }
+  .chathead .ctx { height: 24px; padding: 0 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--fg-muted); background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .chathead .ctx i { width: 30px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) 42%, color-mix(in srgb, var(--fg) 15%, transparent) 42%); }
+  .chathead .hbtn { position: absolute; right: 12px; height: 30px; display: inline-flex; align-items: center; gap: 7px; padding: 0 11px; border-radius: 9px; font-size: 12.5px; color: var(--fg-muted); cursor: pointer; background: color-mix(in srgb, var(--fg) 6%, transparent); }
+  .chathead .hbtn.on { color: var(--fg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 20%, transparent); }
+  .chathead .hbtn .badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; }
+
+  .chat { position: absolute; inset: 0; overflow-y: auto; padding: 54px 24px var(--pad-b, 180px); scrollbar-width: thin; }
+  .col { max-width: 760px; margin: 0 auto; }
+  .msg { margin: 0 0 14px; font-size: 14.5px; line-height: 1.55; }
+  .me { margin-left: auto; width: fit-content; max-width: 76%; padding: 9px 14px; border-radius: 18px 18px 6px 18px; background: color-mix(in srgb, var(--fg) 11%, rgb(var(--surface-rgb))); }
+  .it p { margin: 0 0 9px; }
+  .it code { font: 12.5px ui-monospace, Consolas, monospace; padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--accent-2); }
+  pre.code { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--code); border: 1px solid var(--border); font: 12px/1.6 ui-monospace, Consolas, monospace; white-space: pre; overflow: hidden; }
+  .k { color: var(--mag); } .s { color: var(--accent); } .f { color: var(--blue); } .n { color: var(--accent-2); } .c { color: var(--fg-muted); }
+  .tool { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 12.5px; color: var(--fg-muted); }
+  .tool b { color: var(--fg); font-weight: 600; }
+  .tool .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .sublaunch { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 14px; font-size: 12.5px; color: var(--fg-muted); }
+  .sublaunch .tag { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg); }
+  .pulse { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+  .pulse.term { background: var(--blue); }
+  .pulse.off { background: var(--fg-muted); opacity: .6; animation: none; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .thinking { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fg-muted); margin: 4px 0 8px; }
+  .thinking i { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- the glass box (variant C, same as the phone) ---------- */
+  .dock { position: absolute; left: 24px; right: 24px; bottom: 14px; z-index: 5; }
+  .stack { max-width: 760px; margin: 0 auto; position: relative; }
+  .box { position: relative; z-index: 2; padding: 13px 12px 10px 18px; border-radius: 22px;
+    background: rgb(var(--surface-rgb) / .46); -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 12%, transparent), 0 0 0 1px color-mix(in srgb, var(--fg) 13%, transparent), 0 18px 40px -18px rgba(0,0,0,.7); }
+  .box .edge { position: absolute; left: 24px; right: 24px; top: 0; height: 1px; overflow: hidden; border-radius: 1px; }
+  .busy .box .edge::after { content: ""; position: absolute; inset: 0; width: 35%; background: linear-gradient(90deg, transparent, var(--accent), transparent); animation: sweep 1.8s ease-in-out infinite; }
+  @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+  .ta { min-height: 42px; font-size: 14.5px; color: var(--fg-muted); padding: 2px 2px 0; }
+  .tools { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+  .qi { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 9px; color: var(--fg-muted); }
+  .qp { height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--fg-muted); white-space: nowrap; }
+  .qp.acc { color: var(--accent); }
+  .qp em { font-style: normal; font-weight: 500; opacity: .8; }
+  .sp { flex: 1; }
+  .send { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
+  .send.stop { background: color-mix(in srgb, var(--fg) 14%, transparent); color: var(--fg); }
+
+  /* ---------- shared activity list ---------- */
+  .ahead { display: flex; align-items: center; gap: 8px; padding: 8px 10px 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--fg-muted); }
+  .ahead .x { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 11.5px; cursor: pointer; }
+  .arow { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border-radius: 10px; font-size: 12.5px; cursor: pointer; }
+  .arow:hover { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .arow .ttl { flex: 1; min-width: 0; }
+  .arow .ttl b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .arow .ttl small { display: block; color: var(--fg-muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .arow .ttl small.mono { font: 11px ui-monospace, Consolas, monospace; }
+  .arow .tm { color: var(--fg-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .arow .act { font-size: 11.5px; color: var(--fg-muted); padding: 3px 9px; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--border); opacity: 0; }
+  .arow:hover .act { opacity: 1; }
+  .arow.ended { opacity: .55; }
+  .agb { flex: none; height: 18px; padding: 0 6px; border-radius: 5px; display: inline-flex; align-items: center; font-size: 10px; font-weight: 700; color: var(--on-accent); background: var(--accent-2); }
+  .agb.cx { background: var(--blue); }
+  .pop { position: absolute; bottom: calc(100% + 8px); width: 440px; z-index: 6; border-radius: 14px; padding: 4px 6px 6px;
+    background: rgb(var(--surface-rgb) / .66); -webkit-backdrop-filter: blur(26px) saturate(170%); backdrop-filter: blur(26px) saturate(170%);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent), 0 18px 44px -16px rgba(0,0,0,.75); animation: up .14s ease-out; }
+
+  /* ===== E1 — barra unica sopra il box ===== */
+  .e1 .strip { position: relative; z-index: 1; margin: 0 16px -20px; padding-bottom: 20px; border-radius: 16px 16px 0 0;
+    background: rgb(var(--surface-rgb) / .36); -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 9%, transparent), 0 0 0 1px color-mix(in srgb, var(--fg) 11%, transparent); }
+  .e1 .segs { display: flex; height: 34px; }
+  .e1 .seg { flex: 1; display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 12.5px; color: var(--fg-muted); cursor: pointer; min-width: 0; }
+  .e1 .seg + .seg { border-left: 1px solid var(--border); }
+  .e1 .seg:hover, .e1 .seg.open { color: var(--fg); }
+  .e1 .seg.open { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+  .e1 .seg:first-child { border-top-left-radius: 16px; } .e1 .seg:last-child { border-top-right-radius: 16px; }
+  .e1 .seg b { color: var(--fg); font-variant-numeric: tabular-nums; }
+  .e1 .seg .hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; opacity: .8; }
+  .e1 .seg .hint.mono { font: 11px ui-monospace, Consolas, monospace; }
+  .e1 .panel { padding: 0 6px 4px; border-bottom: 1px solid var(--border); max-height: 220px; overflow: auto; animation: up .16s ease-out; }
+
+  /* ===== E2 — pillole dentro il box ===== */
+  .e2 .pills { display: flex; gap: 6px; margin: -3px 0 8px -6px; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 999px; font-size: 12px; color: var(--fg-muted); cursor: pointer;
+    background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent); }
+  .pill b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .pill:hover { color: var(--fg); }
+  .pill.open { color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent); }
+
+  /* ===== E3 — riga di stato sotto il box ===== */
+  .e3 .dock { bottom: 8px; }
+  .e3 .status { display: flex; justify-content: center; gap: 4px; height: 26px; margin-top: 4px; font-size: 12px; color: var(--fg-muted); }
+  .e3 .st { display: inline-flex; align-items: center; gap: 7px; padding: 0 10px; border-radius: 8px; cursor: pointer; }
+  .e3 .st:hover, .e3 .st.open { color: var(--fg); background: color-mix(in srgb, var(--fg) 6%, transparent); }
+  .e3 .st b { color: var(--fg); font-variant-numeric: tabular-nums; font-weight: 600; }
+  .e3 .st kbd { font: 10.5px ui-monospace, Consolas, monospace; padding: 0 5px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--border); opacity: .8; }
+  .e3 .dotsep { opacity: .4; align-self: center; }
+  .e3 .status.empty { visibility: hidden; }
+
+  /* ===== E4 — pannello laterale ===== */
+  .side { flex: none; width: 300px; position: relative; z-index: 6; border-left: 1px solid var(--border); padding: 10px 8px; overflow-y: auto;
+    background: rgb(var(--surface-rgb) / .4); -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%); animation: slide .2s ease-out; }
+  .side h3 { margin: 2px 8px 8px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .side h3 .x { margin-left: auto; font-weight: 500; color: var(--fg-muted); cursor: pointer; font-size: 12px; }
+  .side .ahead { padding-top: 12px; }
+  .side .none { padding: 6px 10px; font-size: 12px; color: var(--fg-muted); }
+  .side pre { margin: 0 10px 6px 27px; padding: 6px 8px; border-radius: 8px; background: var(--code); font: 10.5px/1.55 ui-monospace, Consolas, monospace; color: var(--fg-muted); white-space: pre; overflow: hidden; }
+  @keyframes slide { from { transform: translateX(20px); opacity: 0; } }
+
+  /* ---- wider box + segmented pill ---- */
+  .win { --bleed: 28px; }
+  .e3 .stack { max-width: calc(760px + 2 * var(--bleed)); }
+  .e3 .dock { left: calc(24px - var(--bleed)); right: calc(24px - var(--bleed)); }
+  .guide { position: absolute; top: 0; bottom: 0; left: 50%; width: 760px; transform: translateX(-50%); pointer-events: none; z-index: 4;
+    border-left: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent); border-right: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent); opacity: .5; }
+  .seg3 { display: inline-flex; align-items: stretch; height: 32px; border-radius: 999px; overflow: hidden;
+    background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent); }
+  .seg3 > span { display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; font-size: 12.5px; font-weight: 600; color: var(--fg-muted); white-space: nowrap; cursor: pointer; }
+  .seg3 > span + span { box-shadow: inset 1px 0 0 color-mix(in srgb, var(--fg) 11%, transparent); }
+  .seg3 > span:first-child { padding: 0 9px 0 11px; }
+  .seg3 > span:last-child { padding-right: 12px; }
+  .seg3 > span:hover, .seg3 > span.hov { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+  .seg3 > span.open { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--fg); }
+  .seg3 .acc { color: var(--accent); display: inline-flex; }
+  .seg3 .risky { color: #e07a5f; display: inline-flex; }
+  .seg3 em { font-style: normal; font-weight: 500; opacity: .8; }
+  .mmenu { position: absolute; bottom: calc(100% + 8px); width: 260px; z-index: 6; border-radius: 14px; padding: 6px;
+    background: rgb(var(--surface-rgb) / .7); -webkit-backdrop-filter: blur(26px) saturate(170%); backdrop-filter: blur(26px) saturate(170%);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent), 0 18px 44px -16px rgba(0,0,0,.75); animation: up .14s ease-out; font-size: 12.5px; }
+  .mmenu .mi { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 9px; cursor: pointer; }
+  .mmenu .mi:hover { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .mmenu .mi.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .mmenu .mi small { margin-left: auto; color: var(--fg-muted); }
+  .tray { position: relative; z-index: 1; margin: 0 0 -22px; padding: 2px 6px 28px; border-radius: 22px 22px 0 0;
+    background: rgb(var(--surface-rgb) / .4); -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 10%, transparent), 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent), 0 -10px 30px -18px rgba(0,0,0,.6);
+    animation: trayin .22s ease-out; }
+  .tray .list { max-height: 210px; overflow: auto; }
+  @keyframes trayin { from { opacity: 0; transform: translateY(14px); } }
+  .mmenu { bottom: auto; }
+  /* today's menus (ChatModeSelect / ChatModelSelect), same structure */
+  .mmenu { width: auto; padding: 6px; border-radius: 10px; }
+  .mmenu.mode { width: 320px; }
+  .mmenu.model { width: 340px; }
+  .mmenu.plus { width: 250px; padding: 5px; }
+  .cap { padding: 4px 8px 6px; color: var(--fg-muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+  .mrow { --tone: var(--accent); position: relative; display: flex; align-items: stretch; border-radius: 8px; }
+  .mrow.bypass { --tone: #e0b45a; }
+  .mrow:hover { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .mrow.sel { background: color-mix(in srgb, var(--tone) 12%, transparent); }
+  .mrow.sel::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 2px; background: var(--tone); }
+  .mitem { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding: 8px 4px 8px 10px; cursor: pointer; }
+  .mico { flex: none; width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; background: color-mix(in srgb, var(--tone) 16%, transparent); color: var(--tone); }
+  .mtxt { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .mtxt b { font-size: 13px; font-weight: 600; }
+  .mtxt small { color: var(--fg-muted); font-size: 11.5px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .star { flex: none; width: 30px; display: grid; place-items: center; color: var(--fg-muted); opacity: .5; cursor: pointer; }
+  .star.on { color: var(--accent-2); opacity: 1; }
+  .msearch { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 9px; margin: 0 0 6px; border: 1px solid var(--border); border-radius: 7px; background: color-mix(in srgb, var(--fg) 4%, transparent); color: var(--fg-muted); font-size: 12.5px; }
+  .crow { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 8px; font-size: 13px; cursor: pointer; }
+  .crow:hover { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .crow.sel { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .crow .ck { width: 14px; color: var(--accent); font-weight: 700; }
+  .crow .nm { flex: 1; min-width: 0; }
+  .crow .grp { color: var(--fg-muted); font-size: 11px; }
+  .grp-h { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 7px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .grp-h:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+  .grp-h .chev { width: 10px; color: var(--fg-muted); font-size: 12px; }
+  .grp-h .cnt { color: var(--fg-muted); font: 11px ui-monospace, Consolas, monospace; }
+  .grp-h .cur { margin-left: auto; color: var(--accent); font-size: 11.5px; font-weight: 500; }
+  .msep { height: 1px; margin: 4px 0; background: var(--border); }
+  .think { padding: 6px 8px 8px; }
+  .think-h { display: flex; justify-content: space-between; margin-bottom: 6px; color: var(--fg-muted); font-size: 11.5px; }
+  .think-h b { color: var(--fg); }
+  .think-seg { position: relative; display: flex; justify-content: space-between; align-items: center; height: 26px; padding: 0 2px; }
+  .think-seg::before { content: ""; position: absolute; left: 12px; right: 12px; top: 50%; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--border); }
+  .think-seg i { position: relative; z-index: 1; width: 22px; height: 22px; display: grid; place-items: center; font-style: normal; font-size: 10.5px; color: var(--fg-muted); }
+  .think-seg i::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--border); }
+  .think-seg i.on::before { width: 13px; height: 13px; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+  .think-seg i.fill::before { background: var(--accent); }
+  .think-fill { position: absolute; left: 12px; top: 50%; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--accent); }
+  .think-lab { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--fg-muted); padding: 0 4px; }
+  /* + menu */
+  .pi { position: relative; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 7px; font-size: 13px; cursor: pointer; }
+  .pi:hover, .pi.open { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .pi svg { flex: none; color: var(--fg-muted); }
+  .pi .k { margin-left: auto; font-size: 11px; color: var(--fg-muted); }
+  .pi .k kbd { font: 10.5px ui-monospace, Consolas, monospace; padding: 0 5px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--border); }
+  .sub { position: absolute; left: calc(100% + 10px); bottom: -6px; width: 300px; padding: 6px; border-radius: 10px; cursor: default;
+    background: rgb(var(--surface-rgb) / .78); -webkit-backdrop-filter: blur(26px) saturate(170%); backdrop-filter: blur(26px) saturate(170%);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent), 0 18px 44px -16px rgba(0,0,0,.75); animation: up .12s ease-out; }
+  .conn { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; }
+  .conn:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+  .conn .lg { flex: none; width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; font-size: 12px; font-weight: 800; color: #fff; }
+  .conn .tx { flex: 1; min-width: 0; }
+  .conn .tx b { display: block; font-size: 13px; font-weight: 600; }
+  .conn .tx small { display: block; font-size: 11px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .conn .tx small.warn { color: #e0b45a; }
+  .sw { flex: none; width: 30px; height: 18px; border-radius: 9px; background: color-mix(in srgb, var(--fg) 18%, transparent); position: relative; cursor: pointer; transition: background .15s; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--fg); transition: transform .15s; }
+  .sw.on { background: var(--accent); }
+  .sw.on::after { transform: translateX(12px); background: var(--on-accent); }
+  .sw.lock { opacity: .55; cursor: default; }
+  .conn .fix { font-size: 11.5px; font-weight: 600; color: var(--fg); padding: 3px 9px; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--border); cursor: pointer; }
+  /* superellipse corners: CSS corner-shape (Chromium 139+, so WebView2); elsewhere the plain radius stays */
+  body.sq .box { border-radius: 34px; corner-shape: squircle; }
+  body.sq .tray { border-radius: 34px 34px 0 0; corner-shape: squircle; }
+  .sqnote { display: none; margin-top: 8px; padding: 8px 12px; border-radius: 10px; font-size: 12.5px; background: rgba(224,180,90,.14); color: #e0b45a; }
+  body.nosq .sqnote { display: block; }
+  /* ---- connectors: add dialog + settings page ---- */
+  .ov { position: absolute; inset: 38px 0 0 0; z-index: 30; }
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.42); animation: fade .18s ease-out; }
+  @keyframes fade { from { opacity: 0; } }
+  .dlg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 600px; max-height: calc(100% - 40px); display: flex; flex-direction: column; border-radius: 16px;
+    background: rgb(var(--surface-rgb) / .82); -webkit-backdrop-filter: blur(30px) saturate(170%); backdrop-filter: blur(30px) saturate(170%);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent), 0 30px 70px -20px rgba(0,0,0,.8); animation: pop .16s ease-out; }
+  @keyframes pop { from { opacity: 0; transform: translate(-50%, -48%) scale(.98); } }
+  .dlg-h { display: flex; align-items: center; gap: 10px; padding: 16px 18px 10px; }
+  .dlg-h h3 { margin: 0; font-size: 16px; }
+  .xbtn { margin-left: auto; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--fg-muted); cursor: pointer; }
+  .xbtn:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+  .tabs { display: flex; gap: 4px; padding: 0 18px; border-bottom: 1px solid var(--border); }
+  .tabs span { padding: 8px 12px; font-size: 13px; font-weight: 600; color: var(--fg-muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs span.on { color: var(--fg); border-color: var(--accent); }
+  .dlg-b { flex: 1 1 auto; min-height: 0; padding: 14px 18px 16px; overflow-y: auto; }
+  .dlg-h, .steps, .dlg-f { flex: none; }
+  .dlg-f { display: flex; align-items: center; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--border); }
+  .dlg-f .hint { font-size: 12px; color: var(--fg-muted); margin-right: auto; }
+  .btn { height: 32px; padding: 0 14px; border-radius: 9px; display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; cursor: pointer; color: var(--fg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 16%, transparent); }
+  .btn:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+  .btn.pri { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+  .btn.sm { height: 28px; padding: 0 11px; font-size: 12px; }
+  .btn.ok { color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+  .field { display: grid; gap: 5px; margin-bottom: 12px; }
+  .field > label { font-size: 12px; font-weight: 600; color: var(--fg-muted); }
+  .inp { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 11px; border-radius: 9px; font-size: 13px; color: var(--fg);
+    background: color-mix(in srgb, var(--fg) 5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent); }
+  .inp.ph { color: var(--fg-muted); }
+  .inp.mono { font: 12.5px ui-monospace, Consolas, monospace; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .segx { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: color-mix(in srgb, var(--fg) 6%, transparent); }
+  .segx span { padding: 5px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600; color: var(--fg-muted); cursor: pointer; }
+  .segx span.on { background: rgb(var(--surface-rgb) / .9); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+  .chipset { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chipx { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 999px; font-size: 12.5px; cursor: pointer; color: var(--fg-muted); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent); }
+  .chipx.on { color: var(--fg); background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+  .chipx .ag { width: 10px; height: 10px; border-radius: 3px; }
+  .cat { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ccard { display: flex; gap: 10px; padding: 11px 12px; border-radius: 12px; background: color-mix(in srgb, var(--fg) 4%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent); }
+  .ccard.pick { box-shadow: inset 0 0 0 1.5px var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .ccard .tx { flex: 1; min-width: 0; }
+  .ccard .tx b { display: block; font-size: 13px; }
+  .ccard .tx small { display: block; font-size: 11.5px; color: var(--fg-muted); line-height: 1.35; }
+  .ccard .tag { display: inline-block; margin-top: 5px; font-size: 10.5px; font-weight: 600; color: var(--fg-muted); padding: 1px 7px; border-radius: 5px; background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .ccard .btn { align-self: center; }
+  .ccard .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .ccard .tags .tag { margin-top: 0; }
+  .ccard .tag.ok { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .ccard .lg { margin-top: 1px; }
+  .lg { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font-size: 13px; font-weight: 800; color: #fff; }
+  .cfg { margin-top: 12px; padding: 14px; border-radius: 12px; background: color-mix(in srgb, var(--fg) 4%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent); animation: up .16s ease-out; }
+  .cfg h4 { margin: 0 0 12px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .authbox { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--fg) 5%, transparent); font-size: 12.5px; color: var(--fg-muted); }
+  .authbox .btn { margin-left: auto; }
+  .authbox > span { flex: 1; line-height: 1.45; }
+  .tested { font-size: 12px; color: var(--accent); font-weight: 600; }
+  .envrow { display: grid; grid-template-columns: 1fr 1.4fr 24px; gap: 6px; margin-bottom: 6px; align-items: center; }
+  .envrow .rm { color: var(--fg-muted); text-align: center; cursor: pointer; }
+  .addlink { font-size: 12px; color: var(--accent); font-weight: 600; cursor: pointer; }
+  /* settings page */
+  .settings { position: absolute; inset: 0; display: flex; background: rgb(var(--surface-rgb) / .9); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); animation: fade .16s ease-out; }
+  .snav { width: 210px; flex: none; padding: 14px 10px; border-right: 1px solid var(--border); }
+  .snav .back { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--fg-muted); padding: 6px 10px 14px; cursor: pointer; }
+  .snav .it { padding: 7px 10px; border-radius: 8px; font-size: 13px; color: var(--fg-muted); }
+  .snav .it.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--fg); font-weight: 600; }
+  .smain { flex: 1; min-width: 0; overflow-y: auto; padding: 22px 30px 30px; }
+  .smain .ttl { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
+  .smain .ttl h2 { margin: 0 0 4px; font-size: 19px; }
+  .smain .ttl p { margin: 0; font-size: 12.5px; color: var(--fg-muted); max-width: 520px; }
+  .smain .ttl .btn { margin-left: auto; flex: none; }
+  .sgroup { margin-bottom: 22px; }
+  .sgroup > .gh { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--fg-muted); }
+  .sgroup > .gh small { text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .slist { border-radius: 12px; background: color-mix(in srgb, var(--fg) 4%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent); }
+  .srow { display: flex; align-items: center; gap: 12px; padding: 11px 14px; cursor: pointer; }
+  .srow + .srow, .sdet + .srow { border-top: 1px solid var(--border); }
+  .srow .tx { flex: 1; min-width: 0; }
+  .srow .tx b { font-size: 13.5px; display: flex; align-items: center; gap: 8px; }
+  .srow .tx small { display: block; font-size: 11.5px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .st-ok, .st-warn, .st-ro { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 5px; }
+  .st-ok { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .st-warn { color: #e0b45a; background: rgba(224,180,90,.14); }
+  .st-ro { color: var(--fg-muted); background: color-mix(in srgb, var(--fg) 8%, transparent); }
+  .srow .def { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--fg-muted); white-space: nowrap; }
+  .kebab { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: var(--fg-muted); }
+  .sdet { padding: 2px 14px 14px 56px; animation: up .14s ease-out; }
+  .sdet .tools { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 12px; }
+  .sdet .tools span { font: 11px ui-monospace, Consolas, monospace; padding: 2px 7px; border-radius: 5px; background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg-muted); }
+  .sdet .meta { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; font-size: 12.5px; margin-bottom: 12px; }
+  .sdet .meta span:nth-child(odd) { color: var(--fg-muted); }
+  .sdet .acts { display: flex; gap: 6px; }
+  .sdet .acts .danger { color: #e07a5f; }
+  .snote { font-size: 12px; color: var(--fg-muted); margin: 8px 2px 0; }
+  .sub .grp-t { padding: 8px 8px 3px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-muted); }
+  /* ---- menus and dialogs: opaque surfaces (readable over the chat) ---- */
+  :root { --menu-surface: #241e19; --dlg-surface: #1f1a16; }
+  body.carta { --menu-surface: #fffaf2; --dlg-surface: #fdf8f0; }
+  .mmenu, .sub, .pop { background: var(--menu-surface) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  .dlg, .settings { background: var(--dlg-surface) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  .sub { width: 360px; padding: 6px 6px 4px; }
+  .subh { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; }
+  .subh b { font-size: 13px; }
+  .ctxchip { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 11px; color: var(--fg-muted); background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .ctxchip i { width: 8px; height: 8px; border-radius: 2px; }
+  .conn .tx small.over { color: var(--accent-2); }
+  .conn .lock { flex: none; color: var(--fg-muted); font-size: 11px; display: inline-flex; align-items: center; gap: 4px; }
+  .remember { display: flex; gap: 6px; padding: 0 8px 7px 44px; margin-top: -3px; }
+  .remember span { font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+  .remember .yes { color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+  .remember .no { color: var(--fg-muted); }
+  .subnote { padding: 6px 8px 4px; font-size: 11px; color: var(--fg-muted); }
+  /* add dialog steps */
+  .steps { display: flex; align-items: center; gap: 8px; padding: 0 18px 12px; font-size: 12px; color: var(--fg-muted); }
+  .steps .stp { display: inline-flex; align-items: center; gap: 6px; }
+  .steps .stp i { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 10.5px; font-weight: 700; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 20%, transparent); }
+  .steps .stp.on { color: var(--fg); font-weight: 600; }
+  .steps .stp.on i { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+  .steps .stp.done i { background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--accent); box-shadow: none; }
+  .steps .ln { flex: 1; height: 1px; background: var(--border); }
+  .ccard { cursor: pointer; }
+  .ccard:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 22%, transparent); }
+  .ccard.custom { border: 1px dashed color-mix(in srgb, var(--fg) 22%, transparent); box-shadow: none; background: none; }
+  .toolchips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  .toolchips span { font: 11px ui-monospace, Consolas, monospace; padding: 2px 7px; border-radius: 5px; background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg-muted); }
+  .preset { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 11px; cursor: pointer; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent); margin-bottom: 6px; }
+  .preset:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+  .preset.on { box-shadow: inset 0 0 0 1.5px var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .preset .rd { flex: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fg) 30%, transparent); }
+  .preset.on .rd { box-shadow: inset 0 0 0 5px var(--accent); }
+  .preset b { display: block; font-size: 13px; }
+  .preset small { display: block; font-size: 11.5px; color: var(--fg-muted); }
+  .preset .rec { margin-left: auto; font-size: 10.5px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+  .srow { display: flex; align-items: center; gap: 12px; padding: 11px 14px; }
+  .srow + .srow { border-top: 1px solid var(--border); }
+  .srow .lg { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font-size: 13px; font-weight: 800; color: #fff; }
+  .srow .tx { flex: 1; min-width: 0; }
+  .srow .tx b { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; }
+  .srow .tx small { display: block; font-size: 12px; color: var(--fg-muted); margin-top: 2px; }
+  .srow .tx small b { display: inline; font-size: inherit; color: var(--fg); }
+  .srow .tx a { color: var(--fg); cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--fg) 30%, transparent); text-underline-offset: 2px; }
+  .srow.off .lg { filter: grayscale(1); opacity: .55; }
+  .srow .more { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--fg-muted); cursor: pointer; font-size: 16px; }
+  .srow .more:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+  .srow.nav { cursor: pointer; }
+  .srow.nav:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+  .srow .chev { flex: none; color: var(--fg-muted); font-size: 18px; }
+  .lg.fold { background: color-mix(in srgb, var(--fg) 10%, transparent) !important; color: var(--fg) !important; }
+  .mini { display: flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 11.5px; color: var(--fg-muted); }
+  .mini .ml { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: 9.5px; font-weight: 800; color: #fff; }
+  .mini > span:last-child { margin-left: 4px; }
+  .crumb { margin-bottom: 10px; font-size: 12.5px; }
+  .crumb a { color: var(--fg-muted); cursor: pointer; }
+  .crumb a:hover { color: var(--fg); }
+  .dh { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .dh .lg { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; color: #fff; }
+  .dh h3 { margin: 0; font-size: 16px; }
+  .dh small { font-size: 12px; color: var(--fg-muted); }
+  .srow { position: relative; }
+  .srow .more.on { background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg); }
+  .srow code, .rmtext code { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+  .rmenu { position: absolute; right: 12px; top: calc(100% - 6px); z-index: 8; min-width: 200px; padding: 5px; border-radius: 11px; background: var(--menu-surface); box-shadow: 0 0 0 1px var(--border-strong, rgba(255,255,255,.12)), 0 12px 30px rgba(0,0,0,.35); }
+  .rmenu .ri { padding: 7px 10px; border-radius: 7px; font-size: 12.5px; cursor: pointer; }
+  .rmenu .ri:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+  .rmenu .ri.danger { color: #e07a5f; }
+  .rmenu .rsep { height: 1px; margin: 4px 6px; background: var(--border); }
+  .btn.danger { background: #c4553c; color: #fff; box-shadow: none; }
+  .dlg.sm { width: 460px; }
+  .rmtext { margin: 0; font-size: 13px; line-height: 1.5; }
+  .rmtext a { color: var(--accent); cursor: pointer; }
+  .rmlist { margin: 10px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--fg-muted); line-height: 1.7; }
+  .grp-t .gf { margin-left: 6px; font-weight: 500; text-transform: none; letter-spacing: 0; font-family: ui-monospace, Consolas, monospace; opacity: .7; }
+  .pend { display: flex; align-items: center; gap: 10px; margin: 6px 4px 2px; padding: 8px 10px; border-radius: 9px; font-size: 11.5px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .pend span:first-child { flex: 1; }
+  .pend code, .cmdline code, .fhead code, .fnote, .snote code { font-family: ui-monospace, Consolas, monospace; }
+  .cmdbox { margin-top: 14px; border-radius: 10px; background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 0 0 0 1px var(--border); overflow: hidden; }
+  .cmdbox .ch { display: flex; align-items: center; padding: 7px 12px; font-size: 11px; color: var(--fg-muted); border-bottom: 1px solid var(--border); }
+  .cmdbox .copy { margin-left: auto; color: var(--fg); font-weight: 600; cursor: pointer; }
+  .cmdline { padding: 8px 12px; font-size: 11.5px; line-height: 1.5; overflow-x: auto; }
+  .cmdline code { white-space: pre; }
+  .cmdline + .cmdline { border-top: 1px dashed var(--border); }
+  .cmdline .cf { display: block; font-size: 10.5px; color: var(--fg-muted); margin-bottom: 2px; }
+  .fhead { padding: 8px 14px 6px; font-size: 11px; color: var(--fg-muted); border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--fg) 3%, transparent); }
+  .fhead:not(:first-child) { border-top: 1px solid var(--border); }
+  .chipx.dis { opacity: .35; cursor: not-allowed; }
+  .fnote { display: block; margin-top: 4px; font-size: 11px; color: var(--fg-muted); font-family: inherit !important; }
+  .tagx .ag { width: 7px; height: 7px; border-radius: 2px; }
+  .srcnote { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 12px; color: var(--fg-muted); line-height: 1.45; }
+  .srcnote code { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+  .srcnote .btn { flex: none; }
+  .agpick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: var(--fg-muted); }
+  .pick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .empty { padding: 14px; font-size: 12.5px; color: var(--fg-muted); }
+  .srcbox { padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--fg) 5%, transparent); font-size: 12px; margin-bottom: 12px; }
+  .srcbox .fl { color: var(--fg-muted); font-size: 11.5px; margin-bottom: 6px; }
+  .srcbox code { display: block; font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--fg); }
+  .srcbox .sec { margin-top: 6px; font-size: 11.5px; color: var(--accent-2); }
+  .h5 { margin: 16px 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--fg-muted); }
+  .pchips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pchips .pd { width: 9px; height: 9px; border-radius: 50%; }
+  .warnbox { margin-top: 8px; padding: 8px 10px; border-radius: 9px; font-size: 11.5px; background: rgba(224,180,90,.12); color: #e0b45a; }
+  .banner { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 14px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); font-size: 12.5px; }
+  .banner b { display: block; font-size: 13px; }
+  .banner small { color: var(--fg-muted); }
+  .tagx { display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 7px; border-radius: 5px; font-size: 10.5px; font-weight: 600; color: var(--fg-muted); background: color-mix(in srgb, var(--fg) 8%, transparent); }
+  .tagx .pd { width: 7px; height: 7px; border-radius: 50%; }
+  .conn.dim { opacity: .5; }
+  .acct { font-size: 11.5px; color: var(--fg-muted); margin-top: 2px; }
+  .acct b { color: var(--fg); font-weight: 600; }
+  .result { margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; background: color-mix(in srgb, var(--accent) 9%, transparent); }
+  /* where-active matrix */
+  .ptabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .ptab { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 9px; font-size: 12.5px; font-weight: 600; color: var(--fg-muted); cursor: pointer; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent); }
+  .ptab.on { color: var(--fg); background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
+  .ptab em { font-style: normal; font-weight: 500; font-size: 11px; opacity: .8; }
+  .mtx { width: 100%; border-collapse: separate; border-spacing: 0; border-radius: 12px; overflow: hidden; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent); font-size: 12.5px; }
+  .mtx th { font-size: 11px; font-weight: 700; color: var(--fg-muted); text-align: center; padding: 9px 6px; background: color-mix(in srgb, var(--fg) 4%, transparent); }
+  .mtx th:first-child { text-align: left; padding-left: 14px; }
+  .mtx th .ag { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .mtx td { padding: 7px 6px; text-align: center; border-top: 1px solid var(--border); }
+  .mtx td:first-child { text-align: left; padding-left: 14px; }
+  .mtx td.allcol, .mtx th.allcol { background: color-mix(in srgb, var(--fg) 3%, transparent); border-right: 1px solid var(--border); }
+  .mtx .nm { display: flex; align-items: center; gap: 9px; }
+  .mtx .nm .lg { width: 24px; height: 24px; font-size: 11px; border-radius: 6px; }
+  .mtx .nm small { display: block; color: var(--fg-muted); font-size: 11px; }
+  .mtx tr.sep td { padding: 8px 14px 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-muted); text-align: left; background: color-mix(in srgb, var(--fg) 3%, transparent); }
+  .cell { display: inline-grid; place-items: center; width: 30px; height: 26px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 700; }
+  .cell:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+  .cell.on { color: var(--on-accent); background: var(--accent); }
+  .cell.off { color: #e07a5f; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #e07a5f 60%, transparent); }
+  .cell.inh-on { color: var(--accent); opacity: .7; }
+  .cell.inh-off { color: var(--fg-muted); opacity: .45; }
+  .cell.lockd { cursor: default; color: var(--fg-muted); font-size: 10.5px; font-weight: 600; width: auto; padding: 0 6px; }
+  .cell.lockd:hover { background: none; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 10px 2px 0; font-size: 11.5px; color: var(--fg-muted); align-items: center; }
+  .legend .cell { width: 22px; height: 20px; font-size: 11px; cursor: default; }
+  .prev { margin-top: 16px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--fg) 4%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent); }
+  .prev .ph { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; margin-bottom: 10px; }
+  .prev .list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .prev .list span { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .prev .list span i { width: 8px; height: 8px; border-radius: 2px; }
+  .prev .list span.own { color: var(--fg-muted); }
+  .prev .list span .why { color: var(--fg-muted); font-size: 11px; }
+  .lrow { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+  .lrow + .lrow { border-top: 1px solid var(--border); }
+  .lrow .tx { flex: 1; min-width: 0; }
+  .lrow .tx b { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+  .lrow .tx small { display: block; font-size: 11.5px; color: var(--fg-muted); margin-top: 1px; }
+  .lrow .where { font-size: 11.5px; color: var(--fg); }
+  .lrow .where a { color: var(--accent); cursor: pointer; font-weight: 600; }
+  .win.e3 { height: 700px; }
+  .zoo { display: flex; flex-wrap: wrap; gap: 18px; padding: 22px; border-radius: 14px; background: var(--wall-bg); color: var(--fg); }
+  .zoo .cell { display: grid; gap: 8px; justify-items: start; padding: 14px 16px; border-radius: 16px; background: rgb(var(--surface-rgb) / .5); box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent); }
+  .zoo .cell small { font-size: 11.5px; color: var(--fg-muted); }
+
+  @keyframes up { from { opacity: 0; transform: translateY(6px); } }
+  @media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; } }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Chat desktop — E3 rifinita</h1>
+  <p>Variante E3 (riga di stato sotto il box) con due modifiche: il box di vetro è <b>un po' più largo della colonna dei messaggi</b> (sporge di qualche pixel per lato, regolabile qui sotto) e i tre comandi in basso a sinistra (allega, modalità, modello) stanno in <b>un'unica pill segmentata</b>. Angoli del box a <b>super cerchio</b> (squircle), confrontabili con quelli tondi. Clicca i segmenti della pill e le voci della riga di stato.</p>
+  <p class="sqnote">Questo browser non supporta ancora <code>corner-shape</code>: vedi gli angoli tondi normali. Flowcode su Windows (WebView2, Chromium recente) li mostra come super cerchi; su macOS e Linux, finché WebKit non lo supporta, restano tondi.</p>
+</header>
+<div class="controls" id="ctl">
+  <span class="lab">Stato</span>
+  <button data-s="idle">Nessuna attività</button>
+  <button data-s="terms">Terminali attivi</button>
+  <button data-s="subs">Subagent attivi</button>
+  <button data-s="both" class="on">Terminali + subagent</button>
+  <span class="lab">Agente</span>
+  <button data-b="1" class="on">Al lavoro</button>
+  <button data-b="0">Fermo</button>
+  <span class="lab">Tema</span>
+  <button data-t="dark" class="on">Scuro</button>
+  <button data-t="carta">Carta</button>
+  <span class="lab">Connettori</span>
+  <button data-act="add">Aggiungi connettore</button>
+  <button data-act="settings">Impostazioni → Connettori</button>
+  <span class="lab">Angoli</span>
+  <button data-k="round">Tondi</button>
+  <button data-k="sq" class="on">Super cerchio</button>
+  <span class="lab">Sporgenza box</span>
+  <button data-w="0">0</button>
+  <button data-w="16">16px</button>
+  <button data-w="28" class="on">28px</button>
+  <button data-w="44">44px</button>
+</div>
+
+<section class="v">
+  <h2>E3 · Riga di stato + pill segmentata</h2>
+  <p class="why">I messaggi restano nella colonna da 760px; il box è largo 760 + 2×sporgenza, così il suo bordo esce appena dal testo e lo "incornicia". I menu si aprono attaccati al loro segmento: modalità e modello sono quelli di oggi; il "+" apre un menu nuovo con file, immagine e Connettori, che ha un sottomenu per attivarli in questa chat e gestirli. Terminali e subagent (dalla riga di stato) aprono invece una card larga quanto il box, che spunta da dietro il suo bordo alto, come il vassoio subagent di prima.</p>
+  <div class="win e3" data-v="3"></div>
+  <ul class="notes">
+    <li>Le linee tratteggiate (solo nel mockup) segnano il bordo della colonna dei messaggi.</li>
+    <li>Pill: allega · modalità · modello, separati da un filo; ogni segmento ha il suo hover e il suo menu.</li>
+    <li>La modalità tiene il colore accento (rosso se rischiosa), come oggi.</li>
+    <li>Riga di stato centrata sotto il box; sparisce senza attività.</li>
+  </ul>
+  <h2 style="margin-top:26px">Pill da vicino</h2>
+  <p class="why">Stati: normale, hover su un segmento, menu modello aperto, modalità rischiosa.</p>
+  <div class="zoo" id="zoo"></div>
+</section>
+
+<script>
+const I = {
+  plus: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  mode: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>',
+  mic: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>',
+  send: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  stop: '<svg width="12" height="12" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg>',
+  chevd: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>',
+  go: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>',
+  act: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>',
+};
+const TERMS = [
+  { title: 'Avvia il dev server', cmd: 'npm run dev', last: '➜ Local: http://localhost:5173/', out: 'VITE v6.2.0  ready in 412 ms\n➜  Local:   http://localhost:5173/', t: '4:12' },
+  { title: 'Test del crate flowcode', cmd: 'cargo test -p flowcode', last: 'test chat::renew … ok  (38/112)', out: 'test chat::renew_session … ok\ntest remote::handshake_with … ok', t: '0:47' },
+];
+const ENDED = [{ title: 'Installa le dipendenze', cmd: 'npm ci · uscito con 0', t: '2 min fa' }];
+const SUBS = [
+  { name: 'Explore', task: 'Cerca dove nasce il composer desktop', ag: 'Claude', t: '1:05' },
+  { name: 'code-reviewer', task: 'Rivede il diff di ChatComposer.tsx', ag: 'Claude', t: '0:22' },
+  { name: 'Codex · delega', task: 'Scrive i test del parser KaTeX', ag: 'Codex', t: '2:40' },
+];
+const S = { state: 'both', busy: true, open: { 1: 't', 2: 's', 3: 't', 4: true }, seg: 'att', sub: true, bleed: 28, modal: null, modalOver: null, step: 1, pick: null, ctype: 'remote', tested: false, authed: false, where: 'pa', stab: 'all', exp: null, addProf: 'all', authed2: false , scope: 'user', agents: ['Claude'], profs: ['pers'], rmSel: [], rm: '', dirty: null, more: null, pOpen: false, fOpen: false };
+const hasT = () => S.state === 'terms' || S.state === 'both';
+const hasS = () => S.state === 'subs' || S.state === 'both';
+
+function chatHTML() {
+  return `<div class="col">
+  <div class="msg me">Rendi la barra della chat di vetro, come sul telefono</div>
+  <div class="msg it"><p>Parto dal composer: oggi è opaco apposta (<code>color-mix(var(--fg) 7%, rgb(var(--surface-rgb)))</code>). Per il vetro la timeline deve scorrere sotto la barra, con un <code>padding-bottom</code> pari alla sua altezza.</p></div>
+  <pre class="code"><span class="c">// misura il box e spinge la timeline</span>
+<span class="k">const</span> <span class="f">ro</span> = <span class="k">new</span> <span class="f">ResizeObserver</span>(([e]) =&gt;
+  list.style.<span class="f">setProperty</span>(<span class="s">'--composer-h'</span>, <span class="s">\`\${e.contentRect.height}px\`</span>));
+ro.<span class="f">observe</span>(composerRef.current);</pre>
+  <div class="tool"><span class="dot"></span><b>Modifica</b> src/chat/chat.css <span style="color:var(--accent)">+38</span> <span style="color:var(--accent-2)">−14</span></div>
+  ${hasS() ? `<div class="sublaunch">Avviati 3 subagent ${SUBS.map(s => `<span class="tag"><span class="pulse"></span>${s.name}</span>`).join('')}</div>` : ''}
+  ${hasT() ? `<div class="tool"><span class="pulse term"></span><b>Terminale in background</b> npm run dev · cargo test -p flowcode</div>` : ''}
+  <div class="msg it"><p>Il contrasto resta buono anche sopra i blocchi di codice colorati: il vetro con <code>saturate(170%)</code> tiene vivi i colori sotto senza disturbare il testo del box.</p><p>In tema Carta il riempimento sale di qualche punto.</p></div>
+  <pre class="code"><span class="f">.chat-composer</span> {
+  <span class="k">background</span>: <span class="s">rgb(var(--surface-rgb) / .46)</span>;
+  <span class="k">backdrop-filter</span>: <span class="f">blur</span>(<span class="n">24px</span>) <span class="f">saturate</span>(<span class="n">170%</span>);
+}</pre>
+  ${S.busy ? `<div class="thinking"><i></i> Sto pensando… · 1m 12s</div>` : `<div class="msg it"><p>Fatto. Pronto da provare.</p></div>`}
+  </div>`;
+}
+
+const termRow = (t) => `<div class="arow"><span class="pulse term"></span><span class="ttl"><b>${t.title}</b><small class="mono">${t.cmd} — ${t.last}</small></span><span class="tm">${t.t}</span><span class="act">Ferma</span>${I.go}</div>`;
+const endRow = (t) => `<div class="arow ended"><span class="pulse off"></span><span class="ttl"><b>${t.title}</b><small class="mono">${t.cmd}</small></span><span class="tm">${t.t}</span></div>`;
+const subRow = (s) => `<div class="arow"><span class="pulse"></span><span class="ttl"><b>${s.name}</b><small>${s.task}</small></span><span class="agb ${s.ag === 'Codex' ? 'cx' : ''}">${s.ag}</span><span class="tm">${s.t}</span><span class="act">Ferma</span>${I.go}</div>`;
+const termList = () => TERMS.map(termRow).join('') + `<div class="ahead">Chiusi da poco</div>` + ENDED.map(endRow).join('');
+const subList = () => SUBS.map(subRow).join('');
+const popHTML = (k, left) => k === 't' && hasT() ? `<div class="pop" style="left:${left}px"><div class="ahead"><span class="pulse term"></span>Terminali · ${TERMS.length} attivi <span class="x" data-o="t">Chiudi</span></div>${termList()}</div>`
+  : k === 's' && hasS() ? `<div class="pop" style="left:${left}px"><div class="ahead"><span class="pulse"></span>Subagent · ${SUBS.length} in corso <span class="x" data-o="s">Chiudi</span></div>${subList()}</div>` : '';
+
+function seg3(st) {
+  st = st || {};
+  const o = st.open !== undefined ? st.open : S.seg;
+  const h = st.hov || '';
+  const cls = (k) => (o === k ? 'open ' : '') + (h === k ? 'hov' : '');
+  return `<span class="seg3">
+    <span data-g="att" class="${cls('att')}" title="Allega">${I.plus}</span>
+    <span data-g="mode" class="${cls('mode')}"><span class="${st.risky ? 'risky' : 'acc'}">${I.mode}</span>${st.risky ? 'Pieno accesso' : 'Auto review'}</span>
+    <span data-g="model" class="${cls('model')}">Opus 5.5 <em>· high</em> ${I.chevd}</span>
+  </span>`;
+}
+const IC = {
+  folder: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  shield: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>',
+  ask: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 015 0c0 1.7-2.5 2-2.5 4M12 17h.01"/></svg>',
+  plan: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>',
+  bolt: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>',
+  star: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>',
+  search: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+  file: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/></svg>',
+  img: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>',
+  plug: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4"/></svg>',
+  gear: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>',
+  add: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  right: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>',
+};
+const AGENTS = ['Claude', 'Codex', 'OpenCode', 'Cline'];
+const AGCOL = { Claude: '#c9975a', Codex: '#8fb3c9', OpenCode: '#b48ead', Cline: '#9db984' };
+const PROJECTS = ['flowcode', 'flow-os', 'sito'];
+const HERE = { proj: 'flowcode', agent: 'Claude', profile: 'pers' };
+const PROFILES = [{ id: 'pers', name: 'Personale', col: '#9db984', who: 'Claude: massimomoffa02@… · Codex: ChatGPT Plus' }, { id: 'work', name: 'Lavoro', col: '#e0b45a', who: 'Claude: max@azienda.it · Codex: chiave API' }];
+const PPATH = { flowcode: '~/Documents/Progetti/flowcode', 'flow-os': '~/Documents/Progetti/flow-os', sito: '~/Documents/Progetti/sito' };
+const PROF = id => PROFILES.find(x => x.id === id);
+const pdot = id => `<span class="pd" style="background:${PROF(id).col}"></span>`;
+const WORKDIR = '…/flowcode/profiles/lavoro';
+const CATALOG = [
+  { id: 'github', name: 'GitHub', note: 'Issue, pull request e repository', c: '#3a3f46', l: 'G', auth: 'browser', url: 'https://api.githubcopilot.com/mcp/', tools: ['list_issues', 'create_pull_request', 'get_file_contents', 'search_code'] },
+  { id: 'linear', name: 'Linear', note: 'Ticket, cicli e progetti', c: '#5e6ad2', l: 'L', auth: 'browser', url: 'https://mcp.linear.app/mcp', tools: ['list_issues', 'create_issue', 'update_issue'] },
+  { id: 'notion', name: 'Notion', note: 'Pagine, database e note', c: '#6b6b6b', l: 'N', auth: 'browser', url: 'https://mcp.notion.com/mcp', tools: ['search', 'fetch_page', 'create_page'] },
+  { id: 'sentry', name: 'Sentry', note: 'Errori e performance delle app', c: '#5d4a8a', l: 'S', auth: 'browser', url: 'https://mcp.sentry.dev/mcp', tools: ['list_issues', 'get_event'] },
+  { id: 'context7', name: 'context7', note: 'Documentazione aggiornata delle librerie', c: '#444', l: 'C', auth: 'key', env: 'CONTEXT7_API_KEY', cmd: 'npx -y @upstash/context7-mcp', tools: ['resolve-library-id', 'get-library-docs'] },
+  { id: 'postgres', name: 'PostgreSQL', note: 'Interrogare un database', c: '#336791', l: 'P', auth: 'local', cmd: 'npx -y @modelcontextprotocol/server-postgres postgresql://dev@localhost/flowcode', tools: ['query', 'list_tables'] },
+];
+// Every entry is one server in one agent's own config file: nothing here is Flowcode's.
+let NID = 100;
+const E = [
+  { id: 1, name: 'github', title: 'GitHub', c: '#3a3f46', l: 'G', agent: 'Claude', scope: 'user', profile: 'pers', kind: 'remote', url: 'https://api.githubcopilot.com/mcp/', auth: 'oauth', authed: true },
+  { id: 2, name: 'github', title: 'GitHub', c: '#3a3f46', l: 'G', agent: 'Codex', scope: 'user', profile: 'pers', kind: 'remote', url: 'https://api.githubcopilot.com/mcp/', auth: 'oauth', authed: true },
+  { id: 3, name: 'playwright', title: 'Playwright', c: '#2f7d5b', l: 'P', agent: 'Claude', scope: 'user', profile: 'pers', kind: 'local', cmd: 'npx @playwright/mcp@latest' },
+  { id: 4, name: 'playwright', title: 'Playwright', c: '#2f7d5b', l: 'P', agent: 'Cline', scope: 'user', profile: 'pers', kind: 'local', cmd: 'npx @playwright/mcp@latest', off: true },
+  { id: 5, name: 'sentry', title: 'Sentry', c: '#5d4a8a', l: 'S', agent: 'Claude', scope: 'user', profile: 'pers', kind: 'remote', url: 'https://mcp.sentry.dev/mcp', auth: 'oauth', authed: false },
+  { id: 6, name: 'context7', title: 'context7', c: '#444', l: 'C', agent: 'Claude', scope: 'project', proj: 'flowcode', kind: 'local', cmd: 'npx -y @upstash/context7-mcp', env: 'CONTEXT7_API_KEY' },
+  { id: 7, name: 'figma-dev', title: 'Figma Dev Mode', c: '#a259ff', l: 'F', agent: 'Claude', scope: 'project', proj: 'flowcode', kind: 'remote', url: 'http://127.0.0.1:3845/mcp' },
+  { id: 8, name: 'postgres', title: 'PostgreSQL', c: '#336791', l: 'P', agent: 'Claude', scope: 'local', proj: 'flowcode', profile: 'pers', kind: 'local', cmd: 'npx -y @modelcontextprotocol/server-postgres postgresql://dev@localhost/flowcode' },
+  { id: 9, name: 'supabase', title: 'Supabase', c: '#3ecf8e', l: 'S', agent: 'Codex', scope: 'project', proj: 'flow-os', kind: 'local', cmd: 'npx -y @supabase/mcp-server-supabase', env: 'SUPABASE_ACCESS_TOKEN' },
+  { id: 10, name: 'jira', title: 'Jira', c: '#2f6fd1', l: 'J', agent: 'Claude', scope: 'user', profile: 'work', kind: 'remote', url: 'https://mcp.atlassian.com/v1/sse', auth: 'oauth', authed: true },
+  { id: 11, name: 'linear', title: 'Linear', c: '#5e6ad2', l: 'L', agent: 'OpenCode', scope: 'user', profile: 'work', kind: 'remote', url: 'https://mcp.linear.app/mcp', auth: 'oauth', authed: true },
+  { id: 12, name: 'notion', title: 'Notion', c: '#6b6b6b', l: 'N', agent: 'OpenCode', scope: 'project', proj: 'sito', kind: 'remote', url: 'https://mcp.notion.com/mcp', auth: 'oauth', authed: true },
+];
+const W = { proj: 'flowcode', profile: 'pers' };
+// --- where things live, as the agents themselves define it ---
+const SCOPES_OK = { user: AGENTS, project: ['Claude', 'Codex', 'OpenCode'], local: ['Claude'] };
+function fileOf(e) {
+  if (e.scope === 'project') return `${e.proj}/` + { Claude: '.mcp.json', Codex: '.codex/config.toml', OpenCode: 'opencode.json' }[e.agent];
+  const w = e.profile === 'work';
+  if (e.agent === 'Claude') return (w ? WORKDIR + '/claude/' : '~/') + '.claude.json';
+  if (e.agent === 'Codex') return (w ? WORKDIR + '/codex/' : '~/.codex/') + 'config.toml';
+  if (e.agent === 'OpenCode') return (w ? WORKDIR + '/opencode/' : '~/.config/opencode/') + 'opencode.json';
+  return (w ? WORKDIR + '/cline/' : '~/.cline/') + 'cline_mcp_settings.json';
+}
+const short = f => f.split('/').slice(-2).join('/').replace(/^~\//, '');
+function scopeText(e) { return e.scope === 'user' ? 'globale' : e.scope === 'project' ? `${e.proj} · condiviso` : `${e.proj} · solo per te`; }
+function applies(e, proj, agent, prof) {
+  if (agent && e.agent !== agent) return false;
+  if (e.scope === 'user') return e.profile === prof;
+  if (e.scope === 'project') return e.proj === proj;
+  return e.proj === proj && e.profile === prof;
+}
+const isOn = (e, proj) => !e.off && !(e.offIn || []).includes(proj);
+const what = e => e.kind === 'remote' ? e.url.replace(/^https?:\/\//, '').split('/')[0] : e.cmd.split(' ').slice(0, 3).join(' ');
+const needsLogin = e => e.auth === 'oauth' && !e.authed;
+// the command (or file edit) the user would type in a terminal
+function nativeOf(e, op) {
+  const pre = e.scope !== 'project' && e.profile === 'work' ? (e.agent === 'Claude' ? `CLAUDE_CONFIG_DIR=${WORKDIR}/claude ` : e.agent === 'Codex' ? `CODEX_HOME=${WORKDIR}/codex ` : '') : '';
+  if (e.agent === 'Claude') {
+    if (op === 'remove') return { sh: `${pre}claude mcp remove ${e.name} -s ${e.scope}` };
+    return { sh: e.kind === 'remote' ? `${pre}claude mcp add --transport http ${e.name} ${e.url} -s ${e.scope}` : `${pre}claude mcp add ${e.name} -s ${e.scope}${e.env ? ` -e ${e.env}=…` : ''} -- ${e.cmd}` };
+  }
+  if (e.agent === 'Codex' && e.scope === 'user') {
+    if (op === 'remove') return { sh: `${pre}codex mcp remove ${e.name}` };
+    return { sh: e.kind === 'remote' ? `${pre}codex mcp add ${e.name} --url ${e.url}` : `${pre}codex mcp add ${e.name}${e.env ? ` --env ${e.env}=…` : ''} -- ${e.cmd}` };
+  }
+  if (op === 'remove') return { file: fileOf(e), text: e.agent === 'Codex' ? `[mcp_servers.${e.name}]  ← tolta` : `"${e.name}": { … }  ← tolto` };
+  if (e.agent === 'Codex') return { file: fileOf(e), text: `[mcp_servers.${e.name}]\n` + (e.kind === 'remote' ? `url = "${e.url}"` : `command = "${e.cmd.split(' ')[0]}"\nargs = [${e.cmd.split(' ').slice(1).map(x => `"${x}"`).join(', ')}]`) };
+  if (e.agent === 'OpenCode') return { file: fileOf(e), text: `"mcp": { "${e.name}": ` + (e.kind === 'remote' ? `{ "type": "remote", "url": "${e.url}" }` : `{ "type": "local", "command": [${e.cmd.split(' ').map(x => `"${x}"`).join(', ')}] }`) + ' }' };
+  return { file: fileOf(e), text: `"mcpServers": { "${e.name}": ` + (e.kind === 'remote' ? `{ "url": "${e.url}" }` : `{ "command": "${e.cmd.split(' ')[0]}", "args": [${e.cmd.split(' ').slice(1).map(x => `"${x}"`).join(', ')}] }`) + ' }' };
+}
+// how the agent turns a server off without deleting it
+function offNote(e, proj) {
+  if (e.agent === 'Claude') return e.scope === 'project' ? `.claude/settings.local.json di ${proj} (solo per te)` : `~/.claude.json, solo per ${proj}`;
+  return `${short(fileOf(e))} (vale ovunque lo legga ${e.agent})`;
+}
+const canOffHere = e => e.agent === 'Claude';
+const cmdHTML = n => n.sh ? `<div class="cmdline"><code>$ ${n.sh}</code></div>` : `<div class="cmdline"><span class="cf">${n.file}</span><code>${n.text}</code></div>`;
+const cmdBox = list => `<div class="cmdbox"><div class="ch"><span>Equivale a, da terminale</span><span class="copy">Copia</span></div>${list.map(cmdHTML).join('')}</div>`;
+function modeMenu() {
+  const M = [
+    ['ask', 'Chiedi sempre', 'Conferma ogni modifica e ogni comando', ''],
+    ['shield', 'Auto review', 'Modifica da solo, chiede per i comandi rischiosi', 'sel'],
+    ['plan', 'Piano', 'Legge e pianifica, non modifica nulla', ''],
+    ['bolt', 'Bypass', 'Nessuna conferma: fa tutto da solo', 'bypass'],
+  ];
+  return `<div class="cap">Modalità</div>` + M.map(([ic, t, d, c], i) => `<div class="mrow ${c}"><div class="mitem"><span class="mico">${IC[ic]}</span><span class="mtxt"><b>${t}</b><small>${d}</small></span></div><span class="star ${i === 1 ? 'on' : ''}" title="Predefinita">${IC.star}</span></div>`).join('');
+}
+function modelMenu() {
+  const row = (n, g, sel) => `<div class="crow ${sel ? 'sel' : ''}"><span class="ck">${sel ? '✓' : ''}</span><span class="nm">${n}</span>${g ? `<span class="grp">${g}</span>` : ''}</div>`;
+  return `<div class="msearch">${IC.search} Cerca un modello…</div>
+    <div class="cap">Recenti</div>${row('Opus 5.5', 'Claude', true)}${row('Sonnet 5.5', 'Claude')}
+    <div class="msep"></div>
+    <div class="grp-h"><span class="chev">▾</span>Claude 5.5 <span class="cnt">3</span></div>
+    ${row('Opus 5.5', '', true)}${row('Sonnet 5.5')}${row('Haiku 5.5')}
+    <div class="grp-h"><span class="chev">▸</span>Fable <span class="cnt">1</span></div>
+    <div class="grp-h"><span class="chev">▸</span>Versioni precedenti <span class="cnt">6</span></div>
+    <div class="msep"></div>
+    <div class="think"><div class="think-h"><span>Ragionamento</span><b>high</b></div>
+      <div class="think-seg"><span class="think-fill" style="width:calc(66% - 16px)"></span><i class="fill"></i><i class="fill"></i><i class="on"></i><i></i></div>
+      <div class="think-lab"><span>low</span><span>medium</span><span>high</span><span>max</span></div></div>`;
+}
+function plusMenu() {
+  const P = HERE.proj, A = HERE.agent, F = HERE.profile;
+  const here = E.filter(e => applies(e, P, A, F));
+  const on = 1 + here.filter(e => isOn(e, P)).length;
+  const row = e => {
+    const st = needsLogin(e) ? '<small class="warn">Serve l\'accesso</small>'
+      : isOn(e, P) ? `<small>${what(e)}</small>` : `<small class="over">${e.off ? 'Spento nel file' : 'Spento qui, solo per te'}</small>`;
+    const ctl = needsLogin(e) ? `<span class="fix" data-act="login:${e.id}">Accedi</span>` : `<span class="sw ${isOn(e, P) ? 'on' : ''}" data-act="toggle:${e.id}"></span>`;
+    return `<div class="conn"><span class="lg" style="background:${e.c}">${e.l}</span><span class="tx"><b>${e.title}</b>${st}</span>${ctl}</div>`;
+  };
+  const grp = (t, f, list) => list.length ? `<div class="grp-t">${t}<span class="gf">${f}</span></div>${list.map(row).join('')}` : '';
+  const g = here.filter(e => e.scope === 'user'), p = here.filter(e => e.scope === 'project'), l = here.filter(e => e.scope === 'local');
+  const sub = S.sub ? `<div class="sub" data-stop>
+      <div class="subh"><b>Connettori di Claude qui</b><span class="ctxchip"><i style="background:${AGCOL.Claude}"></i>flowcode · <i style="background:${PROF(F).col};border-radius:50%"></i>${PROF(F).name}</span></div>
+      <div class="conn"><span class="lg" style="background:#6f8f55">F</span><span class="tx"><b>Flowcode</b><small>Integrato · sempre attivo</small></span><span class="lock">🔒</span></div>
+      ${grp('In tutti i progetti', '~/.claude.json', g)}
+      ${grp('Di questo progetto · condivisi', '.mcp.json', p)}
+      ${grp('Solo per te in questo progetto', '~/.claude.json', l)}
+      ${S.dirty ? `<div class="pend"><span>Salvato in <code>${S.dirty}</code>. Claude lo legge all'avvio della chat.</span><span class="btn sm pri" data-act="reopen">Riapri la chat</span></div>` : ''}
+      <div class="msep"></div>
+      <div class="pi" data-act="add">${IC.add} Aggiungi connettore…</div>
+      <div class="pi" data-act="settings:proj">${IC.plug} Connettori di flowcode…</div>
+      <div class="pi" data-act="settings:all">${IC.gear} Tutti i connettori…</div>
+    </div>` : '';
+  return `<div class="pi">${IC.file} Allega file…<span class="k"><kbd>Ctrl O</kbd></span></div>
+    <div class="pi">${IC.img} Incolla immagine<span class="k"><kbd>Ctrl V</kbd></span></div>
+    <div class="msep"></div>
+    <div class="pi ${S.sub ? 'open' : ''}" data-sub>${IC.plug} Connettori<span class="k">${on} attivi</span>${IC.right}${sub}</div>`;
+}
+function segMenu() {
+  const o = S.seg; if (!o) return '';
+  const body = o === 'att' ? plusMenu() : o === 'mode' ? modeMenu() : modelMenu();
+  return `<div class="mmenu ${o === 'att' ? 'plus' : o}" data-for="${o}">${body}</div>`;
+}
+const X_IC = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+function pickOf() {
+  return S.pick === 'custom' ? { id: 'custom', name: 'mio-server', title: 'Il mio server', c: '#7a6a55', l: 'M', auth: S.ctype === 'remote' ? 'token' : 'custom', url: 'https://mcp.example.com/mcp', cmd: 'npx -y @acme/mcp-server', env: S.ctype === 'local' ? 'ACME_TOKEN' : null, tools: ['search_docs', 'get_doc'] } : CATALOG.find(c => c.id === S.pick);
+}
+function draftEntries() {
+  const k = pickOf(); if (!k) return [];
+  const remote = k.url && (S.pick !== 'custom' || S.ctype === 'remote');
+  const profs = S.scope === 'project' ? [null] : S.profs;
+  const out = [];
+  for (const a of S.agents) if (SCOPES_OK[S.scope].includes(a)) for (const pr of profs)
+    out.push({ id: NID++, name: k.id === 'custom' ? k.name : k.id, title: k.title || k.name, c: k.c, l: k.l, agent: a, scope: S.scope, proj: S.scope === 'user' ? undefined : HERE.proj, profile: pr || undefined, kind: remote ? 'remote' : 'local', url: k.url, cmd: k.cmd, env: k.env || (k.auth === 'key' ? k.env : null), auth: k.auth === 'browser' ? 'oauth' : null, authed: false });
+  return out;
+}
+function addDialog() {
+  const pick = pickOf();
+  const step = S.step;
+  const stp = (n, t) => `<span class="stp ${step === n ? 'on' : step > n ? 'done' : ''}"><i>${step > n ? '✓' : n}</i>${t}</span>`;
+  let body = '', foot = '';
+  if (step === 1) {
+    body = `<div class="field"><div class="inp ph">${IC.search} Cerca tra i connettori…</div></div>
+      <div class="cat">${CATALOG.map(c => {
+        const has = E.filter(e => e.name === c.id).map(e => e.agent);
+        return `<div class="ccard" data-act="pick:${c.id}"><span class="lg" style="background:${c.c}">${c.l}</span><span class="tx"><b>${c.name}</b><small>${c.note}</small><span class="tags"><span class="tag">${{ browser: 'Accesso dal browser', key: 'Chiave API', local: 'Locale' }[c.auth]}</span>${has.length ? `<span class="tag ok">✓ Già in ${[...new Set(has)].join(', ')}</span>` : ''}</span></span></div>`;
+      }).join('')}
+      <div class="ccard custom" data-act="pick:custom"><span class="lg" style="background:none;color:var(--fg-muted);box-shadow:inset 0 0 0 1px var(--border)">+</span><span class="tx"><b>Personalizzato</b><small>Un server MCP tuo: un URL remoto o un comando locale</small></span></div></div>`;
+    foot = `<span class="hint">Scegli un connettore per continuare.</span><span class="btn" data-act="close">Annulla</span>`;
+  } else if (step === 2) {
+    let auth, ready = true;
+    if (pick.auth === 'browser') auth = `<div class="authbox"><span>L'accesso a ${pick.name} lo fa l'agente, nel browser, la prima volta che serve. Dopo l'aggiunta trovi <b style="color:var(--fg)">Accedi</b> accanto al connettore.</span></div><div class="field" style="margin-top:10px"><label>Indirizzo</label><div class="inp mono">${pick.url}</div></div>`;
+    else if (pick.auth === 'key') { auth = `<div class="field"><label>${pick.env}</label><div class="inp mono ph">ctx7sk-••••••••••••</div><small class="fnote">Finisce nel file di configurazione dell'agente, come con il comando da terminale.</small></div><div class="field"><label>Comando</label><div class="inp mono">${pick.cmd}</div></div>`; ready = S.tested; }
+    else if (pick.auth === 'local') { auth = `<div class="field"><label>Comando</label><div class="inp mono">${pick.cmd}</div></div>`; ready = S.tested; }
+    else {
+      const remote = S.ctype === 'remote';
+      auth = `<div class="row2"><div class="field"><label>Nome</label><div class="inp mono">mio-server</div></div>
+        <div class="field"><label>Tipo</label><span class="segx"><span class="${remote ? 'on' : ''}" data-act="ctype:remote">Remoto (URL)</span><span class="${remote ? '' : 'on'}" data-act="ctype:local">Locale (comando)</span></span></div></div>
+        ${remote ? `<div class="field"><label>URL del server</label><div class="inp mono">https://mcp.example.com/mcp</div></div>`
+        : `<div class="field"><label>Comando</label><div class="inp mono">npx -y @acme/mcp-server</div></div>
+          <div class="field"><label>Variabili d'ambiente</label><div class="envrow"><div class="inp mono">ACME_TOKEN</div><div class="inp mono ph">••••••••</div><span class="rm">✕</span></div><span class="addlink">+ Aggiungi variabile</span></div>`}`;
+      ready = S.tested;
+    }
+    body = `<div class="cfg" style="margin-top:0"><h4><span class="lg" style="background:${pick.c};width:24px;height:24px;font-size:11px">${pick.l}</span>${pick.title || pick.name}</h4>${auth}
+      ${pick.auth !== 'browser' ? `<div style="display:flex;align-items:center;gap:10px;margin-top:4px"><span class="btn sm" data-act="test">Prova connessione</span>${S.tested ? `<span class="tested">✓ Funziona · ${pick.tools.length + 4} strumenti</span>` : ''}</div>` : ''}</div>`;
+    foot = `<span class="hint">${ready ? '' : 'Prova la connessione per continuare.'}</span><span class="btn" data-act="step:1">Indietro</span><span class="btn pri" ${ready ? 'data-act="step:3"' : 'style="opacity:.45"'}>Avanti</span>`;
+  } else {
+    const sc = (id, t, d) => `<div class="preset ${S.scope === id ? 'on' : ''}" data-act="scope:${id}"><span class="rd"></span><span><b>${t}</b><small>${d}</small></span></div>`;
+    const ok = SCOPES_OK[S.scope];
+    const drafts = draftEntries(); NID -= drafts.length;
+    const codexProj = S.scope === 'project' && S.agents.includes('Codex');
+    body = `<div class="h5" style="margin-top:2px">Dove</div>
+      ${sc('user', 'In tutti i progetti', 'Globale: lo hanno tutte le chat dell\'agente, anche aperte da terminale.')}
+      ${sc('project', `Solo in ${HERE.proj}, condiviso`, 'Va in un file del progetto: lo vede anche chi lavora con te, tramite git.')}
+      ${sc('local', `Solo in ${HERE.proj}, solo per te`, 'Non tocca il repository. Lo permette solo Claude.')}
+      <div class="h5">Per quali agenti</div>
+      <div class="pchips">${AGENTS.map(a => { const can = ok.includes(a); return `<span class="chipx ${S.agents.includes(a) && can ? 'on' : ''} ${can ? '' : 'dis'}" ${can ? `data-act="agent:${a}"` : `title="${a} non ha questa opzione"`}><span class="ag" style="background:${AGCOL[a]}"></span>${a}</span>`; }).join('')}</div>
+      ${S.scope === 'project' ? '<p class="snote">I file del progetto valgono con tutti i profili.</p>' : `<div class="h5">In quali profili</div><div class="pchips">${PROFILES.map(x => `<span class="chipx ${S.profs.includes(x.id) ? 'on' : ''}" data-act="prof:${x.id}">${pdot(x.id)}${x.name}${x.id === HERE.profile ? ' · questo' : ''}</span>`).join('')}</div><p class="snote">Ogni profilo ha i suoi file: se lo vuoi in entrambi, Flowcode scrive in tutti e due.</p>`}
+      ${codexProj ? '<div class="warnbox">Codex legge <code>.codex/config.toml</code> del progetto solo se hai segnato il progetto come affidabile.</div>' : ''}
+      ${drafts.length ? cmdBox(drafts.map(d => nativeOf(d, 'add'))) : '<div class="warnbox">Scegli almeno un agente e un profilo.</div>'}`;
+    foot = `<span class="hint">Le chat già aperte lo vedono quando le riapri.</span><span class="btn" data-act="step:2">Indietro</span><span class="btn pri" ${drafts.length ? 'data-act="confirm"' : 'style="opacity:.45"'}>Aggiungi</span>`;
+  }
+  return `<div class="ov"><div class="scrim" data-act="close"></div><div class="dlg">
+    <div class="dlg-h"><h3>Aggiungi connettore</h3><span class="xbtn" data-act="close">${X_IC}</span></div>
+    <div class="steps">${stp(1, 'Scegli')}<span class="ln"></span>${stp(2, 'Collega')}<span class="ln"></span>${stp(3, 'Dove e per chi')}</div>
+    <div class="dlg-b" style="border-top:1px solid var(--border)">${body}</div><div class="dlg-f">${foot}</div></div></div>`;
+}
+const moreBtn = id => `<span class="more ${S.more === id ? 'on' : ''}" data-act="more:${id}" title="Altre azioni">⋯</span>`;
+function rowMenu(id, file) {
+  if (S.more !== id) return '';
+  return `<div class="rmenu" data-stop>
+    ${typeof id === 'string' && id.startsWith('k:') ? `<div class="ri" data-act="addto:${id.slice(2)}">Aggiungi ad altri agenti…</div>` : ''}
+    <div class="ri">Modifica…</div>
+    ${file ? `<div class="ri">Apri ${short(file)}</div>` : ''}
+    <div class="rsep"></div>
+    <div class="ri danger" data-act="rmask:${id}">Rimuovi…</div></div>`;
+}
+// a row for one entry in a detail page; how it can be turned off depends on the agent
+function entryRow(e, proj, mode) {
+  let ctl, note;
+  if (needsLogin(e)) { ctl = `<span class="btn sm pri" data-act="login:${e.id}">Accedi</span>`; note = '<span style="color:#e0b45a">Serve l\'accesso</span>'; }
+  else if (mode === 'proj' && !canOffHere(e) && e.scope === 'user') { ctl = `<span class="sw ${e.off ? '' : 'on'} lock" title="${e.agent} non permette di spegnerlo solo per un progetto: si spegne ovunque, da Per profilo"></span>`; note = e.off ? 'Spento ovunque' : what(e); }
+  else if (mode === 'prof' && e.agent === 'Claude') { ctl = ''; note = `${what(e)} · Claude non ha un interruttore globale: puoi spegnerlo per progetto o rimuoverlo`; }
+  else { const on = mode === 'prof' ? !e.off : isOn(e, proj); ctl = `<span class="sw ${on ? 'on' : ''}" data-act="${mode === 'prof' ? 'toggleall' : 'toggle'}:${e.id}"></span>`; note = on ? what(e) : (e.off ? 'Spento nel file' : 'Spento qui, solo per te'); }
+  return `<div class="srow"><span class="lg" style="background:${e.c}">${e.l}</span><span class="tx"><b>${e.title} <span class="tagx"><span class="ag" style="background:${AGCOL[e.agent]}"></span>${e.agent}</span></b><small>${note}</small></span>${ctl}${moreBtn('e:' + e.id)}${rowMenu('e:' + e.id, fileOf(e))}</div>`;
+}
+function fileGroup(title, list, proj, mode) {
+  if (!list.length) return '';
+  const files = [...new Set(list.map(fileOf))];
+  return `<div class="h5">${title}</div><div class="slist">${files.map(f => `<div class="fhead"><code>${f}</code></div>${list.filter(e => fileOf(e) === f).map(e => entryRow(e, proj, mode)).join('')}`).join('')}</div>`;
+}
+function settingsPage() {
+  const tab = S.stab;
+  const mini = list => list.map(e => `<span class="ml" style="background:${e.c}" title="${e.title} · ${e.agent}">${e.l}</span>`).join('');
+  let main;
+  if (tab === 'proj') {
+    const P = W.proj, F = W.profile;
+    if (!S.pOpen) {
+      main = `<div class="slist">${PROJECTS.map(x => {
+        const inside = E.filter(e => e.scope !== 'user' && e.proj === x);
+        return `<div class="srow nav" data-act="popen:${x}"><span class="lg fold">${IC.folder}</span><span class="tx"><b>${x}${x === HERE.proj ? ' <span class="tagx">questa chat</span>' : ''}</b>
+          <small>${PPATH[x]}</small><span class="mini">${inside.length ? mini(inside) + `<span>${inside.length} nel progetto</span>` : '<span>Nessun connettore suo</span>'}<span>· più i globali</span></span></span><span class="chev">›</span></div>`;
+      }).join('')}</div>
+      <div class="srcnote"><span>Sono le cartelle che hai aperto in Flowcode (schede, recenti, preferiti, cronologia delle chat) e quelle che gli agenti già conoscono: i progetti in <code>~/.claude.json</code> e quelli segnati come affidabili in <code>~/.codex/config.toml</code>.</span><span class="btn sm">${IC.folder} Aggiungi cartella…</span></div>`;
+    } else {
+      const shared = E.filter(e => e.scope === 'project' && e.proj === P);
+      const mine = E.filter(e => e.scope === 'local' && e.proj === P && e.profile === F);
+      const glob = E.filter(e => e.scope === 'user' && e.profile === F);
+      main = `<div class="crumb"><a data-act="pclose">‹ Progetti</a></div><div class="dh"><span class="lg fold">${IC.folder}</span><div><h3>${P}</h3><small>${PPATH[P]}</small></div>
+          <span class="pchips" style="margin-left:auto">${PROFILES.map(x => `<span class="chipx ${F === x.id ? 'on' : ''}" data-act="wprof:${x.id}">${pdot(x.id)}${x.name}</span>`).join('')}</span></div>
+        ${fileGroup('Nel progetto · condivisi con chi lavora con te', shared, P, 'proj')}
+        ${fileGroup('Solo per te in questo progetto', mine, P, 'proj')}
+        ${fileGroup(`Globali del profilo ${PROF(F).name} · valgono anche qui`, glob, P, 'proj')}
+        ${!shared.length && !mine.length && !glob.length ? '<div class="empty">Nessun connettore.</div>' : ''}
+        <p class="snote">Claude può spegnere un connettore solo per te in questo progetto. Gli altri agenti lo spengono nel file dove è scritto.</p>`;
+    }
+  } else if (tab === 'prof') {
+    const F = W.profile;
+    if (!S.fOpen) {
+      main = `<div class="slist">${PROFILES.map(x => {
+        const glob = E.filter(e => e.scope === 'user' && e.profile === x.id);
+        return `<div class="srow nav" data-act="fopen:${x.id}"><span class="lg" style="background:${x.col};border-radius:50%">${x.name[0]}</span><span class="tx"><b>${x.name}${x.id === HERE.profile ? ' <span class="tagx">questa chat</span>' : ''}</b>
+          <small>${x.who}</small><span class="mini">${mini(glob)}<span>${glob.length} globali</span></span></span><span class="chev">›</span></div>`;
+      }).join('')}</div>
+      <p class="snote">Ogni profilo ha le sue cartelle degli agenti, quindi i suoi connettori globali e i suoi accessi.</p>`;
+    } else {
+      const glob = E.filter(e => e.scope === 'user' && e.profile === F);
+      main = `<div class="crumb"><a data-act="fclose">‹ Profili</a></div><div class="dh"><span class="lg" style="background:${PROF(F).col};border-radius:50%">${PROF(F).name[0]}</span><div><h3>${PROF(F).name}</h3><small>${PROF(F).who}</small></div></div>
+        ${AGENTS.map(a => fileGroup(a, glob.filter(e => e.agent === a), null, 'prof')).join('') || '<div class="empty">Nessun connettore globale in questo profilo.</div>'}
+        <p class="snote">Valgono in tutti i progetti, per le chat aperte con il profilo <b>${PROF(F).name}</b>.</p>`;
+    }
+  } else {
+    const keys = [...new Set(E.map(e => e.name))];
+    main = `<div class="slist">${keys.map(k => {
+      const list = E.filter(e => e.name === k), e0 = list[0];
+      const where = list.map(e => `${e.agent} · ${scopeText(e)}${e.profile === 'work' ? ' · Lavoro' : ''}${e.off ? ' (spento)' : ''}`).join(' — ');
+      return `<div class="srow"><span class="lg" style="background:${e0.c}">${e0.l}</span><span class="tx"><b>${e0.title} ${list.some(needsLogin) ? '<span class="st-warn">Serve l\'accesso</span>' : ''}</b><small>${where}</small></span>
+        ${list.some(needsLogin) ? `<span class="btn sm pri" data-act="login:${list.find(needsLogin).id}">Accedi</span>` : ''}${moreBtn('k:' + k)}${rowMenu('k:' + k)}</div>`;
+    }).join('')}</div>
+      <p class="snote">Flowcode legge e scrive i file di configurazione degli agenti: quello che cambi qui lo vedi anche da terminale, con <code>claude mcp list</code> o <code>codex mcp list</code>.</p>`;
+  }
+  return `<div class="ov"><div class="settings">
+    <nav class="snav"><div class="back" data-act="close">‹ Torna alla chat</div>
+      ${['Generale', 'Aspetto', 'Terminale', 'Agenti', 'Connettori', 'Telefono', 'Plugin', 'Avanzate'].map(n => `<div class="it ${n === 'Connettori' ? 'on' : ''}">${n}</div>`).join('')}</nav>
+    <div class="smain">
+      <div class="ttl"><div><h2>Connettori</h2><p>I server MCP che gli agenti caricano, letti dai loro file di configurazione.</p></div><span class="btn pri" data-act="add">${IC.add} Aggiungi</span></div>
+      <div class="tabs" style="padding:0;margin-bottom:16px"><span class="${tab === 'all' ? 'on' : ''}" data-act="stab:all">Tutti</span><span class="${tab === 'proj' ? 'on' : ''}" data-act="stab:proj">Per progetto</span><span class="${tab === 'prof' ? 'on' : ''}" data-act="stab:prof">Per profilo</span></div>
+      ${main}
+      ${S.dirty ? `<div class="pend" style="margin-top:14px"><span>Salvato in <code>${S.dirty}</code>. Le chat aperte lo vedono quando le riapri.</span></div>` : ''}
+    </div></div></div>`;
+}
+function removeDialog() {
+  const list = S.rm.startsWith('k:') ? E.filter(e => e.name === S.rm.slice(2)) : E.filter(e => 'e:' + e.id === S.rm);
+  const sel = list.filter(e => S.rmSel.includes(e.id));
+  const e0 = list[0];
+  const repo = sel.filter(e => e.scope === 'project');
+  const body = `<p class="rmtext">Da dove vuoi togliere <b>${e0.title}</b>?</p>
+    ${list.map(e => `<div class="preset ${S.rmSel.includes(e.id) ? 'on' : ''}" data-act="rmsel:${e.id}" style="margin-top:6px"><span class="rd" style="border-radius:4px"></span><span><b>${e.agent} · ${scopeText(e)}${e.profile ? ' · ' + PROF(e.profile).name : ''}</b><small><code>${fileOf(e)}</code></small></span></div>`).join('')}
+    ${repo.length ? `<div class="warnbox">${repo.map(e => short(fileOf(e))).join(', ')} è nel repository: la modifica vale anche per chi lavora con te e finirà nel prossimo commit. Per non usarlo solo tu, spegnilo invece di rimuoverlo.</div>` : ''}
+    ${sel.length ? cmdBox(sel.map(e => nativeOf(e, 'remove'))) : ''}`;
+  return `<div class="ov"><div class="scrim" data-act="close"></div><div class="dlg sm">
+    <div class="dlg-h"><h3>Rimuovere ${e0.title}?</h3><span class="xbtn" data-act="close">${X_IC}</span></div>
+    <div class="dlg-b" style="border-top:1px solid var(--border)">${body}</div>
+    <div class="dlg-f"><span class="hint">${sel.length && sel.some(e => e.auth === 'oauth') ? "Anche l'accesso salvato dall'agente viene tolto." : ''}</span><span class="btn" data-act="close">Annulla</span><span class="btn danger" ${sel.length ? 'data-act="rmok"' : 'style="opacity:.45"'}>Rimuovi</span></div></div></div>`;
+}
+function overlay() { return (S.modal === 'settings' || S.modalOver === 'settings' ? settingsPage() : '') + (S.modal === 'add' ? addDialog() : '') + (S.modal === 'remove' ? removeDialog() : ''); }
+function box(top) {
+  return `<div class="box">${top || ''}<div class="ta">Scrivi a Claude…</div>
+    <div class="tools">${seg3()}
+    <span class="sp"></span><span class="qi">${I.mic}</span><span class="send ${S.busy ? 'stop' : ''}">${S.busy ? I.stop : I.send}</span></div></div>`;
+}
+
+function v1() {
+  const o = S.open[1];
+  let strip = '';
+  if (hasT() || hasS()) {
+    const panel = o === 't' && hasT() ? `<div class="panel"><div class="ahead">Terminali in background <span class="x" data-o="t">Chiudi</span></div>${termList()}</div>`
+      : o === 's' && hasS() ? `<div class="panel"><div class="ahead">Subagent al lavoro <span class="x" data-o="s">Chiudi</span></div>${subList()}</div>` : '';
+    strip = `<div class="strip">${panel}<div class="segs">
+      ${hasT() ? `<span class="seg ${o === 't' ? 'open' : ''}" data-o="t"><span class="pulse term"></span><b>${TERMS.length}</b> terminali<span class="hint mono">${TERMS[0].last}</span></span>` : ''}
+      ${hasS() ? `<span class="seg ${o === 's' ? 'open' : ''}" data-o="s"><span class="pulse"></span><b>${SUBS.length}</b> subagent<span class="hint">${SUBS.map(s => s.name).join(' · ')}</span></span>` : ''}
+    </div></div>`;
+  }
+  return `<div class="dock"><div class="stack">${strip}${box()}</div></div>`;
+}
+
+function v2() {
+  const o = S.open[2];
+  const pills = (hasT() || hasS()) ? `<div class="pills">
+    ${hasT() ? `<span class="pill ${o === 't' ? 'open' : ''}" data-o="t"><span class="pulse term"></span><b>${TERMS.length}</b> terminali</span>` : ''}
+    ${hasS() ? `<span class="pill ${o === 's' ? 'open' : ''}" data-o="s"><span class="pulse"></span><b>${SUBS.length}</b> subagent</span>` : ''}</div>` : '';
+  const left = o === 's' && hasT() ? 112 : 0;
+  return `<div class="dock"><div class="stack">${popHTML(o, left)}${box(pills)}</div></div>`;
+}
+
+function trayHTML(k) {
+  if (k === 't' && hasT()) return `<div class="tray"><div class="ahead"><span class="pulse term"></span>Terminali · ${TERMS.length} attivi <span class="x" data-o="t">Chiudi</span></div><div class="list">${termList()}</div></div>`;
+  if (k === 's' && hasS()) return `<div class="tray"><div class="ahead"><span class="pulse"></span>Subagent · ${SUBS.length} in corso <span class="x" data-o="s">Chiudi</span></div><div class="list">${subList()}</div></div>`;
+  return '';
+}
+function v3() {
+  const o = S.open[3];
+  const any = hasT() || hasS();
+  const status = `<div class="status ${any ? '' : 'empty'}">
+    ${hasT() ? `<span class="st ${o === 't' ? 'open' : ''}" data-o="t"><span class="pulse term"></span><b>${TERMS.length}</b> terminali <kbd>Ctrl ⇧ T</kbd></span>` : ''}
+    ${hasT() && hasS() ? '<span class="dotsep">·</span>' : ''}
+    ${hasS() ? `<span class="st ${o === 's' ? 'open' : ''}" data-o="s"><span class="pulse"></span><b>${SUBS.length}</b> subagent <kbd>Ctrl ⇧ S</kbd></span>` : ''}
+  </div>`;
+  return `<div class="dock"><div class="stack">${segMenu()}${S.seg ? '' : trayHTML(o)}${box()}${status}</div></div>`;
+}
+
+function v4side() {
+  if (!S.open[4]) return '';
+  const tl = hasT() ? TERMS.map(t => termRow(t) + `<pre>${t.out}</pre>`).join('') + ENDED.map(endRow).join('') : `<div class="none">Nessun terminale in corso.</div>`;
+  const sl = hasS() ? subList() : `<div class="none">Nessun subagent in corso.</div>`;
+  return `<aside class="side"><h3>${I.act} Attività <span class="x" data-o="side">Chiudi</span></h3>
+    <div class="ahead"><span class="pulse term"></span>Terminali</div>${tl}
+    <div class="ahead"><span class="pulse"></span>Subagent</div>${sl}</aside>`;
+}
+
+function render() {
+  document.querySelectorAll('.win').forEach(win => {
+    const v = win.dataset.v;
+    const old = win.querySelector('.chat');
+    const keepBottom = !old || old.scrollTop + old.clientHeight >= old.scrollHeight - 4;
+    const prev = old ? old.scrollTop : 0;
+    win.classList.toggle('busy', S.busy);
+    win.style.setProperty('--bleed', S.bleed + 'px');
+    const n = (hasT() ? TERMS.length : 0) + (hasS() ? SUBS.length : 0);
+    const hbtn = v === '4' ? `<span class="hbtn ${S.open[4] ? 'on' : ''}" data-o="side">${I.act} Attività ${n ? `<span class="badge">${n}</span>` : ''}</span>` : '';
+    const dock = v === '1' ? v1() : v === '2' ? v2() : v === '3' ? v3() : `<div class="dock"><div class="stack">${box()}</div></div>`;
+    win.innerHTML = `<div class="pane"></div>
+      <div class="titlebar"><span class="ttab on"><span class="ag"></span>flowcode · Claude</span><span class="ttab"><span class="ag cx"></span>site · Codex</span><span class="ttab">+</span><span class="wbtns"><span>—</span><span>▢</span><span>✕</span></span></div>
+      <div class="body"><div class="main"><div class="chathead"><b>flowcode</b> ${I.chevd}<span class="ctx"><i></i>42%</span>${hbtn}</div>
+      <div class="guide"></div><div class="chat">${chatHTML()}</div>${dock}</div>${v === '4' ? v4side() : ''}</div>${overlay()}`;
+    const c = win.querySelector('.chat');
+    const bar = win.querySelector('.dock .box');
+    c.style.setProperty('--pad-b', (win.querySelector('.main').getBoundingClientRect().bottom - bar.getBoundingClientRect().top + 24) + 'px');
+    c.scrollTop = keepBottom ? c.scrollHeight : prev;
+    const menu = win.querySelector('.mmenu');
+    if (menu) {
+      const btn = win.querySelector(`.box [data-g="${menu.dataset.for}"]`);
+      const stack = win.querySelector('.stack').getBoundingClientRect();
+      const r = btn.getBoundingClientRect();
+      menu.style.left = (r.left - stack.left) + 'px';
+      menu.style.top = (r.top - stack.top - menu.offsetHeight - 6) + 'px';
+    }
+    win.querySelectorAll('[data-sub]').forEach(el => el.addEventListener('click', e => { if (e.target.closest('[data-stop]')) return; S.sub = !S.sub; render(); }));
+    win.querySelectorAll('[data-g]').forEach(el => el.addEventListener('click', () => {
+      S.seg = S.seg === el.dataset.g ? null : el.dataset.g; S.sub = false; render();
+    }));
+    win.querySelectorAll('[data-o]').forEach(el => el.addEventListener('click', () => {
+      const k = el.dataset.o; S.seg = null;
+      if (v === '4') S.open[4] = !S.open[4];
+      else S.open[v] = S.open[v] === k ? null : k;
+      render();
+    }));
+  });
+}
+
+document.getElementById('ctl').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const group = b.dataset.s ? 's' : b.dataset.b ? 'b' : b.dataset.w ? 'w' : b.dataset.k ? 'k' : 't';
+  document.querySelectorAll(`#ctl button[data-${group}]`).forEach(x => x.classList.toggle('on', x === b));
+  if (b.dataset.s) { S.state = b.dataset.s; S.open = { 1: null, 2: null, 3: null, 4: S.open[4] }; }
+  if (b.dataset.b) S.busy = b.dataset.b === '1';
+  if (b.dataset.w) S.bleed = +b.dataset.w;
+  if (b.dataset.k) document.body.classList.toggle('sq', b.dataset.k === 'sq');
+  if (b.dataset.t) document.body.classList.toggle('carta', b.dataset.t === 'carta');
+  render();
+});
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el) { if (S.more && !e.target.closest('.rmenu')) { S.more = null; render(); } return; }
+  if (S.more && !el.dataset.act.startsWith('more:') && !e.target.closest('.rmenu')) S.more = null;
+  e.stopPropagation();
+  const act = el.dataset.act, i = act.indexOf(':');
+  const a = i < 0 ? act : act.slice(0, i), v = i < 0 ? '' : act.slice(i + 1);
+  if (a === 'add') { S.modalOver = S.modal === 'settings' ? 'settings' : null; S.modal = 'add'; S.step = 1; S.pick = null; S.tested = false; S.scope = 'user'; S.agents = [HERE.agent]; S.profs = [HERE.profile]; }
+  else if (a === 'addto') { const cat = CATALOG.find(c => c.id === v); S.modalOver = S.modal === 'settings' ? 'settings' : null; S.modal = 'add'; S.pick = cat ? v : 'custom'; S.step = 3; S.tested = true; S.scope = 'user'; S.agents = AGENTS.filter(x => !E.some(e => e.name === v && e.agent === x)); S.profs = [HERE.profile]; S.more = null; }
+  else if (a === 'settings') { S.modal = 'settings'; S.modalOver = null; S.stab = v || 'all'; S.pOpen = v === 'proj'; S.fOpen = false; W.proj = HERE.proj; W.profile = HERE.profile; S.more = null; }
+  else if (a === 'close') { if ((S.modal === 'add' || S.modal === 'remove') && S.modalOver) { S.modal = 'settings'; S.modalOver = null; } else S.modal = null; }
+  else if (a === 'step') S.step = +v;
+  else if (a === 'pick') { S.pick = v; S.step = 2; S.tested = false; }
+  else if (a === 'test') S.tested = true;
+  else if (a === 'ctype') { S.ctype = v; S.tested = false; }
+  else if (a === 'scope') { S.scope = v; S.agents = S.agents.filter(x => SCOPES_OK[v].includes(x)); if (!S.agents.length) S.agents = ['Claude']; }
+  else if (a === 'agent') S.agents = S.agents.includes(v) ? S.agents.filter(x => x !== v) : S.agents.concat(v);
+  else if (a === 'prof') S.profs = S.profs.includes(v) ? S.profs.filter(x => x !== v) : S.profs.concat(v);
+  else if (a === 'confirm') {
+    const d = draftEntries(); E.push(...d);
+    S.dirty = [...new Set(d.map(x => short(fileOf(x))))].join(', ');
+    if (S.modalOver) { S.modal = 'settings'; S.modalOver = null; } else { S.modal = null; S.seg = 'att'; S.sub = true; }
+  }
+  else if (a === 'toggle') {
+    const e = E.find(x => x.id === +v), P = S.modal === 'settings' ? W.proj : HERE.proj;
+    if (canOffHere(e)) { e.offIn = e.offIn || []; e.offIn = e.offIn.includes(P) ? e.offIn.filter(x => x !== P) : e.offIn.concat(P); }
+    else e.off = !e.off;
+    S.dirty = offNote(e, P);
+  }
+  else if (a === 'toggleall') { const e = E.find(x => x.id === +v); e.off = !e.off; S.dirty = short(fileOf(e)); }
+  else if (a === 'login') { E.find(x => x.id === +v).authed = true; }
+  else if (a === 'reopen') S.dirty = null;
+  else if (a === 'more') S.more = S.more === v ? null : v;
+  else if (a === 'rmask') { S.more = null; S.rm = v; S.rmSel = (v.startsWith('k:') ? E.filter(e => e.name === v.slice(2) && e.scope !== 'project') : E.filter(e => 'e:' + e.id === v)).map(e => e.id); S.modalOver = 'settings'; S.modal = 'remove'; }
+  else if (a === 'rmsel') { const id = +v; S.rmSel = S.rmSel.includes(id) ? S.rmSel.filter(x => x !== id) : S.rmSel.concat(id); }
+  else if (a === 'rmok') { const gone = E.filter(e => S.rmSel.includes(e.id)); S.dirty = [...new Set(gone.map(e => short(fileOf(e))))].join(', '); for (const e of gone) E.splice(E.indexOf(e), 1); S.modal = 'settings'; S.modalOver = null; }
+  else if (a === 'popen') { S.pOpen = true; W.proj = v; }
+  else if (a === 'pclose') S.pOpen = false;
+  else if (a === 'fopen') { S.fOpen = true; W.profile = v; }
+  else if (a === 'fclose') S.fOpen = false;
+  else if (a === 'stab') { S.stab = v; S.pOpen = false; S.fOpen = false; }
+  else if (a === 'wprof') W.profile = v;
+  render();
+}, true);
+document.body.classList.add('sq');
+if (!CSS.supports('corner-shape', 'squircle')) document.body.classList.add('nosq');
+document.getElementById('zoo').innerHTML = [
+  ['Normale', {}], ['Hover su modalità', { hov: 'mode' }], ['Menu + aperto', { open: 'att' }], ['Modalità rischiosa', { risky: true }],
+].map(([l, st]) => `<div class="cell"><small>${l}</small>${seg3(st)}</div>`).join('');
+render();
+</script>
+</body>
+</html>

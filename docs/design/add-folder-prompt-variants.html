@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Richiesta "aggiungi cartella" · varianti</title>
+<style>
+  :root { --bg: #15110e; --surface: #1f1a16; --menu: #241e19; --fg: #ece4da; --fg-muted: #a39887; --border: rgba(236,228,218,.1); --accent: #d9a35b; --on-accent: #1a140f; }
+  body.carta { --bg: #f3ece1; --surface: #fdf8f0; --menu: #fffaf2; --fg: #2b241d; --fg-muted: #7a6d5d; --border: rgba(43,36,29,.12); --accent: #b07a2f; --on-accent: #fff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); padding: 28px 32px 60px; }
+  header h1 { margin: 0 0 6px; font-size: 22px; }
+  header p { margin: 0; color: var(--fg-muted); max-width: 980px; }
+  .ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 14px 0 24px; }
+  .ctl .lab { font-size: 12px; color: var(--fg-muted); margin: 0 4px 0 12px; }
+  .ctl .lab:first-child { margin-left: 0; }
+  .ctl button { font: inherit; font-size: 12.5px; padding: 5px 11px; border-radius: 8px; border: 0; cursor: pointer; color: var(--fg-muted); background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .ctl button.on { color: var(--on-accent); background: var(--accent); }
+  section.v { margin-bottom: 46px; }
+  section.v > h2 { margin: 0 0 4px; font-size: 17px; }
+  section.v > h2 .rec { font-size: 11px; font-weight: 700; color: var(--accent); margin-left: 8px; vertical-align: 2px; }
+  section.v > p { margin: 0 0 12px; color: var(--fg-muted); max-width: 980px; font-size: 13px; }
+  .row { display: flex; gap: 18px; flex-wrap: wrap; }
+  .cap { font-size: 11.5px; color: var(--fg-muted); margin: 0 0 6px; }
+  code { font: 11.5px ui-monospace, Consolas, monospace; }
+
+  .win { position: relative; width: 600px; height: 380px; border-radius: 14px; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--border), 0 20px 50px -20px rgba(0,0,0,.6); }
+  .tabs { position: relative; display: flex; gap: 2px; height: 36px; align-items: flex-end; padding: 0 10px; background: color-mix(in srgb, var(--fg) 4%, transparent); border-bottom: 1px solid var(--border); }
+  .tab { position: relative; height: 28px; padding: 0 14px; display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--fg-muted); border-radius: 8px 8px 0 0; }
+  .tab.on { background: var(--surface); color: var(--fg); }
+  .tab .d { width: 8px; height: 8px; border-radius: 2px; }
+  .tab .badge { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+  .hdr { height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 12.5px; color: var(--fg-muted); border-bottom: 1px solid var(--border); }
+  .hdr b { color: var(--fg); font-weight: 600; }
+  .hdr .pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg); }
+  .body { position: absolute; top: 75px; left: 0; right: 0; bottom: 0; }
+  .chat { padding: 16px 30px; }
+  .bub { max-width: 380px; padding: 9px 12px; border-radius: 12px; font-size: 12.5px; background: color-mix(in srgb, var(--fg) 7%, transparent); margin-bottom: 9px; }
+  .bub.me { margin-left: auto; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .comp { position: absolute; left: 24px; right: 24px; bottom: 14px; height: 70px; border-radius: 22px; background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 0 0 0 1px var(--border); padding: 11px 16px; font-size: 12.5px; color: var(--fg-muted); }
+  .term { padding: 14px 18px; font: 12px/1.65 ui-monospace, Consolas, monospace; color: var(--fg-muted); }
+  .term .pr { color: var(--accent); }
+
+  .ic { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .t { flex: 1; min-width: 0; }
+  .t b { display: block; font-size: 13px; }
+  .t small { display: block; font-size: 11.5px; color: var(--fg-muted); }
+  .files { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+  .files span { font: 10.5px ui-monospace, Consolas, monospace; padding: 0 5px; border-radius: 4px; background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg-muted); }
+  .acts { display: flex; gap: 6px; align-items: center; }
+  .btn { height: 28px; padding: 0 11px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; cursor: pointer; color: var(--fg); white-space: nowrap; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 16%, transparent); }
+  .btn.pri { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+  .btn.ghost { box-shadow: none; color: var(--fg-muted); }
+  .lnk { font-size: 11.5px; color: var(--fg-muted); cursor: pointer; }
+  .lnk:hover { color: var(--fg); }
+  .x { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; color: var(--fg-muted); cursor: pointer; }
+  .x:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+  .done { font-size: 12px; color: var(--accent); font-weight: 600; display: inline-flex; gap: 6px; align-items: center; }
+  .anim { animation: in .28s ease-out; }
+  @keyframes in { from { opacity: 0; transform: translateY(6px); } }
+
+  /* V1 toast */
+  .toast { position: absolute; right: 14px; bottom: 96px; width: 310px; padding: 12px 13px; border-radius: 13px; background: var(--menu); box-shadow: 0 0 0 1px var(--border), 0 16px 40px rgba(0,0,0,.45); }
+  .toast .top { display: flex; gap: 10px; }
+  .toast .acts { margin-top: 10px; }
+  .toast .lnk { margin-left: auto; }
+  .win.term-w .toast { bottom: 14px; }
+
+  /* V2 strip under the header */
+  .strip { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 14px; font-size: 12.5px; background: color-mix(in srgb, var(--accent) 9%, var(--surface)); border-bottom: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); }
+  .strip { position: relative; z-index: 4; }
+  .info { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 700 12px Georgia, serif; font-style: italic; color: var(--fg-muted); cursor: pointer; box-shadow: inset 0 0 0 1.3px color-mix(in srgb, var(--fg) 28%, transparent); }
+  .info:hover, .info.on { color: var(--fg); box-shadow: inset 0 0 0 1.3px var(--fg-muted); }
+  .ipop { position: absolute; top: calc(100% + 8px); right: 44px; width: 290px; z-index: 6; padding: 13px 14px 12px; border-radius: 13px; background: var(--menu); box-shadow: 0 0 0 1px var(--border), 0 16px 40px rgba(0,0,0,.45); font-size: 12.5px; line-height: 1.5; }
+  .ipop::before { content: ""; position: absolute; top: -6px; right: 14px; width: 11px; height: 11px; transform: rotate(45deg); background: var(--menu); box-shadow: -1px -1px 0 var(--border); }
+  .ipop b { display: block; font-size: 13px; margin-bottom: 4px; }
+  .ipop p { margin: 0 0 6px; color: var(--fg-muted); }
+  .ipop p:last-child { margin: 0; }
+  .ipop .ok { color: var(--fg); }
+  .strip .t b { display: inline; font-size: 12.5px; }
+  .strip .t small { display: inline; margin-left: 6px; }
+
+  /* V3 popover from the tab */
+  .pop { position: absolute; top: 40px; width: 300px; padding: 12px 13px; border-radius: 13px; background: var(--menu); box-shadow: 0 0 0 1px var(--border), 0 16px 40px rgba(0,0,0,.45); z-index: 5; }
+  .pop::before { content: ""; position: absolute; top: -6px; left: 28px; width: 11px; height: 11px; transform: rotate(45deg); background: var(--menu); box-shadow: -1px -1px 0 var(--border); }
+  .pop .top { display: flex; gap: 10px; }
+  .pop .acts { margin-top: 10px; }
+  .pop .lnk { margin-left: auto; }
+
+  /* V4 inline in the timeline / above the composer */
+  .inline { display: flex; align-items: center; gap: 10px; margin: 6px 0 10px; padding: 9px 11px; border-radius: 12px; border: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .above { position: absolute; left: 34px; right: 34px; bottom: 84px; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 12px; border-radius: 14px 14px 6px 6px; background: var(--menu); box-shadow: 0 0 0 1px var(--border); font-size: 12.5px; }
+  .tbar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--menu); font-size: 12.5px; }
+
+  /* V5 small modal */
+  .scrim { position: absolute; inset: 36px 0 0 0; background: rgba(0,0,0,.4); }
+  .modal { position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%); width: 360px; padding: 18px; border-radius: 16px; background: var(--menu); box-shadow: 0 0 0 1px var(--border), 0 30px 70px -20px rgba(0,0,0,.8); text-align: center; }
+  .modal .ic { width: 44px; height: 44px; border-radius: 12px; margin: 0 auto 10px; }
+  .modal b { display: block; font-size: 15px; }
+  .modal p { margin: 6px 0 12px; font-size: 12.5px; color: var(--fg-muted); }
+  .modal .acts { justify-content: center; }
+  .modal .chk { display: inline-flex; gap: 7px; align-items: center; margin-top: 12px; font-size: 11.5px; color: var(--fg-muted); cursor: pointer; }
+  .modal .chk i { width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fg) 30%, transparent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Richiesta "aggiungi cartella" · varianti</h1>
+  <p>La Nuova scheda resta com'è. Quando un agente parte per la prima volta in un progetto che non è fra le tue cartelle (ci sono <code>CLAUDE.md</code>, <code>AGENTS.md</code>, <code>.mcp.json</code>, <code>.git</code>…), Flowcode chiede se aggiungerlo ai preferiti della Nuova scheda. Cinque modi di chiederlo, in una chat e in un terminale. Le risposte nascondono la richiesta: <b>Ricarica</b> la fa riapparire.</p>
+</header>
+<div class="ctl" id="ctl">
+  <span class="lab">Tema</span><button data-t="dark" class="on">Scuro</button><button data-t="carta">Carta</button>
+  <span class="lab">Demo</span><button data-r="1">Ricarica</button>
+</div>
+
+<section class="v"><h2>1 · Avviso in basso a destra</h2>
+  <p>Una card che arriva dal basso, sopra il box della chat. Non copre il testo e non ferma nulla. Se la ignori sparisce da sola dopo 20 secondi e la richiesta resta in Notifiche.</p>
+  <div class="row" id="v1"></div></section>
+
+<section class="v"><h2>2 · Striscia sotto l'intestazione <span class="rec">SCELTA</span></h2>
+  <p>Una riga sottile tra l'intestazione e la chat, come le notifiche di un browser. Resta lì finché non rispondi, ma è alta 40 px e non copre niente. Appartiene a quella scheda, non a tutta la finestra. La <b>i</b> apre una breve spiegazione.</p>
+  <div class="row" id="v2"></div></section>
+
+<section class="v"><h2>3 · Fumetto dalla scheda</h2>
+  <p>Un pallino sulla scheda e un fumetto che punta alla scheda stessa: "questa cartella". Lega bene la domanda al posto, ma copre l'inizio della chat finché non rispondi.</p>
+  <div class="row" id="v3"></div></section>
+
+<section class="v"><h2>4 · Nel flusso del lavoro</h2>
+  <p>Nella chat è una riga tratteggiata fra i messaggi, come gli altri avvisi di sistema; scorre via con la conversazione. Nel terminale è una barra in fondo, perché lì non si può scrivere in mezzo all'output.</p>
+  <div class="row" id="v4"></div></section>
+
+<section class="v"><h2>5 · Finestra piccola</h2>
+  <p>Una finestra al centro che va chiusa per continuare. È la più chiara, ma interrompe proprio mentre l'agente comincia: la metto per confronto.</p>
+  <div class="row" id="v5"></div></section>
+
+<script>
+const S = {};
+const FOLD = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/></svg>';
+const X = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const CTX = {
+  chat: { name: 'flow-os', agent: 'Claude', col: '#c9975a', files: ['CLAUDE.md', '.mcp.json', '.git'] },
+  term: { name: 'sito', agent: 'Codex', col: '#8fb3c9', files: ['AGENTS.md', '.git'] },
+};
+const files = c => `<span class="files">${c.files.map(f => `<span>${f}</span>`).join('')}</span>`;
+function frame(kind, inner, opts = {}) {
+  const c = CTX[kind];
+  const tabs = `<div class="tabs"><span class="tab">● flowcode</span><span class="tab on"><span class="d" style="background:${c.col}"></span>${c.name}${opts.badge ? '<span class="badge"></span>' : ''}</span><span class="tab">+</span></div>`;
+  const hdr = `<div class="hdr"><span class="pill"><b>${c.name}</b> ▾</span><span>${kind === 'chat' ? 'Chat · Claude · Opus 5.5' : 'Terminale · Codex'}</span></div>`;
+  const content = kind === 'chat'
+    ? `<div class="chat">${opts.timeline || ''}<div class="bub me">Sistemiamo il menu della home</div><div class="bub">Leggo CLAUDE.md e la struttura di apps/flow-home…</div>${opts.timelineAfter || ''}</div><div class="comp">Scrivi a Claude…</div>`
+    : `<div class="term"><span class="pr">sito ›</span> codex<br>▌ Codex · gpt-5.5 · ~/Documents/Progetti/sito<br>&gt; aggiorna la pagina dei prezzi<br>• Leggo AGENTS.md…</div>`;
+  return `<div><div class="cap">${kind === 'chat' ? 'Chat di Claude in flow-os' : 'Codex in un terminale in sito'}</div><div class="win ${kind}-w">${tabs}${hdr}${opts.top || ''}<div class="body" style="${opts.top ? 'top:115px' : ''}">${content}${opts.body || ''}</div>${opts.over || ''}</div></div>`;
+}
+const key = (v, k) => `${v}-${k}`;
+const answered = (v, k) => S[key(v, k)];
+const doneMsg = (v, k) => answered(v, k) === 'add' ? `<span class="done">✓ Aggiunta ai preferiti</span>` : '';
+const acts = (v, k, long) => `<span class="btn pri" data-a="${key(v, k)}|add">Aggiungi</span><span class="btn ${long ? '' : 'ghost'}" data-a="${key(v, k)}|no">Non ora</span>`;
+const never = (v, k) => `<span class="lnk" data-a="${key(v, k)}|never">Non chiedere per questa</span>`;
+
+function v1(k) {
+  const c = CTX[k], a = answered('v1', k);
+  const card = a ? (a === 'add' ? `<div class="toast anim"><span class="done">✓ ${c.name} aggiunta ai preferiti</span></div>` : '') : `<div class="toast anim"><div class="top"><span class="ic">${FOLD}</span><span class="t"><b>Aggiungere ${c.name} alle tue cartelle?</b><small>Ci hai aperto ${c.agent}. La ritrovi nella Nuova scheda, fra i preferiti.</small></span><span class="x" data-a="${key('v1', k)}|no">${X}</span></div><div class="acts">${acts('v1', k)}${never('v1', k)}</div></div>`;
+  return frame(k, '', { over: card });
+}
+function v2(k) {
+  const c = CTX[k], a = answered('v2', k);
+  const strip = a ? (a === 'add' ? `<div class="strip anim"><span class="done">✓ ${c.name} è fra i preferiti della Nuova scheda</span><span style="margin-left:auto" class="lnk" data-a="${key('v2', k)}|undo">Annulla</span></div>` : '') : `<div class="strip anim"><span class="ic" style="width:24px;height:24px;border-radius:6px">${FOLD}</span><span class="t"><b>Tenere ${c.name} fra le tue cartelle?</b><small>${files(c)}</small></span><span class="info ${S['i-' + k] ? 'on' : ''}" data-i="${k}" title="A cosa serve">i</span>${acts('v2', k)}<span class="x" data-a="${key('v2', k)}|never" title="Non chiedere per questa cartella">${X}</span>${S['i-' + k] ? `<div class="ipop anim"><b>A cosa serve?</b><p>Hai aperto un agente in una cartella nuova. Se la aggiungi, la trovi pronta nella <span class="ok">Nuova scheda</span>, senza doverla cercare.</p><p>Nella cartella non cambia niente. Puoi toglierla quando vuoi.</p></div>` : ''}</div>`;
+  return frame(k, '', strip ? { top: strip } : {});
+}
+function v3(k) {
+  const c = CTX[k], a = answered('v3', k);
+  const pop = a ? '' : `<div class="pop anim" style="left:${k === 'chat' ? 96 : 96}px"><div class="top"><span class="ic">${FOLD}</span><span class="t"><b>Nuovo progetto: ${c.name}</b><small>Aggiungerlo alle tue cartelle? Lo ritrovi nella Nuova scheda.</small></span></div><div class="acts">${acts('v3', k)}${never('v3', k)}</div></div>`;
+  const flash = a === 'add' ? `<div class="pop anim" style="left:96px;width:auto"><span class="done">✓ Aggiunta ai preferiti</span></div>` : '';
+  return frame(k, '', { over: pop || flash, badge: !a });
+}
+function v4(k) {
+  const c = CTX[k], a = answered('v4', k);
+  if (k === 'chat') {
+    const line = a ? (a === 'add' ? `<div class="inline" style="border-style:solid"><span class="done">✓ flow-os aggiunta ai preferiti della Nuova scheda</span></div>` : '') : `<div class="inline anim"><span class="ic" style="width:26px;height:26px">${FOLD}</span><span class="t"><b>Prima volta di Claude in flow-os</b><small>Tenerla fra le tue cartelle?</small></span>${acts('v4', k)}<span class="x" data-a="${key('v4', k)}|never">${X}</span></div>`;
+    return frame(k, '', { timelineAfter: line });
+  }
+  const bar = a ? (a === 'add' ? `<div class="tbar"><span class="done">✓ sito aggiunta ai preferiti</span></div>` : '') : `<div class="tbar anim"><span class="ic" style="width:24px;height:24px;border-radius:6px">${FOLD}</span><span class="t"><b style="display:inline">Tenere sito fra le tue cartelle?</b> <small style="display:inline">${files(c)}</small></span>${acts('v4', k)}<span class="x" data-a="${key('v4', k)}|never">${X}</span></div>`;
+  return frame(k, '', { over: bar });
+}
+function v5(k) {
+  const c = CTX[k], a = answered('v5', k);
+  const m = a ? '' : `<div class="scrim"></div><div class="modal anim"><span class="ic">${FOLD}</span><b>Aggiungere ${c.name} alle tue cartelle?</b><p>Ci hai appena aperto ${c.agent}. La ritrovi nella Nuova scheda, fra i preferiti.<br>${files(c)}</p><div class="acts">${acts('v5', k, true)}</div><span class="chk" data-a="${key('v5', k)}|never"><i></i>Non chiedere più per questa cartella</span></div>`;
+  return frame(k, '', { over: m });
+}
+function render() {
+  for (const [id, fn] of [['v1', v1], ['v2', v2], ['v3', v3], ['v4', v4], ['v5', v5]]) document.getElementById(id).innerHTML = fn('chat') + fn('term');
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('#ctl button');
+  if (b) {
+    if (b.dataset.t) { b.parentElement.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x === b)); document.body.classList.toggle('carta', b.dataset.t === 'carta'); }
+    if (b.dataset.r) for (const k in S) delete S[k];
+    return render();
+  }
+  const i = e.target.closest('[data-i]'); if (i) { S['i-' + i.dataset.i] = !S['i-' + i.dataset.i]; return render(); }
+  if (Object.keys(S).some(k => k.startsWith('i-') && S[k]) && !e.target.closest('.ipop')) { for (const k in S) if (k.startsWith('i-')) delete S[k]; render(); }
+  const a = e.target.closest('[data-a]'); if (!a) return;
+  const [k, v] = a.dataset.a.split('|');
+  if (v === 'undo') delete S[k]; else S[k] = v;
+  render();
+});
+render();
+</script>
+</body>
+</html>

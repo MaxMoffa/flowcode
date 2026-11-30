@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Composer chat — com'è ora (2026-11-30)</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; font: 14px/1.5 "Segoe UI", system-ui, sans-serif; background: #111; color: #ddd; }
+  header { padding: 18px 24px 8px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0 12px 0 0; }
+  .tg { display: inline-flex; border-radius: 999px; background: #222; padding: 3px; gap: 2px; }
+  .tg button { border: 0; background: none; color: #aaa; padding: 5px 12px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 12.5px; }
+  .tg button.on { background: #3a3a3a; color: #fff; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; padding: 12px 24px 28px; }
+  .grid.single { grid-template-columns: 1fr; }
+  .col h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #999; margin: 0 0 8px; }
+  .col h2 small { text-transform: none; letter-spacing: 0; color: #777; margin-left: 8px; }
+
+  /* ---- themes ---- */
+  .pane { --fg: #e8e6e3; --fg-muted: #9a978f; --surface-rgb: 28 30 34; --border: rgba(255,255,255,.14); --accent: #8cc56e;
+          --term-bg: rgba(18,20,24,.72); --wall: linear-gradient(135deg, #3a2f45, #1d3a3f 55%, #4a3a2a); }
+  .pane.carta { --fg: #1c1b19; --fg-muted: #6b675f; --surface-rgb: 250 247 242; --border: rgba(0,0,0,.14); --accent: #2f4a2a;
+          --term-bg: rgba(250,247,242,.8); --wall: linear-gradient(135deg, #e9d3c3, #f1e6da 50%, #d9b9a3); }
+
+  .pane { position: relative; height: 520px; border-radius: 12px; overflow: hidden; background: var(--wall); color: var(--fg); }
+  .chat { position: absolute; inset: 0; background: var(--term-bg); display: flex; flex-direction: column; backdrop-filter: blur(30px); }
+  .msgs { flex: 1; overflow: hidden; padding: 24px 24px 0; display: flex; flex-direction: column; gap: 14px; max-width: 740px; width: 100%; margin: 0 auto; box-sizing: border-box; justify-content: flex-end; }
+  .u { align-self: flex-end; background: color-mix(in srgb, var(--fg) 8%, transparent); padding: 8px 14px; border-radius: 16px; max-width: 70%; }
+  .a { color: var(--fg); opacity: .92; }
+  .a code { font: 12.5px ui-monospace, Consolas, monospace; background: color-mix(in srgb, var(--fg) 8%, transparent); padding: 1px 5px; border-radius: 4px; }
+
+  .footer { padding: 14px 24px var(--pb, 20px); }
+  .wrap { position: relative; max-width: 740px; margin: 0 auto; --bleed: -28px; }
+
+  /* the box (now) */
+  .box { position: relative; z-index: 1; margin-inline: var(--bleed); padding: 14px 16px 10px 22px; border-radius: 18px;
+         background: color-mix(in srgb, var(--fg) 8%, rgb(var(--surface-rgb) / 0.9));
+         backdrop-filter: blur(24px) saturate(170%);
+         box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 12%, transparent), 0 0 0 1px color-mix(in srgb, var(--fg) 13%, transparent); }
+  .box.focus { background: color-mix(in srgb, var(--fg) 13%, rgb(var(--surface-rgb) / 0.92)); }
+  /* the box (before) */
+  .before .box { border-radius: 34px; corner-shape: squircle; background: rgb(var(--surface-rgb) / 0.46);
+         box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 12%, transparent), 0 0 0 1px color-mix(in srgb, var(--fg) 13%, transparent), 0 18px 40px -18px rgba(0,0,0,.7); }
+  .before .box.focus { box-shadow: 0 0 0 1.5px var(--accent), 0 18px 40px -18px rgba(0,0,0,.7); }
+
+  .text { min-height: 44px; color: var(--fg); }
+  .text .caret { display: inline-block; width: 1px; height: 1.1em; background: var(--fg); vertical-align: -2px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .seg { display: inline-flex; height: 32px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent); position: relative; }
+  .seg > span { display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; font-size: 12.5px; font-weight: 600; color: var(--fg-muted); cursor: pointer; }
+  .seg > span + span { box-shadow: inset 1px 0 0 color-mix(in srgb, var(--fg) 10%, transparent); }
+  .seg > span:first-child { border-radius: 999px 0 0 999px; padding: 0 12px; }
+  .seg > span:last-child { border-radius: 0 999px 999px 0; }
+  .seg > span.open { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--fg); }
+  .seg .lvl { font-weight: 500; opacity: .8; }
+  .sp { flex: 1; }
+  .mic { color: var(--fg-muted); width: 32px; display: grid; place-items: center; }
+  .send { width: 44px; height: 44px; border-radius: 50%; background: var(--fg); color: rgb(var(--surface-rgb)); display: grid; place-items: center; }
+
+  /* status line */
+  .status { display: flex; justify-content: center; gap: 4px; height: 26px; margin-top: 4px; font-size: 12px; color: var(--fg-muted);
+            transform: translateY(calc(var(--pb, 20px) / 2 - 2px)); }
+  .before .status { transform: none; }
+  .st { display: inline-flex; align-items: center; gap: 7px; padding: 0 10px; border-radius: 8px; cursor: pointer; }
+  .st:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg); }
+  .st b { color: var(--fg); font-weight: 600; }
+  .st kbd { font: 10.5px ui-monospace, Consolas, monospace; padding: 0 5px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--border); opacity: .8; }
+  .before .st kbd { display: none; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #c78bf0; }
+  .dot.t { background: #6a8cff; }
+  .sep { opacity: .4; align-self: center; }
+
+  /* guides */
+  .guide { position: absolute; left: 50%; width: 1px; pointer-events: none; display: none; }
+  .show-guides .guide { display: block; }
+  .guide::before { content: ""; position: absolute; inset: 0 -4px; border: 1px dashed #ff5a7a; border-width: 1px 0; }
+  .guide span { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font: 10px ui-monospace, monospace; color: #ff5a7a; white-space: nowrap; }
+
+  /* + menu */
+  .menu { position: absolute; left: 0; bottom: calc(100% + 10px); z-index: 5; min-width: 230px; padding: 6px; border-radius: 12px;
+          background: color-mix(in srgb, var(--fg) 6%, rgb(var(--surface-rgb))); box-shadow: inset 0 0 0 1px var(--border), 0 10px 30px rgba(0,0,0,.35); font-weight: 500; }
+  .mi { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 8px; color: var(--fg); font-size: 13px; position: relative; }
+  .mi:hover, .mi.open { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .mi .k { margin-left: auto; color: var(--fg-muted); }
+  .mi .k kbd { font: 10.5px ui-monospace, Consolas, monospace; padding: 0 5px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--border); }
+  .mi .n { margin-left: auto; font-size: 11.5px; color: var(--fg-muted); background: color-mix(in srgb, var(--fg) 8%, transparent); border-radius: 999px; padding: 0 7px; }
+  .msep { height: 1px; background: var(--border); margin: 5px 4px; }
+  .sub { position: absolute; left: calc(100% + 12px); bottom: -6px; width: 300px; padding: 10px; border-radius: 10px;
+         background: color-mix(in srgb, var(--fg) 6%, rgb(var(--surface-rgb))); box-shadow: inset 0 0 0 1px var(--border), 0 10px 30px rgba(0,0,0,.35); }
+  .sh { display: flex; align-items: baseline; justify-content: space-between; padding: 2px 4px 8px; }
+  .sh b { font-size: 12.5px; }
+  .sh span { font-size: 11.5px; color: var(--fg-muted); }
+  .cr { display: flex; align-items: center; gap: 10px; padding: 7px 4px; }
+  .logo { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; }
+  .cr .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .cr .tx b { font-size: 13px; }
+  .cr .tx small { font-size: 11px; color: var(--fg-muted); }
+  .cr .tx small.warn { color: #d9a35b; }
+  .sw { width: 30px; height: 18px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 18%, transparent); position: relative; cursor: pointer; flex: none; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .sw.on { background: var(--accent); }
+  .sw.on::after { left: 14px; }
+  .pend { padding: 8px 4px 2px; border-top: 1px solid var(--border); margin-top: 6px; display: flex; justify-content: flex-end; }
+  .btn { border: 0; border-radius: 8px; padding: 5px 12px; font: inherit; font-size: 12px; font-weight: 600; background: var(--accent); color: rgb(var(--surface-rgb)); cursor: pointer; }
+  .remote { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--fg-muted); }
+  .remote i { width: 6px; height: 6px; border-radius: 50%; background: #6ac08a; }
+
+  .notes { padding: 0 24px 30px; color: #aaa; max-width: 1000px; }
+  .notes li { margin: 4px 0; }
+  .notes code { background: #222; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Composer chat — com'è ora</h1>
+  <div class="tg" id="tTheme"><button data-v="carta" class="on">Carta</button><button data-v="dark">Scuro</button></div>
+  <div class="tg" id="tView"><button data-v="cmp" class="on">Prima / Ora</button><button data-v="now">Solo ora</button></div>
+  <div class="tg" id="tMenu"><button data-v="none" class="on">Menu chiuso</button><button data-v="plus">Menu +</button><button data-v="conn">Connettori (PC remoto)</button></div>
+  <div class="tg" id="tAct"><button data-v="t" class="on">Terminali</button><button data-v="ts">Terminali + subagent</button></div>
+  <div class="tg" id="tGuide"><button data-v="0" class="on">Guide off</button><button data-v="1">Guide spazi</button></div>
+</header>
+<div class="grid" id="grid"></div>
+<ul class="notes">
+  <li><b>Box</b>: niente ombra sotto; fondo al 90% opaco e tinto verso il colore del testo (8%), così si stacca dallo sfondo della chat. Resta il bordo sottile e l'anello accent col focus.</li>
+  <li><b>Riga di stato</b>: centrata tra il fondo del box e il fondo della chat (12px sopra / 12px sotto; 9/9 in compatto). Ogni chip mostra il suo tasto: <code>Alt T</code> terminali, <code>Alt S</code> subagent (Ctrl⇧T è già "nuova scheda con profilo").</li>
+  <li><b>Connettori su PC remoto</b>: il "+" ora ha "Connettori ›" anche nelle chat di un altro PC; elenca e accende/spegne i connettori dell'agente su quel PC. Niente "Aggiungi" / "Impostazioni" (toccherebbero i file di questo PC). Dopo una modifica appare "Riapri la chat".</li>
+</ul>
+<script>
+const S = { theme: "carta", view: "cmp", menu: "none", act: "t", guide: "0", conns: [
+  { n: "GitHub", c: "#24292f", s: "Tutti i progetti · settings.json", on: true },
+  { n: "Notion", c: "#444", s: "Questo progetto (condiviso) · .mcp.json", on: true },
+  { n: "Linear", c: "#5e6ad2", s: "Solo per te · .claude.json", on: false },
+  { n: "Figma", c: "#a259ff", s: "", on: false, login: true },
+], changed: false };
+
+const IC = {
+  plus: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  wand: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8 19 13M17.8 6.2 19 5M3 21l9-9M12.2 6.2 11 5"/></svg>',
+  chip: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>',
+  mic: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3"/></svg>',
+  up: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  file: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>',
+  img: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>',
+  plug: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0V8zM12 18v4"/></svg>',
+  chev: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>',
+};
+
+function connSub() {
+  const on = S.conns.filter(c => c.on).length;
+  return `<div class="sub">
+    <div class="sh"><b>Connettori del PC remoto</b><span>${on} attivi</span></div>
+    <div class="remote" style="padding:0 4px 6px"><i></i>Ufficio-PC · Claude · flowcode</div>
+    ${S.conns.map((c, i) => `<div class="cr"><span class="logo" style="background:${c.c}">${c.n[0]}</span>
+      <span class="tx"><b>${c.n}</b>${c.login ? '<small class="warn">Accesso richiesto</small>' : `<small>${c.s}</small>`}</span>
+      ${c.login ? '' : `<span class="sw ${c.on ? 'on' : ''}" data-i="${i}"></span>`}</div>`).join('')}
+    ${S.changed ? '<div class="pend"><button class="btn">Riapri la chat</button></div>' : ''}
+  </div>`;
+}
+function plusMenu() {
+  if (S.menu === "none") return "";
+  const on = S.conns.filter(c => c.on).length;
+  return `<div class="menu">
+    <div class="mi">${IC.file} Allega file…<span class="k"><kbd>Ctrl O</kbd></span></div>
+    <div class="mi">${IC.img} Incolla immagine<span class="k"><kbd>Ctrl V</kbd></span></div>
+    <div class="msep"></div>
+    <div class="mi ${S.menu === 'conn' ? 'open' : ''}" data-conn>${IC.plug} Connettori<span class="n">${on}</span>${IC.chev}${S.menu === 'conn' ? connSub() : ''}</div>
+  </div>`;
+}
+function pane(kind) {
+  const pb = 20;
+  const status = `<div class="status">
+    ${S.act === 'ts' ? '<span class="st"><span class="dot"></span><span>Subagenti</span><b>2</b><kbd>Alt S</kbd></span><span class="sep">·</span>' : ''}
+    <span class="st"><span class="dot t"></span><span>Terminali</span><b>1</b><kbd>Alt T</kbd></span>
+  </div>`;
+  const guides = kind === "now"
+    ? `<div class="guide" style="bottom:${pb / 2 + 2 + 26}px;height:12px;margin-left:120px"><span>12px</span></div>
+       <div class="guide" style="bottom:0;height:12px;margin-left:120px"><span>12px</span></div>`
+    : `<div class="guide" style="bottom:${pb + 26}px;height:4px;margin-left:120px"><span>4px</span></div>
+       <div class="guide" style="bottom:0;height:${pb}px;margin-left:120px"><span>${pb}px</span></div>`;
+  return `<div class="pane ${S.theme === 'carta' ? 'carta' : ''} ${kind === 'before' ? 'before' : ''} ${S.guide === '1' ? 'show-guides' : ''}">
+    <div class="chat">
+      <div class="msgs">
+        <div class="u">Riesci ad allineare le chips sotto il box?</div>
+        <div class="a">Sì: la riga di stato ora è centrata nello spazio tra il box e il fondo della chat. Modifica in <code>src/chat/chat.css</code>, tasti in <code>ChatBody.tsx</code>.</div>
+        <div class="u">Perfetto, e il box?</div>
+        <div class="a">Niente più ombra, e il fondo è quasi opaco con una leggera tinta: si distingue dalla chat anche col tema Carta.</div>
+      </div>
+      <div class="footer">
+        <div class="wrap">
+          <div class="box focus">
+            <div class="text">altra cosa, ho un<span class="caret"></span></div>
+            <div class="row">
+              <div class="seg">
+                <span class="${S.menu !== 'none' && kind !== 'before' ? 'open' : ''}" data-plus>${IC.plus}</span>
+                <span>${IC.wand} Auto</span>
+                <span>${IC.chip} Opus 5.5 <span class="lvl">· Medium</span></span>
+                ${kind !== 'before' ? plusMenu() : ''}
+              </div>
+              <span class="sp"></span>
+              <span class="mic">${IC.mic}</span>
+              <span class="send">${IC.up}</span>
+            </div>
+          </div>
+          ${status}
+        </div>
+      </div>
+      ${guides}
+    </div>
+  </div>`;
+}
+function render() {
+  const g = document.getElementById("grid");
+  g.className = "grid" + (S.view === "now" ? " single" : "");
+  g.innerHTML = (S.view === "cmp" ? `<div class="col"><h2>Prima<small>ombra, 46% trasparente, chip attaccate al box</small></h2>${pane("before")}</div>` : "")
+    + `<div class="col"><h2>Ora<small>commit 1fc4ee6 · 4103d36 · ccf3bc4</small></h2>${pane("now")}</div>`;
+}
+function bind(id, key) {
+  document.getElementById(id).addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    S[key] = b.dataset.v;
+    [...e.currentTarget.children].forEach(x => x.classList.toggle("on", x === b));
+    render();
+  });
+}
+bind("tTheme", "theme"); bind("tView", "view"); bind("tMenu", "menu"); bind("tAct", "act"); bind("tGuide", "guide");
+document.getElementById("grid").addEventListener("click", e => {
+  const sw = e.target.closest(".sw");
+  if (sw) { const c = S.conns[+sw.dataset.i]; c.on = !c.on; S.changed = true; render(); return; }
+  if (e.target.closest(".btn")) { S.changed = false; render(); return; }
+});
+render();
+</script>
+</body>
+</html>
