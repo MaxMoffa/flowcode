@@ -898,6 +898,8 @@ export type ChatSession = Omit<ReturnType<typeof useChat>, "answerAsk" | "clear"
   newChat?: () => void;
   /** Reads the prompt cache's lifetime and last model call somewhere other than this PC's transcripts (a chat of another PC asks its host). Must be stable. */
   loadCacheInfo?: (sessionId: string) => Promise<{ ttlMs: number; lastCallAt: string | null }>;
+  /** A chat of another PC whose host offers its agent's MCP connectors (cap "chatConnectors"): the "+" menu lists and switches them there. Absent for local chats. Must be stable. */
+  remoteConnectors?: { hostId: string; chatId: string; reopen: () => void };
   /** Answer a permission request or question one of the chat's delegates asked (in the child's own chat); absent for a chat running on another PC, whose delegates are not shown. */
   answerDelegatePermission?: (childChatId: string, requestId: string, optionId: string | null) => void;
   answerDelegateAsk?: (childChatId: string, requestId: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>) => void | Promise<unknown>;

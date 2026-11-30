@@ -1859,6 +1859,8 @@ export const en: Record<MessageKey, string> = {
   "connectors.menu.all": "All connectors…",
   "connectors.menu.unsupported": "This agent's connectors are not managed by Flowcode.",
   "connectors.chat.row": "Connectors",
+  "connectors.chat.remoteNote": "Connectors on the remote PC",
+  "connectors.chat.remoteEmpty": "No connectors for this agent on the remote PC.",
   "connectors.auth.browser": "Browser sign-in",
   "connectors.auth.key": "API key",
   "connectors.auth.local": "Local",

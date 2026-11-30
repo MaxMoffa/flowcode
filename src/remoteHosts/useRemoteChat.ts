@@ -438,6 +438,12 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
         : undefined,
     [canCacheInfo, hostId, chatId],
   );
+  // The connectors of the remote PC's agent (read and switched there); reopening restarts the agent on that PC.
+  const canConnectors = !!host?.caps.includes("chatConnectors");
+  const remoteConnectors = useMemo(
+    () => (canConnectors ? { hostId, chatId, reopen: () => void sendToHost(hostId, { t: "chatreopen", chatId }).then(warnNotSent) } : undefined),
+    [canConnectors, hostId, chatId, warnNotSent],
+  );
   // Likewise nothing runs here to close: the remote PC owns the agent.
   const close = useCallback(async () => {}, []);
 
@@ -502,6 +508,7 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
     goalAction: canGoal ? goalAction : undefined,
     newChat,
     loadCacheInfo,
+    remoteConnectors,
     close,
   };
 }

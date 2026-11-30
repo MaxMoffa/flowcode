@@ -7,6 +7,7 @@ import ChatModeSelect from "./ChatModeSelect";
 import ChatModelSelect from "./ChatModelSelect";
 import ChatAttachMenu from "./ChatAttachMenu";
 import { ChatConnectorsRow } from "../connectors/ChatConnectorsRow";
+import { RemoteChatConnectorsRow } from "../connectors/RemoteChatConnectorsRow";
 import { useOutsideClose } from "../hooks/useOutsideClose";
 import type { AgentViewProps } from "../agentViews/types";
 import { AskComposer } from "./AskComposer";
@@ -511,14 +512,19 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   });
   const showCacheCard = cacheWarning.show && !draft;
 
-  // "Connettori" in the "+" menu: this PC's own chats only (a chat of another PC reads the other PC's files; an attached delegate is read-only).
+  // "Connettori" in the "+" menu: this PC's own chats read this PC's files; a chat of another PC (when its host has the cap) lists the connectors on that PC; an attached delegate is read-only (none).
   const reopenChat = chat.restart;
+  const remoteConnectors = chat.remoteConnectors;
   const connectorsRow = useMemo(
     () =>
-      attached || chat.loadCacheInfo || !reopenChat
+      attached
         ? undefined
-        : (close: () => void) => <ChatConnectorsRow agent={agent} cwd={cwd} profileId={chat.profileId ?? null} wslDistro={chat.wslDistro ?? null} onReopen={reopenChat} close={close} />,
-    [attached, chat.loadCacheInfo, reopenChat, agent, cwd, chat.profileId, chat.wslDistro],
+        : remoteConnectors
+          ? (close: () => void) => <RemoteChatConnectorsRow hostId={remoteConnectors.hostId} chatId={remoteConnectors.chatId} reopen={remoteConnectors.reopen} close={close} />
+          : chat.loadCacheInfo || !reopenChat
+            ? undefined
+            : (close: () => void) => <ChatConnectorsRow agent={agent} cwd={cwd} profileId={chat.profileId ?? null} wslDistro={chat.wslDistro ?? null} onReopen={reopenChat} close={close} />,
+    [attached, remoteConnectors, chat.loadCacheInfo, reopenChat, agent, cwd, chat.profileId, chat.wslDistro],
   );
 
   // The delegates' open requests take the composer's place, like the agent's own question (which goes first).

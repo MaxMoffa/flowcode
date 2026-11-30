@@ -1865,6 +1865,8 @@ export const it = {
   "connectors.menu.all": "Tutti i connettori…",
   "connectors.menu.unsupported": "I connettori di questo agente non sono gestiti da Flowcode.",
   "connectors.chat.row": "Connettori",
+  "connectors.chat.remoteNote": "Connettori del PC remoto",
+  "connectors.chat.remoteEmpty": "Nessun connettore per questo agente sul PC remoto.",
   "connectors.auth.browser": "Accesso dal browser",
   "connectors.auth.key": "Chiave API",
   "connectors.auth.local": "Locale",
