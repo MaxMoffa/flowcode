@@ -81,7 +81,7 @@ pub(super) fn roots() -> FsResponse {
     FsResponse::Roots { roots }
 }
 
-fn version(bytes: &[u8]) -> String { format!("{:x}", Sha256::digest(bytes)) }
+fn version(bytes: &[u8]) -> String { Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect() }
 
 fn read(path: &Path) -> Result<FsResponse, String> {
     if !path.is_file() { return Err(tr("Non è un file", "Not a file").into()); }

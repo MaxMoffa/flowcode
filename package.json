@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npm run typecheck && vite build",
+    "build": "npm run typecheck && vite build && vite build --mode installer",
     "typecheck": "tsc && npm run typecheck:mobile",
     "typecheck:mobile": "tsc --project mobile/tsconfig.json",
     "preview": "vite preview",
@@ -69,5 +69,10 @@
     "typescript": "~6.0.3",
     "vite": "^8.0.16",
     "vitest": "^4.1.11"
+  },
+  "overrides": {
+    "mermaid": {
+      "katex": "$katex"
+    }
   }
 }

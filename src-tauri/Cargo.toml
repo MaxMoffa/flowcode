@@ -44,13 +44,13 @@ portable-pty = "0.9"
 # Screen model of headless ptys, answering remote snapshots with no terminal window (headless/).
 vt100 = "0.18"
 uuid = { version = "1", features = ["v4"] }
-sysinfo = "0.32"
+sysinfo = { version = "0.32", default-features = false, features = ["system", "disk", "multithread"] }
 flowcode-shared = { path = "shared" }
 # Self-update (updater.rs): GitHub's releases API and the installer download.
 ureq = "2"
-sha2 = "0.10"
+sha2 = "0.11"
 # Verifies the Ed25519 signature on a release's SHA256SUMS (updater.rs).
-ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+ed25519-dalek = { version = "3", default-features = false }
 # Live folder watching for the file explorer (watcher.rs). Renamed: `notify`
 # is already this crate's own desktop-notification module.
 fs-watch = { package = "notify", version = "8" }

@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { katexWoff2Only } from "../vite.katex-fonts";
 
 const host = process.env.TAURI_DEV_HOST;
 const root = fileURLToPath(new URL(".", import.meta.url));
@@ -9,7 +10,7 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 // node_modules, so the dev server may serve files from one level up.
 export default defineConfig({
   root,
-  plugins: [react()],
+  plugins: [react(), katexWoff2Only()],
   clearScreen: false,
   build: { outDir: "dist", emptyOutDir: true, target: "es2020" },
   server: {

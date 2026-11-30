@@ -18,6 +18,8 @@ custom-protocol = ["tauri/custom-protocol"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+# Compresses the embedded payload (see build.rs); `static` builds liblzma from source.
+liblzma = { version = "0.4", features = ["static"] }
 
 [dependencies]
 # "unstable": Manager::get_window (the app crate enables it too; a lone `-p flowcode-installer` build must as well).
@@ -27,6 +29,8 @@ tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 flowcode-shared = { path = "../shared" }
+# Decompresses the embedded payload at install time.
+liblzma = { version = "0.4", features = ["static"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 mslnk = "0.1"

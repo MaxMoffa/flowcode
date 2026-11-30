@@ -1,13 +1,26 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { katexWoff2Only } from "./vite.katex-fonts";
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
-export default defineConfig(() => ({
-  plugins: [react()],
+export default defineConfig(({ mode }) => ({
+  plugins: [react(), katexWoff2Only()],
+
+  // `vite build --mode installer` (part of `npm run build`): the installer
+  // binary's own frontend - only installer.html and what it imports, into
+  // dist-installer/ (src-tauri/installer/tauri.conf.json embeds that folder,
+  // not dist/, so the installer doesn't carry the whole app's bundle).
+  ...(mode === "installer" && {
+    build: {
+      outDir: "dist-installer",
+      emptyOutDir: true,
+      rolldownOptions: { input: fileURLToPath(new URL("./installer.html", import.meta.url)) },
+    },
+  }),
 
   resolve: {
     alias: [

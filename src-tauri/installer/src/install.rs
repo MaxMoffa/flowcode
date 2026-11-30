@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use crate::payload::{FLOWCODE_BIN, SHORTCUTS_JSON};
+use crate::payload::{flowcode_bin, SHORTCUTS_JSON};
 
 /// Where the wizard's "location" step starts. Always a per-user location, so
 /// no platform ever needs elevation (UAC/sudo/admin password):
@@ -202,7 +202,7 @@ fn remove_stale_replaced(dir: &std::path::Path) {
 /// are recorded separately, by `installer_run` in lib.rs.
 #[cfg(target_os = "windows")]
 pub fn perform_install(install_dir: &str, desktop_shortcut: bool) -> Result<(), String> {
-    use crate::payload::{CONPTY_DLL, OPENCONSOLE_EXE};
+    use crate::payload::{conpty_dll, openconsole_exe};
     use mslnk::ShellLink;
     use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
@@ -214,10 +214,10 @@ pub fn perform_install(install_dir: &str, desktop_shortcut: bool) -> Result<(), 
     remove_stale_replaced(&install_dir.join("x64"));
 
     let exe_path = install_dir.join("flowcode.exe");
-    replace_file(&exe_path, FLOWCODE_BIN)?;
+    replace_file(&exe_path, &flowcode_bin()?)?;
     replace_file(&install_dir.join("config").join("shortcuts.json"), SHORTCUTS_JSON)?;
-    replace_file(&install_dir.join("conpty.dll"), CONPTY_DLL)?;
-    replace_file(&install_dir.join("x64").join("OpenConsole.exe"), OPENCONSOLE_EXE)?;
+    replace_file(&install_dir.join("conpty.dll"), &conpty_dll()?)?;
+    replace_file(&install_dir.join("x64").join("OpenConsole.exe"), &openconsole_exe()?)?;
 
     let uninstall_exe = install_dir.join("uninstall.exe");
     let self_exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -384,7 +384,7 @@ pub fn perform_install(install_dir: &str, desktop_shortcut: bool) -> Result<(), 
     fs::create_dir_all(install_dir.join("config")).map_err(|e| e.to_string())?;
 
     let exe_path = install_dir.join("flowcode");
-    write_executable(&exe_path, FLOWCODE_BIN)?;
+    write_executable(&exe_path, &flowcode_bin()?)?;
     fs::write(install_dir.join("config").join("shortcuts.json"), SHORTCUTS_JSON).map_err(|e| e.to_string())?;
     let icon_path = install_dir.join("flowcode.png");
     fs::write(&icon_path, APP_ICON_PNG).map_err(|e| e.to_string())?;
@@ -457,7 +457,7 @@ pub fn perform_install(install_dir: &str, desktop_shortcut: bool) -> Result<(), 
     fs::create_dir_all(&macos).map_err(|e| e.to_string())?;
     fs::create_dir_all(resources.join("config")).map_err(|e| e.to_string())?;
 
-    write_executable(&macos.join("flowcode"), FLOWCODE_BIN)?;
+    write_executable(&macos.join("flowcode"), &flowcode_bin()?)?;
     fs::write(resources.join("icon.icns"), APP_ICON_ICNS).map_err(|e| e.to_string())?;
     fs::write(resources.join("config").join("shortcuts.json"), SHORTCUTS_JSON).map_err(|e| e.to_string())?;
 

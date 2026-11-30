@@ -4,13 +4,13 @@
   "version": "0.43.1",
   "identifier": "com.maxmoffa.flowcode.installer",
   "build": {
-    "frontendDist": "../../dist"
+    "frontendDist": "../../dist-installer"
   },
   "app": {
     "windows": [
       {
         "title": "Installa Flowcode",
-        "url": "index.html#installer",
+        "url": "installer.html#installer",
         "width": 405,
         "height": 720,
         "center": true,
