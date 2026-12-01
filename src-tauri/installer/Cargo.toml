@@ -1,6 +1,6 @@
 [package]
 name = "flowcode-installer"
-version = "0.43.3"
+version = "0.43.4"
 license = "Apache-2.0"
 description = "Flowcode Setup"
 authors = ["Massimo Moffa"]
