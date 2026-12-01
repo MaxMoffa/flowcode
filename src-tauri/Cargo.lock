@@ -1588,7 +1588,7 @@ dependencies = [
 
 [[package]]
 name = "flowcode"
-version = "0.43.2"
+version = "0.43.3"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -1634,7 +1634,7 @@ dependencies = [
 
 [[package]]
 name = "flowcode-installer"
-version = "0.43.2"
+version = "0.43.3"
 dependencies = [
  "flowcode-shared",
  "liblzma",
@@ -1651,7 +1651,7 @@ dependencies = [
 
 [[package]]
 name = "flowcode-remote-proto"
-version = "0.43.2"
+version = "0.43.3"
 dependencies = [
  "data-encoding",
  "flate2",
@@ -1663,7 +1663,7 @@ dependencies = [
 
 [[package]]
 name = "flowcode-shared"
-version = "0.43.2"
+version = "0.43.3"
 dependencies = [
  "raw-window-handle",
  "tauri",
