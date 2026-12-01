@@ -162,6 +162,7 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
       const c = Math.min(cols, MAX_COLS);
       const r = Math.min(rows, MAX_ROWS);
       if (term.cols !== c || term.rows !== r) term.resize(c, r);
+      revealCursor();
     };
     // Opens or closes the stream so it matches whether anybody is looking. The open claims no size.
     const sync = () => {
@@ -184,8 +185,42 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
     let writing = 0;
     let userUntil = 0;
     let lineBuffer = "";
+    // The host's grid can be taller than this view (drawn top-left, scrolled): keep the cursor row in sight - where a
+    // full-screen agent has its prompt, at the bottom - unless the user scrolled it away; typing brings it back.
+    let followCursor = true;
+    let ownScroll = false;
+    let revealFrame = 0;
+    const cursorBox = () => {
+      const rowHeight = el.scrollHeight / term.rows;
+      const top = term.buffer.active.cursorY * rowHeight;
+      return { top, bottom: top + rowHeight };
+    };
+    const revealCursor = () => {
+      if (revealFrame) return;
+      revealFrame = requestAnimationFrame(() => {
+        revealFrame = 0;
+        if (disposed || !followCursor || container.clientHeight === 0) return;
+        const { top, bottom } = cursorBox();
+        let next = container.scrollTop;
+        if (bottom > next + container.clientHeight) next = bottom - container.clientHeight;
+        if (top < next) next = top;
+        if (Math.abs(next - container.scrollTop) < 1) return;
+        ownScroll = true;
+        container.scrollTop = next;
+      });
+    };
+    const onScroll = () => {
+      if (ownScroll) {
+        ownScroll = false;
+        return;
+      }
+      const { top, bottom } = cursorBox();
+      followCursor = top >= container.scrollTop - 1 && bottom <= container.scrollTop + container.clientHeight + 1;
+    };
+    container.addEventListener("scroll", onScroll, { passive: true });
     const markUser = () => {
       userUntil = performance.now() + USER_INPUT_WINDOW_MS;
+      followCursor = true;
     };
     const ta = term.textarea;
     const userEvents = ["keydown", "keypress", "input", "paste", "compositionend"] as const;
@@ -194,6 +229,7 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
       writing++;
       term.write(d, () => {
         writing--;
+        revealCursor();
       });
     };
     const data = term.onData((d) => {
@@ -217,7 +253,10 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
       void sendToHost(hostId, { t: "input", ptyId, data: d });
     });
 
-    const ro = new ResizeObserver(() => sync());
+    const ro = new ResizeObserver(() => {
+      sync();
+      revealCursor();
+    });
     ro.observe(container);
 
     // A snapshot replaces the screen: reset only once writes queued before it are applied, and hold the output that arrives meanwhile so it lands after.
@@ -262,6 +301,8 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
       data.dispose();
       userEvents.forEach((n) => ta?.removeEventListener(n, markUser, true));
       ro.disconnect();
+      container.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(revealFrame);
       syncRef.current = () => {};
       if (openedRef.current) void sendToHost(hostId, { t: "close", ptyId });
       openedRef.current = false;
