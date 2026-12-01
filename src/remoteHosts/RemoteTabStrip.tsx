@@ -6,6 +6,8 @@ import { FileTypeIcon } from "../sidebar/fileIcons";
 import { basename } from "../lib/path";
 import { useConfirmDialog } from "../dialog/ConfirmDialogContext";
 import { BusySweep, TabScrollArrows, useRowOverflow } from "../terminal/TabStrip";
+import { MenuIcons } from "../context-menu/menuIcons";
+import { useOpenContextMenu, type ContextMenuItem } from "../context-menu/ContextMenuContext";
 import { closeRemoteEntry, connectHost, remoteCallTabId, remoteEntries, selectRemoteKey, sendToHost, useHost, useHostState, type RemoteEntry } from "./remoteHosts";
 import { statusLabel } from "./HostSelector";
 import { closeRemoteEditor, showRemoteEditor, useRemoteEditors } from "./remoteFiles";
@@ -51,6 +53,7 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
   const { tabs, chats, activeKey } = useHostState(hostId);
   const editors = useRemoteEditors(hostId);
   const confirm = useConfirmDialog();
+  const openMenu = useOpenContextMenu();
   const entries = remoteEntries(tabs, chats);
   const caps = host?.caps ?? [];
   const [newDialog, setNewDialog] = useState(false);
@@ -126,6 +129,18 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
     else void sendToHost(hostId, { t: "chatrename", chatId: entry.chat.chatId, label });
   }
 
+  function entryMenuItems(entry: RemoteEntry): ContextMenuItem[] {
+    const items: ContextMenuItem[] = [];
+    const canRename = entry.kind === "pty" ? caps.includes("rename") : caps.includes("chatRename");
+    if (canRename) items.push({ label: t("tabs.rename"), icon: MenuIcons.rename, onSelect: () => startEditing(entry) });
+    const closable = entry.kind === "pty" ? caps.includes("closeTab") : caps.includes("chatCloseTab");
+    if (closable) {
+      if (items.length > 0) items.push({ separator: true, label: "sep-close" });
+      items.push({ label: t("common.close"), icon: MenuIcons.close, danger: true, onSelect: () => closeRemoteEntry(hostId, entry) });
+    }
+    return items;
+  }
+
   const online = host?.status === "online";
   const front = entries.find((e) => e.key === activeKey);
   const frontCwd = front ? (front.kind === "pty" ? front.tab.cwd : front.chat.cwd) : null;
@@ -157,6 +172,11 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
                 onDoubleClick={(e) => {
                   if ((e.target as HTMLElement).closest(".term-tab-close, input")) return;
                   startEditing(entry);
+                }}
+                onContextMenu={(e) => {
+                  const items = entryMenuItems(entry);
+                  if (items.length) openMenu(e, items);
+                  else e.preventDefault();
                 }}
               >
                 {attention === "busy" && <BusySweep />}
@@ -202,6 +222,7 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
               className={"term-tab" + (file.path === editors.front ? " is-active" : "")}
               title={file.path}
               onClick={() => showRemoteEditor(hostId, file.path)}
+              onContextMenu={(e) => openMenu(e, [{ label: t("common.close"), icon: MenuIcons.close, danger: true, onSelect: () => void closeEditor(file.path, file.dirty) }])}
             >
               <FileTypeIcon name={basename(file.path)} />
               <span className="term-tab-label">{basename(file.path)}</span>
