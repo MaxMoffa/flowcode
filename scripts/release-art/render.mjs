@@ -559,6 +559,43 @@ const COVERS = {
     for (const [x, y] of [[96, 34], [148, 46], [24, 32]]) firefly(c, x, y);
     return c;
   },
+  /** 0.43.4 "Pings are back": a golden bell ringing on a pad, sound arcs around it,
+   * and a small screen whose corner wears the amber badge dot; the frog listens. */
+  "v0.43.4"() {
+    const c = nightPond(434);
+    wordmark(c, "0.43.4");
+    reeds(c, 4, 86, 14, 1); reeds(c, 151, 86, 12, -1);
+    lilyPad(c, 60, 80, 30, 5);
+    lilyPad(c, 114, 80, 26, 5);
+    frog(c, 48, 62, { cols: 20, rows: 16 });
+    // the bell: a domed body widening to a lip, a knob on top, a clapper below
+    const bx = 114, top = 64, gold = C.amber, goldDark = "#a8802f", goldHi = "#f3d38a";
+    const widths = [4, 6, 8, 8, 10, 10, 12, 12, 14, 18];
+    widths.forEach((w, i) => c.hline(bx - w / 2, bx + w / 2 - 1, top + i, gold));
+    c.hline(bx - 9, bx + 8, top + widths.length, goldDark);
+    c.rect(bx - 1, top - 2, 2, 2, goldDark);
+    c.rect(bx - 1, top + widths.length + 1, 2, 2, goldDark);
+    for (let i = 1; i < 7; i++) c.set(bx - 3, top + i, goldHi);
+    // sound arcs on both sides
+    for (const r of [12, 16]) {
+      for (let dy = -5; dy <= 5; dy++) {
+        const dx = r - Math.round((dy * dy) / 12);
+        c.set(bx + dx, top + 5 + dy, C.star);
+        c.set(bx - 1 - dx, top + 5 + dy, C.star);
+      }
+    }
+    // a little screen on the sky edge with the taskbar badge dot in its corner
+    const mx = 132, my = 32;
+    c.rect(mx - 1, my - 1, 24, 16, C.shadow);
+    c.rect(mx, my, 22, 14, C.screenEdge);
+    c.rect(mx + 2, my + 2, 18, 10, C.screen);
+    c.hline(mx + 4, mx + 12, my + 5, C.prompt); c.hline(mx + 4, mx + 15, my + 8, C.ripple);
+    c.rect(mx + 9, my + 14, 4, 2, C.screenEdgeDark);
+    for (const [dx, dy] of [[0, -1], [-1, 0], [0, 0], [1, 0], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) c.set(mx + 21 + dx, my + dy, gold);
+    c.hline(28, 52, 88, C.ripple); c.hline(70, 100, 89, C.rippleHi); c.hline(108, 140, 89, C.ripple);
+    for (const [x, y] of [[80, 34], [100, 44], [44, 40]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
