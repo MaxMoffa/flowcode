@@ -56,6 +56,7 @@ export const CAP_LABELS = {
   fsExtra: "files",
   // Only desktop clients follow the host size; a phone always sizes the pty itself.
   resized: "capChat",
+  typedAgent: "capTerminalChat",
 } as const satisfies Record<RemoteCap, string>;
 
 /** Features the UI simply hides when the desktop lacks them: not worth a compatibility notice. */
