@@ -220,6 +220,9 @@ pub struct ChatTabInfo {
     pub tab_id: String,
     pub label: String,
     pub session_id: String,
+    /// As `TabInfo::notify`.
+    #[serde(default)]
+    pub notify: Option<bool>,
     /// Position in the window's strip, terminals and chats together.
     #[serde(default)]
     pub index: Option<u32>,

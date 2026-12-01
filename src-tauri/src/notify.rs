@@ -9,8 +9,10 @@ use tauri::AppHandle;
 // `(async)`: the first call registers the toast source (three `reg add`
 // spawns), which must not run on the UI thread.
 #[tauri::command(async)]
-pub fn notify_show(app: AppHandle, label: String, tab_id: String, title: String, body: String) {
-    forward_to_phones(&app, &title, &body, &tab_id);
+pub fn notify_show(app: AppHandle, label: String, tab_id: String, title: String, body: String, phones: Option<bool>) {
+    if phones.unwrap_or(true) {
+        forward_to_phones(&app, &title, &body, &tab_id);
+    }
     show(app, label, tab_id, title, body);
 }
 

@@ -77,6 +77,8 @@ export interface ChatTab {
   sessionId?: string;
   /** As `TermTab.peerAccept`. */
   peerAccept?: PeerAccept;
+  /** As `TermTab.notifyMuted`. */
+  notifyMuted?: boolean;
   /** The agent view the chat is shown with (see src/agentViews); absent = the
    * default. */
   viewId?: string;

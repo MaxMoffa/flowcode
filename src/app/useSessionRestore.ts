@@ -84,6 +84,7 @@ export function useSessionRestore(S: ShellCtx) {
               talked: keepChat && t.sessionId ? undefined : false,
               lastActiveAt: keepChat ? t.lastActiveAt : undefined,
               peerAccept: t.peerAccept,
+              notifyMuted: t.notifyMuted,
             });
           }
         } else if (t.kind === "editor") {

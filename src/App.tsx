@@ -267,7 +267,7 @@ function Shell() {
   // nothing the backend shows shouldn't cost an IPC call.
   // In strip order, terminals and chats together: moving a chat past a terminal is reported too.
   const reportedTabsKey = listedTabs(tabs)
-    .map((t) => (t.kind === "terminal" ? `t\u0000${t.id}\u0000${t.label}\u0000${t.cwd}\u0000${t.notifyMuted ? 1 : 0}\u0000${t.peerAccept ?? ""}` : t.kind === "chat" ? `c\u0000${t.id}\u0000${t.label}\u0000${t.sessionId ?? ""}\u0000${t.peerAccept ?? ""}` : ""))
+    .map((t) => (t.kind === "terminal" ? `t\u0000${t.id}\u0000${t.label}\u0000${t.cwd}\u0000${t.notifyMuted ? 1 : 0}\u0000${t.peerAccept ?? ""}` : t.kind === "chat" ? `c\u0000${t.id}\u0000${t.label}\u0000${t.sessionId ?? ""}\u0000${t.peerAccept ?? ""}\u0000${t.notifyMuted ? 1 : 0}` : ""))
     .join("\u0001");
   useReportTabs(reportedTabsKey, ptyVersion, latestRef, termRefs);
   // The backend reads the messages switch and default policy at each message, not at a chat's start.

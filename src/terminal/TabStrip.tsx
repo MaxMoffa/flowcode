@@ -550,12 +550,14 @@ export function TabStrip({
         ],
       });
     }
-    if (tab.kind === "terminal") {
+    if (tab.kind === "terminal" || (tab.kind === "chat" && !tab.delegate)) {
       items.push({
         label: tab.notifyMuted ? t("tabs.unmuteNotifications") : t("tabs.muteNotifications"),
         icon: tab.notifyMuted ? MenuIcons.bell : MenuIcons.bellOff,
         onSelect: () => onToggleNotifications(tab.id),
       });
+    }
+    if (tab.kind === "terminal") {
       items.push({ label: t("tabs.agentDiagnostics"), onSelect: () => onAgentDiagnostics(tab.id) });
     }
     items.push({ separator: true, label: "sep-close" });
@@ -733,7 +735,7 @@ export function TabStrip({
                 ) : (
                   <span className="term-tab-label">{tabDisplayLabel(tab)}</span>
                 )}
-                {tab.kind === "terminal" && tab.notifyMuted && <MutedIcon />}
+                {(tab.kind === "terminal" || tab.kind === "chat") && tab.notifyMuted && <MutedIcon />}
                 {tab.kind === "terminal" && resumeAt?.has(tab.id) && onCancelResume && (
                   <ResumeBadge at={resumeAt.get(tab.id)!} onCancel={() => onCancelResume(tab.id)} />
                 )}

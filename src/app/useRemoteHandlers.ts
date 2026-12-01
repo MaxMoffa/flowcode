@@ -146,7 +146,7 @@ export function useRemoteHandlers(S: ShellCtx) {
       // Same rule as the tab menu: a delegated child's view has no agent of its own to start again.
       if (tab.kind === "terminal" || !tab.delegate) duplicateTab(tab.id);
     } else if (op.kind === "notify") {
-      if (tab.kind === "terminal" && !!tab.notifyMuted === op.on) toggleTabNotifications(tab.id);
+      if ((tab.kind === "terminal" || tab.kind === "chat") && !!tab.notifyMuted === op.on) toggleTabNotifications(tab.id);
     } else if (op.kind === "move") {
       // `index` counts the strip's listed tabs; reorderTab works on all of them.
       const strip = listedTabs(latestRef.current.tabs);

@@ -74,7 +74,7 @@ fn report(app: &AppHandle) {
                 accept: None,
             }),
             Tab::Chat { tab_id, label, session_id, .. } => {
-                chats.push(ChatTabInfo { tab_id: tab_id.clone(), label: label.clone(), session_id: session_id.clone(), index, accept: None })
+                chats.push(ChatTabInfo { tab_id: tab_id.clone(), label: label.clone(), session_id: session_id.clone(), index, notify: None, accept: None })
             }
         }
     }

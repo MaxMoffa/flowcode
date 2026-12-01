@@ -101,7 +101,7 @@ impl Shared {
                     models: chat.models.clone(),
                     thought: chat.thought.clone(),
                     order: tab.index,
-                    notify: None,
+                    notify: tab.notify,
                     active_at: Some(chat.status_at),
                 })
             })
@@ -112,6 +112,9 @@ impl Shared {
     /// answer, or one that finished its turn.
     pub(super) fn notify_chat(&self, alert: ChatAlert) {
         let chat = self.chat_infos().into_iter().find(|c| c.session_id.as_deref() == Some(alert.session_id.as_str()));
+        if chat.as_ref().is_some_and(|c| c.notify == Some(false)) {
+            return;
+        }
         let folder = chat
             .as_ref()
             .and_then(|c| Path::new(&c.cwd).file_name())

@@ -54,6 +54,14 @@ export function useTabAgents(S: TabAgentsCtx) {
     tabAgentsRef.current = next;
     return { tabAgents: next, sessionByTab: byTab };
   }, [agentSessions, tabs, ptyVersion]);
+  // Chats notify and badge too: their status is the agent's state.
+  const notifyAgents = useMemo(() => {
+    const chats = tabs.filter((t): t is ChatTab => t.kind === "chat" && !t.delegate);
+    if (chats.length === 0) return tabAgents;
+    const next = new Map(tabAgents);
+    for (const c of chats) next.set(c.id, { cli: c.agent, state: c.status === "busy" ? "busy" : c.status === "waiting" ? "waiting" : "idle" });
+    return next;
+  }, [tabAgents, tabs]);
   // The active tab's agent, for the usage popovers' context section.
   const activeAgentSession = activeTerminal ? sessionByTab.get(activeTerminal.id) : undefined;
   useActiveAgentSync(
@@ -65,10 +73,14 @@ export function useTabAgents(S: TabAgentsCtx) {
   );
   useEffect(watchLimitResets, []);
   useUsageWatch(allPluginsRef, quickActionIds);
-  const doneTabIds = useAgentNotifications(tabAgents, {
-    getTab: (id) => latestRef.current.tabs.find((t): t is TermTab => t.id === id && t.kind === "terminal"),
+  const doneTabIds = useAgentNotifications(notifyAgents, {
+    getTab: (id) =>
+      latestRef.current.tabs.find((t): t is TermTab | ChatTab => t.id === id && (t.kind === "terminal" || (t.kind === "chat" && !t.delegate))),
     isViewing: (id) => document.hasFocus() && latestRef.current.activeTabId === id,
-    lastSubmitAt: (id) => lastSubmitAt(termRefs.current.get(id)?.getPtyId()),
+    // Chats have no Enter timestamp: every finished turn counts.
+    lastSubmitAt: (id) =>
+      latestRef.current.tabs.some((t) => t.id === id && t.kind === "chat") ? Number.MAX_SAFE_INTEGER : lastSubmitAt(termRefs.current.get(id)?.getPtyId()),
+    forwardsToPhones: (id) => !latestRef.current.tabs.some((t) => t.id === id && t.kind === "chat"),
   });
   useAgentStateCalls(tabs, tabAgents, doneTabIds);
   const { armed: resumeArmed, cancel: cancelResume } = useAutoResume(tabAgents, {

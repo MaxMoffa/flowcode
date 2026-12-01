@@ -11,7 +11,7 @@ import { ptyForeground, type Foreground } from "../terminal/shellDialect";
 import { packTabTransfer, tabStripDropIndex, type CursorTarget, type TabTransfer } from "../tabs/transfer";
 import { newChatPane as newChatPaneIn, patchChatPane as patchChatPaneIn, patchChatTab as patchChatTabIn, showChatSession as showChatSessionIn } from "../tabs/chatPanes";
 import { newTabId } from "../tabs/tabId";
-import { isDialogTab, listedTabs, makeTermTab, patchTermTab } from "../tabs/tabState";
+import { isDialogTab, listedTabs, makeTermTab } from "../tabs/tabState";
 import type { TabsCtx } from "./shellContext";
 import { appWindow } from "./appWindow";
 import { LOCAL_HOST, setActiveHost } from "../remoteHosts/remoteHosts";
@@ -449,7 +449,7 @@ export function useTabs(S: TabsCtx) {
   }
 
   function toggleTabNotifications(id: string) {
-    setTabs((prev) => patchTermTab(prev, id, (t) => ({ notifyMuted: !t.notifyMuted })));
+    setTabs((prev) => prev.map((t) => (t.id === id && (t.kind === "terminal" || t.kind === "chat") ? { ...t, notifyMuted: !t.notifyMuted } : t)));
   }
 
   /** How a terminal or chat tab answers messages from other agents; undefined = the global default. */

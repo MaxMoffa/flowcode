@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { TabAgent } from "../agents/agentSessions";
-import type { TermTab } from "../tabs/types";
 import { cliName } from "../agents/cliInfo";
 import { t } from "../i18n";
 import { getNotificationSettings, type NotificationKind } from "./notificationSettings";
@@ -14,11 +13,13 @@ const DONE_SETTLE_MS = 3000;
 
 interface Watcher {
   /** The terminal tab, or undefined once it's gone. */
-  getTab: (id: string) => TermTab | undefined;
+  getTab: (id: string) => { label: string; notifyMuted?: boolean } | undefined;
   /** Whether the user is looking at that tab right now. */
   isViewing: (id: string) => boolean;
   /** When the user last pressed Enter in that tab (ms, 0 if never). */
   lastSubmitAt: (id: string) => number;
+  /** Whether the desktop should mirror this tab's notifications to the phones (chats tell the phones from the backend). */
+  forwardsToPhones: (id: string) => boolean;
 }
 
 /** Watches the agents running in this window's tabs and raises a native
@@ -30,7 +31,7 @@ interface Watcher {
  * tabs whose agent finished unseen are returned too, for the tab strip. */
 export function useAgentNotifications(
   agents: Map<string, TabAgent>,
-  { getTab, isViewing, lastSubmitAt }: Watcher,
+  { getTab, isViewing, lastSubmitAt, forwardsToPhones }: Watcher,
 ): ReadonlySet<string> {
   const previous = useRef<Map<string, TabAgent> | null>(null);
   const settleTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -84,7 +85,7 @@ export function useAgentNotifications(
       // Looking at the tab here: no toast, but a phone in the background
       // (the user may have walked away from this screen) still hears of it.
       if (isViewing(tabId)) {
-        void invoke("notify_phones", { tabId, title: tab.label, body }).catch(() => {});
+        if (forwardsToPhones(tabId)) void invoke("notify_phones", { tabId, title: tab.label, body }).catch(() => {});
         return;
       }
       if (kind === "done") {
@@ -97,6 +98,7 @@ export function useAgentNotifications(
         tabId,
         title: tab.label,
         body,
+        phones: forwardsToPhones(tabId),
       }).catch(() => {});
     }
 

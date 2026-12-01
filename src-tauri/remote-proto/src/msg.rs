@@ -776,7 +776,6 @@ pub struct ChatInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<u32>,
     /// `false` when the tab's notifications are muted; absent: on or unknown
-    /// (chat tabs cannot be muted on the desktop today).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify: Option<bool>,
     /// When the chat last changed status (ms since the epoch, desktop

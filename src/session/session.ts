@@ -22,7 +22,7 @@ export type SavedTab =
        * verbatim into the new terminal. */
       content?: string;
     }
-  | { kind: "chat"; agent: string; cwd: string; label: string; profileId?: string; sessionId?: string; viewId?: string; shell?: string; lastActiveAt?: number; peerAccept?: "always" | "ask" | "never" }
+  | { kind: "chat"; agent: string; cwd: string; label: string; profileId?: string; sessionId?: string; viewId?: string; shell?: string; lastActiveAt?: number; peerAccept?: "always" | "ask" | "never"; notifyMuted?: boolean }
   | { kind: "editor"; path: string; label: string }
   | { kind: "settings" }
   | { kind: "changelog" }
