@@ -354,6 +354,8 @@ pub enum ClientMsg {
     ChatTerminal { chat_id: String },
     /// Reopen the agent running in the terminal tab of `pty_id` as a chat tab on the same session (the reverse of `ChatTerminal`).
     TerminalChat { pty_id: String },
+    /// An Enter on a line that is a bare agent CLI name, typed in a remote terminal by a client whose default view is chat. The host opens it as a chat or, if it can't, sends the Enter.
+    TypedAgent { pty_id: String, line: String },
     /// Rename the chat tab, at most 128 characters.
     ChatRename { chat_id: String, label: String },
     /// Close the chat tab (not the last tab of its window).
@@ -1352,6 +1354,8 @@ mod tests {
     fn chat_tab_messages_round_trip() {
         let msg: ClientMsg = serde_json::from_str(r#"{"t":"terminalchat","ptyId":"p"}"#).unwrap();
         assert_eq!(msg, ClientMsg::TerminalChat { pty_id: "p".into() });
+        let msg: ClientMsg = serde_json::from_str(r#"{"t":"typedagent","ptyId":"p","line":"claude"}"#).unwrap();
+        assert_eq!(msg, ClientMsg::TypedAgent { pty_id: "p".into(), line: "claude".into() });
         let json = serde_json::to_value(ClientMsg::ChatRename { chat_id: "c1".into(), label: "Notes".into() }).unwrap();
         assert_eq!(json, serde_json::json!({ "t": "chatrename", "chatId": "c1", "label": "Notes" }));
     }

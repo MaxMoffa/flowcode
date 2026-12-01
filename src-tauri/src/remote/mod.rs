@@ -164,6 +164,8 @@ const EVT_CLOSE_TAB: &str = "remote://close-tab";
 const EVT_CHAT_TERMINAL: &str = "remote://chat-terminal";
 /// `{ptyId}`: a phone asked to reopen a terminal tab's agent as a chat, to its owner window.
 const EVT_TERMINAL_CHAT: &str = "remote://terminal-chat";
+/// `{ptyId, line}`: a remote client typed a bare agent name and wants it as a chat, to the pty's owner window.
+const EVT_TYPED_AGENT: &str = "remote://typed-agent";
 /// `{tabId, label}`: a phone renamed a chat tab, to the window showing it.
 const EVT_CHAT_RENAME: &str = "remote://chat-rename";
 const EVT_TAB_OP: &str = "remote://tab-op";

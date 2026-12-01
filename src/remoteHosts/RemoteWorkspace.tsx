@@ -3,6 +3,8 @@ import { t, useI18n } from "../i18n";
 import { rememberVisit, remoteEntries, useHost, useHostState } from "./remoteHosts";
 import { RemoteChatView } from "./RemoteChatView";
 import { RemoteTerminalView } from "./RemoteTerminalView";
+import { RemoteTerminalAgentHeader } from "./RemoteTerminalAgentHeader";
+import { isAgentCli } from "../../shared/agentRegistry";
 import { remoteTextBackend } from "./remoteTextFile";
 import { renameRemoteEditor, setRemoteEditorDirty, setRemoteEditorHandle, showRemoteEditor, stashRemoteDraft, useRemoteEditors } from "./remoteFiles";
 import { TextFileBackendContext } from "../editor/textFileBackend";
@@ -60,7 +62,15 @@ export function RemoteWorkspace({ hostId }: { hostId: string }) {
       {mounted.map((entry) =>
         entry.kind === "pty" ? (
           <RemoteLinks key={entry.key} hostId={hostId} cwd={entry.tab.cwd || undefined}>
-            <RemoteTerminalView hostId={hostId} ptyId={entry.tab.ptyId} visible={entry.key === activeKey && !editors.front} cwd={entry.tab.cwd || undefined} />
+            {entry.tab.cli && isAgentCli(entry.tab.cli) ? (
+              // An agent running in the terminal gets the chat's header on top, as a local one does; hidden, it takes no room.
+              <div className="terminal-pane has-agent-header" style={entry.key === activeKey && !editors.front ? undefined : { display: "none" }}>
+                <RemoteTerminalAgentHeader hostId={hostId} tab={entry.tab} />
+                <RemoteTerminalView hostId={hostId} ptyId={entry.tab.ptyId} visible={entry.key === activeKey && !editors.front} cwd={entry.tab.cwd || undefined} agentCli={entry.tab.cli} />
+              </div>
+            ) : (
+              <RemoteTerminalView hostId={hostId} ptyId={entry.tab.ptyId} visible={entry.key === activeKey && !editors.front} cwd={entry.tab.cwd || undefined} />
+            )}
           </RemoteLinks>
         ) : (
           <RemoteChatView key={entry.key} hostId={hostId} chatId={entry.chat.chatId} hidden={entry.key !== activeKey || !!editors.front} />

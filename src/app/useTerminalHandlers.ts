@@ -88,9 +88,9 @@ export function useTerminalHandlers(S: TerminalHandlersCtx) {
    * while chat is the default agent view: opened as a chat tab in the tab's
    * folder instead of running in the terminal. A line with arguments, and a
    * prompt that isn't a plain host shell (busy, WSL, ssh, an agent), runs as typed. */
-  function interceptCommandLine(tabId: string, line: string): boolean {
+  function interceptCommandLine(tabId: string, line: string, ignoreDefault = false): boolean {
     const match = line.trim().match(/^(claude|codex|vibe|gemini|opencode|cline)(?:\.exe)?$/i);
-    if (!match || !defaultOpensChat()) return false;
+    if (!match || (!ignoreDefault && !defaultOpensChat())) return false;
     const tab = latestRef.current.tabs.find((t): t is TermTab => t.id === tabId && t.kind === "terminal");
     if (!tab || tab.busy || tab.nestedShell || wslDistroOfShell(tabShell(tab)) !== undefined) return false;
     const cli = match[1].toLowerCase() as AgentCli;

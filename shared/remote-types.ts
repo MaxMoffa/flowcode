@@ -385,6 +385,8 @@ export type RemoteCap =
   | "agentInsight"
   /** `terminalchat`: an agent's terminal tab reopened as a chat. */
   | "terminalChat"
+  /** `typedagent`: a bare agent name typed in a remote terminal whose client defaults to chat. */
+  | "typedAgent"
   /** `chatrename`: renaming a chat tab. */
   | "chatRename"
   /** `chatclosetab`: closing a chat tab. */
@@ -561,6 +563,8 @@ export type ClientMsg =
   | { t: "chatterminal"; chatId: string }
   /** Reopens the agent running in the terminal tab of `ptyId` as a chat tab on the same session (the reverse of `chatterminal`). */
   | { t: "terminalchat"; ptyId: string }
+  /** An Enter on a bare agent CLI name typed in a remote terminal by a client whose default view is chat: the host opens it as a chat or, if it can't, sends the Enter. */
+  | { t: "typedagent"; ptyId: string; line: string }
   /** Renames the desktop chat tab. */
   | { t: "chatrename"; chatId: string; label: string }
   /** Closes the desktop chat tab (not the last one of its window). */

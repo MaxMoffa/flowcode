@@ -428,6 +428,19 @@ impl Conn {
                 let payload = serde_json::json!({ "ptyId": pty_id });
                 let _ = self.shared.app.emit_to(window.as_str(), EVT_TERMINAL_CHAT, payload);
             }
+            ClientMsg::TypedAgent { pty_id, line } => {
+                if line.len() > 64 || pty_id.len() > MAX_ID_BYTES {
+                    self.error(tr("Richiesta non valida", "Invalid request"), Some(pty_id));
+                    return;
+                }
+                match self.shared.app.state::<PtyState>().owner_of(&pty_id) {
+                    Some(window) => {
+                        let payload = serde_json::json!({ "ptyId": pty_id, "line": line });
+                        let _ = self.shared.app.emit_to(window.as_str(), EVT_TYPED_AGENT, payload);
+                    }
+                    None => self.input(pty_id, "\r".into()),
+                }
+            }
             ClientMsg::ChatRename { chat_id, label } => {
                 let label = label.trim();
                 if label.is_empty() {

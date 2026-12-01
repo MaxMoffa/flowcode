@@ -12,6 +12,7 @@ import { findPalette, resolveTerminalPalette } from "../themes/palettes";
 import { readTermColors } from "../terminal/termColors";
 import { useTerminalSettings } from "../terminal/TerminalSettingsContext";
 import { useLinkMenu, useOpenLink } from "../terminal/useOpenLink";
+import { defaultOpensChat } from "../agentViews/defaultView";
 import { onHostMessages, sendToHost, setFrontRemoteTerminal, useHost, useHostLink, type RemoteTerminalHandle } from "./remoteHosts";
 import "@xterm/xterm/css/xterm.css";
 import "../terminal/terminal.css";
@@ -20,6 +21,8 @@ import "./remote-hosts.css";
 /** The biggest grid taken from the host (a sanity bound on what the wire says). */
 const MAX_COLS = 1000;
 const MAX_ROWS = 500;
+/** A line that is just an agent CLI name (the host re-checks it). */
+const AGENT_LINE = /^(claude|codex|vibe|gemini|opencode|cline)(?:\.exe)?$/i;
 /** onData this soon after a keystroke counts as typed, even while output is being parsed. */
 const USER_INPUT_WINDOW_MS = 60;
 
@@ -30,11 +33,13 @@ interface RemoteTerminalViewProps {
   visible: boolean;
   /** The folder the terminal was opened in: relative paths in its output resolve against it. */
   cwd?: string;
+  /** The agent already running in this tab: a bare agent name typed in it is input for that agent, not a launch. */
+  agentCli?: string;
 }
 
 /** A terminal of another PC: the same screen as there, typed into from here. This PC never imposes its size: the grid is the host's
  * (its snapshot and `resized` messages), drawn top-left and scrolled when it is bigger than the view. */
-export function RemoteTerminalView({ hostId, ptyId, visible, cwd }: RemoteTerminalViewProps) {
+export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: RemoteTerminalViewProps) {
   useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -46,7 +51,12 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd }: RemoteTermin
   const { theme, paletteId, terminalPaletteId, contrast } = useTheme();
   const terminalPalette = terminalPaletteId ? findPalette(terminalPaletteId) : undefined;
   const { fontSize } = useTerminalSettings();
-  const online = useHost(hostId)?.status === "online";
+  const hostInfo = useHost(hostId);
+  const online = hostInfo?.status === "online";
+  const typedAgentRef = useRef(false);
+  typedAgentRef.current = !!hostInfo?.caps.includes("typedAgent");
+  const agentCliRef = useRef(agentCli);
+  agentCliRef.current = agentCli;
   const link = useHostLink(hostId);
   const linkRef = useRef(link);
   const wasVisible = useRef(false);
@@ -173,6 +183,7 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd }: RemoteTermin
     // onData emitted during a write, unless the user is typing right now.
     let writing = 0;
     let userUntil = 0;
+    let lineBuffer = "";
     const markUser = () => {
       userUntil = performance.now() + USER_INPUT_WINDOW_MS;
     };
@@ -187,7 +198,23 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd }: RemoteTermin
     };
     const data = term.onData((d) => {
       if (writing > 0 && performance.now() > userUntil) return;
-      if (openedRef.current) void sendToHost(hostId, { t: "input", ptyId, data: d });
+      if (!openedRef.current) return;
+      // Shadow of the line being typed (as in Terminal.tsx): an Enter on a bare agent name goes to the host as `typedagent` when chat is the default view here.
+      if (d === "\r") {
+        const line = lineBuffer.trim();
+        lineBuffer = "";
+        if (AGENT_LINE.test(line) && !agentCliRef.current && typedAgentRef.current && defaultOpensChat()) {
+          void sendToHost(hostId, { t: "typedagent", ptyId, line });
+          return;
+        }
+      } else if (d.charCodeAt(0) !== 0x1b) {
+        for (const ch of d) {
+          if (ch === "\r" || ch === "\n") lineBuffer = "";
+          else if (ch === "\x7f" || ch === "\b") lineBuffer = lineBuffer.slice(0, -1);
+          else if (ch >= " ") lineBuffer += ch;
+        }
+      }
+      void sendToHost(hostId, { t: "input", ptyId, data: d });
     });
 
     const ro = new ResizeObserver(() => sync());
@@ -206,6 +233,7 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd }: RemoteTermin
           term.write("", () => {
             if (disposed || gen !== snapGen) return;
             applyGrid(m.cols, m.rows);
+            lineBuffer = "";
             term.reset();
             write(m.data);
             held = null;

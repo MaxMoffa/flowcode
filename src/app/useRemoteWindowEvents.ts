@@ -31,6 +31,7 @@ interface RemoteWindowEventRefs {
   remoteCloseRef: MutableRefObject<(ptyId: string) => void>;
   remoteChatTerminalRef: MutableRefObject<(tabId: string) => void>;
   remoteTerminalChatRef: MutableRefObject<(ptyId: string) => void>;
+  remoteTypedAgentRef: MutableRefObject<(ptyId: string, line: string) => void>;
   remoteChatRenameRef: MutableRefObject<(tabId: string, label: string) => void>;
   remoteChatCloseRef: MutableRefObject<(tabId: string) => void>;
   remoteNewChatRef: MutableRefObject<(cwd: string | null, cli: string, profile: string | null | undefined) => void>;
@@ -39,7 +40,7 @@ interface RemoteWindowEventRefs {
 
 export function useRemoteWindowEvents(refs: RemoteWindowEventRefs) {
   useEffect(() => {
-    const { adoptTabRef, selectTabRef, latestRef, termRefs, remoteActionRef, remoteProfileLoginRef, remoteNewTabRef, remoteRenameRef, remoteCloseRef, remoteChatTerminalRef, remoteTerminalChatRef, remoteChatRenameRef, remoteChatCloseRef, remoteTabOpRef, remoteNewChatRef, remoteResumeRef } = refs;
+    const { adoptTabRef, selectTabRef, latestRef, termRefs, remoteActionRef, remoteProfileLoginRef, remoteNewTabRef, remoteRenameRef, remoteCloseRef, remoteChatTerminalRef, remoteTerminalChatRef, remoteTypedAgentRef, remoteChatRenameRef, remoteChatCloseRef, remoteTabOpRef, remoteNewChatRef, remoteResumeRef } = refs;
     const webview = getCurrentWebviewWindow();
     const unlisten = webview.listen<TabTransfer>("tab:adopt", (e) => {
       adoptTabRef.current(e.payload);
@@ -102,6 +103,8 @@ export function useRemoteWindowEvents(refs: RemoteWindowEventRefs) {
     const unlistenClose = webview.listen<{ ptyId: string }>("remote://close-tab", (e) => remoteCloseRef.current(e.payload.ptyId));
     // A phone handing one of our chats over to a terminal tab.
     const unlistenChatTerminal = webview.listen<{ tabId: string }>("remote://chat-terminal", (e) => remoteChatTerminalRef.current(e.payload.tabId));
+    // Another PC typed a bare agent name in one of our terminals: opened as a chat when the prompt allows it.
+    const unlistenTypedAgent = webview.listen<{ ptyId: string; line: string }>("remote://typed-agent", (e) => remoteTypedAgentRef.current(e.payload.ptyId, e.payload.line));
     // A phone reopening one of our agent terminals as a chat.
     const unlistenTerminalChat = webview.listen<{ ptyId: string }>("remote://terminal-chat", (e) => remoteTerminalChatRef.current(e.payload.ptyId));
     // A phone renaming one of our chat tabs.
@@ -140,6 +143,7 @@ export function useRemoteWindowEvents(refs: RemoteWindowEventRefs) {
       unlistenClose.then((off) => off());
       unlistenChatTerminal.then((off) => off());
       unlistenTerminalChat.then((off) => off());
+      unlistenTypedAgent.then((off) => off());
       unlistenChatRename.then((off) => off());
       unlistenChatClose.then((off) => off());
       unlistenTabOp.then((off) => off());

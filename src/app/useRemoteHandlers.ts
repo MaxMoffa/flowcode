@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import type { ChatTab } from "../tabs/types";
 import { wslDistroOfPath, wslShellId } from "../terminal/wslPath";
 import { isPhoneAction } from "../plugins/remotePublish";
@@ -27,6 +28,7 @@ export function useRemoteHandlers(S: ShellCtx) {
   /** The phone asked to hand a chat tab over to a terminal / for a new chat tab. */
   const remoteChatTerminalRef = useRef<(tabId: string) => void>(() => {});
   const remoteTerminalChatRef = useRef<(ptyId: string) => void>(() => {});
+  const remoteTypedAgentRef = useRef<(ptyId: string, line: string) => void>(() => {});
   const remoteChatRenameRef = useRef<(tabId: string, label: string) => void>(() => {});
   const remoteChatCloseRef = useRef<(tabId: string) => void>(() => {});
   const remoteTabOpRef = useRef<(target: { ptyId?: string; tabId?: string }, op: RemoteTabOp) => void>(() => {});
@@ -45,6 +47,7 @@ export function useRemoteHandlers(S: ShellCtx) {
     remoteCloseRef,
     remoteChatTerminalRef,
     remoteTerminalChatRef,
+    remoteTypedAgentRef,
     remoteChatRenameRef,
     remoteChatCloseRef,
     remoteTabOpRef,
@@ -106,6 +109,15 @@ export function useRemoteHandlers(S: ShellCtx) {
       if (h.getPtyId() === ptyId) tabId = id;
     }
     if (tabId) switchTerminalToChat(tabId);
+  };
+  remoteTypedAgentRef.current = (ptyId, line) => {
+    let tabId: string | undefined;
+    for (const [id, h] of termRefs.current) {
+      if (h.getPtyId() === ptyId) tabId = id;
+    }
+    // The client decided it wants a chat; the host decides if the prompt allows it. Otherwise the Enter it held back goes through.
+    const opened = !!tabId && S.interceptCommandLine(tabId, line, true);
+    void invoke("pty_write", { id: ptyId, data: opened ? "\x03" : "\r" }).catch(() => {});
   };
   remoteChatRenameRef.current = (tabId, label) => {
     if (latestRef.current.tabs.some((t) => t.id === tabId && t.kind === "chat")) renameTab(tabId, label);

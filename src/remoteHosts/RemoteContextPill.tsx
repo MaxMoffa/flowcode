@@ -13,18 +13,18 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 const POLL_MS = 10_000;
 const WARN_AT = 0.75;
 
-/** The context fill of a chat on another PC, read there (`agentinsight`, cap "agentInsight") and polled. */
-function useRemoteContextFill(hostId: string, chatId: string, enabled: boolean): number | null {
+/** The context fill of a chat (or a terminal tab running an agent) on another PC, read there (`agentinsight`, cap "agentInsight") and polled. */
+function useRemoteContextFill(hostId: string, key: string, byPty: boolean, enabled: boolean): number | null {
   const [percent, setPercent] = useState<number | null>(null);
   useEffect(() => {
     setPercent(null);
     if (!enabled) return;
-    const ask = () => void sendToHost(hostId, { t: "agentinsight", chatId });
+    const ask = () => void sendToHost(hostId, byPty ? { t: "agentinsight", ptyId: key } : { t: "agentinsight", chatId: key });
     ask();
     const timer = setInterval(() => document.visibilityState === "visible" && ask(), POLL_MS);
     const stop = onHostMessages(hostId, (msgs: ServerMsg[]) => {
       for (const m of msgs) {
-        if (m.t !== "agentinsight" || m.key !== chatId) continue;
+        if (m.t !== "agentinsight" || m.key !== key) continue;
         const c = m.context;
         setPercent(c && c.window > 0 ? Math.min(1, c.used / c.window) : null);
       }
@@ -33,17 +33,21 @@ function useRemoteContextFill(hostId: string, chatId: string, enabled: boolean):
       clearInterval(timer);
       stop();
     };
-  }, [hostId, chatId, enabled]);
+  }, [hostId, key, byPty, enabled]);
   return percent;
 }
 
-/** The header's context pill for a chat running on another PC: the same ring and percentage as a local chat's, opening
- * that PC's agent panel (context, usage, tools) as a popover. */
-export function RemoteContextPill({ hostId, chatId, cli, profile, label, busy }: { hostId: string; chatId: string; cli: AgentCli; profile?: string; label: string; busy: boolean }) {
+/** Exactly one of the two ids: a chat, or a terminal tab running an agent. */
+type RemoteContextPillTarget = { chatId: string; ptyId?: undefined } | { ptyId: string; chatId?: undefined };
+
+/** The header's context pill for a chat, or a terminal running an agent, on another PC: the same ring and percentage as a local one's,
+ * opening that PC's agent panel (context, usage, tools) as a popover. */
+export function RemoteContextPill({ hostId, chatId, ptyId, cli, profile, label, busy }: RemoteContextPillTarget & { hostId: string; cli: AgentCli; profile?: string; label: string; busy: boolean }) {
   const { t } = useI18n();
   const host = useHost(hostId);
   const enabled = !!host?.caps.includes("agentInsight") && host.status === "online";
-  const percent = useRemoteContextFill(hostId, chatId, enabled);
+  const key = chatId ?? ptyId ?? "";
+  const percent = useRemoteContextFill(hostId, key, chatId === undefined, enabled);
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLDivElement>(null);
   const popRef = useExitGhost<HTMLDivElement>();
@@ -80,7 +84,7 @@ export function RemoteContextPill({ hostId, chatId, cli, profile, label, busy }:
       </button>
       {open && (
         <div ref={popRef} className="agent-pop" role="dialog" aria-label={t("agentPanel.pill.title")}>
-          <RemoteAgentPanel hostId={hostId} target={{ chatId, cli, profile, busy, label }} />
+          <RemoteAgentPanel hostId={hostId} target={{ chatId, ptyId, cli, profile, busy, label }} />
         </div>
       )}
     </div>
