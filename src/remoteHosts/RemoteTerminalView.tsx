@@ -37,8 +37,9 @@ interface RemoteTerminalViewProps {
   agentCli?: string;
 }
 
-/** A terminal of another PC: the same screen as there, typed into from here. This PC never imposes its size: the grid is the host's
- * (its snapshot and `resized` messages), drawn top-left and scrolled when it is bigger than the view. */
+/** A terminal of another PC: the same screen as there, typed into from here. While watched here it claims this view's grid
+ * (as a phone does); the grid drawn is still the one the host reports (its snapshot and `resized` messages), top-left and
+ * scrolled when bigger than the view (another viewer claimed later, or a host that clamps). */
 export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: RemoteTerminalViewProps) {
   useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -46,6 +47,7 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
   const termRef = useRef<XTerm | null>(null);
   const openedRef = useRef(false);
   const syncRef = useRef<() => void>(() => {});
+  const claimSizeRef = useRef<() => void>(() => {});
   const [ended, setEnded] = useState(false);
   const { show } = useContextMenu();
   const { theme, paletteId, terminalPaletteId, contrast } = useTheme();
@@ -155,8 +157,41 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
     });
 
     const measured = () => container.clientWidth > 0 && container.clientHeight > 0;
-    // The grid is the host's. The box takes the pixel size xterm gives its screen (CSS: max-content in remote-hosts.css),
-    // scrolled when bigger than the view, top-left when smaller: nothing to measure here.
+    // The grid this view fits (as the phone does): claimed on open and on every resize, so the host's pty takes this
+    // screen's size while it is watched here (the host gives its own back once the stream closes). The grid actually
+    // drawn is still the one the host reports (snapshot, `resized`): another viewer may have claimed later.
+    const fitGrid = (): { cols: number; rows: number } | null => {
+      if (!measured()) return null;
+      let cell: { width: number; height: number } | undefined;
+      let scrollBar = 0;
+      try {
+        const core = (term as unknown as { _core: { _renderService: { dimensions: { css: { cell: { width: number; height: number } } } }; viewport?: { scrollBarWidth?: number } } })._core;
+        cell = core._renderService.dimensions.css.cell;
+        scrollBar = core.viewport?.scrollBarWidth ?? 0;
+      } catch {
+        return null;
+      }
+      if (!cell || !(cell.width > 0) || !(cell.height > 0)) return null;
+      const style = getComputedStyle(container);
+      const width = container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - scrollBar;
+      const height = container.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      const cols = Math.floor(width / cell.width);
+      const rows = Math.floor(height / cell.height);
+      return cols >= 10 && rows >= 3 ? { cols: Math.min(cols, MAX_COLS), rows: Math.min(rows, MAX_ROWS) } : null;
+    };
+    let claimed: { cols: number; rows: number } | null = null;
+    let claimTimer = 0;
+    const claimSize = () => {
+      clearTimeout(claimTimer);
+      claimTimer = window.setTimeout(() => {
+        if (disposed || !openedRef.current) return;
+        const grid = fitGrid();
+        if (!grid || (claimed && claimed.cols === grid.cols && claimed.rows === grid.rows)) return;
+        claimed = grid;
+        void sendToHost(hostId, { t: "resize", ptyId, cols: grid.cols, rows: grid.rows });
+      }, 120);
+    };
+    claimSizeRef.current = claimSize;
     const applyGrid = (cols: number, rows: number) => {
       if (!(cols > 0) || !(rows > 0)) return;
       const c = Math.min(cols, MAX_COLS);
@@ -164,15 +199,17 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
       if (term.cols !== c || term.rows !== r) term.resize(c, r);
       revealCursor();
     };
-    // Opens or closes the stream so it matches whether anybody is looking. The open claims no size.
+    // Opens or closes the stream so it matches whether anybody is looking. The open claims this view's size.
     const sync = () => {
       if (disposed) return;
       if (wantOpenRef.current && !openedRef.current) {
         if (!measured()) return;
         openedRef.current = true;
-        void sendToHost(hostId, { t: "open", ptyId });
+        claimed = fitGrid();
+        void sendToHost(hostId, claimed ? { t: "open", ptyId, cols: claimed.cols, rows: claimed.rows } : { t: "open", ptyId });
       } else if (!wantOpenRef.current && openedRef.current) {
         openedRef.current = false;
+        claimed = null;
         void sendToHost(hostId, { t: "close", ptyId });
       }
     };
@@ -255,6 +292,7 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
 
     const ro = new ResizeObserver(() => {
       sync();
+      claimSize();
       revealCursor();
     });
     ro.observe(container);
@@ -303,7 +341,9 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
       ro.disconnect();
       container.removeEventListener("scroll", onScroll);
       cancelAnimationFrame(revealFrame);
+      clearTimeout(claimTimer);
       syncRef.current = () => {};
+      claimSizeRef.current = () => {};
       if (openedRef.current) void sendToHost(hostId, { t: "close", ptyId });
       openedRef.current = false;
       term.dispose();
@@ -325,10 +365,11 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
     return () => cancelAnimationFrame(id);
   }, [wantOpen, visible, online, link]);
 
-  // A new font size only redraws: the grid stays the host's (the box follows on render).
+  // A new font size changes how many cells fit here: the claimed grid follows.
   useEffect(() => {
     const term = termRef.current;
     if (term) term.options.fontSize = fontSize;
+    claimSizeRef.current();
   }, [fontSize]);
 
   useEffect(() => {

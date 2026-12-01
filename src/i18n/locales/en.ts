@@ -126,7 +126,7 @@ export const en: Record<MessageKey, string> = {
   "shell.cmd": "Command Prompt (cmd)",
 
   // Terminal
-  "terminal.phoneSized": "Shown on a phone - size adapted",
+  "terminal.phoneSized": "Shown on another device - size adapted",
   "terminal.exited": "process exited",
   "terminal.delegates.hide": "Hide delegations",
   "terminal.delegates.show": "Show delegations",

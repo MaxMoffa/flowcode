@@ -124,7 +124,7 @@ export const it = {
   "shell.cmd": "Prompt dei comandi (cmd)",
 
   // Terminal
-  "terminal.phoneSized": "Visualizzato dal telefono - dimensione adattata",
+  "terminal.phoneSized": "Visualizzato da un altro dispositivo - dimensione adattata",
   "terminal.exited": "processo terminato",
   "terminal.delegates.hide": "Nascondi le deleghe",
   "terminal.delegates.show": "Mostra le deleghe",
