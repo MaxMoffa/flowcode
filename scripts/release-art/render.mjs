@@ -528,6 +528,37 @@ const COVERS = {
     for (const [x, y] of [[96, 34], [146, 46], [28, 30]]) firefly(c, x, y);
     return c;
   },
+  /** 0.43.3 "Frosted": a pane of frosted glass standing on a pad, the lines of text
+   * behind it smeared into soft dashes; the frog peeks around its edge. */
+  "v0.43.3"() {
+    const c = nightPond(433);
+    wordmark(c, "0.43.3");
+    reeds(c, 4, 86, 14, 1); reeds(c, 151, 86, 12, -1);
+    lilyPad(c, 96, 82, 40, 5);
+    // lines of "text" floating behind: crisp outside the pane, smeared inside it
+    const L = 84, R = 136, T = 50, B = 78;
+    const rows = [[60, 150, 52], [64, 142, 58], [58, 132, 64], [66, 148, 70]];
+    for (const [x0, x1, y] of rows) {
+      for (let x = x0; x <= x1; x++) {
+        const inside = x >= L && x <= R && y >= T && y <= B;
+        if (inside) continue;
+        if ((x - x0) % 7 < 5) c.set(x, y, C.ink);
+      }
+    }
+    // the pane: translucent fill, soft smears, a thin bright rim
+    c.rect(L, T, R - L + 1, B - T + 1, "#3a3640");
+    for (const [x0, x1, y] of rows) {
+      const a = Math.max(x0, L + 2), b = Math.min(x1, R - 2);
+      c.hline(a, b, y, "#5e5866"); c.hline(a + 1, b - 1, y - 1, "#4a4552"); c.hline(a + 1, b - 1, y + 1, "#4a4552");
+    }
+    c.hline(L, R, T, "#8d8698"); c.hline(L, R, B, "#2a2730");
+    for (let y = T; y <= B; y++) { c.set(L, y, "#8d8698"); c.set(R, y, "#6c6676"); }
+    c.dots(curve(L + 4, T + 3, L + 14, T + 2, L + 22, T + 3), 1, "#b9b1c4");
+    frog(c, 50, 64, { cols: 20, rows: 16 });
+    c.hline(28, 60, 88, C.ripple); c.hline(80, 120, 89, C.rippleHi);
+    for (const [x, y] of [[96, 34], [148, 46], [24, 32]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
