@@ -535,6 +535,12 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
     invoke("chat_queue_hint", { chatId, count: queued.length }).catch(() => {});
   }, [chatId, attachChatId, queued.length]);
 
+  // A hibernated agent (idle for long) is woken in the background when its tab is shown, so the next message goes out at once. No-op for an agent that is up.
+  useEffect(() => {
+    if (!chatId || attachChatId || hidden) return;
+    invoke("chat_wake", { chatId }).catch(() => {});
+  }, [chatId, attachChatId, hidden]);
+
   const cancel = useCallback(() => {
     // A delegated child is stopped through its task, so the orchestrator hears of it (status `cancelled`).
     const taskId = modelRef.current.task?.taskId;

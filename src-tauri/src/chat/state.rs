@@ -163,6 +163,9 @@ impl ChatState {
     ) -> Result<(), String> {
         if attachments.len() > 16 { return Err("at most 16 attachments per prompt".into()); }
         let chat = self.get(chat_id)?;
+        // Every way a message reaches an agent (the window, a phone, another PC, another agent, a scheduled
+        // resume) comes through here: a hibernated agent is woken first, the message goes out after.
+        chat.ensure_awake()?;
         let session_id = chat.session_id()?;
         // Refused anyway while not idle: don't stage files to disk (a retrying
         // client would fill the quota) just to throw them away. Only a pure
@@ -188,6 +191,7 @@ impl ChatState {
         // Another agent's text is no `/goal` of the user's.
         let asked = if peer.is_none() { goal::parse_prompt(&chat.agent, &text) } else { None };
         chat.emit_when(ChatBody::User { text, attachments: names, images: shown, peer: peer.map(|p| p.meta) }, gate)?;
+        chat.prompted.store(true, Ordering::Release);
         after_user(&chat);
         if let Some(asked) = asked {
             chat.goal_asked(&asked);
@@ -313,6 +317,11 @@ impl ChatState {
     pub(crate) fn renew(&self, app: &AppHandle, chat_id: &str) -> Result<ChatStarted, String> {
         let t = std::time::Instant::now();
         let chat = self.get(chat_id)?;
+        // A hibernated chat is not woken just to be cleared (the wake may be exactly what fails): the caller
+        // restarts it as a fresh chat instead.
+        if hibernate::renew_needs_restart(chat.life.current()) {
+            return Err("renew_unsupported".into());
+        }
         if chat.link.is_some() || chat.exited.load(Ordering::Acquire) || chat.closed.load(Ordering::Relaxed) || !chat.can_close.load(Ordering::Acquire) {
             return Err("renew_unsupported".into());
         }
@@ -327,6 +336,8 @@ impl ChatState {
         let children = self.take_children(&chat);
         persist_preview(app, &lock(&chat.log), &old);
         chat.begin_renew(&old);
+        // The new session has no transcript yet: it can't be resumed (so not hibernated) until a prompt is sent.
+        chat.prompted.store(false, Ordering::Release);
         if let Err(e) = chat.request("session/close", json!({ "sessionId": old }), MODE_TIMEOUT) {
             eprintln!("chat {chat_id}: session/close failed: {e}");
         }
@@ -375,6 +386,7 @@ impl ChatState {
     pub(crate) async fn set_mode(&self, chat_id: &str, mode_id: String) -> Result<(), String> {
         let chat = self.get(chat_id)?;
         crate::blocking(move || {
+            chat.ensure_awake()?;
             chat.request_mode(&mode_id)?;
             *lock(&chat.current_mode) = Some(mode_id.clone());
             chat.emit(ChatBody::Update { update: json!({ "sessionUpdate": "current_mode_update", "currentModeId": mode_id }) });
@@ -386,19 +398,31 @@ impl ChatState {
     /// Waits for the agent's answer, so it runs on the blocking pool.
     pub(crate) async fn set_model(&self, chat_id: &str, model_id: String) -> Result<(), String> {
         let chat = self.get(chat_id)?;
-        crate::blocking(move || chat.set_model(&model_id)).await
+        crate::blocking(move || {
+            chat.ensure_awake()?;
+            chat.set_model(&model_id).map(|_| ())
+        })
+        .await
     }
 
     /// As `set_model`, for the thinking level.
     pub(crate) async fn set_thought(&self, chat_id: &str, value: String) -> Result<(), String> {
         let chat = self.get(chat_id)?;
-        crate::blocking(move || chat.set_thought(&value)).await
+        crate::blocking(move || {
+            chat.ensure_awake()?;
+            chat.set_thought(&value).map(|_| ())
+        })
+        .await
     }
 
     /// As `set_model`, for the goal controls (`pause`, `resume`, `clear`).
     pub(crate) async fn goal_action(&self, chat_id: &str, action: String) -> Result<(), String> {
         let chat = self.get(chat_id)?;
-        crate::blocking(move || chat.goal_action(&action)).await
+        crate::blocking(move || {
+            chat.ensure_awake()?;
+            chat.goal_action(&action)
+        })
+        .await
     }
 
     /// The file an image the agent mentioned by path points at, resolved in
@@ -440,6 +464,7 @@ impl ChatState {
     /// the map - and the lookup finds no window.
     pub(super) fn adopt(&self, app: &AppHandle, chat: Arc<Chat>) -> Result<(), String> {
         let (chat_id, owner) = (chat.id.clone(), chat.owner.clone());
+        hibernate::start_sweeper(app);
         lock(&self.sessions).insert(chat_id.clone(), ChatSession { chat });
         // The headless host owns its chats with no window at all.
         if owner != crate::headless::OWNER && app.get_window(&owner).is_none() {
@@ -926,7 +951,10 @@ pub(super) fn log_native_subagent(chat_id: &str, params: &Value, update: &Value)
 /// (the session is gone, the agent can't read it...) falls back to a new
 /// session (`loaded` false, its new id) rather than failing the chat; the
 /// history the failed load had already replayed is dropped with it.
-pub(super) fn handshake(chat: &Chat, cwd: &str, resume: Option<String>, strict: bool, gate: &mut Option<StartGate>) -> Result<(Value, String, bool), String> {
+///
+/// `wake`: the resume of a hibernated chat - nothing is replayed (v2 asks the agent not to; a v1 load's
+/// replay is dropped by the caller, see `Chat::replay_discard`).
+pub(super) fn handshake(chat: &Chat, cwd: &str, resume: Option<String>, strict: bool, gate: &mut Option<StartGate>, wake: bool) -> Result<(Value, String, bool), String> {
     // Experiment: `FLOWCODE_NATIVE_SUBAGENTS=1` declares `subagents` (ACP RFD #1992), so the adapters send
     // `subagent_update` / `session_message` instead of only the Agent tool call. See `log_native_subagent`.
     let v2 = chat.protocol == AcpProtocol::V2;
@@ -973,10 +1001,9 @@ pub(super) fn handshake(chat: &Chat, cwd: &str, resume: Option<String>, strict: 
     };
     chat.prompt_images.store(images, Ordering::Release);
     chat.can_close.store(can_close, Ordering::Release);
-    if strict && !can_load && resume.as_deref().is_some_and(|id| !id.is_empty()) {
-        return Err("resume_unsupported: the agent can't resume a session".into());
-    }
-    match resume.filter(|id| can_load && !id.is_empty()) {
+    chat.can_load.store(can_load, Ordering::Release);
+    let loads = resume_gate(strict, can_load, resume.as_deref())?;
+    match resume.filter(|_| loads) {
         Some(session_id) => {
             let mut loaded = Err(String::new());
             let t_load = std::time::Instant::now();
@@ -993,7 +1020,7 @@ pub(super) fn handshake(chat: &Chat, cwd: &str, resume: Option<String>, strict: 
                     std::thread::sleep(LOAD_RETRY_DELAY);
                 }
                 loaded = if v2 {
-                    chat.request("session/resume", acp_v2::resume_params(&session_id, cwd, &chat.mcp_servers()), SETUP_TIMEOUT)
+                    chat.request("session/resume", acp_v2::resume_params(&session_id, cwd, &chat.mcp_servers(), !wake), SETUP_TIMEOUT)
                 } else {
                     chat.request("session/load", json!({ "sessionId": session_id, "cwd": cwd, "mcpServers": chat.mcp_servers() }), SETUP_TIMEOUT)
                 };
@@ -1181,7 +1208,7 @@ pub(super) fn start_once(
         wsl_group_seen: AtomicBool::new(false),
         wsl_tag,
         writer: Mutex::new(stdin),
-        replies,
+        replies: Mutex::new(Some(replies)),
         write_failed: AtomicBool::new(false),
         next_id: AtomicU64::new(1),
         pending: Mutex::new(HashMap::new()),
@@ -1216,10 +1243,22 @@ pub(super) fn start_once(
         ready_at: AtomicU64::new(0),
         protocol,
         v2: Mutex::new(v2_turn::V2Run::default()),
+        life: hibernate::Lifecycle::default(),
+        asleep: AtomicBool::new(false),
+        proc_gen: AtomicU64::new(0),
+        proc_swap: Mutex::new(()),
+        waking: AtomicBool::new(false),
+        replay_discard: AtomicBool::new(false),
+        replay_pass_mode: AtomicBool::new(false),
+        last_line_at: AtomicU64::new(0),
+        can_load: AtomicBool::new(false),
+        prompted: AtomicBool::new(false),
+        hib_snapshot: Mutex::new(None),
+        hib_retry_at: AtomicU64::new(0),
     });
     {
         let chat = Arc::clone(&chat);
-        std::thread::spawn(move || read_stdout(chat, stdout));
+        std::thread::spawn(move || read_stdout(chat, stdout, 0));
     }
     {
         let chat = Arc::downgrade(&chat);
@@ -1230,7 +1269,7 @@ pub(super) fn start_once(
         std::thread::spawn(move || write_replies(chat, queued));
     }
     // The agent sees Linux paths when it runs in WSL.
-    match handshake(&chat, wsl.as_ref().map_or(&cwd, |w| &w.cwd), resume, strict, &mut gate) {
+    match handshake(&chat, wsl.as_ref().map_or(&cwd, |w| &w.cwd), resume, strict, &mut gate, false) {
         Ok((result, session_id, loaded)) => {
             *lock(&chat.session_id) = Some(session_id.clone());
             if let Some(modes) = result.get("modes") {
@@ -1242,6 +1281,8 @@ pub(super) fn start_once(
             *lock(&chat.models) = models.clone();
             let thought = result.get("configOptions").and_then(thought_from_config_options);
             *lock(&chat.thought) = thought.clone();
+            // A resumed session has its conversation on disk; a new one gets it with its first prompt.
+            chat.prompted.store(loaded, Ordering::Release);
             chat.started();
             chat.v2_started();
             if goal::supported(&chat.agent) {

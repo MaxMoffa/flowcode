@@ -82,15 +82,18 @@ pub(super) fn new_session_params(cwd: &str, mcp_servers: &Value) -> Value {
     json!({ "cwd": cwd, "mcpServers": tag_mcp_servers(mcp_servers) })
 }
 
-/// `session/resume` that replays the whole history (v1's `session/load`).
-/// Without `replayFrom` the agent resumes silently.
-pub(super) fn resume_params(session_id: &str, cwd: &str, mcp_servers: &Value) -> Value {
-    json!({
+/// `session/resume`. With `replay` it replays the whole history (v1's `session/load`); without `replayFrom`
+/// the agent resumes silently, which is what waking a hibernated chat wants (its history is in the log).
+pub(super) fn resume_params(session_id: &str, cwd: &str, mcp_servers: &Value, replay: bool) -> Value {
+    let mut params = json!({
         "sessionId": session_id,
         "cwd": cwd,
         "mcpServers": tag_mcp_servers(mcp_servers),
-        "replayFrom": { "type": "start" },
-    })
+    });
+    if replay {
+        params["replayFrom"] = json!({ "type": "start" });
+    }
+    params
 }
 
 /// `session/set_config_option`: the value is tagged, `id` for a select (the
@@ -968,8 +971,10 @@ mod tests {
         assert!(init["capabilities"].get("fs").is_none() && init["capabilities"].get("terminal").is_none());
 
         let mcp = json!([{ "name": "flowcode", "command": "node", "args": ["x.cjs"], "env": [{ "name": "A", "value": "b" }] }]);
-        let resume = resume_params("sess", "/w", &mcp);
+        let resume = resume_params("sess", "/w", &mcp, true);
         assert_eq!(resume["replayFrom"], json!({ "type": "start" }));
+        // Waking a hibernated chat resumes silently: its history is in the log already.
+        assert!(resume_params("sess", "/w", &mcp, false).get("replayFrom").is_none());
         assert_eq!(resume["sessionId"], "sess");
         assert_eq!(resume["mcpServers"][0]["type"], "stdio");
         assert_eq!(new_session_params("/w", &mcp)["mcpServers"][0]["type"], "stdio");

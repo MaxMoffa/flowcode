@@ -175,6 +175,8 @@ export interface ChatModelState {
   resumeLimitId: string | null;
   /** The agent's background commands as ACP v2 reports them (the last `_flowcode/background`); null until one came (v1 chats never get one). */
   background: BackgroundEntry[] | null;
+  /** The backend put the idle agent to sleep (`hibernated`) or is bringing it back (`waking`); absent while it is up (`_flowcode/hibernation`). */
+  hibernation?: "hibernated" | "waking";
 }
 
 /** One background command of the agent, exactly as the backend read it (ACP v2). */
@@ -827,6 +829,9 @@ function trackTurn(next: ChatModelState, update: ChatUpdate, at: number): ChatMo
   return turn === next.turn ? next : { ...next, turn };
 }
 
+/** The backend's event about the idle agent's sleep (params: `{ state: "hibernated" | "waking" | "awake" }`); a view that doesn't know it ignores it. */
+export const HIBERNATION_EXT_METHOD = "_flowcode/hibernation";
+
 /** The backend saw the agent start a turn by itself (a cross-session message, a finished background task): busy until its `turnEnd`. */
 export const AUTONOMOUS_EXT_METHOD = "_flowcode/autonomous";
 
@@ -843,6 +848,15 @@ function reduce(state: ChatModelState, ev: ChatEvent): ChatModelState {
         if (state.status !== "idle" || state.turnActive) return state;
         const next = withItems(state, state.items, true);
         return next.turn ? next : { ...next, turn: { startedAt: ev.at, outChars: 0 } };
+      }
+      if (ev.method === HIBERNATION_EXT_METHOD) {
+        const sleep = record(ev.params).state;
+        if (sleep === "hibernated" || sleep === "waking") return state.hibernation === sleep ? state : { ...state, hibernation: sleep };
+        if (sleep === "awake" && state.hibernation) {
+          const { hibernation: _asleep, ...awake } = state;
+          return awake;
+        }
+        return state;
       }
       if (ev.method === MODEL_EXT_METHOD) {
         const params = (ev.params ?? {}) as Record<string, unknown>;

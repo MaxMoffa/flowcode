@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { useHibernatedPtys } from "../agents/hibernation";
 import { lastSubmitAt } from "../terminal/ptyClient";
 import type { ChatTab, TermTab } from "../tabs/types";
 import { useAutoResume } from "../agents/useAutoResume";
@@ -14,7 +16,7 @@ import type { TabAgentsCtx } from "./shellContext";
 /** The agent running in each tab, and what follows from it (notifications, auto-resume, the usage popovers' context). */
 export function useTabAgents(S: TabAgentsCtx) {
   const {
-    activeTerminal, agentSessions, allPluginsRef, frontChat, latestRef, ptyVersion, quickActionIds, tabs, termRefs,
+    activeTabId, activeTerminal, agentSessions, allPluginsRef, frontChat, latestRef, ptyVersion, quickActionIds, showPluginToast, t, tabs, termRefs,
   } = S;
   // Popups that pick an account profile start from the terminal in front.
   // A chat in front wins over the last terminal, like in useActiveAgentSync.
@@ -54,6 +56,26 @@ export function useTabAgents(S: TabAgentsCtx) {
     tabAgentsRef.current = next;
     return { tabAgents: next, sessionByTab: byTab };
   }, [agentSessions, tabs, ptyVersion]);
+  // Agents hibernated by hand (see agents/hibernation.ts): tabs by id, and waking one by bringing its tab to the front.
+  const pausedPtys = useHibernatedPtys((key) => showPluginToast(t(key)));
+  const hibernatedTabs = useMemo(() => {
+    const byTab = new Map<string, "asleep" | "waking">();
+    if (pausedPtys.size === 0) return byTab;
+    for (const tab of tabs) {
+      if (tab.kind !== "terminal") continue;
+      const pty = termRefs.current.get(tab.id)?.getPtyId();
+      const state = pty ? pausedPtys.get(pty) : undefined;
+      if (state) byTab.set(tab.id, state);
+    }
+    return byTab;
+  }, [pausedPtys, tabs, ptyVersion]);
+  const hibernatedTabsRef = useRef(hibernatedTabs);
+  hibernatedTabsRef.current = hibernatedTabs;
+  useEffect(() => {
+    if (hibernatedTabsRef.current.get(activeTabId) !== "asleep") return;
+    const ptyId = termRefs.current.get(activeTabId)?.getPtyId();
+    if (ptyId) void invoke("agent_wake", { ptyId }).catch(() => {});
+  }, [activeTabId]);
   // Chats notify and badge too: their status is the agent's state.
   const notifyAgents = useMemo(() => {
     const chats = tabs.filter((t): t is ChatTab => t.kind === "chat" && !t.delegate);
@@ -89,6 +111,6 @@ export function useTabAgents(S: TabAgentsCtx) {
     lastSubmitAt: (id) => lastSubmitAt(termRefs.current.get(id)?.getPtyId()),
   });
   return {
-    activeAgentSession, doneTabIds, tabAgents, sessionByTab, resumeArmed, cancelResume,
+    activeAgentSession, doneTabIds, tabAgents, sessionByTab, resumeArmed, cancelResume, hibernatedTabs,
   };
 }

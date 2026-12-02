@@ -84,6 +84,13 @@ pub async fn chat_prompt(app: AppHandle, chat_id: String, text: String, attachme
     .await
 }
 
+/// Wakes a hibernated chat (its tab was shown), so the next message goes out at once. Resolves when the
+/// agent is up again; a no-op for a chat that is awake.
+#[tauri::command]
+pub async fn chat_wake(app: AppHandle, chat_id: String) -> Result<(), String> {
+    crate::blocking(move || app.state::<ChatState>().get(&chat_id)?.ensure_awake()).await
+}
+
 /// Stores a file the composer attached, sent as raw bytes (the body) with
 /// `x-name` (percent-encoded) as a header; returns the id `chat_prompt` takes
 /// as `upload`. Big files as base64 inside a JSON invoke crashed the WebView.

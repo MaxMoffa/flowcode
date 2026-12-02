@@ -418,6 +418,26 @@
   opacity: 1;
 }
 
+.term-tab-hibernated {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-left: 4px;
+  color: var(--fg-muted, var(--fg));
+  opacity: 0.8;
+}
+
+.term-tab-hibernated.is-waking {
+  color: var(--accent);
+  animation: term-tab-hibernated-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes term-tab-hibernated-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
 .term-tab-dirty-dot {
   width: 6px;
   height: 6px;

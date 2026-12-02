@@ -21,6 +21,16 @@ pub fn with_processes<T>(f: impl FnOnce(&System) -> T) -> T {
 /// Same table as `with_processes`, but mutable: for a caller that has to read
 /// more of some processes (see `refresh_environ`) under the same lock.
 pub fn with_processes_mut<T>(f: impl FnOnce(&mut System) -> T) -> T {
+    with_processes_inner(false, f)
+}
+
+/// Same table, but refreshed now whatever the last refresh's age: for a caller that is about to act
+/// on what the table says (kill a tree) and can not have it up to `MIN_REFRESH_GAP` stale.
+pub fn with_processes_fresh<T>(f: impl FnOnce(&System) -> T) -> T {
+    with_processes_inner(true, |sys| f(&*sys))
+}
+
+fn with_processes_inner<T>(force: bool, f: impl FnOnce(&mut System) -> T) -> T {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
     /// Several pollers (agents, foreground checks) land within milliseconds of
     /// each other; a refresh that fresh would just repeat the same scan.
@@ -29,7 +39,7 @@ pub fn with_processes_mut<T>(f: impl FnOnce(&mut System) -> T) -> T {
         std::sync::LazyLock::new(Default::default);
     let mut guard = lock(&SYS);
     let (sys, last_refresh) = &mut *guard;
-    if last_refresh.is_none_or(|t| t.elapsed() >= MIN_REFRESH_GAP) {
+    if force || last_refresh.is_none_or(|t| t.elapsed() >= MIN_REFRESH_GAP) {
         sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,

@@ -147,6 +147,7 @@ function renderItem(item: PopupItem, i: number, pick: (index: number) => void) {
       role="menuitem"
       className={"context-menu-item" + (item.danger ? " is-danger" : "")}
       disabled={item.disabled}
+      title={item.title}
       onClick={() => pick(i)}
     >
       {item.iconHtml && <span className="context-menu-icon" dangerouslySetInnerHTML={{ __html: item.iconHtml }} />}

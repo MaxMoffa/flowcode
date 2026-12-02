@@ -90,7 +90,7 @@ pub(super) struct Chat {
     /// reading it, and nobody would read that stdout; a full pipe would also
     /// hold `session/cancel` behind the stuck write. Bounded, unlike a thread
     /// per message: a flood gets replies dropped or `send` refused.
-    pub(super) replies: mpsc::SyncSender<Value>,
+    pub(super) replies: Mutex<Option<mpsc::SyncSender<Value>>>,
     /// A write to the agent's stdin failed: `send` refuses from then on.
     pub(super) write_failed: AtomicBool,
     pub(super) next_id: AtomicU64,
@@ -161,6 +161,31 @@ pub(super) struct Chat {
     pub(super) protocol: AcpProtocol,
     /// The v2 codec's state and the turn rules on top of it (untouched on v1).
     pub(super) v2: Mutex<v2_turn::V2Run>,
+    /// Awake / hibernated / waking (`hibernate.rs`): hibernating kills the agent's processes but keeps this `Chat`.
+    pub(super) life: hibernate::Lifecycle,
+    /// No agent process is running (hibernated): requests are refused, nothing is sent.
+    pub(super) asleep: AtomicBool,
+    /// Numbers the agent processes this chat had; a reader thread of an older one ends without tearing the chat down.
+    pub(super) proc_gen: AtomicU64,
+    /// Held for a whole teardown (`finish`), a retirement and a replacement of the process: a reader of an old
+    /// process that wakes up late finds the generation changed and touches nothing of the new one.
+    pub(super) proc_swap: Mutex<()>,
+    /// The process is being woken: its end is reported to the wake, not as the chat's exit.
+    pub(super) waking: AtomicBool,
+    /// A wake is loading the session: notifications are history already in the log and are dropped.
+    pub(super) replay_discard: AtomicBool,
+    /// While a wake sets the mode again, the agent's `current_mode_update` is the confirmation and is let through.
+    pub(super) replay_pass_mode: AtomicBool,
+    /// When a line last came from the agent (ms), for the end of a replay.
+    pub(super) last_line_at: AtomicU64,
+    /// The agent announced it can load / resume a session.
+    pub(super) can_load: AtomicBool,
+    /// The session has a conversation on disk (a prompt was sent, or it was resumed), so it can be resumed.
+    pub(super) prompted: AtomicBool,
+    /// Mode, model and thinking level at the moment of hibernating.
+    pub(super) hib_snapshot: Mutex<Option<hibernate::Snapshot>>,
+    /// The sweeper leaves this chat alone until then (ms): what its agent runs kept it awake.
+    pub(super) hib_retry_at: AtomicU64,
 }
 
 /// An autonomous turn with no event for this long is ended (the adapter sent no end marker).
@@ -406,10 +431,18 @@ impl Chat {
         if self.write_failed.load(Ordering::Acquire) {
             return Err(self.with_tail("the agent is not accepting input"));
         }
-        match self.replies.try_send(message.clone()) {
+        match self.reply(message.clone()) {
             Ok(()) => Ok(()),
             Err(mpsc::TrySendError::Full(_)) => Err(self.with_tail("the agent is not reading its input")),
             Err(mpsc::TrySendError::Disconnected(_)) => Err(self.with_tail("the agent is not accepting input")),
+        }
+    }
+
+    /// Queues a message for the agent's stdin without blocking; refused while no process runs.
+    pub(super) fn reply(&self, message: Value) -> Result<(), mpsc::TrySendError<Value>> {
+        match lock(&self.replies).as_ref() {
+            Some(replies) => replies.try_send(message),
+            None => Err(mpsc::TrySendError::Disconnected(message)),
         }
     }
 
@@ -428,6 +461,9 @@ impl Chat {
         let mut map = lock(&self.pending);
         if self.exited.load(Ordering::Acquire) {
             return Err(self.with_tail("the agent has exited"));
+        }
+        if self.asleep.load(Ordering::Acquire) {
+            return Err("agent_hibernated: the agent is asleep".to_string());
         }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         map.insert(id, pending);
@@ -469,7 +505,9 @@ impl Chat {
     /// announced the models. Allowed mid-turn: ACP applies it from the next
     /// prompt. Every view hears of it through a `_flowcode/model` event, the
     /// phones' chat list through `changed`.
-    pub(super) fn set_model(&self, model_id: &str) -> Result<(), String> {
+    ///
+    /// Returns the model the agent's own answer reports as current, when it carries one (a config option's does).
+    pub(super) fn set_model(&self, model_id: &str) -> Result<Option<String>, String> {
         let session_id = self.session_id()?;
         let via = {
             let models = lock(&self.models);
@@ -489,16 +527,17 @@ impl Chat {
             )?,
             ModelVia::ConfigOption { config_id } => self.set_config_option(&session_id, config_id, json!(model_id))?,
         };
+        let reported = result.get("configOptions").and_then(models_from_config_options).map(|m| m.current);
         let next = {
             let mut models = lock(&self.models);
-            let Some(before) = models.as_ref() else { return Ok(()) };
+            let Some(before) = models.as_ref() else { return Ok(reported) };
             let next = models_after_set(before, &result, model_id);
             *models = Some(next.clone());
             next
         };
         self.models_changed(Some(&next));
         self.update_thought(|before| thought_after_set(before, &result, None));
-        Ok(())
+        Ok(reported)
     }
 
     /// `session/set_config_option`; the answer is in the v1 shape either way (v2's value is tagged and
@@ -513,21 +552,31 @@ impl Chat {
 
     /// Asks the agent to switch to the mode `mode_id`: `session/set_mode`, or on v2 (which has none) the
     /// config option of category `mode`. The caller records and announces the change.
-    pub(super) fn request_mode(&self, mode_id: &str) -> Result<(), String> {
+    /// Returns the mode the agent's own answer reports as current, when it carries one (v2's config option
+    /// answer does; v1's `session/set_mode` usually answers with nothing and announces it as an update).
+    pub(super) fn request_mode(&self, mode_id: &str) -> Result<Option<String>, String> {
         let session_id = self.session_id()?;
         if self.protocol == AcpProtocol::V2 {
             let config_id = lock(&self.v2).mode_config.clone().ok_or_else(|| "the agent offers no mode to choose".to_string())?;
-            self.set_config_option(&session_id, &config_id, json!(mode_id))?;
+            let result = self.set_config_option(&session_id, &config_id, json!(mode_id))?;
+            let reported = result
+                .get("configOptions")
+                .and_then(Value::as_array)
+                .and_then(|options| options.iter().find(|o| o.get("category").and_then(Value::as_str) == Some("mode")))
+                .and_then(|o| o.get("currentValue").and_then(Value::as_str))
+                .map(str::to_string);
+            Ok(reported)
         } else {
-            self.request("session/set_mode", json!({ "sessionId": session_id, "modeId": mode_id }), MODE_TIMEOUT)?;
+            let result = self.request("session/set_mode", json!({ "sessionId": session_id, "modeId": mode_id }), MODE_TIMEOUT)?;
+            Ok(result.get("currentModeId").and_then(Value::as_str).map(str::to_string))
         }
-        Ok(())
     }
 
     /// Switches the agent to the thinking level `value` (one it offers), with
     /// `session/set_config_option`. Every view hears of it through a
     /// `_flowcode/thought` event, as for `set_model`.
-    pub(super) fn set_thought(&self, value: &str) -> Result<(), String> {
+    /// Returns the level the agent's own answer reports as current, when it carries one.
+    pub(super) fn set_thought(&self, value: &str) -> Result<Option<String>, String> {
         let session_id = self.session_id()?;
         let config_id = {
             let thought = lock(&self.thought);
@@ -538,8 +587,9 @@ impl Chat {
             thought.config_id.clone()
         };
         let result = self.set_config_option(&session_id, &config_id, json!(value))?;
+        let reported = result.get("configOptions").and_then(thought_from_config_options).map(|t| t.current);
         self.update_thought(|before| thought_after_set(before, &result, Some(value)));
-        Ok(())
+        Ok(reported)
     }
 
     /// Stores what `next` makes of the thinking levels, if they changed, and
@@ -663,6 +713,10 @@ impl Chat {
     }
 
     pub(super) fn handle(self: &Arc<Self>, incoming: Incoming) {
+        // A wake loads the session: the history it streams is in the log already.
+        if drops_while_replaying(self.replay_discard.load(Ordering::Acquire), self.replay_pass_mode.load(Ordering::Acquire), &incoming) {
+            return;
+        }
         match incoming {
             Incoming::Response { id, result } => {
                 let Some(pending) = lock(&self.pending).remove(&id) else { return };
@@ -702,7 +756,7 @@ impl Chat {
                 // Asked by the session `/clear` replaced: nobody is left to answer.
                 if matches!(method.as_str(), "session/request_permission" | "elicitation/create") && self.is_stale(&params) {
                     let result = if method == "elicitation/create" { json!({ "action": "cancel" }) } else { json!({ "outcome": { "outcome": "cancelled" } }) };
-                    let _ = self.replies.try_send(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+                    let _ = self.reply(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
                     return;
                 }
                 // A reply that could not be queued falls through to the prompt.
@@ -711,7 +765,7 @@ impl Chat {
                     .flatten()
                     .is_some_and(|option_id| {
                         let reply = json!({ "jsonrpc": "2.0", "id": id, "result": { "outcome": { "outcome": "selected", "optionId": option_id } } });
-                        self.replies.try_send(reply).is_ok()
+                        self.reply(reply).is_ok()
                     });
                 if auto_allowed {
                     return;
@@ -737,7 +791,7 @@ impl Chat {
                 } else if method == "elicitation/create" {
                     // Only the form mode was advertised; decline anything else.
                     let reply = json!({ "jsonrpc": "2.0", "id": id, "result": { "action": "decline" } });
-                    let _ = self.replies.try_send(reply);
+                    let _ = self.reply(reply);
                 } else {
                     // No fs or terminal capability was advertised. Answered
                     // by the writer thread (see `replies`).
@@ -746,7 +800,7 @@ impl Chat {
                         "id": id,
                         "error": { "code": METHOD_NOT_FOUND, "message": "Method not found" },
                     });
-                    if let Err(mpsc::TrySendError::Full(_)) = self.replies.try_send(reply) {
+                    if let Err(mpsc::TrySendError::Full(_)) = self.reply(reply) {
                         eprintln!("chat {}: too many unanswered agent requests, dropping the reply to `{method}`", self.id);
                     }
                 }
@@ -1110,8 +1164,13 @@ impl Chat {
 
     /// The agent's stdout ended: collect its exit code, fail everything still
     /// waiting on it and tell the window.
-    pub(super) fn finish(&self) {
-        let code = self.reap();
+    pub(super) fn finish(&self, generation: u64) {
+        // A reader of a process the chat has since replaced (hibernation) must not reap, kill or tear down the new one.
+        let _swap = lock(&self.proc_swap);
+        if self.proc_gen.load(Ordering::Acquire) != generation {
+            return;
+        }
+        let Some(code) = self.reap(generation) else { return };
         // Linux processes in the distro survive the adapter's exit (and the
         // Windows job doesn't reach them): sweep them now it is gone.
         self.kill_wsl_group();
@@ -1165,21 +1224,34 @@ impl Chat {
     /// Waits (briefly) for the process to be gone, killing it if it lingers -
     /// with what it started, as `kill` does: killing only `cmd` (Windows) or
     /// the `npx` shim would leave the real agent running.
-    pub(super) fn reap(&self) -> Option<i32> {
+    ///
+    /// Tied to `generation`, the process the caller's reader belongs to: the check and the use of the child
+    /// happen under the child lock, which is also what swaps in a new process, so a reader of an old process
+    /// that loses the race gets `None` and does nothing.
+    pub(super) fn reap(&self, generation: u64) -> Option<Option<i32>> {
         for _ in 0..40 {
-            if let Ok(Some(status)) = lock(&self.child).try_wait() {
-                // The agent is gone but what it started may not be.
-                drop(lock(&self.job).take());
-                return status.code();
+            {
+                let mut child = lock(&self.child);
+                if self.proc_gen.load(Ordering::Acquire) != generation {
+                    return None;
+                }
+                if let Ok(Some(status)) = child.try_wait() {
+                    // The agent is gone but what it started may not be.
+                    drop(lock(&self.job).take());
+                    return Some(status.code());
+                }
             }
             std::thread::sleep(Duration::from_millis(50));
         }
         let mut child = lock(&self.child);
+        if self.proc_gen.load(Ordering::Acquire) != generation {
+            return None;
+        }
         kill_if_running(&mut child);
         let code = child.wait().ok().and_then(|status| status.code());
         // Whatever the agent left running (its own exit doesn't take it along).
         drop(lock(&self.job).take());
-        code
+        Some(code)
     }
 
     /// The chat can no longer call Flowcode's tools.
@@ -1463,14 +1535,20 @@ pub(crate) fn kill_tree(pid: u32) {
     }
 }
 
-pub(super) fn read_stdout(chat: Arc<Chat>, stdout: impl Read) {
+pub(super) fn read_stdout(chat: Arc<Chat>, stdout: impl Read, generation: u64) {
     let mut reader = BufReader::new(stdout);
     let mut buf = Vec::new();
+    // A process the chat hibernated (or replaced) is not the chat's agent any more: what it says or its end is nothing.
+    let current = |chat: &Chat| chat.proc_gen.load(Ordering::Acquire) == generation;
     loop {
         // Bytes, not `lines()`: one stray non-UTF-8 byte must not end the chat.
         match read_line_capped(&mut reader, &mut buf, MAX_LINE_BYTES) {
             Ok(None) | Err(_) => break,
             Ok(Some(true)) => {
+                if !current(&chat) {
+                    return;
+                }
+                chat.last_line_at.store(now_ms(), Ordering::Relaxed);
                 if let Some(incoming) = parse_line(&String::from_utf8_lossy(&buf)) {
                     chat.handle(incoming);
                 }
@@ -1481,7 +1559,14 @@ pub(super) fn read_stdout(chat: Arc<Chat>, stdout: impl Read) {
             }
         }
     }
-    chat.finish();
+    if !current(&chat) {
+        return;
+    }
+    if chat.waking.load(Ordering::Acquire) {
+        chat.finish_waking(generation);
+    } else {
+        chat.finish(generation);
+    }
 }
 
 /// Keeps the tail of the agent's stderr. Holds the chat weakly: a grandchild

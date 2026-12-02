@@ -80,7 +80,7 @@ function Shell() {
   Object.assign(S, usePluginActions(S));
   const {
     activeHost, activeTabId, activeTerminalId, addTab, allPlugins, appBodyRef, browseExplorer, browserHintFolder,
-    browserOpen, browserPanelRef, browserResize, closeTab, copyAgentDiagnostics, dirtyIds, duplicateTab,
+    browserOpen, browserPanelRef, browserResize, closeTab, copyAgentDiagnostics, dirtyIds, duplicateTab, hibernateCheck, hibernateTab, wakeTab,
     explicitProfileRef, fillStartDir, handleTabDragOut, homeDir, inheritedProfileRef, isEdgeFlush, isMaximized,
     latestRef, layoutLiveRef, moveActiveTab, openChatTab, openHistoryTab, openInEditor, openNewTab, openSettings,
     openWhatsNew, pairingHost, panelRestoreRef, pendingRemoteRunRef, pendingShellOverrideRef, pluginDialog,
@@ -276,7 +276,7 @@ function Shell() {
   useRemoteHandlers(S);
   const tabAgentState = useTabAgents(S);
   Object.assign(S, tabAgentState);
-  const { tabAgents, doneTabIds, resumeArmed, cancelResume } = tabAgentState;
+  const { tabAgents, doneTabIds, resumeArmed, cancelResume, hibernatedTabs } = tabAgentState;
   const sidebarState = useSidebarState(S);
   Object.assign(S, sidebarState);
   const { agentPanelHost } = sidebarState;
@@ -361,6 +361,10 @@ function Shell() {
           onToggleNotifications={toggleTabNotifications}
           onPeerAccept={setTabPeerAccept}
           onAgentDiagnostics={(id) => void copyAgentDiagnostics(id)}
+          hibernated={hibernatedTabs}
+          onHibernateCheck={hibernateCheck}
+          onHibernate={(id, check) => void hibernateTab(id, check)}
+          onWake={wakeTab}
           onReorder={reorderTab}
           onDragOut={(id) => void handleTabDragOut(id)}
         />

@@ -11,6 +11,8 @@ import { profileForPath } from "../profiles/profiles";
 import { resolveTitle } from "../terminal/titleResolver";
 import { patchTermTab } from "../tabs/tabState";
 import { AGENT_CLIS, type AgentCli } from "../agents/cliInfo";
+import { hibernateReasonKey, type HibernateCheck } from "../agents/hibernation";
+import { resumeCommand } from "./tabHelpers";
 import type { TerminalHandlersCtx } from "./shellContext";
 
 /** A bare agent name typed at a prompt (`claude`, `codex.exe`...), built from the agent list. */
@@ -162,6 +164,35 @@ export function useTerminalHandlers(S: TerminalHandlersCtx) {
     }
   }
 
+  /** Whether the agent of terminal tab `tabId` can be hibernated, for its menu (null: it couldn't be checked). */
+  async function hibernateCheck(tabId: string): Promise<HibernateCheck | null> {
+    const ptyId = termRefs.current.get(tabId)?.getPtyId();
+    if (!ptyId) return null;
+    return invoke<HibernateCheck>("agent_hibernate_check", { ptyId }).catch(() => null);
+  }
+
+  /** Hibernates the agent of `tabId` (`check`: what `hibernateCheck` just said). The resume command comes
+   * from the same builder as every other resume, so its launch flags (Codex's --no-daemon) are kept. */
+  async function hibernateTab(tabId: string, check: HibernateCheck) {
+    const ptyId = termRefs.current.get(tabId)?.getPtyId();
+    if (!ptyId || !check.cli || !check.sessionId) return;
+    const tab = latestRef.current.tabs.find((x): x is TermTab => x.id === tabId && x.kind === "terminal");
+    try {
+      const resumeBase = await resumeCommand(check.cli as AgentCli, check.sessionId, true, tab?.profileId ?? undefined);
+      await invoke("agent_hibernate", { ptyId, resumeBase });
+      showPluginToast(t("tabs.hibernate.done"));
+    } catch (e) {
+      const key = hibernateReasonKey(String(e));
+      showPluginToast(key.endsWith(".error") ? t("tabs.hibernate.failed") : t(key, { name: "?" }));
+    }
+  }
+
+  /** Wakes the hibernated agent of `tabId`. */
+  function wakeTab(tabId: string) {
+    const ptyId = termRefs.current.get(tabId)?.getPtyId();
+    if (ptyId) void invoke("agent_wake", { ptyId }).catch(() => {});
+  }
+
   function handleBusyChange(tabId: string, busy: boolean) {
     sessionDirtyRef.current = true;
     setTabs((prev) =>
@@ -236,6 +267,6 @@ export function useTerminalHandlers(S: TerminalHandlersCtx) {
     term.navigateSilently((rows) => cdCommand(posixPath, "posix", rows), true);
   }
   return {
-    openFavorite, termCallbacks, interceptCommandLine, copyAgentDiagnostics, browseExplorer,
+    openFavorite, termCallbacks, interceptCommandLine, copyAgentDiagnostics, browseExplorer, hibernateCheck, hibernateTab, wakeTab,
   };
 }

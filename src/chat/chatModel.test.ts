@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, applyEvents, imageRef, toolImages, applyLocalError, configModels, configModelValue, forceCancels, initialChat, liveModels, MODEL_EXT_METHOD, normalizeModels, isAgentBusy, isAgentExited, lineDiff, liveThought, mergeReplay, normalizeThought, THOUGHT_EXT_METHOD, GOAL_EXT_METHOD, RESUME_EXT_METHOD, CLEARED_EXT_METHOD, AUTONOMOUS_EXT_METHOD, BACKGROUND_EXT_METHOD, settleChat, stopKind, type ChatModelState } from "./chatModel";
+import { applyEvent, applyEvents, imageRef, toolImages, applyLocalError, configModels, configModelValue, forceCancels, initialChat, liveModels, MODEL_EXT_METHOD, normalizeModels, isAgentBusy, isAgentExited, lineDiff, liveThought, mergeReplay, normalizeThought, THOUGHT_EXT_METHOD, GOAL_EXT_METHOD, RESUME_EXT_METHOD, CLEARED_EXT_METHOD, AUTONOMOUS_EXT_METHOD, BACKGROUND_EXT_METHOD, HIBERNATION_EXT_METHOD, settleChat, stopKind, type ChatModelState } from "./chatModel";
 import type { ChatEvent, ChatToolCall } from "./chatTypes";
 import { buildAskContent } from "./askQuestions";
 
@@ -1034,5 +1034,15 @@ describe("agent notices", () => {
     ]);
     expect(run([warn]).status).toBe("idle");
     expect(run([update({ sessionUpdate: "notice", title: "  " })]).items).toEqual([]);
+  });
+  it("shows the agent's sleep until it is awake again, and ignores states it does not know", () => {
+    const sleep = (state: unknown): ChatEvent => ({ kind: "ext", seq: next(), at: 0, method: HIBERNATION_EXT_METHOD, params: { state } });
+    const asleep = run([sleep("hibernated")]);
+    expect(asleep.hibernation).toBe("hibernated");
+    expect(asleep.status).toBe("idle");
+    expect(run([sleep("waking")], asleep).hibernation).toBe("waking");
+    expect("hibernation" in run([sleep("awake")], asleep)).toBe(false);
+    expect(run([sleep("future-state")], asleep).hibernation).toBe("hibernated");
+    expect(run([{ kind: "ext", seq: next(), at: 0, method: HIBERNATION_EXT_METHOD, params: null }], asleep).hibernation).toBe("hibernated");
   });
 });

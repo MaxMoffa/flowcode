@@ -665,6 +665,11 @@ impl Mailbox {
         lock(&self.book).waiting_for(to) > 0
     }
 
+    /// How many messages the user has queued in a chat's composer (the frontend's hint).
+    pub(crate) fn user_queued(&self, chat_id: &str) -> usize {
+        lock(&self.book).user_queue.get(chat_id).copied().unwrap_or(0)
+    }
+
     pub(crate) fn user_prompted(&self, endpoint: &Owner) {
         lock(&self.book).user_prompted(endpoint, now_ms());
     }

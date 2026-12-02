@@ -6,7 +6,8 @@ import { listShellOptions, shellOptionLabel, type ShellOption } from "./shellOpt
 import type { AppTab, PeerAccept } from "../tabs/types";
 import { defaultMessagesAccept, useAgentToolsSettings } from "../agents/agentToolsSettings";
 import { FileTypeIcon } from "../sidebar/fileIcons";
-import { useOpenContextMenu, type ContextMenuItem } from "../context-menu/ContextMenuContext";
+import { useContextMenu, useOpenContextMenu, type ContextMenuItem } from "../context-menu/ContextMenuContext";
+import { hibernateReasonKey, type HibernateCheck } from "../agents/hibernation";
 import { t, translationsOf, useI18n } from "../i18n";
 import { agentCliIcon } from "../plugins/icons";
 import { wslDistroOfShell } from "./wslPath";
@@ -49,6 +50,12 @@ interface TabStripProps {
   onPeerAccept?: (id: string, accept: PeerAccept | undefined) => void;
   /** Copies the agent-detection report of a terminal tab to the clipboard. */
   onAgentDiagnostics: (id: string) => void;
+  /** Terminal tabs whose agent is hibernated ("asleep") or being woken ("waking"). */
+  hibernated?: ReadonlyMap<string, "asleep" | "waking">;
+  /** Asks whether a terminal tab's agent can be hibernated (null: the check failed). */
+  onHibernateCheck?: (id: string) => Promise<HibernateCheck | null>;
+  onHibernate?: (id: string, check: HibernateCheck) => void;
+  onWake?: (id: string) => void;
   /** A tab dragged along the strip, moved to slot `toIndex`. */
   onReorder: (id: string, toIndex: number) => void;
   /** A tab dragged out of the strip and released - it goes to whatever is
@@ -230,6 +237,18 @@ function ResumeBadge({ at, onCancel }: { at: number; onCancel: () => void }) {
       </svg>
       {time}
     </button>
+  );
+}
+
+/** Shown on a terminal tab whose agent is hibernated (a moon) or being woken. */
+function HibernatedBadge({ waking }: { waking: boolean }) {
+  const title = waking ? t("tabs.waking") : t("tabs.hibernated");
+  return (
+    <span className={"term-tab-hibernated" + (waking ? " is-waking" : "")} title={title} aria-label={title}>
+      <svg viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="11" height="11" stroke="currentColor" fill="none" aria-hidden="true">
+        <path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z" />
+      </svg>
+    </span>
   );
 }
 
@@ -420,6 +439,10 @@ export function TabStrip({
   onToggleNotifications,
   onPeerAccept,
   onAgentDiagnostics,
+  hibernated,
+  onHibernateCheck,
+  onHibernate,
+  onWake,
   onReorder,
   onDragOut,
   compact,
@@ -433,6 +456,7 @@ export function TabStrip({
   const containerRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const openMenu = useOpenContextMenu();
+  const { show: showMenu } = useContextMenu();
   // The tab being dragged, if any - state for rendering (the ghost, the
   // dimmed tab), mirrored in a ref for the pointer handlers.
   const [drag, setDrag] = useState<TabDrag | null>(null);
@@ -525,7 +549,7 @@ export function TabStrip({
     setEditingId(null);
   }
 
-  function tabMenuItems(tab: AppTab): ContextMenuItem[] {
+  function tabMenuItems(tab: AppTab, check?: HibernateCheck | null): ContextMenuItem[] {
     const items: ContextMenuItem[] = [
       // Same effect as double-clicking the label - just reachable without
       // knowing that gesture exists.
@@ -559,6 +583,17 @@ export function TabStrip({
     }
     if (tab.kind === "terminal") {
       items.push({ label: t("tabs.agentDiagnostics"), onSelect: () => onAgentDiagnostics(tab.id) });
+      if (onHibernate && onWake) {
+        if (hibernated?.has(tab.id) || check?.hibernated) {
+          items.push({ label: t("tabs.wake"), onSelect: () => onWake(tab.id) });
+        } else if (check?.ok) {
+          items.push({ label: t("tabs.hibernate"), onSelect: () => onHibernate(tab.id, check) });
+        } else {
+          // Always offered, but only when it is safe: the tooltip says what is in the way.
+          const reason = check ? check.reason : agents?.has(tab.id) ? "error" : "noAgent";
+          items.push({ label: t("tabs.hibernate"), disabled: true, title: t(hibernateReasonKey(reason), { name: check?.detail ?? "" }) });
+        }
+      }
     }
     items.push({ separator: true, label: "sep-close" });
     items.push({ label: t("common.close"), icon: MenuIcons.close, danger: true, onSelect: () => onClose(tab.id) });
@@ -714,7 +749,17 @@ export function TabStrip({
                   if ((e.target as HTMLElement).closest(".term-tab-close, input")) return;
                   startEditing(tab);
                 }}
-                onContextMenu={(e) => openMenu(e, tabMenuItems(tab))}
+                onContextMenu={(e) => {
+                  // A tab with an agent asks the backend whether it can be hibernated before its menu opens.
+                  if (tab.kind !== "terminal" || !onHibernateCheck || !agents?.has(tab.id) || hibernated?.has(tab.id)) {
+                    openMenu(e, tabMenuItems(tab));
+                    return;
+                  }
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const { clientX, clientY } = e;
+                  void onHibernateCheck(tab.id).then((check) => showMenu(clientX, clientY, tabMenuItems(tab, check)));
+                }}
                 title={tabTitle(tab, tabProfile(profiles, tab))}
               >
                 {attention === "busy" && <BusySweep />}
@@ -736,6 +781,7 @@ export function TabStrip({
                   <span className="term-tab-label">{tabDisplayLabel(tab)}</span>
                 )}
                 {(tab.kind === "terminal" || tab.kind === "chat") && tab.notifyMuted && <MutedIcon />}
+                {tab.kind === "terminal" && hibernated?.has(tab.id) && <HibernatedBadge waking={hibernated.get(tab.id) === "waking"} />}
                 {tab.kind === "terminal" && resumeAt?.has(tab.id) && onCancelResume && (
                   <ResumeBadge at={resumeAt.get(tab.id)!} onCancel={() => onCancelResume(tab.id)} />
                 )}

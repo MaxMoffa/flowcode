@@ -58,6 +58,9 @@ pub struct ConnEntry {
     pub disabled_in: Vec<String>,
     /// Claude only: the agent recorded that this server answered 401.
     pub needs_login: bool,
+    /// The command and its arguments, structured (a local server): for matching running processes, never sent to a view.
+    #[serde(skip)]
+    pub argv: Vec<String>,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -210,6 +213,8 @@ struct Parsed {
     masked: bool,
     enabled: bool,
     headers: bool,
+    /// The command and its arguments as the file holds them (never joined, never masked); empty for a remote server.
+    argv: Vec<String>,
 }
 
 fn non_empty_obj(v: Option<&Value>) -> bool {
@@ -295,7 +300,8 @@ fn parse_json_servers(agent: &str, servers: Option<&Value>) -> Vec<Parsed> {
             Some(u) => ("remote", masked_url(u)),
             None => ("local", mask_args(&parts)),
         };
-        out.push(Parsed { name: name.clone(), kind, target, secrets: headers || env, masked, enabled, headers });
+        let argv = if url.is_some() { Vec::new() } else { parts.clone() };
+        out.push(Parsed { name: name.clone(), kind, target, secrets: headers || env, masked, enabled, headers, argv });
     }
     out
 }
@@ -334,6 +340,7 @@ fn parse_codex_doc(doc: &DocumentMut) -> Vec<Parsed> {
             masked,
             enabled: def.get("enabled").and_then(|e| e.as_bool()) != Some(false),
             headers,
+            argv: if url.is_some() { Vec::new() } else { parts },
         });
     }
     out
@@ -383,6 +390,7 @@ fn push_entries(out: &mut Vec<ConnEntry>, cx: &Ctx, agent: &str, scope: &str, pr
             args_masked: p.masked,
             enabled: p.enabled,
             needs_login,
+            argv: p.argv,
         });
     }
 }
@@ -515,6 +523,97 @@ pub fn overview(app: &AppHandle, extra_projects: &[String], wsl: Option<&str>) -
         }
     }
     Ok(Overview { projects, entries })
+}
+
+// ---------------------------------------------------------------------------
+// The processes the servers start
+// ---------------------------------------------------------------------------
+
+/// The command lines (command, then args) of the local servers in `servers` (a
+/// `mcpServers` object); remote ones start no process. Unmasked - these are
+/// only compared with running processes' command lines, never shown or sent.
+fn server_argvs(servers: Option<&Value>) -> Vec<Vec<String>> {
+    let Some(map) = servers.and_then(|s| s.as_object()) else { return Vec::new() };
+    let mut out = Vec::new();
+    for def in map.values() {
+        if def.get("url").and_then(|u| u.as_str()).is_some_and(|u| !u.is_empty()) {
+            continue;
+        }
+        let mut parts: Vec<String> = Vec::new();
+        match def.get("command") {
+            Some(Value::String(s)) if !s.is_empty() => parts.push(s.clone()),
+            Some(Value::Array(a)) => parts.extend(a.iter().filter_map(|x| x.as_str()).map(str::to_string)),
+            _ => {}
+        }
+        if parts.is_empty() {
+            continue;
+        }
+        if let Some(a) = def.get("args").and_then(|a| a.as_array()) {
+            parts.extend(a.iter().filter_map(|x| x.as_str()).map(str::to_string));
+        }
+        out.push(parts);
+    }
+    out
+}
+
+/// A `.mcp.json`: `{ "mcpServers": {...} }`, or - plugins write it so - the servers directly.
+fn mcp_json_argvs(root: &Value) -> Vec<Vec<String>> {
+    match root.get("mcpServers") {
+        Some(servers) => server_argvs(Some(servers)),
+        None => server_argvs(Some(root)),
+    }
+}
+
+/// Plugin `.mcp.json` files below `dir`, a few levels deep and bounded in how many folders are looked at.
+fn plugin_mcp_files(dir: &Path, depth: u32, budget: &mut u32, out: &mut Vec<PathBuf>) {
+    if depth == 0 || *budget == 0 {
+        return;
+    }
+    *budget -= 1;
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        if name == ".mcp.json" {
+            out.push(path);
+        } else if path.is_dir() && name != "node_modules" && name != ".git" {
+            plugin_mcp_files(&path, depth - 1, budget, out);
+        }
+    }
+}
+
+/// Command lines of the local MCP servers Claude Code may start for a session in
+/// `cwd`: the user's own (`claude_json`, global and for the project), the
+/// `.mcp.json` of the folder and its parents, and those of installed plugins.
+/// Used to tell an MCP server child of the agent from anything else it runs
+/// (see `agents/hibernate.rs`); a server this misses only makes the agent look
+/// busier than it is.
+pub(crate) fn claude_local_server_argvs(claude_json: &Path, claude_dir: &Path, cwd: &str) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    if let Some(root) = crate::agent_insight::read_json(claude_json) {
+        out.extend(server_argvs(root.get("mcpServers")));
+        let want = norm(cwd);
+        if let Some(projects) = root.get("projects").and_then(|p| p.as_object()) {
+            for (key, project) in projects {
+                if norm(key) == want {
+                    out.extend(server_argvs(project.get("mcpServers")));
+                }
+            }
+        }
+    }
+    for dir in Path::new(cwd).ancestors().take(8) {
+        if let Some(root) = crate::agent_insight::read_json(&dir.join(".mcp.json")) {
+            out.extend(mcp_json_argvs(&root));
+        }
+    }
+    let (mut files, mut budget) = (Vec::new(), 3000u32);
+    plugin_mcp_files(&claude_dir.join("plugins"), 7, &mut budget, &mut files);
+    for file in files {
+        if let Some(root) = crate::agent_insight::read_json(&file) {
+            out.extend(mcp_json_argvs(&root));
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -962,6 +1061,12 @@ pub fn chat_entries(app: &AppHandle, agent: &str, cwd: &str, profile: Option<&st
     Ok(ov.entries.into_iter().filter(|e| applies_to(e, agent, Some(cwd), profile)).collect())
 }
 
+/// The command lines (command, then arguments, as the files hold them) of the enabled local servers `chat_entries`
+/// lists, for telling a chat's MCP servers from anything else its agent runs. Never rebuilt from display text.
+pub fn chat_server_argvs(app: &AppHandle, agent: &str, cwd: &str, profile: Option<&str>, wsl: Option<&str>) -> Result<Vec<Vec<String>>, String> {
+    Ok(chat_entries(app, agent, cwd, profile, wsl)?.into_iter().filter(|e| e.kind == "local" && e.enabled && !e.argv.is_empty()).map(|e| e.argv).collect())
+}
+
 /// Switches one of `chat_entries` (by its `id`) on or off, as `connectors_set_enabled` does for the chat menu.
 pub fn set_chat_entry(app: &AppHandle, agent: &str, cwd: &str, profile: Option<&str>, wsl: Option<&str>, id: &str, on: bool) -> Result<Vec<String>, String> {
     let entries = chat_entries(app, agent, cwd, profile, wsl)?;
@@ -1008,6 +1113,27 @@ pub async fn connectors_files(app: AppHandle, targets: Vec<ConnRef>) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn server_command_lines_skip_remote_servers() {
+        let v: Value = serde_json::json!({
+            "a": { "command": "npx", "args": ["-y", "pkg"] },
+            "b": { "url": "https://x.test/mcp" },
+            "c": { "command": ["node", "srv.js"], "args": ["--x"] },
+            "d": { "args": ["orphan"] }
+        });
+        let mut got = server_argvs(Some(&v));
+        got.sort();
+        assert_eq!(got, vec![vec!["node", "srv.js", "--x"], vec!["npx", "-y", "pkg"]]);
+    }
+
+    #[test]
+    fn a_plugin_mcp_json_may_list_the_servers_directly() {
+        let wrapped = serde_json::json!({ "mcpServers": { "a": { "command": "uvx", "args": ["tool"] } } });
+        let flat = serde_json::json!({ "a": { "command": "uvx", "args": ["tool"] } });
+        assert_eq!(mcp_json_argvs(&wrapped), vec![vec!["uvx", "tool"]]);
+        assert_eq!(mcp_json_argvs(&flat), vec![vec!["uvx", "tool"]]);
+    }
 
     fn r(agent: &str, scope: &str, project: Option<&str>, name: &str) -> ConnRef {
         ConnRef { agent: agent.into(), scope: scope.into(), profile: None, wsl_distro: None, project: project.map(str::to_string), name: name.into() }

@@ -355,7 +355,7 @@ impl Delegations {
         lock(&self.tasks).remove(task_id);
     }
 
-    fn running(&self, parent: &Owner) -> usize {
+    pub(super) fn running(&self, parent: &Owner) -> usize {
         lock(&self.tasks).values().filter(|t| &t.parent == parent && !t.is_terminal()).count()
     }
 

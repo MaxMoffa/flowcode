@@ -32,6 +32,7 @@ pub use self::history_titles::*;
 pub(crate) use self::codex::find_codex_rollout;
 use self::codex::{host_live_threads, rollout_meta, rollout_turn_open, thread_names_in};
 mod tracker;
+pub(crate) mod hibernate;
 mod diagnostics;
 pub use self::diagnostics::*;
 mod wsl;
@@ -179,10 +180,10 @@ pub struct AgentSession {
     /// Short id of the matched binary (`"claude"` / `"codex"` / `"vibe"`), for icon/theming.
     pub(crate) cli: String,
     cli_label: String,
-    pid: u32,
+    pub(crate) pid: u32,
     /// Unix milliseconds, when the OS exposes a start time - the frontend
     /// uses this to show how long the agent has been running.
-    started_at: Option<u64>,
+    pub(crate) started_at: Option<u64>,
     /// Set when the agent runs inside WSL: the distro, and the agent's own
     /// (Linux) working directory - `pid` is then a Linux pid.
     pub(crate) wsl_distro: Option<String>,

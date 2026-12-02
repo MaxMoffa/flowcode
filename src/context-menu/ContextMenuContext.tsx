@@ -10,6 +10,8 @@ export interface ContextMenuItem {
   onSelect?: () => void;
   danger?: boolean;
   disabled?: boolean;
+  /** Tooltip - what a disabled row says about why it is. */
+  title?: string;
   separator?: boolean;
   checked?: boolean;
   /** Renders this instead of the standard icon/label button - for compound
@@ -296,6 +298,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
           aria-haspopup={item.submenu ? "menu" : undefined}
           className={"context-menu-item" + (item.danger ? " is-danger" : "")}
           disabled={item.disabled}
+          title={item.title}
           onClick={(e) => {
             if (item.submenu) {
               onOpenSubmenu?.(i, e.currentTarget.getBoundingClientRect());

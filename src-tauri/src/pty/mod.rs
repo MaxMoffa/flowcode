@@ -31,6 +31,7 @@ use flowcode_shared::CREATE_NO_WINDOW;
 mod foreground;
 pub use self::foreground::*;
 pub(crate) mod shells;
+pub(crate) mod hibernate;
 pub use self::shells::*;
 use self::shells::{resolve_shell, split_wsl_unc};
 
@@ -80,6 +81,8 @@ struct PtySession {
     mcp: Option<crate::terminal_mcp::TerminalMcp>,
     /// Headless sessions only: the screen a remote client's snapshot is read from.
     screen: Option<Arc<Mutex<crate::headless::screen::Screen>>>,
+    /// The input gate of a tab whose agent is hibernated (see `hibernate.rs`).
+    hibernation: hibernate::Hibernation,
 }
 
 struct WslTag {
@@ -346,10 +349,25 @@ impl PtyState {
     /// clients' input both go through. Never blocks: the session's writer
     /// thread does the actual write (which can block while the program isn't
     /// reading its input), in the order calls were made.
+    ///
+    /// Every client's input comes through here (the local terminal, a phone,
+    /// the headless host), so this is where a tab with a hibernated agent
+    /// keeps it from reaching the shell: see `hibernate.rs`.
     pub fn write(&self, id: &str, data: &str) -> Result<(), String> {
-        let sessions = lock(&self.0);
-        let session = sessions.get(id).ok_or("unknown pty session")?;
-        queue_write(&session.ops, &session.queued, data)
+        let mut sessions = lock(&self.0);
+        let session = sessions.get_mut(id).ok_or("unknown pty session")?;
+        match session.hibernation.on_input(data) {
+            hibernate::Input::Pass => queue_write(&session.ops, &session.queued, data),
+            hibernate::Input::Ignored => Ok(()),
+            hibernate::Input::Held { wake } => {
+                drop(sessions);
+                if wake {
+                    crate::agents::hibernate::request_wake(id);
+                }
+                Ok(())
+            }
+            hibernate::Input::Overflow => Err("the agent is waking up: input buffer full".to_string()),
+        }
     }
 
     /// Queues a resize of a session's pty - the desktop terminal's fit and a
@@ -769,6 +787,7 @@ pub(crate) fn spawn(app: AppHandle, owner: String, opts: SpawnOpts, on_event: Op
             wsl: (shell_stem == "wsl").then(|| WslTag { distro: wsl_distro.clone(), tag: id.clone() }),
             job,
             mcp,
+            hibernation: Default::default(),
         },
     );
 

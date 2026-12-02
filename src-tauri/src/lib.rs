@@ -13,6 +13,7 @@ mod chat_mcp;
 mod terminal_mcp;
 mod agent_insight;
 mod mcp_config;
+mod mcp_match;
 mod context;
 mod crash;
 mod dictation;
@@ -278,6 +279,7 @@ pub fn run() {
             chat::chat_goal,
             chat::chat_close,
             chat::chat_renew,
+            chat::chat_wake,
             chat::delegate::delegate_cancel,
             chat::delegate::terminal_delegates,
             agent_messages::peer_decide,
@@ -354,6 +356,9 @@ pub fn run() {
             agents::list_agent_sessions,
             agents::agent_detection_dump,
             agents::end_pty_agent,
+            agents::hibernate::agent_hibernate_check,
+            agents::hibernate::agent_hibernate,
+            agents::hibernate::agent_wake,
             agents::agent_session_saved,
             agents::list_claude_agents,
             agents::list_claude_sessions,

@@ -13,6 +13,7 @@ export interface PopupItem {
   iconHtml?: string;
   danger?: boolean;
   disabled?: boolean;
+  title?: string;
   separator?: boolean;
   checked?: boolean;
 }
@@ -108,7 +109,7 @@ export async function openPopupMenu(
   id: number,
   clientX: number,
   clientY: number,
-  items: { label: string; icon?: ReactNode; danger?: boolean; disabled?: boolean; separator?: boolean; checked?: boolean }[],
+  items: { label: string; icon?: ReactNode; danger?: boolean; disabled?: boolean; title?: string; separator?: boolean; checked?: boolean }[],
 ): Promise<boolean> {
   try {
     await ensurePopup();
@@ -128,6 +129,7 @@ export async function openPopupMenu(
         iconHtml: i.icon ? renderToStaticMarkup(createElement(Fragment, null, i.icon)) : undefined,
         danger: i.danger,
         disabled: i.disabled,
+        title: i.title,
         separator: i.separator,
         checked: i.checked,
       })),

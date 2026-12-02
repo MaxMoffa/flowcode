@@ -1510,6 +1510,12 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                 </div>
               </div>
             </Reveal>
+            {!sub && !chat.attached && model.hibernation && (
+              <div className={`chat-sleep-chip is-${model.hibernation}`} role="status" title={t("chat.sleep.hint")}>
+                <span className="chat-sleep-dot" aria-hidden="true" />
+                {t(model.hibernation === "waking" ? "chat.sleep.waking" : "chat.sleep.paused")}
+              </div>
+            )}
             <div inert={composerSwapped} className={`chat-composer${composerSwapped ? " is-ask-hidden" : ""}${listening ? " is-listening" : ""}${transcribing ? " is-transcribing" : ""}${dragOver ? " is-dragover" : ""}${goalTone === "active" ? " is-goal-active" : goalTone === "paused" ? " is-goal-paused" : ""}`} data-drop-label={t("chat.attach.drop")}>
               {goalChip && model.goal && <GoalChip chatId={chat.chatId ?? ""} goal={model.goal} actions={model.goalActions} items={model.items} goalAction={chat.goalAction} />}
               {attachments.length > 0 && (
