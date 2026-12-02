@@ -97,13 +97,32 @@ fn run(app: tauri::AppHandle, log: std::path::PathBuf) {
         // Ticks posted now land by the next round; judge the previous ones.
         let t = now();
         for probe in [&mut main, &mut runtime, &mut ipc] {
-            if let Some(line) = probe.check(t) {
-                let line = format!("{} {line}", crate::remote::connlog::format_utc(t));
-                eprintln!("stall: {line}");
-                crate::remote::connlog::append_capped(&log, &line, LOG_CAP_BYTES);
+            if let Some(mut line) = probe.check(t) {
+                // A dead web process freezes the window too: say whether it is still there (Linux).
+                if probe.stalled_since.is_some() {
+                    line.push_str(&crate::webview_health::web_processes_note());
+                }
+                write(&log, &format!("{} {line}", crate::remote::connlog::format_utc(t)));
             }
         }
     }
+}
+
+/// The watch thread and webview_health's GTK callback both write: one at a
+/// time, so two rotations can't race and drop lines.
+fn write(log: &std::path::Path, line: &str) {
+    static WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    eprintln!("stall: {line}");
+    let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    crate::remote::connlog::append_capped(log, line, LOG_CAP_BYTES);
+}
+
+/// A line in stall.log from elsewhere (webview_health.rs), timestamped like the watch's own.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn append(app: &tauri::AppHandle, text: &str) {
+    use tauri::Manager;
+    let Ok(dir) = app.path().app_data_dir() else { return };
+    write(&dir.join("stall.log"), &format!("{} {text}", crate::remote::connlog::format_utc(crate::util::now_ms())));
 }
 
 #[cfg(test)]

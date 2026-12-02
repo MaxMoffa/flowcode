@@ -51,6 +51,7 @@ mod opencode_db;
 mod cline_db;
 mod view_plugins;
 mod watcher;
+mod webview_health;
 mod windows;
 mod browser_view;
 mod browser_control;
@@ -107,6 +108,8 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 gpu::linux_webview_settings(_webview);
+                // Log and recover a dead web process (see webview_health.rs).
+                webview_health::attach(_webview);
             }
             #[cfg(not(target_os = "linux"))]
             let _ = payload;
