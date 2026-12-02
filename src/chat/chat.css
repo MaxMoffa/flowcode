@@ -1606,6 +1606,17 @@ summary.chat-step-row {
   color: var(--fg-muted);
 }
 
+.chat-tool-showall {
+  margin: 0 0 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent, var(--fg-muted));
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* --- plan --------------------------------------------------------------- */
 .chat-plan {
   position: sticky;

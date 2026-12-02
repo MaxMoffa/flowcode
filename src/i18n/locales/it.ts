@@ -1414,6 +1414,7 @@ export const it = {
   "chat.link.preview": "Anteprima di {url}",
   "chat.tool.moreLines": "… altre {count} righe",
   "chat.tool.failed": "non riuscito",
+  "chat.tool.showAll": "Mostra tutto",
   "chat.image.alt": "immagine",
   "chat.image.missing": "non più disponibile",
   "chat.image.copy": "Copia immagine",

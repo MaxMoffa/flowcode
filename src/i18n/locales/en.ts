@@ -1408,6 +1408,7 @@ export const en: Record<MessageKey, string> = {
   "chat.link.preview": "Preview of {url}",
   "chat.tool.moreLines": "… {count} more lines",
   "chat.tool.failed": "failed",
+  "chat.tool.showAll": "Show all",
   "chat.image.alt": "image",
   "chat.image.missing": "no longer available",
   "chat.image.copy": "Copy image",

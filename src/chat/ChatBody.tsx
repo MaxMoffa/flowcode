@@ -139,6 +139,9 @@ function CommandName({ entry, hits }: { entry: MenuEntry; hits: number[] }) {
   );
 }
 
+/** A chat tab hidden this long lets go of its rendered transcript (the model and the session stay): it is drawn again when the tab is shown. */
+const PARK_AFTER_MS = 2 * 60 * 1000;
+
 /** A delegate card in a view that cannot open tabs does nothing. */
 const NO_OPEN = () => {};
 const NO_REQUESTS: never[] = [];
@@ -291,6 +294,24 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   const transcribing = dictation.state === "transcribing";
   const followRef = useRef(true);
   const [atBottom, setAtBottom] = useState(true);
+  // A tab hidden for a while drops its transcript's DOM (the heavy part: markdown, diffs, images) and keeps a spacer of
+  // the same height; the model and the session live in the owner (useChat) and are untouched. Where the reader was is
+  // recorded while the tab is visible (a hidden column measures 0) and put back when it is shown again.
+  const [parked, setParked] = useState(false);
+  const parkedRef = useRef(false);
+  const viewState = useRef({ top: 0, height: 0 });
+  useEffect(() => {
+    if (!hidden) {
+      setParked(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      parkedRef.current = true;
+      setParked(true);
+    }, PARK_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [hidden]);
+  const rowsParked = parked && hidden;
   /** Set while the smooth scroll to the end runs, so its scroll events don't flash the jump button. */
   const glidingRef = useRef(false);
 
@@ -546,6 +567,13 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
     const column = columnRef.current;
     if (column && followRef.current && !hidden) column.scrollTop = column.scrollHeight;
   }, [model.lastSeq, queued.length, phase, hidden, pending.length, subId]);
+  // A tab shown again after its transcript was let go: back to where the reader was (or the end, when following).
+  useLayoutEffect(() => {
+    if (hidden || !parkedRef.current) return;
+    parkedRef.current = false;
+    const column = columnRef.current;
+    if (column) column.scrollTop = followRef.current ? column.scrollHeight : viewState.current.top;
+  }, [hidden]);
   // ...and when the content grows later, with no new event: an expanded
   // step, a link preview or a code block laid out after the render above.
   // The composer sits inside the scroller: its growth pins the view too, and
@@ -558,6 +586,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
     // Written straight to the style: as state it re-rendered the whole chat on every frame a card animates.
     const wrap = column.parentElement;
     const measure = () => {
+      if (content.offsetHeight > 0) viewState.current.height = content.offsetHeight;
       if (footer && wrap) wrap.style.setProperty("--chat-footer-h", `${footer.offsetHeight}px`);
     };
     measure();
@@ -1058,6 +1087,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
         onScroll={(e) => {
           const el = e.currentTarget;
           const near = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_SLACK_PX;
+          if (el.clientHeight > 0) viewState.current.top = el.scrollTop;
           if (glidingRef.current) {
             if (near) glidingRef.current = false;
             else return;
@@ -1098,14 +1128,18 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
               </ul>
             </details>
           )}
-          <TranscriptRows
-            timeline={shownTimeline}
-            nested={!!sub}
-            liveGroup={liveGroup}
-            onAnswer={chat.answerPermission}
-            onOpenSubagent={onOpenSubagent ? openSub : undefined}
-            onOpenDelegate={onOpenDelegate ?? NO_OPEN}
-          />
+          {rowsParked ? (
+            <div className="chat-rows-parked" style={{ height: viewState.current.height, flexShrink: 0 }} aria-hidden="true" />
+          ) : (
+            <TranscriptRows
+              timeline={shownTimeline}
+              nested={!!sub}
+              liveGroup={liveGroup}
+              onAnswer={chat.answerPermission}
+              onOpenSubagent={onOpenSubagent ? openSub : undefined}
+              onOpenDelegate={onOpenDelegate ?? NO_OPEN}
+            />
+          )}
           {showLive && (
             <div className="chat-working">
               <FrogThinking

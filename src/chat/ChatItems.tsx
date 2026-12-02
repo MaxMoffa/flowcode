@@ -26,11 +26,39 @@ const TOOL_TEXT_MAX = 4000;
 
 type DiffContent = Extract<ChatToolContent, { type: "diff" }>;
 
+/** Characters of a diff drawn before "Show all" (a minified file is one huge line). */
+const DIFF_CHARS_SHOWN = 64 * 1024;
+
+/** The rows drawn while collapsed: at most `DIFF_ROWS_SHOWN`, and stop once `DIFF_CHARS_SHOWN` characters are used (the last row is cut). */
+function capRows<T extends { text: string }>(rows: T[]): T[] {
+  const out: T[] = [];
+  let used = 0;
+  for (const row of rows) {
+    if (out.length >= DIFF_ROWS_SHOWN || used >= DIFF_CHARS_SHOWN) break;
+    const room = DIFF_CHARS_SHOWN - used;
+    out.push(row.text.length > room ? { ...row, text: `${row.text.slice(0, room)}…` } : row);
+    used += row.text.length;
+  }
+  return out;
+}
+
+function ShowAll({ onClick }: { onClick: () => void }) {
+  const { t } = useI18n();
+  return (
+    <button type="button" className="chat-tool-showall" onClick={onClick}>
+      {t("chat.tool.showAll")}
+    </button>
+  );
+}
+
 function DiffCard({ diff }: { diff: DiffContent }) {
   const { t } = useI18n();
+  const [all, setAll] = useState(false);
   const rows = useMemo(() => lineDiff(diff.oldText, diff.newText), [diff.oldText, diff.newText]);
   const added = rows.filter((r) => r.type === "add").length;
   const removed = rows.filter((r) => r.type === "del").length;
+  const shown = useMemo(() => (all ? rows : capRows(rows)), [all, rows]);
+  const cut = !all && (shown.length < rows.length || shown.some((r, i) => r.text !== rows[i].text));
   return (
     <div className="chat-diff">
       <div className="chat-diff-head">
@@ -43,14 +71,17 @@ function DiffCard({ diff }: { diff: DiffContent }) {
         <span className="chat-diff-count is-del">{"−"}{removed}</span>
       </div>
       <div className="chat-diff-rows">
-        {rows.slice(0, DIFF_ROWS_SHOWN).map((row, i) => (
+        {shown.map((row, i) => (
           <div key={i} className={`chat-diff-row is-${row.type}`}>
             <span className="chat-diff-sign">{row.type === "add" ? "+" : row.type === "del" ? "−" : " "}</span>
             <span className="chat-diff-text">{row.text}</span>
           </div>
         ))}
-        {rows.length > DIFF_ROWS_SHOWN && (
-          <div className="chat-diff-more">{t("chat.tool.moreLines", { count: rows.length - DIFF_ROWS_SHOWN })}</div>
+        {cut && (
+          <div className="chat-diff-more">
+            {shown.length < rows.length && `${t("chat.tool.moreLines", { count: rows.length - shown.length })} `}
+            <ShowAll onClick={() => setAll(true)} />
+          </div>
         )}
       </div>
     </div>
@@ -61,11 +92,16 @@ function ToolStep({ step, live, index }: { step: Extract<TimelineStep, { type: "
   const { t } = useI18n();
   const call = step.call;
   const content = call.content ?? [];
+  const [allText, setAllText] = useState(false);
   const diffs = content.filter((c): c is DiffContent => c.type === "diff");
-  const text = content
-    .map((c) => (c.type === "content" && c.content.type === "text" ? (c.content.text ?? "") : ""))
-    .filter(Boolean)
-    .join("\n");
+  const text = useMemo(
+    () =>
+      content
+        .map((c) => (c.type === "content" && c.content.type === "text" ? (c.content.text ?? "") : ""))
+        .filter(Boolean)
+        .join("\n"),
+    [content],
+  );
   const failed = call.status === "failed";
   const running = live && call.status !== "completed" && !failed;
   const title = toolTitleText(call, call.toolCallId);
@@ -92,7 +128,8 @@ function ToolStep({ step, live, index }: { step: Extract<TimelineStep, { type: "
       {text ? (
         <details>
           <summary className="chat-step-row">{header}</summary>
-          <pre className="chat-tool-output">{text.length > TOOL_TEXT_MAX ? `${text.slice(0, TOOL_TEXT_MAX)}…` : text}</pre>
+          <pre className="chat-tool-output">{allText || text.length <= TOOL_TEXT_MAX ? text : `${text.slice(0, TOOL_TEXT_MAX)}…`}</pre>
+          {!allText && text.length > TOOL_TEXT_MAX && <ShowAll onClick={() => setAllText(true)} />}
         </details>
       ) : (
         <div className="chat-step-row">{header}</div>

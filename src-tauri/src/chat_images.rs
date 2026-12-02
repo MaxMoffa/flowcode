@@ -96,8 +96,28 @@ pub(crate) fn stash_images(value: &mut Value) {
     match value {
         Value::Array(items) => items.iter_mut().for_each(stash_images),
         Value::Object(map) => {
-            if map.get("type").and_then(Value::as_str) == Some("image") && map.get("data").is_some_and(Value::is_string) {
-                if let Some(Value::String(data)) = map.remove("data") {
+            if map.get("type").and_then(Value::as_str) == Some("image") {
+                // Inline bytes come as `data` or as a `data:` uri; either way they go to disk.
+                let uri_is_data = map.get("uri").and_then(Value::as_str).is_some_and(|u| u.trim_start().get(..5).is_some_and(|p| p.eq_ignore_ascii_case("data:")));
+                let mut payload: Option<(String, Option<String>)> = None;
+                if let Some(Value::String(data)) = map.get("data") {
+                    payload = Some((data.clone(), None));
+                }
+                if uri_is_data {
+                    // A data uri that is not base64 (percent-encoded SVG) stays as it is.
+                    let from_uri = map.get("uri").and_then(Value::as_str).and_then(data_uri_payload);
+                    if from_uri.is_some() {
+                        map.remove("uri");
+                        if payload.is_none() {
+                            payload = from_uri;
+                        }
+                    }
+                }
+                if let Some((data, mime)) = payload {
+                    map.remove("data");
+                    if let (Some(mime), false) = (mime, map.get("mimeType").is_some_and(Value::is_string)) {
+                        map.insert("mimeType".into(), Value::String(mime));
+                    }
                     let clean: String = data.chars().filter(|c| !c.is_whitespace()).collect();
                     let stored = base64::engine::general_purpose::STANDARD
                         .decode(clean)
@@ -116,6 +136,19 @@ pub(crate) fn stash_images(value: &mut Value) {
         }
         _ => {}
     }
+}
+
+/// The base64 body and MIME type of a `data:<mime>;base64,<body>` uri (None for
+/// any other form, e.g. percent-encoded text such as inline SVG).
+fn data_uri_payload(uri: &str) -> Option<(String, Option<String>)> {
+    let rest = uri.trim_start().get(5..)?;
+    let (meta, body) = rest.split_once(',')?;
+    let mut parts = meta.split(';');
+    let mime = parts.next().unwrap_or("").trim();
+    if !parts.any(|p| p.trim().eq_ignore_ascii_case("base64")) {
+        return None;
+    }
+    Some((body.to_string(), (!mime.is_empty()).then(|| mime.to_string())))
 }
 
 /// Whether `id` has the shape of a stored image's: 64 lowercase hex digits
@@ -337,6 +370,37 @@ mod tests {
         stash_images(&mut v);
         let id = v["content"][0]["content"]["flowcodeImageId"].as_str().unwrap().to_string();
         assert_eq!(read(&id).unwrap(), bytes);
+    }
+
+    #[test]
+    fn data_uri_is_stashed_and_the_uri_removed() {
+        let bytes = [5u8, 4, 3, 2, 1, 200, 201];
+        let mut v = json!({ "content": [{ "type": "image", "uri": format!("data:image/webp;base64,{}", b64(&bytes)) }] });
+        stash_images(&mut v);
+        let block = &v["content"][0];
+        assert!(block.get("uri").is_none() && block.get("data").is_none());
+        assert_eq!(block["mimeType"], "image/webp");
+        assert_eq!(read(block["flowcodeImageId"].as_str().unwrap()).unwrap(), bytes);
+    }
+
+    #[test]
+    fn data_uri_next_to_data_keeps_the_given_mime_and_drops_both() {
+        let bytes = [11u8, 12, 13, 14, 15, 16];
+        let mut v = json!({ "type": "image", "mimeType": "image/png", "data": b64(&bytes), "uri": format!("DATA:image/jpeg;base64,{}", b64(&bytes)) });
+        stash_images(&mut v);
+        assert!(v.get("uri").is_none() && v.get("data").is_none());
+        assert_eq!(v["mimeType"], "image/png");
+        assert_eq!(read(v["flowcodeImageId"].as_str().unwrap()).unwrap(), bytes);
+    }
+
+    #[test]
+    fn plain_uris_and_non_base64_data_uris_stay() {
+        for uri in ["https://x.test/a.png", "file:///a.png", "data:image/svg+xml,%3Csvg%2F%3E"] {
+            let original = json!({ "type": "image", "mimeType": "image/png", "uri": uri });
+            let mut v = original.clone();
+            stash_images(&mut v);
+            assert_eq!(v, original, "{uri}");
+        }
     }
 
     #[test]
