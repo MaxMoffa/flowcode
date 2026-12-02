@@ -714,7 +714,8 @@ fn settle(dir: &Path, app_data: &Path, marker: &Marker, events: &[AppErrorEvent]
     if panic.is_none() && native.is_none() && signal.is_none() && core.is_none() {
         return false;
     }
-    let report = build_report(marker, panic, native, signal, core, &app_data.join("remote.log"));
+    let memory_log = dir.parent().map(|p| p.join("memory.log")).unwrap_or_default();
+    let report = build_report(marker, panic, native, signal, core, &app_data.join("remote.log"), &memory_log);
     if !muted.contains(&report.signature) {
         let _ = write_json(&dir.join(format!("pending-{}.json", report.id)), &report);
     }
@@ -930,6 +931,18 @@ fn last_lines(path: &Path, n: usize) -> Option<String> {
     (!tail.trim().is_empty()).then_some(tail)
 }
 
+/// The last `n` lines `mem_watch` wrote for the session with this pid: the
+/// lines after its "watch started ... pid N" line, up to the next session's.
+fn session_memory_lines(path: &Path, pid: u32, n: usize) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let lines: Vec<&str> = text.lines().collect();
+    let suffix = format!(" pid {pid}");
+    let start = lines.iter().rposition(|l| l.contains("watch started") && l.ends_with(&suffix))?;
+    let session: Vec<&str> = lines[start + 1..].iter().take_while(|l| !l.contains("watch started")).copied().collect();
+    let tail = session[session.len().saturating_sub(n)..].join("\n");
+    (!tail.trim().is_empty()).then_some(tail)
+}
+
 fn build_report(
     marker: &Marker,
     panic: Option<PanicFile>,
@@ -937,6 +950,7 @@ fn build_report(
     signal: Option<SignalFile>,
     core: Option<CoreInfo>,
     log_path: &Path,
+    memory_log: &Path,
 ) -> CrashReport {
     let ctx = ScrubCtx::from_env();
     let mut sys = System::new();
@@ -1038,6 +1052,11 @@ fn build_report(
             "- Exception: `{}` ({})\n- Module: {} {}\n- Offset: `{}`\n",
             n.exception_code, n.exception_name, n.module, n.module_version, n.offset
         ));
+        // No panic file: the abort came from a failed allocation (it skips the
+        // panic hook) or from native code calling abort().
+        if panic_info.is_none() && n.exception_code == "0xc0000409" {
+            body.push_str("- Likely cause: no Rust panic was recorded, so most likely a failed memory allocation (out of memory); otherwise an abort in native code\n");
+        }
     }
     if let (Some(n), true) = (&native_info, unix_native) {
         body.push_str(&format!("- Signal: `{}` ({})\n", n.exception_code, n.exception_name));
@@ -1062,6 +1081,9 @@ fn build_report(
         yn(avx2),
         yn(avx512),
     ));
+    if let Some(mem) = session_memory_lines(memory_log, marker.pid, 10) {
+        body.push_str(&format!("\n### Memory log\n```\n{mem}\n```\n"));
+    }
     if let Some(log) = last_lines(log_path, 20) {
         body.push_str(&format!("\n### Recent log\n```\n{log}\n```\n"));
     }
@@ -1452,17 +1474,19 @@ fn build_issue_url(title: &str, body: &str) -> String {
     if full.len() <= MAX_URL_LEN {
         return full;
     }
-    // First drop the log section, the bulkiest and least essential part.
     let mut body = body.to_string();
-    if let Some(i) = body.find("### Recent log") {
-        let end = body[i + 3..].find("\n### ").map_or(body.len(), |j| i + 3 + j + 1);
-        body.replace_range(i..end, "");
+    // Drop the logs first, the bulkiest and least essential parts: remote log, then memory log.
+    for section in ["### Recent log", "### Memory log"] {
+        if let Some(i) = body.find(section) {
+            let end = body[i + 3..].find("\n### ").map_or(body.len(), |j| i + 3 + j + 1);
+            body.replace_range(i..end, "");
+        }
+        let candidate = url(&body);
+        if candidate.len() <= MAX_URL_LEN {
+            return candidate;
+        }
     }
     const NOTE: &str = "\n\n_(truncated)_";
-    let candidate = url(&body);
-    if candidate.len() <= MAX_URL_LEN {
-        return candidate;
-    }
     let budget = MAX_URL_LEN.saturating_sub(url(NOTE).len());
     let mut kept = String::new();
     let mut used = url("").len();
@@ -1655,7 +1679,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<SignalFile>(raw).unwrap(), sig_file());
         assert!(serde_json::from_str::<SignalFile>(r#"{"signal":6,"code":-6,"addr":"0x0","thread":"other"}"#).is_ok());
 
-        let r = build_report(&marker(), None, None, Some(sig_file()), None, Path::new("/nonexistent"));
+        let r = build_report(&marker(), None, None, Some(sig_file()), None, Path::new("/nonexistent"), Path::new("/nonexistent"));
         assert_eq!(r.kind, "native");
         assert_eq!(r.signature, "sigsegv");
         assert_eq!(r.title, "Crash: SIGSEGV in flowcode (v0.41.1)");
@@ -1668,8 +1692,8 @@ mod tests {
         let core = CoreInfo { module: "libwebkit2gtk-4.1.so.0".into(), ..Default::default() };
         let mut s2 = sig_file();
         s2.addr = "0x7ffd1234".into();
-        let a = build_report(&marker(), None, None, Some(sig_file()), Some(core.clone()), Path::new("/nonexistent"));
-        let b = build_report(&marker(), None, None, Some(s2), Some(core), Path::new("/nonexistent"));
+        let a = build_report(&marker(), None, None, Some(sig_file()), Some(core.clone()), Path::new("/nonexistent"), Path::new("/nonexistent"));
+        let b = build_report(&marker(), None, None, Some(s2), Some(core), Path::new("/nonexistent"), Path::new("/nonexistent"));
         assert_eq!(a.signature, "sigsegv in libwebkit2gtk-4.1.so.0");
         assert_eq!(a.signature, b.signature);
         assert_eq!(a.title, "Crash: SIGSEGV in libwebkit2gtk-4.1.so.0 (v0.41.1)");
@@ -1679,8 +1703,36 @@ mod tests {
         let p = PanicFile { message: "m".into(), location: "src/a.rs:1:1".into(), thread: "t".into(), at: 5 };
         let mut abrt = sig_file();
         abrt.signal = 6;
-        let r = build_report(&marker(), Some(p), None, Some(abrt), None, Path::new("/nonexistent"));
+        let r = build_report(&marker(), Some(p), None, Some(abrt), None, Path::new("/nonexistent"), Path::new("/nonexistent"));
         assert_eq!(r.kind, "panic");
+    }
+
+    #[test]
+    fn session_memory_lines_keeps_only_that_session() {
+        let p = std::env::temp_dir().join(format!("fc-memlog-{}.log", std::process::id()));
+        std::fs::write(
+            &p,
+            "t0 watch started, Flowcode 1.0 pid 11\nt1 job A\nt2 watch started, Flowcode 1.0 pid 22\nt3 job B\nt4 job C\nt5 watch started, Flowcode 1.0 pid 33\nt6 job D\n",
+        )
+        .unwrap();
+        assert_eq!(session_memory_lines(&p, 22, 10), Some("t3 job B\nt4 job C".to_string()));
+        assert_eq!(session_memory_lines(&p, 22, 1), Some("t4 job C".to_string()));
+        assert_eq!(session_memory_lines(&p, 2, 10), None);
+        assert_eq!(session_memory_lines(&p, 33, 10), Some("t6 job D".to_string()));
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn fail_fast_without_panic_suggests_oom() {
+        let ev = AppErrorEvent {
+            exception_code: "c0000409".into(),
+            module_name: "flowcode.exe".into(),
+            fault_offset: "0000000000ecc594".into(),
+            process_id: Some(marker().pid),
+            ..Default::default()
+        };
+        let r = build_report(&marker(), None, Some(ev), None, None, Path::new("/nonexistent"), Path::new("/nonexistent"));
+        assert!(r.body.contains("Likely cause"));
     }
 
     #[test]
