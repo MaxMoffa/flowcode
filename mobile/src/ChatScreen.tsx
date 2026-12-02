@@ -333,7 +333,8 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
     if (!el || !inner) return;
     const ro = new ResizeObserver(toEnd);
     ro.observe(el);
-    ro.observe(inner);
+    // Border box: the inner's bottom padding carries --shelf-h, so a taller shelf must keep the end in view too.
+    ro.observe(inner, { box: "border-box" });
     return () => ro.disconnect();
     // The thread mounts only once `info` is there; without it in the deps the observer never attached for a late one.
   }, [shown, !!info]);
@@ -343,7 +344,8 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
     const screen = screenRef.current;
     if (!shelf || !el || !screen) return;
     const ro = new ResizeObserver(() => screen.style.setProperty("--shelf-h", `${el.offsetHeight}px`));
-    ro.observe(el);
+    // Border box: the shelf's bottom padding changes with the keyboard (.kb) and the safe area without its content box moving, and a content-box observer would miss it, leaving the thread's end under the composer.
+    ro.observe(el, { box: "border-box" });
     return () => {
       ro.disconnect();
       screen.style.removeProperty("--shelf-h");
