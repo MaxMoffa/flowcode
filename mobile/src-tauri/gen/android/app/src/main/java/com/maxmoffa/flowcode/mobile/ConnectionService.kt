@@ -99,6 +99,8 @@ class ConnectionService : Service() {
         }
         handler.removeCallbacksAndMessages(null)
         if (stopping) {
+            // The button (unlike ACTION_STOP from the app coming back) ends the mode for now: Rust must stop the link too.
+            if (intent?.action == ACTION_PAUSE) BackgroundPlugin.notifyCapped()
             // startForeground already ran, so a stop sent through startForegroundService is never late.
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -106,7 +108,10 @@ class ConnectionService : Service() {
         }
         val capMinutes = intent?.getIntExtra(EXTRA_CAP_MINUTES, 0) ?: 0
         if (capMinutes > 0) {
-            handler.postDelayed({ stopSelf() }, capMinutes * 60_000L)
+            handler.postDelayed({
+                BackgroundPlugin.notifyCapped()
+                stopSelf()
+            }, capMinutes * 60_000L)
         }
         return START_NOT_STICKY
     }

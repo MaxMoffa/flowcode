@@ -13,7 +13,8 @@ use tokio::sync::mpsc;
 
 /// What the reader task hands to `serve`.
 pub(crate) enum Inbound {
-    Msg(ServerMsg),
+    /// The message and about how many bytes its frame took on the wire.
+    Msg(ServerMsg, usize),
     /// A frame that arrived whole but is not a message we know (a newer
     /// desktop): skipped, the link goes on.
     Skipped(String),
@@ -23,9 +24,41 @@ pub(crate) enum Inbound {
 
 pub(crate) fn classify_frame(frame: Result<ServerMsg, FrameError>) -> Inbound {
     match frame {
-        Ok(msg) => Inbound::Msg(msg),
+        Ok(msg) => Inbound::Msg(msg, 0),
         Err(FrameError::Json(e)) => Inbound::Skipped(e.to_string()),
         Err(e) => Inbound::Failed(e.to_string()),
+    }
+}
+
+/// Counts the bytes read through it, so the reader can tell how big a frame was,
+/// and keeps the frame's 4-byte length prefix (its top bit marks a deflated body).
+struct CountingRead<R> {
+    inner: R,
+    bytes: usize,
+    head: [u8; 4],
+}
+
+impl<R> CountingRead<R> {
+    /// The frame just read was deflated (see `remote-proto` frame.rs: top bit of the length).
+    fn compressed(&self) -> bool {
+        self.bytes >= 4 && self.head[0] & 0x80 != 0
+    }
+}
+
+impl<R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for CountingRead<R> {
+    fn poll_read(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let poll = std::pin::Pin::new(&mut self.inner).poll_read(cx, buf);
+        if poll.is_ready() {
+            let got = &buf.filled()[before.min(buf.filled().len())..];
+            let start = self.bytes;
+            let got_len = got.len();
+            for (i, b) in got.iter().take(4usize.saturating_sub(start)).enumerate() {
+                self.head[start + i] = *b;
+            }
+            self.bytes += got_len;
+        }
+        poll
     }
 }
 
@@ -54,6 +87,8 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Messages already waiting are handed to the webview in one event, up to this many.
 const EMIT_BATCH: usize = 64;
+/// ...and up to about this many bytes on the wire (a frame can be 1 MB or more).
+const EMIT_BATCH_BYTES: usize = 1536 * 1024;
 /// Queued outgoing messages are written together, up to about this many encoded bytes.
 const WRITE_BATCH_BYTES: usize = 64 * 1024;
 
@@ -144,10 +179,19 @@ pub(crate) async fn serve(app: &AppHandle, remote: &Remote, mut session: Session
     // read_frame is not cancel-safe, so it lives in its own task and the
     // select below only touches the channel.
     let (in_tx, mut in_rx) = mpsc::channel::<Inbound>(IN_QUEUE);
-    let mut recv = session.recv;
+    let mut recv = CountingRead { inner: session.recv, bytes: 0, head: [0; 4] };
     let reader = tokio::spawn(async move {
         loop {
-            let item = classify_frame(flowcode_remote_proto::read_frame::<_, ServerMsg>(&mut recv).await);
+            recv.bytes = 0;
+            let item = match classify_frame(flowcode_remote_proto::read_frame::<_, ServerMsg>(&mut recv).await) {
+                // The batch cap is about memory/emit size, so it counts the decoded size: a deflated
+                // frame is measured by re-serializing it (only those; plain frames use the wire bytes).
+                Inbound::Msg(msg, _) => {
+                    let size = if recv.compressed() { serde_json::to_vec(&msg).map(|v| v.len()).unwrap_or(recv.bytes * 4) } else { recv.bytes };
+                    Inbound::Msg(msg, size)
+                }
+                other => other,
+            };
             let stop = matches!(item, Inbound::Failed(_));
             if in_tx.send(item).await.is_err() || stop {
                 break;
@@ -196,10 +240,12 @@ pub(crate) async fn serve(app: &AppHandle, remote: &Remote, mut session: Session
                     // One webview event for the whole burst already waiting.
                     let mut batch: Vec<ServerMsg> = Vec::new();
                     let mut end: Option<Exit> = None;
+                    let mut batch_bytes = 0usize;
                     let mut item = incoming;
                     loop {
                         match item {
-                            Some(Inbound::Msg(msg)) => {
+                            Some(Inbound::Msg(msg, size)) => {
+                                batch_bytes += size;
                                 last_rx = Instant::now();
                                 remote.rx_count.fetch_add(1, Ordering::SeqCst);
                                 if let ServerMsg::Notify { title, body, tab_id } = &msg {
@@ -222,7 +268,7 @@ pub(crate) async fn serve(app: &AppHandle, remote: &Remote, mut session: Session
                             Some(Inbound::Failed(e)) => end = Some(Exit::Lost(e)),
                             None => end = Some(Exit::Lost("connection closed".into())),
                         }
-                        if end.is_some() || batch.len() >= EMIT_BATCH {
+                        if end.is_some() || batch.len() >= EMIT_BATCH || batch_bytes >= EMIT_BATCH_BYTES {
                             break;
                         }
                         match in_rx.try_recv() {
@@ -320,6 +366,6 @@ mod tests {
         assert!(matches!(classify_frame(Err(FrameError::Json(bad))), Inbound::Skipped(_)));
         assert!(matches!(classify_frame(Err(FrameError::Closed)), Inbound::Failed(_)));
         assert!(matches!(classify_frame(Err(FrameError::TooLarge(1 << 30))), Inbound::Failed(_)));
-        assert!(matches!(classify_frame(Ok(ServerMsg::Pong)), Inbound::Msg(ServerMsg::Pong)));
+        assert!(matches!(classify_frame(Ok(ServerMsg::Pong)), Inbound::Msg(ServerMsg::Pong, _)));
     }
 }

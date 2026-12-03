@@ -74,7 +74,7 @@ class WidgetPlugin(private val activity: Activity) : Plugin(activity) {
         Thread {
             try {
                 WidgetRender.refreshAll(activity)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.w(TAG, "could not refresh the widgets: ${e.message}")
             }
         }.start()

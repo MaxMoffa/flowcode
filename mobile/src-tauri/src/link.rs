@@ -21,6 +21,7 @@ pub(crate) const FIRST_DIAL_TIMEOUT: Duration = Duration::from_secs(6);
 /// silence timer (`DEAD_AFTER`), otherwise QUIC would drop a link the app
 /// still considers healthy (iroh's default is 30 s).
 const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+const KEEP_ALIVE: Duration = Duration::from_secs(25);
 /// The server gives each pre-auth step (QUIC handshake, stream, first frame)
 /// 10 s (`AUTH_TIMEOUT` in the desktop's remote.rs); waiting a bit longer for
 /// its answer covers a slow relay path.
@@ -78,6 +79,11 @@ pub async fn bind(key: SecretKey) -> Result<Endpoint, String> {
     if let Ok(idle) = IDLE_TIMEOUT.try_into() {
         transport = transport.max_idle_timeout(Some(idle));
     }
+    // iroh's 5 s connection keep-alive wakes the radio all day in the background;
+    // the foreground pings every 5 s itself (`FOREGROUND_PING_EVERY`), and 25 s
+    // is still well under the idle timeout. (The per-path keep-alive cannot be
+    // raised above 5 s: iroh ignores larger values.)
+    transport = transport.keep_alive_interval(KEEP_ALIVE);
     Endpoint::builder(presets::N0)
         .secret_key(key)
         .transport_config(transport.build())

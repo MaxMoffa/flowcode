@@ -54,9 +54,16 @@ export function useAgentInsight(target: InsightTarget, enabled: boolean): AgentI
   useEffect(() => {
     if (!enabled || !supported || !key) return;
     const ask = () => requestAgentInsight(target.chatId ? { chatId: key } : { ptyId: key });
+    const poll = () => {
+      if (!document.hidden) ask();
+    };
     ask();
-    const id = setInterval(ask, POLL_MS);
-    return () => clearInterval(id);
+    const id = setInterval(poll, POLL_MS);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", poll);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, supported, key, !!target.chatId]);
   return reply;

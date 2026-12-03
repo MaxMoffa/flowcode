@@ -52,7 +52,10 @@ fn report(app: &AppHandle, session: &str, message: impl Into<String>) {
 /// Writes the header and then the chunks as they come, queued from the moment
 /// the capture starts, so nothing said while the stream opens is lost.
 async fn pump(conn: iroh::endpoint::Connection, session: String, mut rx: mpsc::UnboundedReceiver<Msg>) -> Result<(), String> {
-    let (mut send, _recv) = conn.open_bi().await.map_err(|e| e.to_string())?;
+    let (mut send, _recv) = tokio::time::timeout(std::time::Duration::from_secs(10), conn.open_bi())
+        .await
+        .map_err(|_| "opening the dictation stream timed out".to_string())?
+        .map_err(|e| e.to_string())?;
     send.write_all(preview_header(&PreviewTarget::DictAudio(session)).as_bytes()).await.map_err(|e| e.to_string())?;
     // Messages that arrive while a write is stuck wait here, in order.
     let mut backlog: std::collections::VecDeque<Msg> = std::collections::VecDeque::new();
@@ -123,7 +126,7 @@ impl DictAudio {
     /// Ends the current session, if any, with `msg` for its stream.
     fn finish(&self, msg: Msg) {
         self.capture_stop();
-        if let Some(active) = self.active.lock().unwrap().take() {
+        if let Some(active) = self.active.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let _ = active.tx.send(msg);
         }
     }
@@ -139,7 +142,7 @@ pub fn dict_audio_start(app: AppHandle, remote: State<'_, Arc<Remote>>, audio: S
     let (tx, rx) = mpsc::unbounded_channel();
     // A leftover session of ours is replaced.
     audio.finish(Msg::Abort);
-    *audio.active.lock().unwrap() = Some(Active { session: session.clone(), tx });
+    *audio.active.lock().unwrap_or_else(|e| e.into_inner()) = Some(Active { session: session.clone(), tx });
     let task_app = app.clone();
     let task_session = session.clone();
     tauri::async_runtime::spawn(async move {
@@ -149,7 +152,7 @@ pub fn dict_audio_start(app: AppHandle, remote: State<'_, Arc<Remote>>, audio: S
     });
     if let Err(e) = audio.capture_start() {
         // Only our own session: a cancel during the permission dialog may already have been followed by a newer one.
-        let ours = audio.active.lock().unwrap().as_ref().map(|a| a.session == session).unwrap_or(false);
+        let ours = audio.active.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|a| a.session == session).unwrap_or(false);
         if ours {
             audio.finish(Msg::Abort);
         }
@@ -169,7 +172,7 @@ pub fn dict_audio_stop(audio: State<'_, DictAudio>) {
 pub fn dict_audio_cancel(audio: State<'_, DictAudio>, session: Option<String>) {
     // A late cancel of an old session must not kill a newer one.
     if let Some(s) = &session {
-        let current = audio.active.lock().unwrap().as_ref().map(|a| a.session.clone());
+        let current = audio.active.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|a| a.session.clone());
         if current.as_deref() != Some(s.as_str()) {
             return;
         }
@@ -199,7 +202,7 @@ pub fn init() -> TauriPlugin<Wry> {
                 let chunks = active.clone();
                 let on_chunk = Channel::new(move |body| {
                     let data = json_of(body).and_then(|v| v.get("data").and_then(|d| d.as_str()).and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok()));
-                    if let (Some(bytes), Some(active)) = (data, chunks.lock().unwrap().as_ref()) {
+                    if let (Some(bytes), Some(active)) = (data, chunks.lock().unwrap_or_else(|e| e.into_inner()).as_ref()) {
                         let _ = active.tx.send(Msg::Chunk(bytes));
                     }
                     Ok(())
@@ -208,7 +211,7 @@ pub fn init() -> TauriPlugin<Wry> {
                 let app_for_errors = app.clone();
                 let on_error = Channel::new(move |body| {
                     let message = json_of(body).and_then(|v| v.get("message").and_then(|m| m.as_str()).map(str::to_string)).unwrap_or_else(|| "capture".into());
-                    if let Some(active) = errors.lock().unwrap().as_ref() {
+                    if let Some(active) = errors.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                         report(&app_for_errors, &active.session, message);
                     }
                     Ok(())

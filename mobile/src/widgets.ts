@@ -58,7 +58,9 @@ export function WidgetSync(): null {
   useEffect(() => {
     if (!online) return;
     void refreshWidgets(true);
-    const timer = setInterval(() => void refreshWidgets(), PERIODIC_MS);
+    const timer = setInterval(() => {
+      if (!document.hidden) void refreshWidgets();
+    }, PERIODIC_MS);
     const onVisible = () => {
       if (!document.hidden) void refreshWidgets();
     };

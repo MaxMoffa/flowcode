@@ -325,7 +325,15 @@ const RESUME_KEEP_MAX_HIDDEN: Duration = Duration::from_secs(30);
 /// a fresh cold-start dial alone.
 #[tauri::command]
 pub async fn app_resumed(app: AppHandle, remote: State<'_, Arc<Remote>>) -> Result<(), String> {
-    let remote = Arc::clone(&remote);
+    resume(&app, Arc::clone(&remote)).await;
+    Ok(())
+}
+
+/// When `resume` last ran, to recognise the second call for the same return.
+static LAST_RESUME: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// Body of `app_resumed`; also called from the native onResume (see `background`).
+pub(crate) async fn resume(app: &AppHandle, remote: Arc<Remote>) {
     remote.log.push("app resumed");
     let was_hidden = !remote.visible.swap(true, Ordering::SeqCst);
     remote.hide_gen.fetch_add(1, Ordering::SeqCst);
@@ -341,7 +349,18 @@ pub async fn app_resumed(app: AppHandle, remote: State<'_, Arc<Remote>>) -> Resu
     let mut restart = state.restart_on_resume(was_hidden);
     // A link that answers a ping right away is healthy: keep it instead of
     // tearing it down (a long hide may have lost events, so it restarts then).
-    if restart && state.status == Status::Online && hidden_for.map_or(true, |d| d < RESUME_KEEP_MAX_HIDDEN) {
+    // A second resume right after one (native onResume and the JS event both call this) lost nothing: no ping, no restart.
+    // A resume with no hide at all and no recent resume still counts as a missed hide (see `restart_on_resume`).
+    let duplicate = {
+        let mut last = LAST_RESUME.lock().unwrap_or_else(|e| e.into_inner());
+        let dup = !was_hidden && last.map_or(false, |t| t.elapsed() < Duration::from_secs(3));
+        *last = Some(std::time::Instant::now());
+        dup
+    };
+    if duplicate {
+        remote.log.push("resume: duplicate, nothing to do");
+        restart = false;
+    } else if restart && state.status == Status::Online && hidden_for.map_or(true, |d| d < RESUME_KEEP_MAX_HIDDEN) {
         if remote.link_answers(Duration::from_secs(2)).await {
             remote.log.push("resume: link answered a ping, kept");
             restart = false;
@@ -349,19 +368,22 @@ pub async fn app_resumed(app: AppHandle, remote: State<'_, Arc<Remote>>) -> Resu
             remote.log.push("resume: no answer to a ping, restarting the link");
         }
     }
-    recover_link(&app, &remote, restart).await;
-    Ok(())
+    recover_link(app, &remote, restart).await;
 }
 
 /// Network recovery does not mark a hidden app visible or bypass pairing.
 #[tauri::command]
 pub async fn network_changed(app: AppHandle, remote: State<'_, Arc<Remote>>) -> Result<(), String> {
-    let remote = Arc::clone(&remote);
+    on_network_changed(&app, &Arc::clone(&remote)).await;
+    Ok(())
+}
+
+/// The body of `network_changed`, also run from the native network callback (the webview's JS is frozen while hidden).
+pub(crate) async fn on_network_changed(app: &AppHandle, remote: &Arc<Remote>) {
     remote.log.push("network changed");
     if !remote.idle() {
-        recover_link(&app, &remote, true).await;
+        recover_link(app, remote, true).await;
     }
-    Ok(())
 }
 
 async fn recover_link(app: &AppHandle, remote: &Arc<Remote>, restart_running: bool) {
@@ -393,7 +415,16 @@ async fn recover_link(app: &AppHandle, remote: &Arc<Remote>, restart_running: bo
 /// and the link must follow.
 #[tauri::command]
 pub fn app_hidden(app: AppHandle, remote: State<'_, Arc<Remote>>) {
-    let remote = Arc::clone(&remote);
+    hide(&app, Arc::clone(&remote));
+}
+
+/// How long the webview stays hidden before the link is suspended (when
+/// nothing keeps it wanted, see `Remote::suspend`).
+const SUSPEND_AFTER: Duration = Duration::from_secs(30);
+
+/// Body of `app_hidden`; also called from the native onStop (see `background`),
+/// which still arrives when a paused webview cannot run JS.
+pub(crate) fn hide(app: &AppHandle, remote: Arc<Remote>) {
     remote.log.push("app hidden");
     remote.visible.store(false, Ordering::SeqCst);
     *remote.hidden_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
@@ -402,12 +433,24 @@ pub fn app_hidden(app: AppHandle, remote: State<'_, Arc<Remote>>) {
     }
     let generation = remote.hide_gen.fetch_add(1, Ordering::SeqCst) + 1;
     remote.bg_capped.store(false, Ordering::SeqCst);
+    // The suspend timer lives here, not in the webview's JS (frozen when hidden).
+    {
+        let remote = Arc::clone(&remote);
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(SUSPEND_AFTER).await;
+            if remote.hide_gen.load(Ordering::SeqCst) == generation && !remote.visible.load(Ordering::SeqCst) {
+                remote.suspend(&app);
+            }
+        });
+    }
     let settings = remote.bg_settings();
     if settings.enabled {
         remote.queue(ClientMsg::Background { on: true });
         if settings.cap_minutes > 0 {
             let cap = Duration::from_secs(u64::from(settings.cap_minutes) * 60);
             let holder = Arc::clone(&remote);
+            let app = app.clone();
             let task = tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(cap).await;
                 if remote.hide_gen.load(Ordering::SeqCst) != generation || remote.visible.load(Ordering::SeqCst) {
@@ -420,6 +463,18 @@ pub fn app_hidden(app: AppHandle, remote: State<'_, Arc<Remote>>) {
             *holder.cap_task.lock().unwrap_or_else(|e| e.into_inner()) = Some(task);
         }
     }
+}
+
+/// The Kotlin service stopped itself (cap timer, notification button): the
+/// link is no longer wanted, exactly as when the Rust cap runs out.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn native_capped(app: &AppHandle, remote: &Arc<Remote>) {
+    if remote.visible.load(Ordering::SeqCst) {
+        return;
+    }
+    remote.bg_capped.store(true, Ordering::SeqCst);
+    remote.log.push("background service stopped (cap or notification button)");
+    remote.suspend(app);
 }
 
 /// The webview has been hidden for a while (it calls this ~30 s after

@@ -17,6 +17,8 @@ export interface AttachItem {
 }
 
 const MAX_PARALLEL = 3;
+/** A file above this goes alone among the big ones: each is a base64 JSON body of up to ~21 MB. */
+const BIG_BYTES = 4 * 1024 * 1024;
 let counter = 0;
 
 interface Entry {
@@ -25,6 +27,9 @@ interface Entry {
   queue: string[];
   running: number;
 }
+
+/** Uploads of files above BIG_BYTES in flight, across all chats: it survives an entry being cleared or replaced mid-upload. */
+let bigInFlight = 0;
 
 /** The files picked per chat live here, not in the composer: leaving a chat and coming back keeps them (like the draft text), and uploads go on meanwhile. */
 const entries = new Map<string, Entry>();
@@ -55,16 +60,24 @@ function patch(chatId: string, entry: Entry, key: string, p: Partial<AttachItem>
 
 function drain(chatId: string, entry: Entry) {
   while (entry.running < MAX_PARALLEL && entry.queue.length > 0) {
+    const file = entry.files.get(entry.queue[0]);
+    if (!file) {
+      entry.queue.shift();
+      continue;
+    }
+    const big = file.size > BIG_BYTES;
+    // The next big file waits for the one in flight (the small ones behind it wait too, in order).
+    if (big && bigInFlight > 0) break;
     const key = entry.queue.shift()!;
-    const file = entry.files.get(key);
-    if (!file) continue;
     entry.running++;
+    if (big) bigInFlight++;
     // Started for this chat: the result lands in this chat's entry whatever screen is showing now.
     uploadAttachment(chatId, file)
       .then((ref) => entry.files.has(key) && patch(chatId, entry, key, { status: "done", ref }))
       .catch(() => entry.files.has(key) && patch(chatId, entry, key, { status: "error" }))
       .finally(() => {
         entry.running--;
+        if (big) bigInFlight--;
         if (entries.get(chatId) === entry) {
           drain(chatId, entry);
           prune(chatId, entry);

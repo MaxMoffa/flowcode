@@ -3,8 +3,11 @@ package com.maxmoffa.flowcode.mobile
 import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.util.Log
 import androidx.appcompat.app.AppCompatActivity
@@ -63,6 +66,81 @@ class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
     init {
         ensureChannels(activity)
         takeTab(activity.intent)
+        instance = this
+        registerNetworkCallback()
+    }
+
+    /** Reports network changes to Rust natively: the webview's JS listener is frozen while the app is hidden. */
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private fun registerNetworkCallback() {
+        try {
+            val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                // The first callback after registering reports the current network, not a change.
+                private var first = true
+                override fun onAvailable(network: Network) {
+                    if (first) { first = false; return }
+                    report()
+                }
+                override fun onLost(network: Network) {
+                    report()
+                }
+                private fun report() {
+                    try {
+                        trigger("network", JSObject())
+                    } catch (e: Exception) {
+                        Log.w(TAG, "could not report the network change to Rust: ${e.message}")
+                    }
+                }
+            }
+            cm.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        } catch (e: Exception) {
+            Log.w(TAG, "could not watch the network: ${e.message}")
+        }
+    }
+
+    /** Starts the connection service once, if background mode is armed. Safe to call from onUserLeaveHint and onStop. */
+    private fun startServiceIfArmed(reason: String) {
+        val a = arm
+        if (!a.armed || ConnectionService.started) return
+        val intent = Intent(activity, ConnectionService::class.java)
+            .putExtra(EXTRA_TITLE, a.title)
+            .putExtra(EXTRA_TEXT, a.text)
+            .putExtra(EXTRA_CAP_MINUTES, a.capMinutes)
+        try {
+            ContextCompat.startForegroundService(activity, intent)
+            ConnectionService.started = true
+        } catch (e: Exception) {
+            // On Android 12+ this is ForegroundServiceStartNotAllowedException when the app is no longer allowed to start it.
+            Log.w(TAG, "could not start the connection service ($reason): ${e.message}")
+        }
+    }
+
+    companion object {
+        /** For `ConnectionService` and `MainActivity`, which have no handle on the plugin; replaced by the next plugin init (not cleared on destroy, so a stop from the notification still reaches Rust). */
+        @Volatile
+        private var instance: BackgroundPlugin? = null
+
+        /** The service stopped itself (cap, notification button): tell Rust so the link stops too. */
+        fun notifyCapped() {
+            val plugin = instance ?: return
+            try {
+                plugin.trigger("capped", JSObject())
+            } catch (e: Exception) {
+                Log.w(TAG, "could not report the stop to Rust: ${e.message}")
+            }
+        }
+
+        /** The user is leaving (Home, Recents): the activity is still the top one, so the foreground service may start now. */
+        fun onUserLeaving() {
+            try {
+                instance?.startServiceIfArmed("user leaving")
+            } catch (e: Exception) {
+                Log.w(TAG, "could not start the service on leaving: ${e.message}")
+            }
+        }
     }
 
     private fun takeTab(intent: Intent?) {
@@ -82,24 +160,26 @@ class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
         takeTab(intent)
     }
 
-    // Still in the foreground here, which is what lets Android 12+ start a
-    // foreground service.
-    override fun onPause(activity: AppCompatActivity) {
-        val a = arm
-        if (!a.armed) return
-        val intent = Intent(activity, ConnectionService::class.java)
-            .putExtra(EXTRA_TITLE, a.title)
-            .putExtra(EXTRA_TEXT, a.text)
-            .putExtra(EXTRA_CAP_MINUTES, a.capMinutes)
+    // Not onPause: that also fires for the photo picker, permission dialogs and
+    // the scanner, which would start the service (and flash its notification)
+    // while the app is still in front. By onStop the app really left. Android 12+
+    // allows the start here only because the app just left the foreground.
+    override fun onStop(activity: AppCompatActivity) {
         try {
-            ContextCompat.startForegroundService(activity, intent)
-            ConnectionService.started = true
+            trigger("stopped", JSObject())
         } catch (e: Exception) {
-            Log.w(TAG, "could not start the connection service: ${e.message}")
+            Log.w(TAG, "could not report the stop to Rust: ${e.message}")
         }
+        // Fallback for leaving without onUserLeaveHint (screen off, incoming call); a no-op when it already started.
+        startServiceIfArmed("stop")
     }
 
     override fun onResume(activity: AppCompatActivity) {
+        try {
+            trigger("resumed", JSObject())
+        } catch (e: Exception) {
+            Log.w(TAG, "could not report the resume to Rust: ${e.message}")
+        }
         // Cleared by the service itself when it ended on its own (cap, notification button).
         if (!ConnectionService.started) return
         ConnectionService.started = false
@@ -181,6 +261,14 @@ class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
     // never comes: answer with the current state so the caller is not left
     // blocked forever.
     override fun onDestroy(activity: AppCompatActivity) {
+        networkCallback?.let {
+            try {
+                (activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it)
+            } catch (e: Exception) {
+                Log.w(TAG, "could not stop watching the network: ${e.message}")
+            }
+        }
+        networkCallback = null
         val waiting = synchronized(pendingPermission) { pendingPermission.toList().also { pendingPermission.clear() } }
         for (invoke in waiting) {
             try {

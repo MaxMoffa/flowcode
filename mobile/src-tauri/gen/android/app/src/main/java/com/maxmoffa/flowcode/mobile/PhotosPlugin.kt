@@ -146,16 +146,17 @@ class PhotosPlugin(private val activity: Activity) : Plugin(activity) {
                         val id = c.getLong(idColumn)
                         val bitmap = try {
                             small(ContentUris.withAppendedId(collection, id), 192)
-                        } catch (e: Exception) {
+                        } catch (e: Throwable) {
                             null
                         } ?: continue
                         items.put(JSObject().apply {
                             put("id", id.toString())
                             put("thumb", jpeg(bitmap, 70))
                         })
+                        bitmap.recycle()
                     }
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 // A gallery that cannot be read: an empty row.
             }
             invoke.resolve(JSObject().apply {
@@ -172,12 +173,17 @@ class PhotosPlugin(private val activity: Activity) : Plugin(activity) {
         worker.execute {
             try {
                 val bitmap = small(ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id), 1568) ?: throw IOException("Not a picture")
+                val data = try {
+                    jpeg(bitmap, 85)
+                } finally {
+                    bitmap.recycle()
+                }
                 invoke.resolve(JSObject().apply {
                     put("name", "photo-$id.jpg")
                     put("type", "image/jpeg")
-                    put("data", jpeg(bitmap, 85))
+                    put("data", data)
                 })
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 invoke.reject(e.message ?: "The picture could not be read")
             }
         }

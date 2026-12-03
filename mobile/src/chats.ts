@@ -132,6 +132,22 @@ function pruneSessions(wanted: Set<string>, pendingSend: (id: string) => boolean
   drop.forEach((id) => lastUsed.delete(id));
 }
 
+/** Drops a chat's in-memory conversation and replays it from the desktop (the recovery of a screen that crashed on its data). Messages still queued (or sent and not yet seen arriving) are kept. */
+export function resetChatSession(chatId: string) {
+  replayBuf.delete(chatId);
+  olderBuf.delete(chatId);
+  const { sessions } = store.get();
+  const old = sessions[chatId];
+  if (old) {
+    // Only the unsent-message fields survive; the history is rebuilt from the replay below.
+    const fresh = { ...emptySession(), queued: old.queued, deliveryVersion: old.deliveryVersion + 1, sentText: old.sentText, sentFiles: old.sentFiles, sentRequestId: old.sentRequestId, sentAtSeq: old.sentAtSeq };
+    store.set({ sessions: { ...sessions, [chatId]: fresh } });
+  }
+  // No chatclose: the stream stays open, so live events cannot recreate a session that skips the history. Ask for it all again.
+  if (opened.has(chatId)) send({ t: "chatopen", chatId, afterSeq: 0, ...(chatPaging ? { paged: true } : {}) });
+  syncFollows();
+}
+
 /** Follows a chat while a screen shows it; returns the stop function. */
 export function followChat(chatId: string): () => void {
   refs.set(chatId, (refs.get(chatId) ?? 0) + 1);
@@ -200,24 +216,31 @@ function onRefusedBusy() {
 function onChatEventsMsg(m: Extract<ServerMsg, { t: "chatevents" }>) {
   const held = replayBuf.get(m.chatId);
   if (m.replay && m.partial) {
-    replayBuf.set(m.chatId, held ? [...held, ...m.events] : [...m.events]);
+    // Appended in place (the buffer is private to this map); a loop, as a spread of thousands of events can overflow the stack.
+    const buf = held ?? [];
+    for (const e of m.events) buf.push(e);
+    if (!held) replayBuf.set(m.chatId, buf);
     return;
   }
   replayBuf.delete(m.chatId);
   const page = m.replay && m.hasMore !== undefined ? { hasMore: m.hasMore, firstSeq: m.firstSeq ?? 0 } : undefined;
-  onChatEvents(m.chatId, held ? [...held, ...m.events] : m.events, m.replay, page);
+  if (held) for (const e of m.events) held.push(e);
+  onChatEvents(m.chatId, held ?? m.events, m.replay, page);
 }
 
 /** `chatolder`: an older page, folded in front once all of it is in. */
 function onChatOlderMsg(m: Extract<ServerMsg, { t: "chatolder" }>) {
   const held = olderBuf.get(m.chatId);
   if (m.partial) {
-    olderBuf.set(m.chatId, held ? [...held, ...m.events] : [...m.events]);
+    const buf = held ?? [];
+    for (const e of m.events) buf.push(e);
+    if (!held) olderBuf.set(m.chatId, buf);
     return;
   }
   olderBuf.delete(m.chatId);
   if (!store.get().sessions[m.chatId]) return;
-  const events = held ? [...held, ...m.events] : m.events;
+  if (held) for (const e of m.events) held.push(e);
+  const events = held ?? m.events;
   patchSession(m.chatId, (s) => prependOlder(s, events, { hasMore: m.hasMore, firstSeq: m.firstSeq }));
 }
 

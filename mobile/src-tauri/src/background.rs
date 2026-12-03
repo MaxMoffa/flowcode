@@ -129,12 +129,59 @@ impl Background {
     }
 }
 
+#[cfg(target_os = "android")]
+#[derive(Serialize)]
+struct ListenerPayload {
+    event: &'static str,
+    handler: tauri::ipc::Channel<serde_json::Value>,
+}
+
+/// Runs a Kotlin lifecycle event against the link. `Remote` is created after
+/// this plugin, so it is looked up per event; before that, events are dropped.
+#[cfg(target_os = "android")]
+fn native_event(app: &tauri::AppHandle, event: &'static str) {
+    use crate::state::Remote;
+    use std::sync::atomic::Ordering;
+    use std::sync::Arc;
+    let Some(remote) = app.try_state::<Arc<Remote>>().map(|r| Arc::clone(&r)) else { return };
+    let app = app.clone();
+    match event {
+        "stopped" => {
+            // The JS visibilitychange usually got there first.
+            if remote.visible.load(Ordering::SeqCst) {
+                crate::commands::hide(&app, remote);
+            }
+        }
+        "resumed" => {
+            if !remote.visible.load(Ordering::SeqCst) {
+                tauri::async_runtime::spawn(async move { crate::commands::resume(&app, remote).await });
+            }
+        }
+        "network" => {
+            tauri::async_runtime::spawn(async move { crate::commands::on_network_changed(&app, &remote).await });
+        }
+        _ => crate::commands::native_capped(&app, &remote),
+    }
+}
+
 pub fn init() -> TauriPlugin<Wry> {
     tauri::plugin::Builder::<Wry>::new("background")
         .setup(|app, api| {
             #[cfg(target_os = "android")]
             {
+                use tauri::ipc::{Channel, InvokeResponseBody};
                 let handle = api.register_android_plugin("com.maxmoffa.flowcode.mobile", "BackgroundPlugin")?;
+                // Lifecycle events from Kotlin: they arrive even when the webview is frozen and its JS cannot report.
+                for event in ["stopped", "resumed", "capped", "network"] {
+                    let app = app.clone();
+                    let handler = Channel::new(move |body| {
+                        if matches!(body, InvokeResponseBody::Json(_)) {
+                            native_event(&app, event);
+                        }
+                        Ok(())
+                    });
+                    handle.run_mobile_plugin::<()>("registerListener", ListenerPayload { event, handler }).map_err(|e| e.to_string())?;
+                }
                 app.manage(Background { handle });
             }
             #[cfg(not(target_os = "android"))]

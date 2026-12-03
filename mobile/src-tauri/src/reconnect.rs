@@ -1,7 +1,7 @@
 //! The reconnect side of `Remote`: the backoff sleep, starting and stopping
 //! the loop task, and the loop that dials, serves and redials.
 
-use crate::backoff::{backoff_delay, retry_after_link, REBUILD_ENDPOINT_EVERY};
+use crate::backoff::{retry_after_link, HIDDEN_GIVE_UP_AFTER, HIDDEN_REBUILD_ENDPOINT_EVERY, REBUILD_ENDPOINT_EVERY};
 use crate::link::{self, LinkError, Session};
 use crate::serve::{serve, Exit};
 use crate::state::{Phase, Remote, StateEvent, Status};
@@ -101,7 +101,7 @@ pub(crate) async fn connect_once(app: &AppHandle, remote: &Remote, pairing: &Pai
     // Repeated failures may mean the endpoint is stuck on a dead network
     // (Wi-Fi <-> mobile switch, Android suspending the app): start over with a
     // fresh one. Not while a `pair` holds the current endpoint.
-    if failures > 0 && failures.is_multiple_of(REBUILD_ENDPOINT_EVERY) && !remote.pairing.load(Ordering::SeqCst) {
+    if failures > 0 && failures.is_multiple_of(if remote.visible.load(Ordering::SeqCst) { REBUILD_ENDPOINT_EVERY } else { HIDDEN_REBUILD_ENDPOINT_EVERY }) && !remote.pairing.load(Ordering::SeqCst) {
         remote.log.push(format!("endpoint rebuilt after {failures} failed attempts"));
         remote.reset_endpoint().await;
     }
@@ -160,6 +160,8 @@ async fn until_restart(restart: &mut watch::Receiver<()>, work: impl Future<Outp
 
 async fn connection_run(app: &AppHandle, remote: &Arc<Remote>, mut initial: Option<Session>) {
     let mut failures: u32 = 0;
+    // Since when the app has been hidden and failing without a single link.
+    let mut hidden_offline_since: Option<Instant> = None;
     remote.log.push("connection loop started");
     loop {
         let pairing = match store::load_pairing(&remote.pairing_path(), &remote.codec) {
@@ -176,7 +178,7 @@ async fn connection_run(app: &AppHandle, remote: &Arc<Remote>, mut initial: Opti
             // Still paired, the Keystore just did not answer: try again later.
             store::PairingLoad::Unreadable(message) => {
                 failures += 1;
-                remote.wait(app, None, message, failures, backoff_delay(failures, remote.idle())).await;
+                remote.wait(app, None, message, failures, remote.backoff(failures)).await;
                 continue;
             }
         };
@@ -191,11 +193,20 @@ async fn connection_run(app: &AppHandle, remote: &Arc<Remote>, mut initial: Opti
                 }
                 Err(LinkError::Transient(message)) => {
                     failures += 1;
-                    remote.wait(app, Some(pairing.host_name), message, failures, backoff_delay(failures, remote.idle())).await;
+                    if remote.visible.load(Ordering::SeqCst) {
+                        hidden_offline_since = None;
+                    } else if hidden_offline_since.get_or_insert_with(Instant::now).elapsed() >= HIDDEN_GIVE_UP_AFTER {
+                        remote.log.push("hidden and offline for 30 min: not dialing until the app is visible or the network changes");
+                        remote.set_state(app, Status::Offline, Some(pairing.host_name.clone()), Some(message.clone()));
+                        // Cancelled by `restart` (resume, network change).
+                        std::future::pending::<()>().await;
+                    }
+                    remote.wait(app, Some(pairing.host_name), message, failures, remote.backoff(failures)).await;
                     continue;
                 }
             },
         };
+        hidden_offline_since = None;
         let host_name = session.host_name.clone();
         let _ = app.emit(
             "remote://msgs",
@@ -223,6 +234,8 @@ async fn connection_run(app: &AppHandle, remote: &Arc<Remote>, mut initial: Opti
                 // counting, so the backoff grows and the endpoint gets rebuilt.
                 let (next_failures, delay) = retry_after_link(failures, lived, remote.visible.load(Ordering::SeqCst), remote.idle());
                 failures = next_failures;
+                // `retry_after_link` knows only visible/idle: a hidden app kept alive by the mode backs off further.
+                let delay = if delay.is_zero() || remote.visible.load(Ordering::SeqCst) { delay } else { remote.backoff(failures) };
                 if delay.is_zero() {
                     remote.log.push("stable foreground link lost: redialing immediately");
                 } else {

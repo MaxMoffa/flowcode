@@ -294,7 +294,8 @@ internal object WidgetRender {
             val uris = if (prev != null && prev.key == key && frameFilesExist(ctx, id, prev.uris)) prev.uris
             else renderFrames(ctx, kind, id, w, h, snap).also { rendered[id] = Rendered(key, it) }
             mgr.updateAppWidget(id, build(ctx, kind, id, w, h, snap, uris))
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Throwable: an OutOfMemoryError while drawing must not kill the process.
             Log.w(TAG, "could not update widget $id: ${e.message}")
         }
     }

@@ -76,6 +76,7 @@ export function WideHistory({ cwd, cli, profile, currentSessionId, view, visible
     if (!visible || !cwd) return;
     load();
     const timer = setInterval(() => {
+      if (document.hidden) return;
       load();
       tick((n) => n + 1);
     }, POLL_MS);

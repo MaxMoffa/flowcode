@@ -13,7 +13,7 @@ import { toolTitleText } from "../../src/chat/mcpToolLabel";
 import { TerminalJump, TerminalsContext } from "./ChatTerminals";
 import { ChatActivity } from "./ChatActivity";
 import { ChatSkeleton } from "./ChatOpening";
-import { backgroundTerminals } from "../../src/chat/backgroundTerminals";
+import { backgroundTerminals, type BackgroundTerminal } from "../../src/chat/backgroundTerminals";
 import { ChatEmptyFrog } from "../../src/chat/ChatEmptyFrog";
 import { ChatComposer, type ChatComposerHandle } from "./ChatComposer";
 import { CHAT_VIEW, ChatMenu, TERMINAL_VIEW, type ViewChoice } from "./ChatMenu";
@@ -189,7 +189,11 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
   const status = info ? chatStatus(info, model) : "idle";
   const exited = status === "exited";
   // Nothing still runs for a session that ended, whatever the conversation last said.
-  const terminals = useMemo(() => new Map(backgroundTerminals(model.items, info?.agent ?? "", model.background).map((term) => [term.id, exited ? { ...term, running: false } : term])), [model.items, info?.agent, model.background, exited]);
+  const freshTerminals = useMemo(() => new Map(backgroundTerminals(model.items, info?.agent ?? "", model.background).map((term) => [term.id, exited ? { ...term, running: false } : term])), [model.items, info?.agent, model.background, exited]);
+  // Same identity while nothing about the terminals changed: the Map feeds a context, and a new one per chunk would re-render every visible turn.
+  const terminalsRef = useRef<ReadonlyMap<string, BackgroundTerminal>>(freshTerminals);
+  terminalsRef.current = stableTerminals(terminalsRef.current, freshTerminals);
+  const terminals = terminalsRef.current;
   const runningSubs = useMemo(() => sub || exited ? [] : nestSubagents(model.items).flatMap((item) =>
     item.type === "subagent" && subagentState(item).running ? [item] : []), [model.items, sub, exited]);
   const starting = status === "starting";
@@ -827,4 +831,16 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
       <TermLink url={linkUrl} onClose={closeLink} />
     </div>
   );
+}
+
+/** `next`, reusing `prev` (and its entries) when every entry is shallowly equal. */
+function stableTerminals(prev: ReadonlyMap<string, BackgroundTerminal>, next: Map<string, BackgroundTerminal>): ReadonlyMap<string, BackgroundTerminal> {
+  if (prev === next) return prev;
+  if (prev.size !== next.size) return next;
+  for (const [id, term] of next) {
+    const was = prev.get(id);
+    if (!was) return next;
+    for (const key of Object.keys(term) as (keyof BackgroundTerminal)[]) if (was[key] !== term[key]) return next;
+  }
+  return prev;
 }

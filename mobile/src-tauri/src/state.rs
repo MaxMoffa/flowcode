@@ -245,6 +245,18 @@ impl Remote {
         !self.visible.load(Ordering::SeqCst) && (!self.bg_settings().enabled || self.bg_capped.load(Ordering::SeqCst))
     }
 
+    /// Reconnect delay after `failures` failed attempts, for the app's current
+    /// visibility: short in the foreground, long when hidden.
+    pub(crate) fn backoff(&self, failures: u32) -> std::time::Duration {
+        if self.visible.load(Ordering::SeqCst) {
+            crate::backoff::backoff_delay(failures, false)
+        } else if self.idle() {
+            crate::backoff::backoff_delay(failures, true)
+        } else {
+            crate::backoff::hidden_backoff_delay(failures)
+        }
+    }
+
     pub(crate) fn key_path(&self) -> PathBuf {
         self.dir.join("device.key")
     }

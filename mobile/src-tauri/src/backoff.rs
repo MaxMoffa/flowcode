@@ -18,6 +18,19 @@ pub(crate) const STABLE_AFTER: Duration = Duration::from_secs(10);
 /// After this many consecutive failed dials the iroh endpoint is rebuilt:
 /// its sockets may be bound to a network that no longer exists.
 pub(crate) const REBUILD_ENDPOINT_EVERY: u32 = 2;
+/// Same, while the app is hidden: rebuilding an endpoint wakes the radio, and
+/// nobody is waiting for the answer.
+pub(crate) const HIDDEN_REBUILD_ENDPOINT_EVERY: u32 = 10;
+/// Hidden and offline for this long (a PC that went to sleep): stop dialing
+/// until the app is visible again or the network changes.
+pub(crate) const HIDDEN_GIVE_UP_AFTER: Duration = Duration::from_secs(30 * 60);
+
+/// Reconnect delay while hidden with the background mode keeping the link
+/// wanted: 1, 2, 4, 8, 16, 32 and then 60 s.
+pub(crate) fn hidden_backoff_delay(failures: u32) -> Duration {
+    let exp = failures.saturating_sub(1).min(6);
+    Duration::from_secs((1u64 << exp).min(60))
+}
 
 /// Reconnect delay after `failures` consecutive failures (>= 1): 1, 2, 4, 8 s
 /// and then 8 s. Kept low on purpose: someone is looking at the phone. With
@@ -68,6 +81,12 @@ mod tests {
         assert_eq!(secs, [1, 1, 2, 4, 8, 8, 8]);
         let idle: Vec<u64> = (0..8).map(|f| backoff_delay(f, true).as_secs()).collect();
         assert_eq!(idle, [1, 1, 2, 4, 8, 16, 30, 30]);
+    }
+
+    #[test]
+    fn hidden_backoff_tops_at_a_minute() {
+        let secs: Vec<u64> = (0..9).map(|f| hidden_backoff_delay(f).as_secs()).collect();
+        assert_eq!(secs, [1, 1, 2, 4, 8, 16, 32, 60, 60]);
     }
 
     #[test]

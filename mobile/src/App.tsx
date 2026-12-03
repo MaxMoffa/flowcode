@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useState, type ErrorInfo, type ReactElement, type ReactNode } from "react";
+import { Component, Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useState, type ErrorInfo, type ReactElement, type ReactNode } from "react";
 import { HomeScreen } from "./Home";
 import { tapFeedback } from "./haptics";
 import { AgentsIcon, SlidersIcon, FolderIcon } from "./icons";
@@ -10,7 +10,7 @@ import { PairingScreen } from "./Pairing";
 import { CompatBanner, IncompatibleScreen } from "./Compat";
 import { usePending } from "./pending";
 import { ChatClearing } from "./ChatClearing";
-import { NewChatWatcher, clearOpenRequest, consumeClear, requestOpenChat, useChatHandoff, useClearing, useOpenRequest, useTerminalHandoff } from "./chats";
+import { NewChatWatcher, clearOpenRequest, consumeClear, requestOpenChat, resetChatSession, useChatHandoff, useClearing, useOpenRequest, useTerminalHandoff } from "./chats";
 import { checkCompat } from "./compatCheck";
 import { Reconnect } from "./Reconnect";
 import { LinkScreen } from "./LinkScreen";
@@ -102,6 +102,41 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean
           }}
         >
           {t("errorReset")}
+        </button>
+      </div>
+    );
+  }
+}
+
+/** A crash inside one screen (a bad message in one chat) stays inside it: a small retry panel instead of the whole app's reset. */
+class ScreenBoundary extends Component<{ children: ReactNode; onRetry?: () => void }, { failed: boolean; attempt: number }> {
+  state = { failed: false, attempt: 0 };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error(error, info.componentStack);
+  }
+
+  render() {
+    if (!this.state.failed) return <Fragment key={this.state.attempt}>{this.props.children}</Fragment>;
+    return (
+      <div className="app-error" role="alert">
+        <h1>{t("errorTitle")}</h1>
+        <button
+          type="button"
+          className="btn primary big"
+          onClick={() => {
+            try {
+              this.props.onRetry?.();
+            } finally {
+              this.setState((s) => ({ failed: false, attempt: s.attempt + 1 }));
+            }
+          }}
+        >
+          {t("errorRetry")}
         </button>
       </div>
     );
@@ -331,14 +366,18 @@ function AppContent() {
   } else if (chat) {
     content = (
       <Suspense fallback={<div className="screen" />}>
-        <ChatScreen key={chat.chatId} chatId={chat.chatId} onBack={() => setOpenChat(null)} onTerminal={toTerminal} onSwitch={open} onOpenChat={(id) => { if (chats?.some((c) => c.chatId === id)) openChatTab(id); }} />
+        <ScreenBoundary key={chat.chatId} onRetry={() => resetChatSession(chat.chatId)}>
+          <ChatScreen key={chat.chatId} chatId={chat.chatId} onBack={() => setOpenChat(null)} onTerminal={toTerminal} onSwitch={open} onOpenChat={(id) => { if (chats?.some((c) => c.chatId === id)) openChatTab(id); }} />
+        </ScreenBoundary>
       </Suspense>
     );
   } else if (tab) {
     pillHere = true;
     content = (
       <Suspense fallback={<div className="screen" />}>
-        <TerminalScreen key={tab.ptyId} tab={tab} status={status} onBack={() => setOpenPty(null)} onSwitch={open} onChat={toChat} onOpenChat={(id) => { if (chats?.some((c) => c.chatId === id)) openChatTab(id); }} />
+        <ScreenBoundary key={tab.ptyId}>
+          <TerminalScreen key={tab.ptyId} tab={tab} status={status} onBack={() => setOpenPty(null)} onSwitch={open} onChat={toChat} onOpenChat={(id) => { if (chats?.some((c) => c.chatId === id)) openChatTab(id); }} />
+        </ScreenBoundary>
       </Suspense>
     );
   } else {

@@ -212,7 +212,14 @@ function handleMsg(m: ServerMsg) {
       if (!m.fatal && !m.message.startsWith("agent_busy")) showToast(m.message);
       break;
   }
-  msgListeners.forEach((l) => l(m));
+  // One failing listener must not starve the others.
+  msgListeners.forEach((l) => {
+    try {
+      l(m);
+    } catch (err) {
+      console.error("message listener failed", err);
+    }
+  });
 }
 
 interface StateEvent {
@@ -244,7 +251,16 @@ export async function start(): Promise<void> {
 let unlisteners: (() => void)[] = [];
 
 async function wire(): Promise<void> {
-  unlisteners.push(await listen<ServerMsg[]>("remote://msgs", (e) => { for (const m of e.payload) handleMsg(m); }));
+  unlisteners.push(await listen<ServerMsg[]>("remote://msgs", (e) => {
+    // One bad message must not drop the rest of the batch.
+    for (const m of e.payload) {
+      try {
+        handleMsg(m);
+      } catch (err) {
+        console.error("message handler failed", err);
+      }
+    }
+  }));
   unlisteners.push(await listen<StateEvent>("remote://state", (e) => {
     const { status, hostName, error, phase, attempt, retryAt } = e.payload;
     // Cached data belongs to the old pairing/connection; a reconnect refreshes it.

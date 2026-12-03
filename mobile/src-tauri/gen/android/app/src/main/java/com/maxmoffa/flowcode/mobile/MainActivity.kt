@@ -48,6 +48,12 @@ class MainActivity : TauriActivity() {
     updateImmersiveRequest()
   }
 
+  // Home or Recents: the activity is still on top, which is when Android 12+ lets the foreground service start.
+  override fun onUserLeaveHint() {
+    super.onUserLeaveHint()
+    BackgroundPlugin.onUserLeaving()
+  }
+
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     if (hasFocus) updateImmersiveRequest()
