@@ -1635,6 +1635,7 @@ export const en: Record<MessageKey, string> = {
   "chat.attach.pasteImage": "Paste image",
   "chat.status.subagents": "Subagents",
   "chat.status.terminals": "Terminals",
+  "chat.status.hint": "in background",
   "chat.attach.remove": "Remove",
   "chat.attach.tooBig": "{name} is over 20 MB",
   "chat.attach.tooMany": "Up to 10 attachments",

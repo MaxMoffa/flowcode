@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Flowcode · Riga stato sotto il composer: testo che passa sotto</title>
+<style>
+  :root {
+    --fg: #e8e9ec; --muted: #9a9ca3; --border: rgba(255,255,255,.1);
+    --accent: #6ea8fe; --accent-2: #e3a857; --ok: #3fb950; --term: #8ab4ff;
+    --mono: "Cascadia Code", Consolas, ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0c0e; color: var(--fg); font: 13px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  header.page { padding: 28px 40px 8px; max-width: 1320px; margin: 0 auto; }
+  header.page h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
+  header.page p { margin: 0 0 6px; color: var(--muted); max-width: 900px; }
+  .grid { max-width: 1320px; margin: 0 auto; padding: 18px 40px 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(600px, 1fr)); gap: 26px; }
+  .v h2 { font-size: 15px; margin: 0 0 4px; display: flex; gap: 10px; align-items: baseline; }
+  .v p { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; }
+  .v ul { margin: 10px 0 0; padding-left: 16px; color: var(--muted); font-size: 12px; }
+  .rec { color: var(--ok); font-weight: 600; font-size: 11px; border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent); border-radius: 99px; padding: 0 8px; }
+  .bad { color: #e5484d; border-color: color-mix(in srgb, #e5484d 45%, transparent); }
+  .controls { max-width: 1320px; margin: 0 auto; padding: 4px 40px 0; display: flex; gap: 10px; color: var(--muted); font-size: 12px; align-items: center; }
+  .controls button { font: inherit; color: var(--fg); background: rgba(255,255,255,.05); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; cursor: pointer; }
+  .controls button.on { border-color: var(--accent); color: var(--accent); }
+
+  /* ---- pane: see-through window over a wallpaper, like Flowcode's blur ---- */
+  .pane { position: relative; height: 430px; border-radius: 14px; overflow: hidden; border: 1px solid var(--border);
+          background: radial-gradient(120% 80% at 10% 0%, #23324d 0%, transparent 60%), radial-gradient(90% 70% at 100% 100%, #3a2a3f 0%, transparent 55%), #15161a; }
+  .pane .tint { position: absolute; inset: 0; background: rgba(17,18,20,.72); }
+  .scroller { position: absolute; left: 0; right: 0; top: 0; overflow: hidden; }
+  .msgs { position: absolute; left: 50%; width: 520px; margin-left: -260px; display: flex; flex-direction: column; gap: 12px; animation: scroll 9s linear infinite alternate; }
+  .paused .msgs { animation-play-state: paused; }
+  @keyframes scroll { from { transform: translateY(-40px); } to { transform: translateY(-330px); } }
+  .msgs .a { color: #d6d8dc; }
+  .msgs .u { align-self: flex-end; background: #2a2c31; border-radius: 16px 16px 4px 16px; padding: 7px 13px; max-width: 75%; }
+  .msgs code { font-family: var(--mono); font-size: 11.5px; background: rgba(255,255,255,.07); padding: 0 4px; border-radius: 4px; }
+
+  .footer { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; }
+  .box { width: 576px; border-radius: 26px; padding: 12px 14px 10px; background: rgba(36,38,43,.55); backdrop-filter: blur(14px) saturate(160%); -webkit-backdrop-filter: blur(14px) saturate(160%);
+         box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 10px 30px -12px rgba(0,0,0,.6); }
+  .box .ph { color: var(--muted); padding: 2px 4px 12px; }
+  .box .row { display: flex; align-items: center; gap: 8px; }
+  .seg { display: inline-flex; height: 28px; border-radius: 99px; background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); font-size: 12px; color: var(--muted); }
+  .seg span { padding: 0 11px; display: grid; place-items: center; border-left: 1px solid rgba(255,255,255,.08); }
+  .seg span:first-child { border: 0; }
+  .sp { flex: 1; }
+  .send { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #0b0c0e; display: grid; place-items: center; font-weight: 700; }
+
+  .status { display: flex; gap: 4px; justify-content: center; height: 26px; color: var(--muted); font-size: 12px; align-items: center; }
+  .item { display: inline-flex; align-items: center; gap: 7px; padding: 0 10px; height: 26px; border-radius: 8px; }
+  .item b { color: var(--fg); font-weight: 600; }
+  .item kbd { font: 10.5px var(--mono); padding: 0 5px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--border); opacity: .8; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-2) 20%, transparent); animation: pulse 1.6s ease-in-out infinite; }
+  .dot.t { background: var(--term); box-shadow: 0 0 0 3px color-mix(in srgb, var(--term) 20%, transparent); }
+  @keyframes pulse { 50% { opacity: .45; } }
+  .sep { opacity: .4; }
+
+  /* ---- NOW: scroller cut only 12px, status line has no background ---- */
+  .now .scroller { bottom: 12px; }
+  .now .footer { padding-bottom: 6px; }
+  .now .status { margin-top: 4px; }
+
+  /* ---- A: glass capsule for the status line ---- */
+  .va .scroller { bottom: 12px; }
+  .va .footer { padding-bottom: 6px; }
+  .va .status { margin-top: 6px; padding: 0 4px; border-radius: 99px; background: rgba(36,38,43,.55); backdrop-filter: blur(14px) saturate(160%); -webkit-backdrop-filter: blur(14px) saturate(160%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+  .va .item { border-radius: 99px; }
+
+  /* ---- B: the box grows a bottom strip ---- */
+  .vb .scroller { bottom: 12px; }
+  .vb .footer { padding-bottom: 12px; }
+  .vb .box { padding-bottom: 0; }
+  .vb .status { margin: 10px -14px 0; border-top: 1px solid rgba(255,255,255,.08); height: 32px; justify-content: flex-start; padding: 0 10px; }
+
+  /* ---- C: the scroller stops above the status line ---- */
+  .vc .scroller { bottom: 44px; }
+  .vc .footer { padding-bottom: 6px; }
+  .vc .status { margin-top: 4px; }
+  .vc .edge { position: absolute; left: 0; right: 0; bottom: 44px; height: 1px; background: linear-gradient(90deg, transparent, rgba(255,255,255,.08), transparent); }
+
+  /* ---- D: inside the box, right of the pill ---- */
+  .vd .scroller { bottom: 12px; }
+  .vd .footer { padding-bottom: 14px; }
+  .vd .status { height: 28px; gap: 2px; }
+  .vd .item { padding: 0 8px; height: 28px; border-radius: 99px; background: rgba(255,255,255,.04); }
+  .vd .item kbd { display: none; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Riga stato sotto il composer</h1>
+  <p>Ora la riga "Subagent · Terminali" sta sotto il box vetro, senza sfondo. La chat si ferma solo 12px prima del bordo, quindi scorrendo il testo passa proprio dietro la riga e si legge mischiato ai pulsanti. Il motivo per cui non c'è una fascia dipinta: la finestra è trasparente, una fascia piena si vedrebbe come una banda. Le mascherine sono escluse perché spengono il blur del box.</p>
+  <p>Le anteprime scorrono da sole per mostrare cosa passa sotto.</p>
+</header>
+<div class="controls"><span>Scorrimento:</span><button id="play" class="on">in movimento</button><button id="pause">fermo</button></div>
+
+<div class="grid" id="grid">
+  <!-- template filled by script -->
+</div>
+
+<template id="pane">
+  <div class="pane">
+    <div class="tint"></div>
+    <div class="scroller"><div class="msgs">
+      <div class="u">Prova ora con due chat aperte</div>
+      <div class="a">Avvio entrambe le chat e controllo che al risveglio la sessione venga ricaricata con <code>session/load</code> senza perdere la cronologia.</div>
+      <div class="a">Il watchdog segna la prima chat come inattiva dopo 10 minuti; la seconda resta attiva perché ha un terminale in background.</div>
+      <div class="u">E il peso della chat?</div>
+      <div class="a">Il peso scende da 180 MB a 12 MB dopo l'ibernazione. Ho lanciato i test in background e un subagent che rivede <code>chat.rs</code>.</div>
+      <div class="a">Nel frattempo aggiorno <code>useShellBase.ts</code> per mostrare lo stato "ibernata" nella tab, con la stessa tinta del divisore di compattazione.</div>
+      <div class="a">Fatto. I test passano: 416 su 416. Il subagent segnala un possibile doppio spawn se due risvegli arrivano insieme; aggiungo un lock per sessione.</div>
+      <div class="u">Perfetto, continua</div>
+      <div class="a">Lock aggiunto, rilancio i test e preparo il commit.</div>
+    </div></div>
+    <div class="edge"></div>
+    <div class="footer">
+      <div class="box">
+        <div class="ph">Scrivi un messaggio…</div>
+        <div class="row"><span class="seg"><span>+</span><span>Auto</span><span>Opus 5.5</span></span><span class="slot"></span><span class="sp"></span><span class="send">↑</span></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<template id="status">
+  <div class="status">
+    <span class="item"><span class="dot"></span>Subagent <b>1</b><kbd>Alt S</kbd></span>
+    <span class="sep">·</span>
+    <span class="item"><span class="dot t"></span>Terminali <b>2</b><kbd>Alt T</kbd></span>
+  </div>
+</template>
+
+<script>
+  const V = [
+    { cls: "now", title: "Ora", badge: '<span class="rec bad">problema</span>', p: "Il testo scorre dietro la riga stato: dot, etichette e numeri si mescolano alle righe della chat.", ul: [] },
+    { cls: "va", title: "A · Capsula di vetro", badge: "", p: "La riga diventa una piccola capsula con lo stesso vetro del box. Il testo passa ancora sotto, ma sfocato come dietro al box.", ul: ["Cambio minimo: solo CSS su .chat-dockstatus.", "Due oggetti vetro uno sopra l'altro: più 'pesante'.", "Il testo resta visibile ai lati della capsula."] },
+    { cls: "vb", title: "B · Striscia nel box", badge: "", p: "Il box si allunga verso il basso e la riga stato diventa la sua fascia inferiore, separata da una linea sottile. Un solo oggetto vetro.", ul: ["Niente più spazio trasparente sotto i pulsanti.", "Il box è più alto di 32px solo mentre qualcosa gira (si apre con Reveal).", "La scheda subagent/terminali continua a uscire sopra il box."] },
+    { cls: "vc", title: "C · La chat si ferma sopra la riga", badge: '<span class="rec">consigliata</span>', p: "Lo scroller si accorcia dell'altezza della riga stato quando è visibile: i messaggi finiscono al bordo inferiore del box, sotto c'è solo la riga, pulita.", ul: ["Look identico a oggi, solo senza testo sotto.", "Niente fascia dipinta: la finestra resta trasparente, nessuna banda.", "Il box resta in vetro: i messaggi passano ancora dietro di lui, sopra la riga.", "Il taglio cresce/cala con l'animazione della riga (stesso Reveal)."] },
+    { cls: "vd", title: "D · Dentro il box", badge: "", p: "Le voci entrano nella riga del box, a destra della pillola + / modalità / modello, come pillole compatte senza scorciatoia. Sotto il box non resta niente.", ul: ["Come il telefono (pillole nello scaffale).", "Spazio stretto con pane piccoli: le etichette si riducono a dot + numero.", "Scorciatoie Alt S / Alt T solo nel tooltip."] },
+  ];
+  const grid = document.getElementById("grid");
+  const paneT = document.getElementById("pane");
+  const statusT = document.getElementById("status");
+  for (const v of V) {
+    const wrap = document.createElement("div");
+    wrap.className = "v";
+    wrap.innerHTML = `<h2>${v.title} ${v.badge}</h2><p>${v.p}</p>`;
+    const pane = paneT.content.firstElementChild.cloneNode(true);
+    pane.classList.add(v.cls);
+    const status = statusT.content.firstElementChild.cloneNode(true);
+    if (v.cls === "vb") pane.querySelector(".box").appendChild(status);
+    else if (v.cls === "vd") pane.querySelector(".slot").replaceWith(status);
+    else pane.querySelector(".footer").appendChild(status);
+    wrap.appendChild(pane);
+    if (v.ul.length) wrap.insertAdjacentHTML("beforeend", "<ul>" + v.ul.map((x) => `<li>${x}</li>`).join("") + "</ul>");
+    grid.appendChild(wrap);
+  }
+  const play = document.getElementById("play"), pause = document.getElementById("pause");
+  play.onclick = () => { grid.classList.remove("paused"); play.classList.add("on"); pause.classList.remove("on"); };
+  pause.onclick = () => { grid.classList.add("paused"); pause.classList.add("on"); play.classList.remove("on"); };
+</script>
+</body>
+</html>

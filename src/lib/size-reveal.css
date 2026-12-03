@@ -1,0 +1,45 @@
+/* See SizeReveal.tsx. The size is a px value written from JS; CSS only transitions it. */
+.size-reveal {
+  overflow: hidden;
+}
+
+.size-reveal.is-height {
+  height: 0;
+  transition: height var(--dur-2) var(--ease-out);
+}
+
+.size-reveal.is-width {
+  display: inline-flex;
+  flex: none;
+  width: 0;
+  transition: width var(--dur-2) var(--ease-out);
+}
+
+.size-reveal-inner {
+  opacity: 0;
+  transition:
+    opacity 180ms ease,
+    transform var(--dur-2) var(--ease-out);
+}
+
+.size-reveal.is-height > .size-reveal-inner {
+  transform: translateY(6px);
+}
+
+.size-reveal.is-width > .size-reveal-inner {
+  flex: none;
+  white-space: nowrap;
+}
+
+.size-reveal[data-state="open"] > .size-reveal-inner {
+  opacity: 1;
+  transform: none;
+  transition-delay: 60ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .size-reveal,
+  .size-reveal-inner {
+    transition: none;
+  }
+}

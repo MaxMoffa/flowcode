@@ -1641,6 +1641,7 @@ export const it = {
   "chat.attach.pasteImage": "Incolla immagine",
   "chat.status.subagents": "Subagenti",
   "chat.status.terminals": "Terminali",
+  "chat.status.hint": "in background",
   "chat.attach.remove": "Rimuovi",
   "chat.attach.tooBig": "{name} supera i 20 MB",
   "chat.attach.tooMany": "Massimo 10 allegati",

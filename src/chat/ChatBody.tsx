@@ -39,6 +39,7 @@ import { appendDictation, spaceRelease, TRANSCRIBING_MARKER, useDictation } from
 import { getDictationAutoSend, useDictationShortcuts } from "./dictationModels";
 import { DictationSetupDialog } from "./DictationSetupDialog";
 import { Reveal, RevealList } from "../lib/Reveal";
+import { SizeReveal } from "../lib/SizeReveal";
 import { reducedMotion } from "../lib/motion";
 import "./chat.css";
 
@@ -676,6 +677,37 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   const dockKindRef = useRef<"subs" | "terms">("terms");
   if (showSubsCard) dockKindRef.current = "subs";
   else if (showTermsCard) dockKindRef.current = "terms";
+  // An item that just ran out stays 1s as a green check before the strip lets go of it.
+  const [done, setDone] = useState({ subs: false, terms: false });
+  const prevCounts = useRef({ subs: runningSubs.length, terms: terminals.length });
+  const doneTimers = useRef<{ subs?: number; terms?: number }>({});
+  useEffect(() => {
+    const now = { subs: runningSubs.length, terms: terminals.length };
+    for (const kind of ["subs", "terms"] as const) {
+      if (prevCounts.current[kind] > 0 && now[kind] === 0) {
+        setDone((d) => ({ ...d, [kind]: true }));
+        window.clearTimeout(doneTimers.current[kind]);
+        doneTimers.current[kind] = window.setTimeout(() => {
+          doneTimers.current[kind] = undefined;
+          setDone((d) => ({ ...d, [kind]: false }));
+        }, 1000);
+      } else if (now[kind] > 0 && doneTimers.current[kind] !== undefined) {
+        window.clearTimeout(doneTimers.current[kind]);
+        doneTimers.current[kind] = undefined;
+        setDone((d) => ({ ...d, [kind]: false }));
+      }
+    }
+    prevCounts.current = now;
+  }, [runningSubs.length, terminals.length]);
+  useEffect(() => {
+    const timers = doneTimers.current;
+    return () => {
+      window.clearTimeout(timers.subs);
+      window.clearTimeout(timers.terms);
+    };
+  }, []);
+  const cardShown = showSubsCard || showTermsCard;
+  const stripShown = runningSubs.length > 0 || terminals.length > 0 || done.subs || done.terms;
   const dockCardRef = useRef<HTMLDivElement>(null);
   const dockStatusRef = useRef<HTMLDivElement>(null);
   useOutsideClose(showSubsCard || showTermsCard, [dockCardRef, dockStatusRef], () => {
@@ -1421,9 +1453,10 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
             )}
             {/* An agent asking to use the browser (or run code in a page). */}
             <BrowserControlCards hostId={chat.chatId ?? null} />
-            {/* The status line's card: as wide as the box, tucked behind its top edge. One at a time, opaque. */}
-            <Reveal show={showSubsCard || showTermsCard} className="is-dockcard">
-              <div className="chat-dockcard chat-bleed" ref={dockCardRef}>
+            {/* One glass object: the status line's card (one at a time) + the composer slot + the status strip. */}
+            <div className={"chat-dock chat-bleed" + (cardShown ? " has-card" : "") + (stripShown ? " has-strip" : "") + (working ? " is-busy" : "")}>
+            <SizeReveal show={cardShown}>
+              <div className="chat-dockcard" ref={dockCardRef}>
                 {dockKindRef.current === "subs" ? (
                   <SubagentTray
                     headless
@@ -1460,8 +1493,9 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                     onStop={chat.cancelBackground ? (term) => void chat.cancelBackground?.(term.terminalId ?? null, term.id) : undefined}
                   />
                 )}
+                <div className="chat-dock-line" />
               </div>
-            </Reveal>
+            </SizeReveal>
             <div className="chat-slot">
             {/* The textarea stays mounted (hidden) so a half-typed message survives the question. */}
             <Reveal show={!!openAsk}>
@@ -1692,28 +1726,33 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
               </div>
             </div>
             </div>
-            {/* Under the box: what runs in the background, only while something does. */}
-            <Reveal show={runningSubs.length > 0 || terminals.length > 0} className="is-below">
-              <div className="chat-dockstatus chat-bleed" ref={dockStatusRef}>
-                {runningSubs.length > 0 && (
-                  <button type="button" className={`chat-dockstatus-item${showSubsCard ? " is-open" : ""}`} aria-expanded={showSubsCard} onClick={toggleSubsCard}>
-                    <span className="chat-subtray-dot" aria-hidden="true" />
-                    <span>{t("chat.status.subagents")}</span>
-                    <b>{runningSubs.length}</b>
-                    <kbd>Alt S</kbd>
-                  </button>
-                )}
-                {runningSubs.length > 0 && terminals.length > 0 && <span className="chat-dockstatus-sep" aria-hidden="true">{"·"}</span>}
-                {terminals.length > 0 && (
-                  <button type="button" className={`chat-dockstatus-item${showTermsCard ? " is-open" : ""}`} aria-expanded={showTermsCard} onClick={toggleTermsCard}>
-                    <span className="chat-subtray-dot is-term" aria-hidden="true" />
-                    <span>{t("chat.status.terminals")}</span>
-                    <b>{terminals.length}</b>
-                    <kbd>Alt T</kbd>
-                  </button>
-                )}
+            {/* Under the composer: what runs in the background, only while something does. */}
+            <SizeReveal show={stripShown}>
+              <div className="chat-dockstatus" ref={dockStatusRef}>
+                <div className="chat-dock-line" />
+                <div className="chat-dockstatus-row">
+                  <SizeReveal axis="width" show={runningSubs.length > 0 || done.subs}>
+                    <button type="button" className={`chat-dockstatus-item${showSubsCard ? " is-open" : ""}`} title={`${t("chat.status.subagents")} · Alt S`} aria-expanded={showSubsCard} disabled={runningSubs.length === 0} onClick={toggleSubsCard}>
+                      <span className={`chat-subtray-dot${done.subs && runningSubs.length === 0 ? " is-done" : ""}`} aria-hidden="true" />
+                      <span className="chat-dockstatus-label">{t("chat.status.subagents")}</span>
+                      <b key={runningSubs.length > 0 ? runningSubs.length : "done"}>{runningSubs.length > 0 ? runningSubs.length : "✓"}</b>
+                      <kbd>Alt S</kbd>
+                    </button>
+                  </SizeReveal>
+                  <SizeReveal axis="width" show={terminals.length > 0 || done.terms}>
+                    <button type="button" className={`chat-dockstatus-item${showTermsCard ? " is-open" : ""}`} title={`${t("chat.status.terminals")} · Alt T`} aria-expanded={showTermsCard} disabled={terminals.length === 0} onClick={toggleTermsCard}>
+                      <span className={`chat-subtray-dot is-term${done.terms && terminals.length === 0 ? " is-done" : ""}`} aria-hidden="true" />
+                      <span className="chat-dockstatus-label">{t("chat.status.terminals")}</span>
+                      <b key={terminals.length > 0 ? terminals.length : "done"}>{terminals.length > 0 ? terminals.length : "✓"}</b>
+                      <kbd>Alt T</kbd>
+                    </button>
+                  </SizeReveal>
+                  <span className="chat-dockstatus-grow" />
+                  <span className="chat-dockstatus-hint">{t("chat.status.hint")}</span>
+                </div>
               </div>
-            </Reveal>
+            </SizeReveal>
+            </div>
           </div>
         )}
       </div>

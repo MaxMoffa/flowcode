@@ -395,12 +395,12 @@
   padding: 0 24px;
   display: flex;
   flex-direction: column;
-  /* The gap under the composer (--chat-footer-pb) is shared with the status line.
-     The scroller stops --chat-column-cut short of the pane's bottom, so messages
-     don't show in the strip under the status line. Not a mask or clip-path: either
-     on the scroller or an ancestor stops the composer's backdrop-filter blurring. */
+  /* The gap under the dock (--chat-footer-pb) is outside the scroller: nothing
+     lives under the dock any more, so the scroller ends at its bottom edge and no
+     message can show in the gap. Not a mask or clip-path: either on the scroller
+     or an ancestor stops the dock's backdrop-filter blurring. */
   --chat-footer-pb: 20px;
-  --chat-column-cut: calc(var(--chat-footer-pb) / 2 + 2px);
+  --chat-column-cut: var(--chat-footer-pb);
   margin-bottom: var(--chat-column-cut);
   /* Its own stacking context (isolation keeps the blur working, unlike a mask). */
   isolation: isolate;
@@ -1833,7 +1833,7 @@ summary.chat-step-row {
 
 /* --- composer ----------------------------------------------------------- */
 /* Sticky at the bottom of the scroller: messages slide behind the glass
- * composer box, with no fade above it. The strip under the composer is left
+ * dock, with no fade above it. The gap under the dock is left
  * out of the scroller (see .chat-column's --chat-column-cut), not painted: the
  * chat surface is see-through, so a painted strip would show as a band. The
  * negative margins stretch it over the column's 24px side padding. */
@@ -1864,27 +1864,12 @@ summary.chat-step-row {
   margin-top: 0;
 }
 
-.chat-composer-wrap.is-stack > :not(.reveal):not(.chat-slot) {
+.chat-composer-wrap.is-stack > :not(.reveal):not(.chat-slot):not(.chat-dock) {
   margin-bottom: 10px;
 }
 
 .chat-composer-wrap.is-stack > .reveal > .reveal-inner > * {
   margin-top: 0;
-  margin-bottom: 10px;
-}
-
-/* Under the composer: no gap after it. */
-.chat-composer-wrap.is-stack > .reveal.is-below > .reveal-inner > * {
-  margin-bottom: 0;
-}
-
-/* The status line's card tucks its bottom edge behind the box; over a card standing
-   in for the box (ask, cache) it keeps a plain gap. */
-.chat-composer-wrap.is-stack > .reveal.is-dockcard > .reveal-inner > .chat-dockcard {
-  margin-bottom: -24px;
-}
-
-.chat-composer-wrap.is-stack.has-swap > .reveal.is-dockcard > .reveal-inner > .chat-dockcard {
   margin-bottom: 10px;
 }
 
@@ -1981,10 +1966,6 @@ summary.chat-step-row {
 
 .chat-composer {
   position: relative;
-}
-
-.chat-composer.is-dragover {
-  box-shadow: 0 0 0 1.5px var(--accent);
 }
 
 .chat-composer.is-dragover::after {
@@ -2297,15 +2278,6 @@ summary.chat-step-row {
 /* Focus: no ring, the box just gets a touch lighter (darker on Carta). */
 .chat-composer:focus-within {
   background: color-mix(in srgb, var(--fg) 13%, rgb(var(--surface-rgb) / 0.78));
-}
-
-.chat-composer.is-listening {
-  box-shadow: 0 0 0 1.5px var(--accent);
-}
-
-.chat-composer.is-transcribing,
-.chat-composer.is-transcribing:focus-within {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 /* --- the expired-cache card, in the composer's place ----------------------- */
@@ -3430,8 +3402,7 @@ summary.chat-step-row {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-composer.is-transcribing,
-  .chat-composer.is-transcribing:focus-within {
+  .chat-dock:has(.chat-composer.is-transcribing) {
     box-shadow: 0 0 0 1.5px var(--accent);
   }
 
@@ -4265,12 +4236,7 @@ summary.chat-step-row {
 .chat-goal-chip-slot[data-tone="warn"], .chat-goal-panel[data-tone="warn"] { --g: var(--warn, var(--accent-2, #e0b252)); }
 .chat-goal-chip-slot[data-tone="bad"], .chat-goal-panel[data-tone="bad"] { --g: var(--danger); }
 
-.chat-composer.is-goal-active:not(:focus-within):not(.is-listening):not(.is-transcribing):not(.is-dragover) {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
-}
-.chat-composer.is-goal-paused:not(:focus-within):not(.is-listening):not(.is-transcribing):not(.is-dragover) {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn, var(--accent-2, #e0b252)) 55%, transparent);
-}
+/* The goal ring (active / paused) is the dock's: see .chat-dock:has(...) in the composer E3 section. */
 
 .chat-goal-chip {
   position: absolute;
@@ -4710,9 +4676,7 @@ summary.chat-step-row {
   --chat-bleed-x: calc(-1 * min(var(--chat-bleed), max(0px, calc(100% - 680px))));
 }
 
-.chat-bleed,
-.chat-slot > .chat-composer,
-.chat-slot > .reveal > .reveal-inner > * {
+.chat-bleed {
   margin-inline: var(--chat-bleed-x);
 }
 
@@ -4824,44 +4788,149 @@ summary.chat-step-row {
   background: var(--border);
 }
 
-/* Status line under the box: dot + label + count per running thing. */
-/* Centred in the gap between the box and the pane's bottom edge: the footer's
-   bottom padding (--chat-footer-pb) and the 4px over the line are shared evenly.
-   A shift, not a margin, so the footer keeps its height. */
-.chat-dockstatus {
+/* The dock: card + composer slot + status strip as ONE glass object (one blur, one ring).
+   Not clipped: the composer's menus open outside it. */
+.chat-dock {
+  position: relative;
+  border-radius: 18px;
+  /* Tinted toward --fg so the box reads apart from the chat surface; translucent so the blurred messages show. */
+  background: color-mix(in srgb, var(--fg) 8%, rgb(var(--surface-rgb) / 0.72));
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 13%, transparent);
+  transition: background-color var(--dur-2) var(--ease-out);
+}
+
+/* Focus: no ring, the dock just gets a touch lighter (darker on Carta). */
+.chat-dock:has(.chat-composer:focus-within) {
+  background: color-mix(in srgb, var(--fg) 13%, rgb(var(--surface-rgb) / 0.78));
+}
+
+/* Composer states paint the dock's ring (later rules win). */
+.chat-dock:has(.chat-composer.is-goal-active) {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.chat-dock:has(.chat-composer.is-goal-paused) {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn, var(--accent-2, #e0b252)) 55%, transparent);
+}
+
+.chat-dock:has(.chat-composer:focus-within) {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 13%, transparent);
+}
+
+.chat-dock:has(.chat-composer.is-listening) {
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+.chat-dock:has(.chat-composer.is-transcribing) {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.chat-dock:has(.chat-composer.is-dragover) {
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+/* The composer paints nothing itself: the dock is its glass. Its corners meet the card / strip squarely. */
+.chat-dock .chat-slot > .chat-composer {
+  padding: 16px 16px 12px 22px;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  transition: border-radius var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out);
+}
+
+@container chat-pane (max-width: 380px) {
+  .chat-dock .chat-slot > .chat-composer {
+    padding: 14px 8px 10px 14px;
+  }
+}
+
+.chat-dock.has-card .chat-composer {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.chat-dock.has-strip .chat-composer {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+/* Cards standing in for the composer (ask, delegate requests, cache) don't paint their own box either. */
+.chat-dock .chat-slot > .reveal > .reveal-inner > * {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+/* Status strip, bottom section of the dock: a full-width line, then one row of items. */
+.chat-dock-line {
+  height: 1px;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+
+.chat-dockstatus-row {
   display: flex;
-  justify-content: center;
-  gap: 4px;
-  height: 26px;
-  margin-top: 4px;
-  transform: translateY(calc(var(--chat-footer-pb, 20px) / 2 - 2px));
+  align-items: center;
+  height: 34px;
+  padding: 0 8px;
   color: var(--fg-muted);
   font-size: 12px;
+}
+
+.chat-dockstatus-grow {
+  flex: 1 1 0;
+}
+
+.chat-dockstatus-hint {
+  padding-right: 6px;
+  font-size: 11px;
+  opacity: 0.6;
+  white-space: nowrap;
 }
 
 .chat-dockstatus-item {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  height: 26px;
+  margin-right: 2px;
   padding: 0 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 999px;
   background: none;
   color: inherit;
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
-.chat-dockstatus-item:hover,
+.chat-dockstatus-item:disabled {
+  cursor: default;
+}
+
+.chat-dockstatus-item:hover:not(:disabled),
 .chat-dockstatus-item.is-open {
   background: color-mix(in srgb, var(--fg) 6%, transparent);
   color: var(--fg);
 }
 
+.chat-dockstatus-item.is-open {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
 .chat-dockstatus-item b {
+  display: inline-block;
+  min-width: 1ch;
   color: var(--fg);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+  text-align: center;
+  animation: chat-dock-tick 280ms var(--ease-out);
 }
 
 .chat-dockstatus-item kbd {
@@ -4872,24 +4941,62 @@ summary.chat-step-row {
   opacity: 0.8;
 }
 
-.chat-dockstatus-sep {
-  align-self: center;
-  opacity: 0.4;
+@keyframes chat-dock-tick {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+/* Narrow pane: dot + count only (the label is in the button's title). */
+@container chat-pane (max-width: 520px) {
+  .chat-dockstatus-label,
+  .chat-dockstatus-item kbd,
+  .chat-dockstatus-hint {
+    display: none;
+  }
+}
+
+/* Agent working: a highlight runs along the strip's top line. */
+.chat-dock.is-busy .chat-dockstatus .chat-dock-line {
+  background:
+    linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 60%, transparent), transparent) 0 0 / 50% 100% no-repeat,
+    color-mix(in srgb, var(--fg) 10%, transparent);
+  animation: chat-dock-sheen 2.2s linear infinite;
+}
+
+@keyframes chat-dock-sheen {
+  from {
+    background-position: -50% 0, 0 0;
+  }
+  to {
+    background-position: 150% 0, 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-dockstatus-item b,
+  .chat-dock.is-busy .chat-dockstatus .chat-dock-line {
+    animation: none;
+  }
 }
 
 .chat-subtray-dot.is-term {
   background: var(--ansi-blue, var(--accent-2, var(--accent)));
 }
 
-/* The card: opaque, its bottom 24px behind the box (the box paints over it; the
-   padding keeps text clear of that overlap, since the box is glass). */
+.chat-subtray-dot.is-done {
+  background: var(--ansi-green);
+  animation: none;
+}
+
+/* The card, top section of the dock: no box of its own, a full-width line closes it. */
 .chat-dockcard {
-  position: relative;
-  z-index: 0;
-  padding: 8px 12px 32px;
-  border-radius: 18px 18px 0 0;
-  background: color-mix(in srgb, var(--fg) 6%, rgb(var(--surface-rgb)));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent);
+  padding: 8px 12px 0;
+}
+
+.chat-dockcard > .chat-dock-line {
+  margin: 8px -12px 0;
 }
 
 .chat-dockcard .chat-subtray.is-headless,

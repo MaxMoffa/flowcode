@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Flowcode · Variante B v2: striscia di stato nel box</title>
+<style>
+  :root { --mono: "Cascadia Code", Consolas, ui-monospace, monospace; --ease: cubic-bezier(.2, .8, .2, 1); --dur: 260ms; }
+  .dark { --fg: #e8e9ec; --muted: #9a9ca3; --border: rgba(255,255,255,.1); --line: rgba(255,255,255,.09);
+          --accent: #6ea8fe; --accent-2: #e3a857; --term: #8ab4ff; --ok: #3fb950;
+          --glass: rgba(36,38,43,.62); --tint: rgba(17,18,20,.72); --bubble: #2a2c31; --hover: rgba(255,255,255,.06);
+          --wall: radial-gradient(120% 80% at 10% 0%, #23324d 0%, transparent 60%), radial-gradient(90% 70% at 100% 100%, #3a2a3f 0%, transparent 55%), #15161a; }
+  .carta { --fg: #2b2723; --muted: #7a726a; --border: rgba(60,45,30,.14); --line: rgba(60,45,30,.11);
+           --accent: #3b6fd8; --accent-2: #b9771f; --term: #3b6fd8; --ok: #2f8a3e;
+           --glass: rgba(255,252,246,.66); --tint: rgba(246,241,232,.78); --bubble: #ebe4d8; --hover: rgba(60,45,30,.06);
+           --wall: radial-gradient(120% 80% at 10% 0%, #f3d9b5 0%, transparent 60%), radial-gradient(90% 70% at 100% 100%, #d7e2f3 0%, transparent 55%), #f1ebe0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0c0e; color: #e8e9ec; font: 13px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  header.page { padding: 28px 40px 6px; max-width: 1320px; margin: 0 auto; }
+  header.page h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
+  header.page p { margin: 0 0 6px; color: #9a9ca3; max-width: 940px; }
+  section { max-width: 1320px; margin: 0 auto; padding: 22px 40px 6px; }
+  section > h2 { font-size: 15px; margin: 8px 0 4px; font-weight: 600; }
+  section > p.lead { color: #9a9ca3; margin: 0 0 14px; max-width: 940px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; color: #9a9ca3; font-size: 12px; }
+  .bar .g { display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); }
+  .bar button { font: inherit; color: #e8e9ec; background: transparent; border: 0; border-radius: 7px; padding: 4px 10px; cursor: pointer; }
+  .bar button.on { background: rgba(110,168,254,.16); color: #6ea8fe; }
+  .bar .lbl { margin-left: 6px; }
+  .notes { color: #9a9ca3; font-size: 12px; padding-left: 16px; margin: 10px 0 0; max-width: 1000px; }
+  .notes li { margin: 3px 0; }
+  .notes b { color: #e8e9ec; font-weight: 600; }
+  code { font-family: var(--mono); font-size: 11.5px; background: rgba(255,255,255,.07); padding: 0 4px; border-radius: 4px; }
+
+  /* ---------- pane ---------- */
+  .pane { position: relative; height: 520px; border-radius: 14px; overflow: hidden; border: 1px solid rgba(255,255,255,.1); background: var(--wall); color: var(--fg); margin: 0 auto; }
+  .pane.wide { width: 100%; } .pane.narrow { width: 440px; }
+  .pane .tint { position: absolute; inset: 0; background: var(--tint); }
+  .scroller { position: absolute; left: 0; right: 0; top: 0; bottom: 12px; overflow: hidden; }
+  .msgs { position: absolute; left: 50%; width: min(560px, calc(100% - 48px)); transform: translateX(-50%); bottom: 0; display: flex; flex-direction: column; gap: 12px; }
+  .msgs .a { opacity: .9; }
+  .msgs .u { align-self: flex-end; background: var(--bubble); border-radius: 16px 16px 4px 16px; padding: 7px 13px; max-width: 75%; }
+  .msgs code { background: var(--hover); }
+
+  .footer { position: absolute; left: 0; right: 0; bottom: 12px; display: flex; justify-content: center; padding: 0 16px; }
+  /* ONE glass object: [card section] + [composer] + [status strip]. One blur, one border, one shadow. */
+  .dock { width: min(616px, 100%); border-radius: 26px; background: var(--glass);
+          backdrop-filter: blur(14px) saturate(160%); -webkit-backdrop-filter: blur(14px) saturate(160%);
+          box-shadow: inset 0 0 0 1px var(--border), 0 10px 30px -12px rgba(0,0,0,.45); overflow: hidden; }
+
+  /* collapsible section: height animated on a measured px value (JS), never 'auto' or grid tricks */
+  .sect { height: 0; overflow: hidden; transition: height var(--dur) var(--ease); }
+  .sect > .body { opacity: 0; transform: translateY(var(--from, 6px)); transition: opacity 180ms ease, transform var(--dur) var(--ease); }
+  .sect.show > .body { opacity: 1; transform: none; transition-delay: 60ms; }
+
+  /* card section, on top inside the same object */
+  .card .body { padding: 10px 10px 0; --from: 10px; }
+  .card h4 { margin: 0 6px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; display: flex; }
+  .card h4 span { flex: 1; }
+  .card h4 i { font-style: normal; text-transform: none; letter-spacing: 0; opacity: .8; }
+  .crows { transition: opacity 140ms ease; }
+  .crows.swap { opacity: 0; }
+  .crow { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 10px; font-size: 12.5px; }
+  .crow:hover { background: var(--hover); }
+  .crow .ttl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crow .ttl small { color: var(--muted); font-family: var(--mono); font-size: 11px; margin-left: 6px; }
+  .crow .tm { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .hline { height: 1px; background: var(--line); margin-top: 10px; }  /* full width: no side margins */
+
+  .comp .ph { color: var(--muted); padding: 16px 18px 0; min-height: 64px; }
+  .comp .row { display: flex; align-items: center; gap: 8px; padding: 0 12px 12px; }
+  .seg { display: inline-flex; height: 28px; border-radius: 99px; background: var(--hover); box-shadow: inset 0 0 0 1px var(--border); font-size: 12px; color: var(--muted); }
+  .seg span { padding: 0 11px; display: grid; place-items: center; border-left: 1px solid var(--line); }
+  .seg span:first-child { border: 0; }
+  .sp { flex: 1; }
+  .send { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+  .send.stop { background: var(--fg); color: var(--tint); }
+  .ask { padding: 12px 16px 10px; }
+  .ask b { display: block; margin-bottom: 8px; }
+  .ask .opts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ask .opts span { padding: 4px 11px; border-radius: 99px; box-shadow: inset 0 0 0 1px var(--border); font-size: 12px; }
+  .ask .opts span:first-child { background: var(--accent); color: #fff; box-shadow: none; }
+
+  /* status strip, bottom section */
+  .strip .body { --from: -4px; }
+  .strip .line { height: 1px; background: var(--line); }   /* edge to edge */
+  .items { display: flex; align-items: center; height: 34px; padding: 0 8px; font-size: 12px; color: var(--muted); }
+  .it { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; margin-right: 2px; border-radius: 99px; cursor: pointer; white-space: nowrap; overflow: hidden;
+        transition: width var(--dur) var(--ease), opacity 160ms ease, background 150ms ease, color 150ms ease, padding var(--dur) var(--ease), margin var(--dur) var(--ease); }
+  .it.gone { width: 0; opacity: 0; padding: 0; margin: 0; }
+  .it:hover { background: var(--hover); color: var(--fg); }
+  .it.open { background: var(--hover); color: var(--fg); box-shadow: inset 0 0 0 1px var(--border); }
+  .it b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; display: inline-block; min-width: 1ch; text-align: center; }
+  .it b.tick { animation: tick 280ms var(--ease); }
+  @keyframes tick { from { transform: translateY(5px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .it kbd { font: 10.5px var(--mono); padding: 0 5px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--border); opacity: .75; }
+  .it .chev { width: 10px; height: 10px; opacity: .6; transition: transform 200ms var(--ease); }
+  .it.open .chev { transform: rotate(180deg); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--accent-2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-2) 20%, transparent); animation: pulse 1.6s ease-in-out infinite; transition: background 200ms ease; }
+  .dot.t { background: var(--term); box-shadow: 0 0 0 3px color-mix(in srgb, var(--term) 20%, transparent); }
+  .dot.done { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); animation: none; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  .grow { flex: 1; }
+  .hint { font-size: 11px; opacity: .6; padding-right: 6px; white-space: nowrap; }
+  .narrow .it .lab, .narrow .it kbd, .narrow .hint { display: none; }
+  .busy .strip .line { background: linear-gradient(90deg, var(--line) 0%, color-mix(in srgb, var(--accent) 60%, transparent) 50%, var(--line) 100%) 0 0 / 50% 100% no-repeat var(--line); animation: sheen 2.2s linear infinite; }
+  @keyframes sheen { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+  @media (prefers-reduced-motion: reduce) { .pane * { transition-duration: 0s !important; animation: none !important; } }
+
+  /* ---------- cases ---------- */
+  .cases { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 18px; }
+  .case h3 { margin: 0 0 6px; font-size: 13px; }
+  .case p { margin: 6px 0 0; color: #9a9ca3; font-size: 12px; }
+  .case .pane { height: 220px; }
+  .case .pane.tall { height: 340px; }
+
+  /* before/after for the card bottom */
+  .ba { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .old-card { margin: 0 0 -26px; padding: 10px 10px 36px; border-radius: 18px 18px 0 0; background: color-mix(in srgb, var(--fg) 6%, rgb(30,32,36)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent); }
+  .old .footer { flex-direction: column; align-items: center; }
+  .old .stack { width: min(616px, 100%); }
+  .old .dock { position: relative; }
+  .ring { position: absolute; border: 2px dashed #e5484d; border-radius: 12px; pointer-events: none; }
+
+  .tl { display: grid; grid-template-columns: 140px 1fr; gap: 6px 14px; font-size: 12px; color: #9a9ca3; max-width: 1000px; }
+  .tl b { color: #e8e9ec; font-weight: 600; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Variante B · v2</h1>
+  <p>Cosa cambia rispetto alla prima versione:</p>
+  <p>1) La linea divisoria va da un bordo all'altro del box. 2) La scheda subagent/terminali non è più un pezzo separato infilato dietro il box: oggi la parte nascosta si vede attraverso il vetro, per questo sembra rotta in basso. Diventa la sezione superiore dello stesso oggetto di vetro, con la stessa linea a tutta larghezza come separazione. Un solo blur, un solo bordo, un'ombra sola. 3) Le animazioni cambiano solo altezze misurate in px, opacità e transform: niente <code>grid-template-rows</code>, <code>max-width</code> o margini negativi, e nessuna animazione riparte se lo stato non cambia.</p>
+</header>
+
+<!-- ================= BEFORE / AFTER card ================= -->
+<section>
+  <h2>La scheda: oggi vs B v2</h2>
+  <p class="lead">A sinistra come è oggi: il fondo della scheda è infilato 24px dietro il box, ma il box è di vetro semitrasparente, quindi quel pezzo si vede (cerchiato) e gli angoli tondi del box lasciano due spicchi. A destra: un solo oggetto, la scheda è la sua parte alta.</p>
+  <div class="ba" id="ba"></div>
+</section>
+
+<!-- ================= LIVE ================= -->
+<section>
+  <h2>Prova dal vivo</h2>
+  <p class="lead">La demo gira da sola; i pulsanti la fermano e impostano lo stato. Clicca le voci nella striscia per aprire/chiudere la scheda.</p>
+  <div class="bar">
+    <span class="g"><button data-act="demo" class="on">▶ Demo</button><button data-act="stop">Ferma</button></span>
+    <span class="lbl">Subagent</span><span class="g"><button data-sub="0">0</button><button data-sub="1">1</button><button data-sub="3">3</button></span>
+    <span class="lbl">Terminali</span><span class="g"><button data-term="0">0</button><button data-term="1">1</button><button data-term="2">2</button></span>
+    <span class="lbl">Scheda</span><span class="g"><button data-card="none">chiusa</button><button data-card="sub">subagent</button><button data-card="term">terminali</button></span>
+    <span class="lbl">Agente</span><span class="g"><button data-busy="1">lavora</button><button data-busy="0">fermo</button></span>
+    <span class="lbl">Tema</span><span class="g"><button data-theme="dark" class="on">scuro</button><button data-theme="carta">Carta</button></span>
+    <span class="lbl">Pannello</span><span class="g"><button data-w="wide" class="on">largo</button><button data-w="narrow">stretto</button></span>
+    <span class="lbl">Velocità</span><span class="g"><button data-speed="1" class="on">1×</button><button data-speed="4">lenta 4×</button></span>
+  </div>
+  <div id="liveSlot"></div>
+  <ul class="notes">
+    <li><b>Striscia che si apre:</b> altezza 0→35px (linea 1px + riga 34px) in 260ms; dopo 60ms le voci entrano con dissolvenza e 4px di discesa. Il box cresce verso l'alto perché è ancorato in basso: il testo sopra resta fermo.</li>
+    <li><b>Voce che entra/esce:</b> la sua larghezza va da 0 alla misura reale (letta prima di animare) con dissolvenza; l'altra voce scorre di lato in modo continuo.</li>
+    <li><b>Numero:</b> anima solo quando cambia davvero.</li>
+    <li><b>Scheda:</b> altezza 0→misura reale in 260ms + contenuto che scende di 10px con dissolvenza. Passando da subagent a terminali, la scheda resta aperta: il contenuto fa dissolvenza incrociata e l'altezza si adatta.</li>
+    <li><b>Chiusura:</b> prima esce la scheda (se aperta), poi alla fine il punto verde ✓ per 1s, poi la striscia si chiude. Le altezze ripartono dal valore attuale: un'interruzione a metà animazione non provoca salti.</li>
+    <li><b>Lenta 4×</b> serve solo a controllare le animazioni fotogramma per fotogramma.</li>
+  </ul>
+</section>
+
+<!-- ================= CASES ================= -->
+<section>
+  <h2>Casi</h2>
+  <div class="cases" id="cases"></div>
+</section>
+
+<section>
+  <h2>Tempi</h2>
+  <div class="tl">
+    <b>Striscia</b><span>altezza 0↔35px · 260ms · <code>cubic-bezier(.2,.8,.2,1)</code></span>
+    <b>Voci striscia</b><span>opacità 180ms + translateY 4px · ritardo 60ms in entrata</span>
+    <b>Voce aggiunta/tolta</b><span>larghezza 0↔misura · 260ms · opacità 160ms</span>
+    <b>Scheda</b><span>altezza 0↔misura · 260ms · contenuto translateY 10px + opacità</span>
+    <b>Cambio scheda</b><span>dissolvenza incrociata 140ms + altezza alla nuova misura</span>
+    <b>Fine</b><span>punto verde ✓ 1000ms, poi chiusura striscia</span>
+  </div>
+</section>
+<div style="height:40px"></div>
+
+<template id="paneT">
+  <div class="pane wide dark">
+    <div class="tint"></div>
+    <div class="scroller"><div class="msgs">
+      <div class="u">Prova ora con due chat aperte</div>
+      <div class="a">Avvio entrambe le chat e controllo che al risveglio la sessione venga ricaricata con <code>session/load</code>.</div>
+      <div class="a">Il watchdog segna la prima chat come inattiva dopo 10 minuti; la seconda resta attiva perché ha un terminale in background.</div>
+      <div class="u">E il peso della chat?</div>
+      <div class="a">Scende da 180 MB a 12 MB dopo l'ibernazione. Lancio i test in background e un subagent che rivede <code>chat.rs</code>.</div>
+      <div class="a">Nel frattempo aggiorno <code>useShellBase.ts</code> per mostrare lo stato "ibernata" nella tab.</div>
+    </div></div>
+    <div class="footer">
+      <div class="dock">
+        <div class="sect card"><div class="body"><h4><span></span><i></i></h4><div class="crows"></div><div class="hline"></div></div></div>
+        <div class="comp"><div class="ph">Scrivi un messaggio…</div><div class="row"><span class="seg"><span>+</span><span>Auto</span><span>Opus 5.5</span></span><span class="sp"></span><span class="send">↑</span></div></div>
+        <div class="sect strip"><div class="body">
+          <div class="line"></div>
+          <div class="items">
+            <span class="it gone" data-k="sub"><span class="dot"></span><span class="lab">Subagent</span><b>0</b><kbd>Alt S</kbd><svg class="chev" viewBox="0 0 10 10"><path d="M2 6.5 5 3.5 8 6.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
+            <span class="it gone" data-k="term"><span class="dot t"></span><span class="lab">Terminali</span><b>0</b><kbd>Alt T</kbd><svg class="chev" viewBox="0 0 10 10"><path d="M2 6.5 5 3.5 8 6.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
+            <span class="grow"></span><span class="hint">in background</span>
+          </div>
+        </div></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+  const SUBS = [["Rivede chat.rs", "code-reviewer", "1:12"], ["Cerca usi di hibernate()", "Explore", "0:34"], ["Scrive i test del lock", "general", "0:08"]];
+  const TERMS = [["npm run test -- --watch", "", "2:40"], ["cargo check", "", "0:51"]];
+  const T = document.getElementById("paneT");
+  const makePane = () => T.content.firstElementChild.cloneNode(true);
+
+  /* Height of a collapsible section: from its current rendered height to the measured target. */
+  function setSect(sect, show) {
+    const body = sect.firstElementChild;
+    const from = sect.getBoundingClientRect().height;
+    const to = show ? body.scrollHeight : 0;
+    sect.classList.toggle("show", show);
+    if (Math.abs(from - to) < 0.5) { sect.style.height = to + "px"; return; }
+    sect.style.height = from + "px";
+    void sect.offsetHeight;
+    sect.style.height = to + "px";
+  }
+  /* Width of an item: same idea, so neighbours slide smoothly. */
+  function setItem(it, show) {
+    const was = !it.classList.contains("gone");
+    if (was === show) return;
+    const from = it.getBoundingClientRect().width;
+    it.style.width = "auto";
+    it.classList.toggle("gone", !show);
+    const to = show ? it.scrollWidth : 0;
+    it.style.width = from + "px";
+    void it.offsetWidth;
+    it.style.width = to + "px";
+    if (show) it.addEventListener("transitionend", function f(e) { if (e.propertyName === "width") { it.style.width = "auto"; it.removeEventListener("transitionend", f); } });
+  }
+
+  function render(pane, s, prev = {}) {
+    pane.classList.toggle("busy", !!s.busy);
+    const send = pane.querySelector(".send");
+    if (send) { send.classList.toggle("stop", !!s.busy); send.textContent = s.busy ? "■" : "↑"; }
+    for (const k of ["sub", "term"]) {
+      const it = pane.querySelector(`.it[data-k="${k}"]`);
+      const keep = s[k] > 0 || s.done === k;
+      setItem(it, keep);
+      const b = it.querySelector("b");
+      const val = s.done === k ? "✓" : String(s[k]);
+      if (keep && b.textContent !== val) { b.textContent = val; b.classList.remove("tick"); void b.offsetWidth; b.classList.add("tick"); }
+      it.querySelector(".dot").classList.toggle("done", s.done === k);
+      it.classList.toggle("open", s.card === k && s[k] > 0);
+    }
+    // card content (crossfade when it switches kind while open)
+    const cardOpen = s.card !== "none" && s[s.card] > 0;
+    const card = pane.querySelector(".sect.card");
+    if (cardOpen) {
+      const list = s.card === "sub" ? SUBS.slice(0, s.sub) : TERMS.slice(0, s.term);
+      const html = list.map(([t, m, d]) => `<div class="crow"><span class="dot${s.card === "term" ? " t" : ""}"></span><span class="ttl">${t}${m ? `<small>${m}</small>` : ""}</span><span class="tm">${d}</span></div>`).join("");
+      const head = s.card === "sub" ? ["Subagent in corso", "Alt S"] : ["Terminali in background", "Alt T"];
+      const rows = card.querySelector(".crows");
+      const fill = () => { card.querySelector("h4 span").textContent = head[0]; card.querySelector("h4 i").textContent = head[1]; rows.innerHTML = html; };
+      const switching = prev.cardOpen && prev.card !== s.card;
+      if (switching && !pane.dataset.instant) {
+        rows.classList.add("swap");
+        setTimeout(() => { fill(); rows.classList.remove("swap"); setSect(card, true); }, 140);
+      } else if (rows.innerHTML !== html) { fill(); }
+    }
+    setSect(card, cardOpen);
+    setSect(pane.querySelector(".sect.strip"), s.sub > 0 || s.term > 0 || !!s.done);
+    return { ...s, cardOpen };
+  }
+
+  /* ---------- before / after ---------- */
+  const ba = document.getElementById("ba");
+  {
+    const wrap = document.createElement("div");
+    wrap.innerHTML = "<div style='color:#9a9ca3;font-size:12px;margin-bottom:6px'>Oggi</div>";
+    const p = makePane(); p.classList.add("old"); p.style.height = "300px";
+    const footer = p.querySelector(".footer");
+    const dock = p.querySelector(".dock");
+    dock.querySelector(".sect.card").remove();
+    dock.querySelector(".sect.strip").remove();
+    const stack = document.createElement("div"); stack.className = "stack";
+    stack.innerHTML = `<div class="old-card"><h4 style="margin:0 6px 6px;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)">Subagent in corso</h4>` +
+      SUBS.slice(0, 2).map(([t, m, d]) => `<div class="crow"><span class="dot"></span><span class="ttl">${t}<small>${m}</small></span><span class="tm">${d}</span></div>`).join("") + `</div>`;
+    stack.appendChild(dock); footer.appendChild(stack);
+    wrap.appendChild(p); ba.appendChild(wrap);
+    requestAnimationFrame(() => {
+      const r = dock.getBoundingClientRect(), pr = p.getBoundingClientRect();
+      for (const [x, w] of [[r.left - pr.left - 6, 60], [r.right - pr.left - 54, 60]]) {
+        const ring = document.createElement("div"); ring.className = "ring";
+        Object.assign(ring.style, { left: x + "px", top: r.top - pr.top - 8 + "px", width: w + "px", height: "40px" });
+        p.appendChild(ring);
+      }
+    });
+  }
+  {
+    const wrap = document.createElement("div");
+    wrap.innerHTML = "<div style='color:#9a9ca3;font-size:12px;margin-bottom:6px'>B v2</div>";
+    const p = makePane(); p.style.height = "300px"; p.dataset.instant = "1";
+    p.querySelectorAll(".sect, .sect > .body, .it").forEach((el) => (el.style.transition = "none"));
+    wrap.appendChild(p); ba.appendChild(wrap);
+    requestAnimationFrame(() => render(p, { sub: 2, term: 1, card: "sub", busy: false, done: null }));
+  }
+
+  /* ---------- live ---------- */
+  const live = makePane();
+  document.getElementById("liveSlot").appendChild(live);
+  const S = { sub: 0, term: 0, card: "none", busy: true, done: null };
+  let prev = render(live, S);
+  const sync = () => {
+    document.querySelectorAll("[data-sub]").forEach((b) => b.classList.toggle("on", +b.dataset.sub === S.sub));
+    document.querySelectorAll("[data-term]").forEach((b) => b.classList.toggle("on", +b.dataset.term === S.term));
+    document.querySelectorAll("[data-card]").forEach((b) => b.classList.toggle("on", b.dataset.card === S.card));
+    document.querySelectorAll("[data-busy]").forEach((b) => b.classList.toggle("on", (b.dataset.busy === "1") === S.busy));
+    prev = render(live, S, prev);
+  };
+  let speed = 1, timers = [];
+  const stopDemo = () => { timers.forEach(clearTimeout); timers = []; document.querySelector('[data-act="demo"]').classList.remove("on"); };
+  function demo() {
+    stopDemo();
+    document.querySelector('[data-act="demo"]').classList.add("on");
+    const steps = [
+      [0, { sub: 0, term: 0, card: "none", busy: true, done: null }],
+      [1000, { sub: 1 }], [2400, { term: 1 }], [3600, { sub: 2 }], [4600, { sub: 3, term: 2 }],
+      [6000, { card: "sub" }], [8000, { card: "term" }], [9800, { card: "none" }],
+      [10800, { sub: 1 }], [12000, { term: 0 }], [13200, { sub: 0, done: "sub" }], [14200, { done: null, busy: false }],
+    ];
+    for (const [at, patch] of steps) timers.push(setTimeout(() => { Object.assign(S, patch); sync(); }, at * speed));
+    timers.push(setTimeout(demo, 16500 * speed));
+  }
+  document.querySelector(".bar").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const pick = (attr) => document.querySelectorAll(`[${attr}]`).forEach((x) => x.classList.toggle("on", x === b));
+    if (b.dataset.act === "demo") return demo();
+    if (b.dataset.act === "stop") return stopDemo();
+    if (b.dataset.theme) { live.classList.remove("dark", "carta"); live.classList.add(b.dataset.theme); return pick("data-theme"); }
+    if (b.dataset.w) { live.classList.remove("wide", "narrow"); live.classList.add(b.dataset.w); pick("data-w"); return requestAnimationFrame(() => { live.querySelectorAll(".it:not(.gone)").forEach((it) => (it.style.width = "auto")); sync(); }); }
+    if (b.dataset.speed) { speed = +b.dataset.speed; live.style.setProperty("--dur", 260 * speed + "ms"); pick("data-speed"); if (timers.length) demo(); return; }
+    stopDemo();
+    if (b.dataset.sub) S.sub = +b.dataset.sub;
+    if (b.dataset.term) S.term = +b.dataset.term;
+    if (b.dataset.card) S.card = b.dataset.card;
+    if (b.dataset.busy) S.busy = b.dataset.busy === "1";
+    S.done = null;
+    sync();
+  });
+  live.addEventListener("click", (e) => {
+    const it = e.target.closest(".it"); if (!it) return;
+    stopDemo(); S.card = S.card === it.dataset.k ? "none" : it.dataset.k; sync();
+  });
+
+  /* ---------- cases ---------- */
+  const CASES = [
+    { t: "Niente in corso", p: "Box come oggi, nessuna striscia.", s: { sub: 0, term: 0 } },
+    { t: "Solo subagent", p: "Una voce a sinistra, \"in background\" a destra; la linea va da bordo a bordo.", s: { sub: 2, term: 0 } },
+    { t: "Solo terminali", p: "Punto blu, stessa forma.", s: { sub: 0, term: 1 } },
+    { t: "Entrambi, agente al lavoro", p: "Un riflesso scorre sulla linea finché l'agente lavora.", s: { sub: 1, term: 2, busy: true } },
+    { t: "Entrambi · Carta", p: "Tema chiaro.", s: { sub: 1, term: 2 }, theme: "carta" },
+    { t: "Pannello stretto", p: "Solo punto + numero + freccetta; etichette e scorciatoie nel tooltip.", s: { sub: 3, term: 2 }, w: "narrow" },
+    { t: "Scheda subagent aperta", p: "La scheda è la parte alta dello stesso vetro; sotto, la linea a tutta larghezza e poi il composer. Niente pezzi dietro.", s: { sub: 2, term: 1, card: "sub" }, tall: true },
+    { t: "Scheda terminali · Carta", p: "Stessa struttura in tema chiaro.", s: { sub: 1, term: 2, card: "term" }, tall: true, theme: "carta" },
+    { t: "Domanda dell'agente al posto del composer", p: "La domanda prende il posto della parte centrale; scheda e striscia restano dove sono.", s: { sub: 1, term: 1 }, ask: true },
+    { t: "Appena finito", p: "Punto verde e ✓ per 1s, poi la striscia si chiude.", s: { sub: 0, term: 0, done: "sub" } },
+  ];
+  const cases = document.getElementById("cases");
+  for (const c of CASES) {
+    const wrap = document.createElement("div");
+    wrap.className = "case";
+    wrap.innerHTML = `<h3>${c.t}</h3>`;
+    const p = makePane();
+    p.classList.remove("dark", "wide");
+    p.classList.add(c.theme || "dark", c.w || "wide");
+    if (c.tall) p.classList.add("tall");
+    p.dataset.instant = "1";
+    p.querySelectorAll(".sect, .sect > .body, .it").forEach((el) => (el.style.transition = "none"));
+    if (c.ask) p.querySelector(".comp").outerHTML = `<div class="comp ask"><b>L'agente chiede: applico il lock anche a /clear?</b><div class="opts"><span>Sì</span><span>No</span><span>Scrivi…</span></div></div>`;
+    wrap.appendChild(p);
+    wrap.insertAdjacentHTML("beforeend", `<p>${c.p}</p>`);
+    cases.appendChild(wrap);
+    requestAnimationFrame(() => render(p, { card: "none", busy: false, done: null, ...c.s }));
+  }
+
+  sync();
+  demo();
+</script>
+</body>
+</html>
