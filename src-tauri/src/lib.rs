@@ -25,6 +25,8 @@ mod plugins;
 mod profiles;
 mod mem_watch;
 mod stall_watch;
+#[cfg(windows)]
+mod hang_dump;
 mod process_job;
 mod provider_launcher;
 pub use provider_launcher::run_if_requested as run_provider_cli;

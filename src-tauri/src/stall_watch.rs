@@ -18,6 +18,9 @@ const STALL_MS: u64 = 5_000;
 /// Hidden windows' timers are throttled to about once a minute.
 const IPC_STALL_MS: u64 = 90_000;
 const LOG_CAP_BYTES: u64 = 128 * 1024;
+/// A main-thread or runtime stall this long gets a minidump (Windows).
+#[cfg(windows)]
+const HANG_DUMP_AFTER_MS: u64 = 60_000;
 
 /// When a window last pinged (shared with the watcher's probe).
 fn ipc_last() -> &'static Arc<AtomicU64> {
@@ -47,11 +50,14 @@ struct Probe {
     last: Arc<AtomicU64>,
     stall_ms: u64,
     stalled_since: Option<u64>,
+    /// A hang dump was already taken for the current stall.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    dumped: bool,
 }
 
 impl Probe {
     fn new(name: &'static str, now: u64) -> Self {
-        Self { name, last: Arc::new(AtomicU64::new(now)), stall_ms: STALL_MS, stalled_since: None }
+        Self { name, last: Arc::new(AtomicU64::new(now)), stall_ms: STALL_MS, stalled_since: None, dumped: false }
     }
 
     /// Compares the last tick with `now`; the line to log on a change of state.
@@ -104,9 +110,37 @@ fn run(app: tauri::AppHandle, log: std::path::PathBuf) {
                 }
                 write(&log, &format!("{} {line}", crate::remote::connlog::format_utc(t)));
             }
+            hang_dump_if_due(probe, t, &log);
         }
     }
 }
+
+/// One minidump per stall of the main thread or the async runtime (Windows),
+/// once it has lasted `HANG_DUMP_AFTER_MS`; re-armed when the probe comes back.
+/// The PC-asleep reset in `run` clears the stall first, so sleep never dumps.
+#[cfg(windows)]
+fn hang_dump_if_due(probe: &mut Probe, now: u64, log: &std::path::Path) {
+    if probe.name == "invoke from the windows" {
+        return;
+    }
+    let Some(since) = probe.stalled_since else {
+        probe.dumped = false;
+        return;
+    };
+    if probe.dumped || now.saturating_sub(since) < HANG_DUMP_AFTER_MS {
+        return;
+    }
+    probe.dumped = true;
+    let dir = log.parent().unwrap_or(std::path::Path::new(".")).join("dumps");
+    let line = match crate::hang_dump::write_hang_dump(&dir, probe.name) {
+        Ok(path) => format!("{} hang dump: {}", probe.name, path.display()),
+        Err(e) => format!("hang dump failed: {e}"),
+    };
+    write(log, &format!("{} {line}", crate::remote::connlog::format_utc(crate::util::now_ms())));
+}
+
+#[cfg(not(windows))]
+fn hang_dump_if_due(_probe: &mut Probe, _now: u64, _log: &std::path::Path) {}
 
 /// The watch thread and webview_health's GTK callback both write: one at a
 /// time, so two rotations can't race and drop lines.
