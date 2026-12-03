@@ -596,6 +596,29 @@ const COVERS = {
     for (const [x, y] of [[80, 34], [100, 44], [44, 40]]) firefly(c, x, y);
     return c;
   },
+  "v0.44.0"() {
+    const c = nightPond(440);
+    wordmark(c, "0.44.0");
+    reeds(c, 4, 86, 14, 1); reeds(c, 151, 86, 12, -1);
+    lilyPad(c, 46, 80, 28, 5);
+    lilyPad(c, 104, 82, 22, 4);
+    lilyPad(c, 138, 78, 14, 3);
+    frog(c, 34, 62, { cols: 20, rows: 16 });
+    // an agent awake on the middle pad, one asleep (dark screen) on the far pad
+    terminal(c, 104, 78, true);
+    terminal(c, 138, 74, false);
+    // the sleeping agent's "z z Z" drifting up into the sky
+    const z = (x, y, s, col) => {
+      c.hline(x, x + s - 1, y, col);
+      for (let i = 1; i < s - 1; i++) c.set(x + s - 1 - i, y + i, col);
+      c.hline(x, x + s - 1, y + s - 1, col);
+    };
+    z(140, 58, 4, C.starDim); z(145, 48, 5, C.inkDim); z(151, 37, 6, C.ink);
+    // calm water: long, even ripples
+    c.hline(20, 70, 88, C.ripple); c.hline(84, 124, 89, C.rippleHi); c.hline(128, 150, 88, C.ripple);
+    for (const [x, y] of [[78, 36], [96, 46], [60, 30]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
