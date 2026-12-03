@@ -73,3 +73,17 @@ Seven read-only audit agents (main-thread hangs, tokio/chat backend, OS resource
 | P7 | Ogni chunk ri-renderizza tutti i turni (Map terminals nuova) | identità stabile |
 | P8 | Upload 3×16 MB base64 paralleli → 200-300 MB | seriale sopra pochi MB |
 | P9 | Kotlin catch Exception non OOM; mutex dettatura unwrap; open_bi senza timeout; replay O(n²); poll da nascosta | puntuali |
+
+## Stato (2026-12-03)
+
+Commit: ab1c3ee (mobile, Fase 5), 900d6f4 (Fasi 1-2), 2159d6e (Fase 4 UI), 5fe7492 (Fase 3). `cargo test --lib` 752 ok, tsc + vitest ok (desktop 1274, mobile 289). Nulla testato nell'app o su device; Kotlin e codice Unix/macOS non compilati localmente.
+
+Non fatto / rimandato:
+- R3 (Channel per chat invece di emit globale): refactor del trasporto eventi chat, rischio alto per una release di stabilizzazione → dopo.
+- R4: già filtrato e throttled, nessuna modifica.
+- R5 memo delle chat nascoste: alimentano notifiche/stato → passaggio separato.
+- M12 CancelSynchronousIo su Windows: saltato (contatore + log al suo posto).
+- C6 thread::Builder fuori da dictation/backdrop; hook panic "panic while panicking" (nessuna API stabile).
+- P1 keepalive per-path iroh fisso a 5 s (limite iroh 1.3).
+
+Da provare a mano: hang dump (`--hang-dump` child), ripristino finestra dopo lunga minimizzazione, ibernazione chat WSL, dettatura GPU guard, animazioni busy (8 slice / 12 fps), background mode telefono (onUserLeaveHint, rete, stop da notifica), PC→PC git/history sotto carico.
