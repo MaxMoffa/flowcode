@@ -17,8 +17,10 @@ fn popup_label(owner: &str) -> String {
 }
 
 /// Creates the owner's menu popup (hidden) unless it exists, and returns its label.
+/// Async on purpose: building a window from a sync command (main thread) can
+/// deadlock on Windows while wry waits for WebView2 (wry#583).
 #[tauri::command]
-pub fn menu_popup_ensure(app: AppHandle, window: Window) -> Result<String, String> {
+pub async fn menu_popup_ensure(app: AppHandle, window: Window) -> Result<String, String> {
     let label = popup_label(window.label());
     #[cfg(not(any(windows, target_os = "macos")))]
     {

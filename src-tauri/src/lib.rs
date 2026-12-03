@@ -105,7 +105,12 @@ pub fn run() {
         // folder (see preview.rs). Its own scheme, separate from flowcode-plugin,
         // because the two have opposite trust: a plugin is sandboxed from the
         // network, a preview artifact may load CDN scripts.
-        .register_uri_scheme_protocol("flowcode-preview", |ctx, request| preview::serve(ctx.app_handle(), &request))
+        // Asynchronous: a sync handler runs on the main thread, and reading a
+        // previewed file under \\wsl$ can hang there for good.
+        .register_asynchronous_uri_scheme_protocol("flowcode-preview", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || responder.respond(preview::serve(&app, &request)));
+        })
         // Linux: every webview's 2D canvases drawn on the CPU (see gpu.rs).
         // At load start, before the page's scripts create any canvas.
         .on_page_load(|_webview, payload| {

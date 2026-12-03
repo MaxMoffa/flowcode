@@ -26,7 +26,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use serde::Serialize;
 use tauri::http::{Method, Request, Response, StatusCode};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager};
 
 use crate::util::lock;
 use crate::view_plugins::{content_type, percent_decode, sanitize_path};
@@ -63,22 +63,27 @@ fn random_token() -> Result<String, String> {
 }
 
 /// Registers `dir` for serving and returns its token. The same folder always
-/// gets the same token, so reopening a preview keeps its URLs stable.
+/// gets the same token, so reopening a preview keeps its URLs stable. Off the
+/// main thread: canonicalize on a `\\wsl$` path can hang.
 #[tauri::command]
-pub fn preview_register_root(state: State<PreviewRoots>, dir: String) -> Result<String, String> {
-    let root = PathBuf::from(&dir);
-    if !crate::fs::is_local_path(&root, false) || !crate::fs::links_stay_local(&root) { return Err("network paths cannot be previewed".into()); }
-    let root = root.canonicalize().map_err(|e| e.to_string())?;
-    if !root.is_dir() {
-        return Err(format!("{dir}: not a directory"));
-    }
-    let mut roots = lock(&state.0);
-    if let Some((token, _)) = roots.iter().find(|(_, path)| **path == root) {
-        return Ok(token.clone());
-    }
-    let token = random_token()?;
-    roots.insert(token.clone(), root);
-    Ok(token)
+pub async fn preview_register_root(app: AppHandle, dir: String) -> Result<String, String> {
+    crate::blocking(move || {
+        let root = PathBuf::from(&dir);
+        if !crate::fs::is_local_path(&root, false) || !crate::fs::links_stay_local(&root) { return Err("network paths cannot be previewed".into()); }
+        let root = root.canonicalize().map_err(|e| e.to_string())?;
+        if !root.is_dir() {
+            return Err(format!("{dir}: not a directory"));
+        }
+        let state = app.state::<PreviewRoots>();
+        let mut roots = lock(&state.0);
+        if let Some((token, _)) = roots.iter().find(|(_, path)| **path == root) {
+            return Ok(token.clone());
+        }
+        let token = random_token()?;
+        roots.insert(token.clone(), root);
+        Ok(token)
+    })
+    .await
 }
 
 /// Whether response headers forbid framing the page: `X-Frame-Options` DENY or
@@ -253,12 +258,19 @@ pub async fn preview_probe_port(port: u16) -> bool {
 }
 
 /// Last modification time of a file in ms since the epoch, for live reload.
+/// Polled every 1.5 s, so off the main thread: a stat on a `\\wsl$` path can hang.
 #[tauri::command]
-pub fn preview_file_mtime(path: String) -> Option<u64> {
-    let local = std::path::Path::new(&path);
-    if !crate::fs::is_local_path(local, false) || !crate::fs::links_stay_local(local) { return None; }
-    let modified = std::fs::metadata(local).ok()?.modified().ok()?;
-    Some(modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
+pub async fn preview_file_mtime(path: String) -> Option<u64> {
+    crate::blocking(move || {
+        let local = std::path::Path::new(&path);
+        if !crate::fs::is_local_path(local, false) || !crate::fs::links_stay_local(local) {
+            return Ok(None);
+        }
+        let mtime = std::fs::metadata(local).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+        Ok(mtime.map(|d| d.as_millis() as u64))
+    })
+    .await
+    .unwrap_or(None)
 }
 
 fn host_response(kind: &str, body: &'static str, csp: &'static str) -> Response<Vec<u8>> {

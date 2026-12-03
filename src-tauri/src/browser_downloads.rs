@@ -408,9 +408,10 @@ pub fn browser_downloads_list(app: AppHandle, window: tauri::Window) -> Vec<Item
     sorted(&st.entries, window.label())
 }
 
+/// Async: accepting moves the file into place, possibly a cross-volume copy.
 #[tauri::command]
-pub fn browser_download_answer(app: AppHandle, id: String, accept: bool) -> Result<(), String> {
-    answer(&app, &id, accept, "removed")
+pub async fn browser_download_answer(app: AppHandle, id: String, accept: bool) -> Result<(), String> {
+    crate::blocking(move || answer(&app, &id, accept, "removed")).await
 }
 
 #[tauri::command]
@@ -445,13 +446,16 @@ fn done_item(id: &str) -> Result<Item, String> {
 }
 
 #[tauri::command]
-pub fn browser_download_open(id: String) -> Result<(), String> {
-    let item = done_item(&id)?;
-    if item.dangerous {
-        return Err("dangerous files are not opened".into());
-    }
-    // Re-checks the real path (extension, links, exec bit) before opening.
-    crate::system::open_with_default_app(item.path.ok_or("no path")?)
+pub async fn browser_download_open(id: String) -> Result<(), String> {
+    crate::blocking(move || {
+        let item = done_item(&id)?;
+        if item.dangerous {
+            return Err("dangerous files are not opened".into());
+        }
+        // Re-checks the real path (extension, links, exec bit) before opening.
+        crate::system::open_with_default_app(item.path.ok_or("no path")?)
+    })
+    .await
 }
 
 pub(crate) fn reveal_path(path: &Path) -> Result<(), String> {
@@ -477,16 +481,22 @@ pub(crate) fn reveal_path(path: &Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn browser_download_reveal(id: String) -> Result<(), String> {
-    let item = done_item(&id)?;
-    reveal_path(Path::new(&item.path.ok_or("no path")?))
+pub async fn browser_download_reveal(id: String) -> Result<(), String> {
+    crate::blocking(move || {
+        let item = done_item(&id)?;
+        reveal_path(Path::new(&item.path.ok_or("no path")?))
+    })
+    .await
 }
 
 /// "Apri cartella": the user's Downloads folder.
 #[tauri::command]
-pub fn browser_downloads_open_folder(app: AppHandle) -> Result<(), String> {
-    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
-    reveal_path(&dir)
+pub async fn browser_downloads_open_folder(app: AppHandle) -> Result<(), String> {
+    crate::blocking(move || {
+        let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+        reveal_path(&dir)
+    })
+    .await
 }
 
 /// Drops a finished or failed item from the list; the downloaded file stays.
