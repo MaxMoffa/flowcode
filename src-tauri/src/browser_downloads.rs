@@ -279,7 +279,14 @@ pub fn on_requested(app: &AppHandle, window: &str, page_id: &str, url: &str, des
 }
 
 /// `Finished`: the webview is done (or gave up) writing the pending file.
+/// Called on the main thread by the webview: everything that touches the disk
+/// (size, move, persist, deleting the pending file) runs on the blocking pool.
 pub fn on_finished(app: &AppHandle, url: &str, path: Option<PathBuf>, success: bool) {
+    let (app, url) = (app.clone(), url.to_string());
+    tauri::async_runtime::spawn_blocking(move || on_finished_blocking(&app, &url, path, success));
+}
+
+fn on_finished_blocking(app: &AppHandle, url: &str, path: Option<PathBuf>, success: bool) {
     let mut st = lock(&STORE);
     let idx = st.entries.iter().position(|e| {
         let active = e.item.state == "asking" && !e.item.finished || e.item.state == "downloading";
@@ -402,10 +409,14 @@ fn sorted(entries: &[Entry], window: &str) -> Vec<Item> {
 }
 
 #[tauri::command]
-pub fn browser_downloads_list(app: AppHandle, window: tauri::Window) -> Vec<Item> {
-    let mut st = lock(&STORE);
-    ensure_loaded(&app, &mut st);
-    sorted(&st.entries, window.label())
+pub async fn browser_downloads_list(app: AppHandle, window: tauri::Window) -> Result<Vec<Item>, String> {
+    let label = window.label().to_string();
+    crate::blocking(move || {
+        let mut st = lock(&STORE);
+        ensure_loaded(&app, &mut st);
+        Ok(sorted(&st.entries, &label))
+    })
+    .await
 }
 
 /// Async: accepting moves the file into place, possibly a cross-volume copy.
@@ -415,7 +426,11 @@ pub async fn browser_download_answer(app: AppHandle, id: String, accept: bool) -
 }
 
 #[tauri::command]
-pub fn browser_download_cancel(app: AppHandle, id: String) -> Result<(), String> {
+pub async fn browser_download_cancel(app: AppHandle, id: String) -> Result<(), String> {
+    crate::blocking(move || cancel_download(app, id)).await
+}
+
+fn cancel_download(app: AppHandle, id: String) -> Result<(), String> {
     let mut st = lock(&STORE);
     let i = st
         .entries
@@ -447,15 +462,12 @@ fn done_item(id: &str) -> Result<Item, String> {
 
 #[tauri::command]
 pub async fn browser_download_open(id: String) -> Result<(), String> {
-    crate::blocking(move || {
-        let item = done_item(&id)?;
-        if item.dangerous {
-            return Err("dangerous files are not opened".into());
-        }
-        // Re-checks the real path (extension, links, exec bit) before opening.
-        crate::system::open_with_default_app(item.path.ok_or("no path")?)
-    })
-    .await
+    let item = crate::blocking(move || done_item(&id)).await?;
+    if item.dangerous {
+        return Err("dangerous files are not opened".into());
+    }
+    // Re-checks the real path (extension, links, exec bit) before opening.
+    crate::system::open_with_default_app(item.path.ok_or("no path")?).await
 }
 
 pub(crate) fn reveal_path(path: &Path) -> Result<(), String> {
@@ -501,7 +513,11 @@ pub async fn browser_downloads_open_folder(app: AppHandle) -> Result<(), String>
 
 /// Drops a finished or failed item from the list; the downloaded file stays.
 #[tauri::command]
-pub fn browser_download_remove(app: AppHandle, id: String) -> Result<(), String> {
+pub async fn browser_download_remove(app: AppHandle, id: String) -> Result<(), String> {
+    crate::blocking(move || remove_item(&app, &id)).await
+}
+
+fn remove_item(app: &AppHandle, id: &str) -> Result<(), String> {
     let mut st = lock(&STORE);
     let i = st
         .entries
@@ -509,15 +525,24 @@ pub fn browser_download_remove(app: AppHandle, id: String) -> Result<(), String>
         .position(|e| e.item.id == id && (e.item.state == "done" || e.item.state == "failed"))
         .ok_or("download not found")?;
     let e = st.entries.remove(i);
-    persist(&app, &mut st);
+    persist(app, &mut st);
     drop(st);
-    emit_gone(&app, &e.item, "removed");
+    emit_gone(app, &e.item, "removed");
     Ok(())
 }
 
 /// Empties the list of everything that is not active; downloaded files stay.
 #[tauri::command]
-pub fn browser_downloads_clear(app: AppHandle) {
+pub async fn browser_downloads_clear(app: AppHandle) -> Result<(), String> {
+    crate::blocking(move || {
+        clear_finished(&app);
+        Ok(())
+    })
+    .await
+}
+
+fn clear_finished(app: &AppHandle) {
+    let app = app.clone();
     let mut st = lock(&STORE);
     ensure_loaded(&app, &mut st);
     let mut gone = Vec::new();
@@ -555,7 +580,7 @@ pub fn browser_download_retry(app: AppHandle, id: String) -> Result<(), String> 
     );
     crate::browser_view::eval_in_page(&app, &item.window, &item.page_id, &js)
         .map_err(|_| "the page this file came from is closed".to_string())?;
-    browser_download_remove(app, id)
+    remove_item(&app, &id)
 }
 
 #[cfg(test)]

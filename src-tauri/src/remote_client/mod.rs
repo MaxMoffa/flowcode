@@ -569,15 +569,19 @@ fn is_self(remote: &RemoteState, node: &str) -> bool {
 }
 
 /// Every paired PC with its live status (offline when no link was started).
-// `(async)`: reading hosts.json is a DPAPI call, off the main thread.
-#[tauri::command(async)]
-pub fn remote_hosts(clients: State<'_, Arc<RemoteClients>>) -> Result<Vec<HostInfo>, String> {
-    let hosts = clients.load_hosts()?;
-    let conns = clients.lock();
-    Ok(hosts
-        .iter()
-        .map(|p| conns.get(&link::computer_id(&p.node)).map_or_else(|| HostInfo::offline(p), |c| c.info.clone()))
-        .collect())
+// Reading hosts.json is a DPAPI call: it runs on the blocking pool.
+#[tauri::command]
+pub async fn remote_hosts(clients: State<'_, Arc<RemoteClients>>) -> Result<Vec<HostInfo>, String> {
+    let clients = Arc::clone(clients.inner());
+    crate::blocking(move || {
+        let hosts = clients.load_hosts()?;
+        let conns = clients.lock();
+        Ok(hosts
+            .iter()
+            .map(|p| conns.get(&link::computer_id(&p.node)).map_or_else(|| HostInfo::offline(p), |c| c.info.clone()))
+            .collect())
+    })
+    .await
 }
 
 /// What a pairing link points at, to ask "connect to <host>?" before pairing.
@@ -673,10 +677,14 @@ pub fn remote_host_cancel_pair(clients: State<'_, Arc<RemoteClients>>) {
 
 /// Starts the host's reconnect loop; harmless when it already runs (it
 /// republishes the state and ends a backoff sleep early).
-// `(async)`: reading hosts.json is a DPAPI call, off the main thread.
-#[tauri::command(async)]
-pub fn remote_host_connect(app: AppHandle, clients: State<'_, Arc<RemoteClients>>, id: String) -> Result<(), String> {
-    let clients = Arc::clone(&clients);
+// Reading hosts.json is a DPAPI call: it runs on the blocking pool.
+#[tauri::command]
+pub async fn remote_host_connect(app: AppHandle, clients: State<'_, Arc<RemoteClients>>, id: String) -> Result<(), String> {
+    let clients = Arc::clone(clients.inner());
+    crate::blocking(move || connect_blocking(app, clients, id)).await
+}
+
+fn connect_blocking(app: AppHandle, clients: Arc<RemoteClients>, id: String) -> Result<(), String> {
     let pairing = clients.pairing_of(&id)?.ok_or_else(|| "unknown computer".to_string())?;
     clients.ensure_conn(&pairing);
     let (running, info, retry) = {
@@ -699,8 +707,13 @@ pub fn remote_host_disconnect(app: AppHandle, clients: State<'_, Arc<RemoteClien
     clients.set_status(&app, &id, HostStatus::Offline, None);
 }
 
-#[tauri::command(async)]
-pub fn remote_host_forget(app: AppHandle, clients: State<'_, Arc<RemoteClients>>, id: String) -> Result<(), String> {
+#[tauri::command]
+pub async fn remote_host_forget(app: AppHandle, clients: State<'_, Arc<RemoteClients>>, id: String) -> Result<(), String> {
+    let clients = Arc::clone(clients.inner());
+    crate::blocking(move || forget_blocking(app, clients, id)).await
+}
+
+fn forget_blocking(app: AppHandle, clients: Arc<RemoteClients>, id: String) -> Result<(), String> {
     // Pairing first: a loop that redials meanwhile finds it gone and stops.
     let removed = clients.modify_hosts(|list| list.retain(|p| link::computer_id(&p.node) != id));
     clients.stop_host(&id);

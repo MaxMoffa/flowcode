@@ -249,6 +249,9 @@ pub(super) enum Life {
     Waking,
 }
 
+/// Longest `ensure_awake` waits for a wake another call is running.
+const WAKE_WAIT_CAP: Duration = Duration::from_secs(120);
+
 /// The chat's awake / hibernated / waking state. Its lock is the outermost one a chat has (before the log's):
 /// hibernating holds it while the process dies, so a prompt that arrives meanwhile waits and then wakes the
 /// chat - it can't land half-way.
@@ -286,13 +289,20 @@ impl Lifecycle {
     /// for it). `Ok(true)`: this call woke it. A failed wake leaves the chat hibernated.
     pub(super) fn ensure_awake(&self, touch: impl FnOnce(), wake: impl FnOnce() -> Result<(), String>) -> Result<bool, String> {
         let mut state = lock(&self.state);
+        let deadline = std::time::Instant::now() + WAKE_WAIT_CAP;
         loop {
             match *state {
                 Life::Awake => {
                     touch();
                     return Ok(false);
                 }
-                Life::Waking => state = self.changed.wait(state).unwrap_or_else(|e| e.into_inner()),
+                Life::Waking => {
+                    let left = deadline.saturating_duration_since(std::time::Instant::now());
+                    if left.is_zero() {
+                        return Err("wake_failed: the agent is still waking up".to_string());
+                    }
+                    state = self.changed.wait_timeout(state, left).unwrap_or_else(|e| e.into_inner()).0;
+                }
                 Life::Hibernated => break,
             }
         }
@@ -491,11 +501,20 @@ impl Chat {
     /// token and the agents' message routing stay, nothing pending is failed. Its reader threads are retired
     /// (`proc_gen`) so the end of its pipes means nothing.
     pub(super) fn retire_process(&self) {
+        // Flags and generation first, under `proc_swap`: a stdout EOF caused by the kill below must already see the
+        // process as retired. The `wsl.exe` kill (it can take 10 s) then runs outside the lock, but still before the
+        // caller starts a new process (the tag is the chat's, not the process's), so it is waited for here.
+        let wsl_kill = {
+            let _swap = lock(&self.proc_swap);
+            self.asleep.store(true, Ordering::Release);
+            self.proc_gen.fetch_add(1, Ordering::AcqRel);
+            *lock(&self.replies) = None;
+            self.wsl_kill_plan()
+        };
+        if let Some(plan) = wsl_kill {
+            plan.run();
+        }
         let _swap = lock(&self.proc_swap);
-        self.asleep.store(true, Ordering::Release);
-        self.proc_gen.fetch_add(1, Ordering::AcqRel);
-        *lock(&self.replies) = None;
-        self.kill_wsl_group();
         let mut child = lock(&self.child);
         kill_if_running(&mut child);
         for _ in 0..80 {
@@ -631,7 +650,7 @@ impl Chat {
             return Err("the chat was closed".into());
         }
         {
-            let chat = Arc::clone(self);
+            let chat = Arc::downgrade(self);
             std::thread::spawn(move || read_stdout(chat, stdout, generation));
         }
         {
@@ -640,7 +659,7 @@ impl Chat {
         }
         {
             let chat = Arc::downgrade(self);
-            std::thread::spawn(move || write_replies(chat, queued));
+            std::thread::spawn(move || write_replies(chat, queued, generation));
         }
         let cwd = wsl.map_or(self.cwd.as_str(), |w| w.cwd.as_str());
         let (result, resumed_id, _) = handshake(self, cwd, Some(session_id.to_string()), true, gate, true)?;

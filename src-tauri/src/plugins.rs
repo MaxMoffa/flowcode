@@ -65,7 +65,11 @@ fn sanitize_id(id: &str) -> String {
 }
 
 #[tauri::command]
-pub fn list_plugins(app: AppHandle) -> Result<Vec<PluginManifest>, String> {
+pub async fn list_plugins(app: AppHandle) -> Result<Vec<PluginManifest>, String> {
+    crate::blocking(move || list_plugins_blocking(app)).await
+}
+
+pub(crate) fn list_plugins_blocking(app: AppHandle) -> Result<Vec<PluginManifest>, String> {
     let dir = plugins_dir(&app)?;
     let mut plugins = Vec::new();
     for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
@@ -104,7 +108,11 @@ fn find_plugin_file(dir: &std::path::Path, id: &str) -> Option<PathBuf> {
 }
 
 #[tauri::command]
-pub fn save_plugin(app: AppHandle, mut plugin: PluginManifest) -> Result<(), String> {
+pub async fn save_plugin(app: AppHandle, plugin: PluginManifest) -> Result<(), String> {
+    crate::blocking(move || save_plugin_blocking(app, plugin)).await
+}
+
+fn save_plugin_blocking(app: AppHandle, mut plugin: PluginManifest) -> Result<(), String> {
     let dir = plugins_dir(&app)?;
     // An existing plugin is rewritten in its own file, under its own id.
     let path = match find_plugin_file(&dir, &plugin.id) {
@@ -123,7 +131,11 @@ pub fn save_plugin(app: AppHandle, mut plugin: PluginManifest) -> Result<(), Str
 }
 
 #[tauri::command]
-pub fn delete_plugin(app: AppHandle, id: String) -> Result<(), String> {
+pub async fn delete_plugin(app: AppHandle, id: String) -> Result<(), String> {
+    crate::blocking(move || delete_plugin_blocking(app, id)).await
+}
+
+fn delete_plugin_blocking(app: AppHandle, id: String) -> Result<(), String> {
     let dir = plugins_dir(&app)?;
     let path = find_plugin_file(&dir, &id).unwrap_or_else(|| dir.join(format!("{}.json", sanitize_id(&id))));
     std::fs::remove_file(path).map_err(|e| e.to_string())
@@ -325,9 +337,15 @@ fn codex_billing_mode(output: &str) -> &'static str {
 pub async fn run_plugin_command(app: AppHandle, plugin_id: String, button: Option<usize>) -> Result<String, String> {
     let dir = plugins_dir(&app)?;
     let not_found = || tr("Plugin non trovato", "Plugin not found").to_string();
-    let path = find_plugin_file(&dir, &plugin_id).ok_or_else(not_found)?;
-    let manifest: PluginManifest =
-        serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let manifest: PluginManifest = {
+        let id = plugin_id.clone();
+        let raw = crate::blocking(move || {
+            let path = find_plugin_file(&dir, &id).ok_or_else(|| tr("Plugin non trovato", "Plugin not found").to_string())?;
+            std::fs::read_to_string(path).map_err(|e| e.to_string())
+        })
+        .await?;
+        serde_json::from_str(&raw).map_err(|e| e.to_string())?
+    };
     let (action, command) = match button {
         Some(i) => {
             let b = manifest.buttons.get(i).ok_or_else(not_found)?;

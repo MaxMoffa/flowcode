@@ -16,11 +16,16 @@ pub async fn remote_set_enabled(state: tauri::State<'_, RemoteState>, enabled: b
 /// Lets (or stops) paired phones install desktop updates; connected phones
 /// are told the new `allowed` right away.
 #[tauri::command]
-pub fn remote_set_allow_update(state: tauri::State<'_, RemoteState>, enabled: bool) -> RemoteStatus {
-    lock(&state.0.config).allow_phone_update = enabled;
-    state.0.save();
-    state.0.update.send_modify(|_| {});
-    state.0.status()
+pub async fn remote_set_allow_update(state: tauri::State<'_, RemoteState>, enabled: bool) -> Result<RemoteStatus, String> {
+    let shared = Arc::clone(&state.0);
+    // `save` writes the config file: blocking pool.
+    crate::blocking(move || {
+        lock(&shared.config).allow_phone_update = enabled;
+        shared.save();
+        shared.update.send_modify(|_| {});
+        Ok(shared.status())
+    })
+    .await
 }
 
 /// The update state the phone shows (built by the desktop frontend).
@@ -81,9 +86,13 @@ impl RemoteState {
 }
 
 #[tauri::command]
-pub fn remote_revoke(state: tauri::State<'_, RemoteState>, device_id: String) -> RemoteStatus {
-    state.0.revoke(&device_id);
-    state.0.status()
+pub async fn remote_revoke(state: tauri::State<'_, RemoteState>, device_id: String) -> Result<RemoteStatus, String> {
+    let shared = Arc::clone(&state.0);
+    crate::blocking(move || {
+        shared.revoke(&device_id);
+        Ok(shared.status())
+    })
+    .await
 }
 
 #[tauri::command]

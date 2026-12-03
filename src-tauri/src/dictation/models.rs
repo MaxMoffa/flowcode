@@ -107,6 +107,8 @@ pub struct DictationModels {
     downloading: Option<Progress>,
     /// The models folder.
     dir: String,
+    /// The GPU was switched off because GPU operations kept killing the app (`dictation_reset_gpu_guard` undoes it).
+    pub gpu_disabled_after_crash: bool,
 }
 
 /// The download in progress, if any: only one runs at a time.
@@ -157,7 +159,7 @@ pub fn list(app: &AppHandle, downloads: &Downloads) -> DictationModels {
         total: a.total,
     });
     let dir = dir(app).map(|d| d.display().to_string()).unwrap_or_default();
-    DictationModels { models, downloading, dir }
+    DictationModels { models, downloading, dir, gpu_disabled_after_crash: false }
 }
 
 pub fn delete(app: &AppHandle, id: &str) -> Result<(), String> {

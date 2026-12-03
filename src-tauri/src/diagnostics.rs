@@ -97,7 +97,7 @@ fn parse_ts(s: &str) -> Option<u64> {
     let (hms, frac) = time.split_once('.').unwrap_or((time, "0"));
     let mut t = hms.split(':').map(|x| x.parse::<i64>().ok());
     let (hh, mm, ss) = (t.next()??, t.next()??, t.next()??);
-    let ms: i64 = format!("{frac:0<3}")[..3].parse().ok()?;
+    let ms: i64 = format!("{frac:0<3}").get(..3)?.parse().ok()?;
     let days = crate::crash::days_from_civil(y, m, day);
     u64::try_from((((days * 24 + hh) * 60 + mm) * 60 + ss) * 1000 + ms).ok()
 }

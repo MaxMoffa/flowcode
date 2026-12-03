@@ -548,12 +548,17 @@ pub fn browser_control_watch(app: AppHandle, window: String, page_id: String, on
 #[cfg(windows)]
 fn watch_loop(app: AppHandle, label: String, window: String, page_id: String, generation: u64) {
     let still_watched = || lock(watchers()).get(&label).is_some_and(|(_, _, g)| *g == generation);
+    // Set while a closure queued for the main thread has not started: a stalled main thread must
+    // not accumulate one per poll.
+    let queued = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let read = |app: &AppHandle| -> Option<u64> {
         let expr = format!("window.__fcCtl?JSON.stringify(window.__fcCtl.run(\"userAt\",{{}})):{}", script_call("userAt", &json!({})));
-        let value = platform::evaluate(app, &label, &expr, Duration::from_secs(2)).ok()??;
+        let value = platform::evaluate_flagged(app, &label, &expr, Duration::from_secs(2), Some(&queued)).ok()??;
         serde_json::from_str::<Value>(value.as_str()?).ok()?.get("at")?.as_u64()
     };
     let mut last = read(&app).unwrap_or(0);
+    let mut stalled_since: Option<std::time::Instant> = None;
+    let mut logged = false;
     while still_watched() {
         std::thread::sleep(POLL_EVERY);
         if app.get_webview(&label).is_none() {
@@ -563,6 +568,16 @@ fn watch_loop(app: AppHandle, label: String, window: String, page_id: String, ge
         if !still_watched() {
             return;
         }
+        if queued.load(std::sync::atomic::Ordering::SeqCst) {
+            let since = *stalled_since.get_or_insert_with(std::time::Instant::now);
+            if since.elapsed() > Duration::from_secs(30) && !logged {
+                logged = true;
+                eprintln!("browser watch: the main thread has not run the poll for 30 s; skipping");
+            }
+            continue;
+        }
+        stalled_since = None;
+        logged = false;
         if let Some(at) = read(&app) {
             if at > last {
                 last = at;
@@ -605,14 +620,35 @@ mod platform {
 
     /// One DevTools protocol call on the webview `label`; the answer's JSON.
     pub(super) fn cdp(app: &AppHandle, label: &str, method: &str, params: &Value, timeout: Duration) -> Result<Value, String> {
+        cdp_flagged(app, label, method, params, timeout, None)
+    }
+
+    /// `cdp`; with `queued`, the flag is set before the closure is handed to the main thread and
+    /// cleared when that closure starts (or could not be queued), so a poller can tell one is still waiting.
+    pub(super) fn cdp_flagged(
+        app: &AppHandle,
+        label: &str,
+        method: &str,
+        params: &Value,
+        timeout: Duration,
+        queued: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    ) -> Result<Value, String> {
+        use std::sync::atomic::Ordering;
         use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
         use windows::core::HSTRING;
 
         let webview = app.get_webview(label).ok_or("browser view not found")?;
         let (tx, rx) = mpsc::channel::<Result<String, String>>();
         let (name, body) = (method.to_string(), params.to_string());
-        webview
+        if let Some(q) = queued {
+            q.store(true, Ordering::SeqCst);
+        }
+        let on_start = queued.cloned();
+        let queued_result = webview
             .with_webview(move |pw| unsafe {
+                if let Some(q) = &on_start {
+                    q.store(false, Ordering::SeqCst);
+                }
                 let failed = tx.clone();
                 let name_for_handler = name.clone();
                 let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |res, json| {
@@ -632,20 +668,36 @@ mod platform {
                         let _ = failed.send(Err(format!("the page is not ready: {e}")));
                     }
                 }
-            })
-            .map_err(|e| e.to_string())?;
+            });
+        if let Err(e) = queued_result {
+            if let Some(q) = queued {
+                q.store(false, Ordering::SeqCst);
+            }
+            return Err(e.to_string());
+        }
         let text = rx.recv_timeout(timeout).map_err(|_| format!("the page did not answer {method} in time"))??;
         if text.trim().is_empty() { Ok(Value::Null) } else { serde_json::from_str(&text).map_err(|e| format!("unreadable answer to {method}: {e}")) }
     }
 
     /// `Runtime.evaluate` of `expression`: the value it returns (`None`: undefined) or the page's error.
     pub(super) fn evaluate(app: &AppHandle, label: &str, expression: &str, timeout: Duration) -> Result<Option<Value>, String> {
-        let answer = cdp(
+        evaluate_flagged(app, label, expression, timeout, None)
+    }
+
+    pub(super) fn evaluate_flagged(
+        app: &AppHandle,
+        label: &str,
+        expression: &str,
+        timeout: Duration,
+        queued: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    ) -> Result<Option<Value>, String> {
+        let answer = cdp_flagged(
             app,
             label,
             "Runtime.evaluate",
             &json!({ "expression": expression, "returnByValue": true, "awaitPromise": true, "timeout": timeout.as_millis() as u64 }),
             timeout + Duration::from_secs(1),
+            queued,
         )?;
         parse_evaluate(&answer)
     }

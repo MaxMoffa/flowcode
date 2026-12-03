@@ -59,22 +59,28 @@ fn set_title(map: &mut HashMap<String, String>, cli: &str, session_id: &str, tit
 #[tauri::command]
 pub async fn history_titles(app: AppHandle) -> Result<HashMap<String, String>, String> {
     let file = store_file(&app)?;
-    let _guard = LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    Ok(read_map(&file))
+    crate::blocking(move || {
+        let _guard = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        Ok(read_map(&file))
+    })
+    .await
 }
 
 /// Sets the custom name of a chat; an empty title removes it.
 #[tauri::command]
 pub async fn history_rename(app: AppHandle, cli: String, session_id: String, title: String) -> Result<(), String> {
     let file = store_file(&app)?;
-    let _guard = LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    let mut map = read_map(&file);
-    set_title(&mut map, &cli, &session_id, &title)?;
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    let text = serde_json::to_string(&map).map_err(|e| e.to_string())?;
-    std::fs::write(file, text).map_err(|e| e.to_string())
+    crate::blocking(move || {
+        let _guard = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let mut map = read_map(&file);
+        set_title(&mut map, &cli, &session_id, &title)?;
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let text = serde_json::to_string(&map).map_err(|e| e.to_string())?;
+        std::fs::write(file, text).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[cfg(test)]

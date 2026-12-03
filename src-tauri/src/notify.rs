@@ -6,10 +6,15 @@ use tauri::AppHandle;
 /// Shows a notification; clicking it focuses `tab_id` in window `label`.
 /// Fire-and-forget: a notification that can't be shown is never an error
 /// worth surfacing to the user.
-// `(async)`: the first call registers the toast source (three `reg add`
-// spawns), which must not run on the UI thread.
-#[tauri::command(async)]
-pub fn notify_show(app: AppHandle, label: String, tab_id: String, title: String, body: String, phones: Option<bool>) {
+// The first call registers the toast source (three `reg add` spawns), so the
+// body runs in `crate::blocking`: `#[tauri::command(async)]` on a sync fn would
+// run it on a tokio worker, not the blocking pool.
+#[tauri::command]
+pub async fn notify_show(app: AppHandle, label: String, tab_id: String, title: String, body: String, phones: Option<bool>) {
+    crate::blocking(move || Ok(notify_show_blocking(app, label, tab_id, title, body, phones))).await.unwrap_or_default()
+}
+
+fn notify_show_blocking(app: AppHandle, label: String, tab_id: String, title: String, body: String, phones: Option<bool>) {
     if phones.unwrap_or(true) {
         forward_to_phones(&app, &title, &body, &tab_id);
     }
@@ -19,8 +24,12 @@ pub fn notify_show(app: AppHandle, label: String, tab_id: String, title: String,
 /// Like `notify_show`, not tied to a tab, and shown once per `key` however
 /// many windows ask - each window watches the same usage limits (see
 /// src/notifications/limitResetWatcher.ts).
-#[tauri::command(async)]
-pub fn notify_once(app: AppHandle, key: String, label: String, title: String, body: String, phones: Option<bool>) {
+#[tauri::command]
+pub async fn notify_once(app: AppHandle, key: String, label: String, title: String, body: String, phones: Option<bool>) {
+    crate::blocking(move || Ok(notify_once_blocking(app, key, label, title, body, phones))).await.unwrap_or_default()
+}
+
+fn notify_once_blocking(app: AppHandle, key: String, label: String, title: String, body: String, phones: Option<bool>) {
     use std::collections::HashSet;
     use std::sync::{LazyLock, Mutex};
     static SHOWN: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);

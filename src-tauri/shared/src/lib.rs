@@ -283,7 +283,7 @@ static MINIMIZED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet
 #[cfg(target_os = "windows")]
 unsafe fn refresh_backdrop(hwnd: windows_sys::Win32::Foundation::HWND) {
     use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_SYSTEMBACKDROP_TYPE};
-    use windows_sys::Win32::Graphics::Gdi::{RedrawWindow, RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW};
+    use windows_sys::Win32::Graphics::Gdi::{RedrawWindow, RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE};
 
     for backdrop in [1i32, 3i32] {
         DwmSetWindowAttribute(
@@ -293,7 +293,12 @@ unsafe fn refresh_backdrop(hwnd: windows_sys::Win32::Foundation::HWND) {
             std::mem::size_of_val(&backdrop) as u32,
         );
     }
-    RedrawWindow(hwnd, core::ptr::null(), core::ptr::null_mut(), RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    // Invalidate only, never RDW_UPDATENOW: the webview's child HWNDs belong to
+    // msedgewebview2.exe, and a synchronous paint sent to them has no timeout,
+    // so a busy browser process would hang this (main) thread for good. With
+    // INVALIDATE|FRAME|ALLCHILDREN the repaint happens later, via normal
+    // asynchronous WM_PAINT/WM_NCPAINT; nothing is sent cross-process here.
+    RedrawWindow(hwnd, core::ptr::null(), core::ptr::null_mut(), RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
     nudge_size(hwnd as isize);
 }
 
@@ -308,7 +313,7 @@ fn nudge_size(hwnd: isize) {
         GetWindowRect, IsIconic, IsZoomed, SetWindowPos, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
     };
 
-    std::thread::spawn(move || unsafe {
+    let spawned = std::thread::Builder::new().name("backdrop-nudge".into()).spawn(move || unsafe {
         let hwnd = hwnd as windows_sys::Win32::Foundation::HWND;
         std::thread::sleep(std::time::Duration::from_millis(150));
         if IsZoomed(hwnd) != 0 || IsIconic(hwnd) != 0 {
@@ -324,6 +329,9 @@ fn nudge_size(hwnd: isize) {
         std::thread::sleep(std::time::Duration::from_millis(50));
         SetWindowPos(hwnd, core::ptr::null_mut(), 0, 0, w, h, flags);
     });
+    if let Err(e) = spawned {
+        eprintln!("backdrop nudge thread not started: {e}");
+    }
 }
 
 #[cfg(target_os = "windows")]

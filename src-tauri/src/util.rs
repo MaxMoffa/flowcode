@@ -182,7 +182,7 @@ pub(crate) fn wsl_default_distro() -> Option<String> {
     if !cfg!(windows) {
         return None;
     }
-    cached_lookup(&CACHE, "", crate::system::wsl_default_distro)
+    cached_lookup(&CACHE, "", crate::system::wsl_default_distro_blocking)
 }
 
 /// The home directory (a Linux path) of the default user of `distro`; `None`
@@ -192,7 +192,7 @@ pub(crate) fn wsl_home(distro: &str) -> Option<String> {
     if !wsl_running() {
         return None;
     }
-    cached_lookup(&CACHE, distro, || crate::system::wsl_home_dir(distro.to_string(), None))
+    cached_lookup(&CACHE, distro, || crate::system::wsl_home_dir_blocking(distro.to_string(), None))
 }
 
 /// The default distro and its home - `None` when either is unknown.

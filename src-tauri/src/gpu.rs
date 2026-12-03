@@ -113,7 +113,11 @@ pub fn get_hardware_acceleration() -> bool {
 }
 
 #[tauri::command]
-pub fn set_hardware_acceleration(enabled: bool) -> Result<(), String> {
+pub async fn set_hardware_acceleration(enabled: bool) -> Result<(), String> {
+    crate::blocking(move || set_hardware_acceleration_blocking(enabled)).await
+}
+
+fn set_hardware_acceleration_blocking(enabled: bool) -> Result<(), String> {
     let path = settings_path().ok_or(flowcode_shared::i18n::tr("Cartella di configurazione non disponibile", "Config folder unavailable"))?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;

@@ -165,7 +165,7 @@ pub(super) fn run_for(request: FsRequest, config: Option<&Path>, slot: Option<(S
             Ok(FsResponse::Done { path: shown(Path::new(&copy.path)) })
         }
         FsRequest::Info { path } => {
-            let info = crate::fs::get_file_info(shown(&resolve(&path)?))?;
+            let info = crate::fs::get_file_info_blocking(shown(&resolve(&path)?))?;
             Ok(FsResponse::Info { info: serde_json::to_value(info).map_err(|e| e.to_string())? })
         }
         FsRequest::Roots => Ok(roots()),
@@ -189,14 +189,14 @@ pub(super) fn run_for(request: FsRequest, config: Option<&Path>, slot: Option<(S
         FsRequest::Create { path, name: value, dir } => {
             let parent = resolve(&path)?;
             let value = name(&value)?.to_string();
-            if dir { crate::fs::create_dir_entry(shown(&parent), value.clone())?; }
-            else { crate::fs::create_file_entry(shown(&parent), value.clone())?; }
+            if dir { crate::fs::create_dir_entry_blocking(shown(&parent), value.clone())?; }
+            else { crate::fs::create_file_entry_blocking(shown(&parent), value.clone())?; }
             Ok(FsResponse::Done { path: shown(&parent.join(value)) })
         }
         FsRequest::Rename { path, name: value } => {
             let source = mutable(&path, config)?;
             let value = name(&value)?.to_string();
-            crate::fs::rename_entry(shown(&source), value.clone())?;
+            crate::fs::rename_entry_blocking(shown(&source), value.clone())?;
             Ok(FsResponse::Done { path: shown(&source.parent().ok_or("Missing parent")?.join(value)) })
         }
         FsRequest::Move { path, destination } => {

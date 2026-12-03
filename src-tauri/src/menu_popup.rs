@@ -48,7 +48,18 @@ pub async fn menu_popup_ensure(app: AppHandle, window: Window) -> Result<String,
         // above its owner and is destroyed with it. (`parent_raw` on Windows
         // would make a WS_CHILD window clipped to the owner, hence `owner_raw`.)
         #[cfg(windows)]
-        let builder = builder.owner_raw(window.hwnd().map_err(|e| e.to_string())?);
+        let builder = {
+            // hwnd() waits for the main thread without a timeout: bounded, off the runtime.
+            let w = window.clone();
+            let raw = crate::browser_view::off_runtime_guarded(
+                format!("hwnd:{}", window.label()),
+                std::time::Duration::from_secs(3),
+                "reading the window handle",
+                move || w.hwnd().map(|h| h.0 as isize).map_err(|e| e.to_string()),
+            )
+            .await?;
+            builder.owner_raw(windows::Win32::Foundation::HWND(raw as *mut std::ffi::c_void))
+        };
         #[cfg(target_os = "macos")]
         let builder = builder.parent_raw(window.ns_window().map_err(|e| e.to_string())?);
         builder.build().map_err(|e| e.to_string())?;

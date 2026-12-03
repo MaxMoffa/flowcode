@@ -229,7 +229,7 @@ impl Conn {
                 let out = self.out_tx.clone();
                 tauri::async_runtime::spawn(async move {
                     // Probes for WSL (spawns wsl.exe): off the connection loop.
-                    let result = crate::blocking(|| serde_json::to_value(crate::pty::list_shell_options()).map_err(|e| e.to_string())).await;
+                    let result = crate::blocking(|| serde_json::to_value(crate::pty::shells::list_shell_options_blocking()).map_err(|e| e.to_string())).await;
                     let (result, error) = match result { Ok(v) => (Some(v), None), Err(e) => (None, Some(e)) };
                     let _ = out.send(ServerMsg::Shells { request_id, result, error }).await;
                 });
@@ -238,7 +238,7 @@ impl Conn {
                 if request_id.len() > MAX_ID_BYTES { return; }
                 let out = self.out_tx.clone();
                 tauri::async_runtime::spawn(async move {
-                    let result = crate::blocking(|| serde_json::to_value(crate::system::system_info()).map_err(|e| e.to_string())).await;
+                    let result = crate::blocking(|| serde_json::to_value(crate::system::system_info_blocking()).map_err(|e| e.to_string())).await;
                     let (result, error) = match result { Ok(v) => (Some(v), None), Err(e) => (None, Some(e)) };
                     let _ = out.send(ServerMsg::HostInfo { request_id, result, error }).await;
                 });

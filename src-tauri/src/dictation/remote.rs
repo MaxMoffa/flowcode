@@ -168,6 +168,9 @@ pub async fn start(
 ) -> Result<Handle, StartError> {
     let state = app.state::<DictationState>();
     let _gate = state.gate.lock().await;
+    if let Ok(dir) = app.path().app_local_data_dir() {
+        engine::init_gpu_guard(dir);
+    }
     {
         let mut slot = state.session.lock().unwrap_or_else(|e| e.into_inner());
         if slot.as_ref().is_some_and(|s| !s.thread.is_finished()) {

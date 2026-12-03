@@ -165,7 +165,7 @@ fn shell_name(shell: Option<&str>) -> String {
 /// What starts agent `cli` in a terminal: its plugin's command when there is one, else its name; Codex
 /// gets `--no-daemon` where the host needs it.
 fn agent_command(app: &AppHandle, cli: &str) -> String {
-    let plugin = crate::plugins::list_plugins(app.clone())
+    let plugin = crate::plugins::list_plugins_blocking(app.clone())
         .ok()
         .and_then(|all| all.into_iter().find(|p| p.id == cli && !p.command.trim().is_empty()));
     let command = plugin.map_or_else(|| cli.to_string(), |p| p.command.trim().to_string());

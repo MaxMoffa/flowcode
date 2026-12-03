@@ -53,7 +53,11 @@ pub async fn newtab_background_get(app: AppHandle) -> Result<Option<String>, Str
 }
 
 #[tauri::command]
-pub fn newtab_background_clear(app: AppHandle) -> Result<(), String> {
+pub async fn newtab_background_clear(app: AppHandle) -> Result<(), String> {
+    crate::blocking(move || newtab_background_clear_blocking(app)).await
+}
+
+fn newtab_background_clear_blocking(app: AppHandle) -> Result<(), String> {
     match std::fs::remove_file(background_path(&app)?) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
         _ => Ok(()),

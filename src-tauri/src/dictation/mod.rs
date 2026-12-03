@@ -171,13 +171,26 @@ pub fn dictation_supported() -> bool {
 /// The models on offer, which are installed, and the download in progress.
 #[tauri::command]
 pub fn dictation_models(app: AppHandle, state: State<'_, DictationState>) -> models::DictationModels {
-    models::list(&app, &state.downloads)
+    let mut list = models::list(&app, &state.downloads);
+    list.gpu_disabled_after_crash = engine::gpu_disabled();
+    list
 }
 
 /// The graphics cards dictation can run on.
 #[tauri::command]
 pub async fn dictation_gpus() -> Result<Vec<engine::GpuDevice>, String> {
     crate::blocking(|| Ok(engine::gpu_devices())).await
+}
+
+/// Startup hook: judges a leftover GPU marker from the previous run.
+pub fn init_gpu_guard(dir: std::path::PathBuf) {
+    engine::init_gpu_guard(dir);
+}
+
+/// Lets dictation try the GPU again after crashes had switched it off.
+#[tauri::command]
+pub fn dictation_reset_gpu_guard() {
+    engine::reset_gpu_guard();
 }
 
 /// Downloads a model; resolves once it is installed. Fails with "cancelled" if
@@ -252,6 +265,9 @@ pub async fn dictation_start(
 ) -> Result<(), String> {
     let gate = state.gate.lock().await;
     let app = window.app_handle().clone();
+    if let Ok(dir) = app.path().app_local_data_dir() {
+        engine::init_gpu_guard(dir);
+    }
     let (model_id, model_path) = model
         .as_deref()
         .or_else(|| models::first_installed(&app))
@@ -403,6 +419,7 @@ impl Job {
 fn open(job: &Job) -> Result<(Arc<WhisperContext>, WhisperState, Option<i32>), String> {
     let device = engine::resolve_device(&job.accel, &job.gpu, &engine::gpu_devices())?;
     let attempt = |device: Option<i32>| {
+        let _gpu = engine::GpuOp::begin(device);
         let context = job.contexts.take(&job.model_id, device).map(Ok).unwrap_or_else(|| engine::load(&job.model_path, device))?;
         let state = engine::new_state(&context)?;
         Ok((context, state, device))
@@ -449,6 +466,7 @@ fn work(
                     continue;
                 }
                 busy.store(true, Ordering::SeqCst);
+                let _gpu = engine::GpuOp::begin(device);
                 let language =
                     detected.get_or_insert_with(|| engine::pick_language(&mut state, &audio, &job.languages)).clone();
                 let heard = engine::transcribe(&mut state, &audio, &language, &last_final, &job.vocabulary, false);
@@ -467,6 +485,7 @@ fn work(
                 if !previewed {
                     job.emit("dictation://partial", json!({ "text": "…" }));
                 }
+                let _gpu = engine::GpuOp::begin(device);
                 let language = engine::pick_language(&mut state, &audio, &job.languages);
                 let heard = engine::transcribe(&mut state, &audio, &language, &last_final, &job.vocabulary, true);
                 busy.store(false, Ordering::SeqCst);

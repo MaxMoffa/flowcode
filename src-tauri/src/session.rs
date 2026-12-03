@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager};
 use flowcode_shared::i18n::tr;
 
 #[derive(Default)]
@@ -180,13 +180,28 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
 /// `snapshot: None` means session restore is switched off: the whole file is
 /// cleared instead. `flush_gen` answers a `session:flush` request.
 ///
-/// `(async)`: serializing every window's snapshot and writing the file must
-/// not run on the event-loop thread.
-#[tauri::command(async)]
-pub fn session_put(
+/// Serializing every window's snapshot and writing the file runs in
+/// `crate::blocking`, off both the event-loop thread and the tokio workers.
+#[tauri::command]
+pub async fn session_put(
     app: AppHandle,
     window: tauri::Window,
-    store: State<'_, SessionStore>,
+    snapshot: Option<Value>,
+    flush_gen: Option<u64>,
+    dirty_editors: Option<bool>,
+) -> Result<(), String> {
+    // Blocking pool: serializing and writing the file is slow IO.
+    crate::blocking(move || {
+        let store = app.state::<SessionStore>();
+        session_put_blocking(&app, &window, &store, snapshot, flush_gen, dirty_editors)
+    })
+    .await
+}
+
+fn session_put_blocking(
+    app: &AppHandle,
+    window: &tauri::Window,
+    store: &SessionStore,
     snapshot: Option<Value>,
     flush_gen: Option<u64>,
     dirty_editors: Option<bool>,
@@ -198,7 +213,7 @@ pub fn session_put(
     if app.get_window(&label).is_none() {
         return Err("window_closed".into());
     }
-    put_snapshot(&mut inner, &label, snapshot, flush_gen, dirty_editors, |windows, last_written| write(&app, windows, last_written))
+    put_snapshot(&mut inner, &label, snapshot, flush_gen, dirty_editors, |windows, last_written| write(app, windows, last_written))
 }
 
 /// Asks every window to report its latest state now (`session:flush`) and

@@ -366,7 +366,7 @@ fn linux_float(child: gtk::Widget, x: i32, y: i32, w: i32, h: i32) {
 /// that never comes back then holds one spare thread instead of an async
 /// runtime worker: with every worker held, no `invoke` of the app answers
 /// while events still flow (the 2026-11-30 freeze, see `stall_watch`).
-async fn off_runtime<T: Send + 'static>(
+pub(crate) async fn off_runtime<T: Send + 'static>(
     max: Duration,
     what: &str,
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -377,6 +377,42 @@ async fn off_runtime<T: Send + 'static>(
         Err(_) => Err(format!("{what} did not finish in time")),
     }
 }
+
+/// Keys of main-thread getters that were started and have not returned yet.
+static GETTERS_PENDING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+struct PendingGuard(String);
+impl Drop for PendingGuard {
+    fn drop(&mut self) {
+        lock(&GETTERS_PENDING).remove(&self.0);
+    }
+}
+
+/// `off_runtime` with an in-flight guard: while a getter under `key` has not
+/// returned (even if its caller timed out), no new one is started, so a stalled
+/// main thread pins at most one blocking thread per key. `Err("busy")` then.
+pub(crate) async fn off_runtime_guarded<T: Send + 'static>(
+    key: String,
+    max: Duration,
+    what: &str,
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    if !lock(&GETTERS_PENDING).insert(key.clone()) {
+        return Err("busy".to_string());
+    }
+    let guard = PendingGuard(key);
+    off_runtime(max, what, move || {
+        let _guard = guard;
+        f()
+    })
+    .await
+}
+
+/// Last scale factor read per window, reused while a read is pending.
+#[cfg(windows)]
+static SCALES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, f64>>> =
+    std::sync::LazyLock::new(Default::default);
 
 /// How long a new page's webview may take to be created (a cold WebView2
 /// environment takes a few seconds).
@@ -557,7 +593,7 @@ async fn current_url(wv: &tauri::Webview) -> Option<tauri::Url> {
     #[cfg(not(target_os = "macos"))]
     {
         let wv = wv.clone();
-        off_runtime(GETTER_TIMEOUT, "reading the url", move || wv.url().map_err(|e| e.to_string())).await.ok()
+        off_runtime_guarded(format!("url:{}", wv.label()), GETTER_TIMEOUT, "reading the url", move || wv.url().map_err(|e| e.to_string())).await.ok()
     }
 }
 
@@ -1021,7 +1057,22 @@ pub async fn browser_view_set_holes(
         let wv = webview_of(&app, &label)?;
         let scale = {
             let window = window.clone();
-            off_runtime(GETTER_TIMEOUT, "reading the scale", move || window.scale_factor().map_err(|e| e.to_string())).await?
+            let key = format!("scale:{}", window.label());
+            let read = off_runtime_guarded(key.clone(), GETTER_TIMEOUT, "reading the scale", move || {
+                window.scale_factor().map_err(|e| e.to_string())
+            })
+            .await;
+            match read {
+                Ok(v) => {
+                    lock(&SCALES).insert(key, v);
+                    v
+                }
+                // Read pending or timed out: the last known scale is good enough.
+                Err(e) => match lock(&SCALES).get(&key).copied() {
+                    Some(v) => v,
+                    None => return Err(e),
+                },
+            }
         };
         let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
         wv.with_webview(move |pw| {

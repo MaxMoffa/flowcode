@@ -3,8 +3,8 @@
 
 use flowcode_shared::i18n::tr;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
@@ -69,7 +69,7 @@ impl ContextCache {
         }
         state.reaper_running = true;
         let cache = self.0.clone();
-        std::thread::spawn(move || loop {
+        let spawned = std::thread::Builder::new().name("dictation-reaper".into()).spawn(move || loop {
             let expires_at = {
                 let mut state = cache.lock().unwrap_or_else(|e| e.into_inner());
                 match state.slot.as_ref().map(|c| c.expires_at) {
@@ -87,6 +87,11 @@ impl ContextCache {
             };
             std::thread::sleep(expires_at.saturating_duration_since(Instant::now()));
         });
+        if spawned.is_err() {
+            // No reaper: drop the model now rather than keep it forever.
+            state.slot = None;
+            state.reaper_running = false;
+        }
     }
 
     /// Lets go of `model` (it's being deleted).
@@ -154,11 +159,14 @@ fn probe_gpus() -> Option<Vec<GpuDevice>> {
         .ok()?;
     // Read on a thread so a full pipe can't stall the child while we poll.
     let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = stdout.read_to_string(&mut text);
-        text
-    });
+    let reader = std::thread::Builder::new()
+        .name("dictation-probe-reader".into())
+        .spawn(move || {
+            let mut text = String::new();
+            let _ = stdout.read_to_string(&mut text);
+            text
+        })
+        .ok()?;
     let started = Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -210,7 +218,7 @@ pub fn gpu_devices() -> Vec<GpuDevice> {
 /// the CPU: the one named `chosen`, else a discrete one (ggml may well list the
 /// integrated GPU first), else any. Fails if "gpu" finds none.
 pub fn resolve_device(accel: &str, chosen: &str, devices: &[GpuDevice]) -> Result<Option<i32>, String> {
-    if accel == "cpu" {
+    if accel == "cpu" || gpu_disabled() {
         return Ok(None);
     }
     let device = devices
@@ -261,6 +269,91 @@ fn gpu_free_bytes(_device: i32) -> Option<usize> {
 /// attention caches and compute buffers (well under half the model, plus a bit).
 fn gpu_bytes_needed(model_bytes: u64) -> u64 {
     model_bytes + model_bytes / 2 + 256 * 1024 * 1024
+}
+
+
+// ---------------------------------------------------------------- GPU crash-loop guard
+
+/// ggml/Vulkan can abort the whole process (GGML_ASSERT, a driver fault) and
+/// no handler can stop it. So a marker file exists while a GPU operation runs;
+/// finding one at the next start means the previous run died inside it, and the
+/// GPU is switched off (`dictation-gpu-disabled`, delete it to try again).
+static GUARD_DIR: OnceLock<PathBuf> = OnceLock::new();
+static GUARD_CHECKED: OnceLock<()> = OnceLock::new();
+
+const GPU_INFLIGHT: &str = "dictation-gpu-inflight";
+const GPU_DISABLED: &str = "dictation-gpu-disabled";
+/// How many GPU operations in a row ended the app (a number), until one finishes or `GPU_DISABLED` is written.
+const GPU_STRIKES: &str = "dictation-gpu-strikes";
+/// Consecutive GPU-operation crashes after which the GPU is switched off.
+const GPU_MAX_STRIKES: u32 = 2;
+
+/// Sets where the marker files live (first call wins) and, once per process,
+/// judges a stale marker: it counts as a GPU crash only when the process that wrote it
+/// (the marker holds its pid) ended without a clean exit; a quit, a kill from the Task
+/// Manager or a shutdown mid-dictation is no reason to leave the GPU.
+pub fn init_gpu_guard(dir: PathBuf) {
+    let dir = GUARD_DIR.get_or_init(|| dir);
+    GUARD_CHECKED.get_or_init(|| {
+        let inflight = dir.join(GPU_INFLIGHT);
+        let Ok(text) = std::fs::read_to_string(&inflight) else { return };
+        let _ = std::fs::remove_file(&inflight);
+        let crashed = text.trim().parse::<u32>().is_ok_and(crate::crash::ended_badly);
+        if !crashed {
+            eprintln!("[dictation] the previous run stopped during a GPU operation but exited normally: GPU stays on");
+            return;
+        }
+        let _ = std::fs::create_dir_all(dir);
+        let strikes = std::fs::read_to_string(dir.join(GPU_STRIKES)).ok().and_then(|t| t.trim().parse::<u32>().ok()).unwrap_or(0) + 1;
+        if strikes >= GPU_MAX_STRIKES {
+            eprintln!("[dictation] {strikes} runs in a row died during a GPU operation: dictation uses the CPU from now on");
+            let _ = std::fs::write(dir.join(GPU_DISABLED), format!("{strikes} runs in a row died during a GPU operation
+"));
+            let _ = std::fs::remove_file(dir.join(GPU_STRIKES));
+        } else {
+            eprintln!("[dictation] the previous run died during a GPU operation (strike {strikes} of {GPU_MAX_STRIKES})");
+            let _ = std::fs::write(dir.join(GPU_STRIKES), strikes.to_string());
+        }
+    });
+}
+
+/// True once GPU operations killed the app repeatedly: dictation must stay on the CPU.
+pub fn gpu_disabled() -> bool {
+    GUARD_DIR.get().is_some_and(|d| d.join(GPU_DISABLED).exists())
+}
+
+/// Forgets the crash history so the GPU is tried again.
+pub fn reset_gpu_guard() {
+    if let Some(dir) = GUARD_DIR.get() {
+        let _ = std::fs::remove_file(dir.join(GPU_DISABLED));
+        let _ = std::fs::remove_file(dir.join(GPU_STRIKES));
+    }
+}
+
+/// Held while a GPU model load or transcription runs; removes the marker when
+/// it ends (also on an unwinding panic, which doesn't kill the process).
+pub struct GpuOp(bool);
+
+impl GpuOp {
+    pub fn begin(device: Option<i32>) -> Self {
+        let Some(dir) = GUARD_DIR.get().filter(|_| device.is_some()) else { return GpuOp(false) };
+        let _ = std::fs::write(dir.join(GPU_INFLIGHT), std::process::id().to_string());
+        GpuOp(true)
+    }
+}
+
+impl Drop for GpuOp {
+    fn drop(&mut self) {
+        if self.0 {
+            if let Some(dir) = GUARD_DIR.get() {
+                let _ = std::fs::remove_file(dir.join(GPU_INFLIGHT));
+                // The operation came back alive: the earlier crashes were not this GPU's fault, or are fixed.
+                if !std::thread::panicking() {
+                    let _ = std::fs::remove_file(dir.join(GPU_STRIKES));
+                }
+            }
+        }
+    }
 }
 
 /// Loads the model at `path` on the GPU `device`, or on the CPU with none.
@@ -433,6 +526,8 @@ fn context_tail(context: &str) -> &str {
 /// `vocabulary`, then the tail of the `context` dictated just before.
 fn build_prompt(language: &str, vocabulary: &str, context: &str) -> String {
     let mut prompt = initial_prompt(language).to_string();
+    // Whisper turns the prompt into a C string and panics on a NUL byte.
+    let vocabulary = vocabulary.replace('\0', "");
     let vocabulary = vocabulary.trim();
     if !vocabulary.is_empty() {
         prompt.push(' ');
@@ -443,6 +538,7 @@ fn build_prompt(language: &str, vocabulary: &str, context: &str) -> String {
         prompt.push(' ');
         prompt.push_str(tail);
     }
+    prompt.retain(|c| c != '\0');
     prompt
 }
 

@@ -121,10 +121,18 @@ fn start(app: AppHandle, label: String, path: &str) -> Result<Watch, String> {
 /// Starts watching `path` for this window, replacing whatever it watched
 /// before. Errors when the folder can't be watched (a network/WSL share, a
 /// path that's gone) - the explorer then falls back to polling.
-// `async`: runs off the event-loop thread, since a UNC / WSL path makes the
-// metadata check inside `start` a slow network round-trip.
-#[tauri::command(async)]
-pub fn watch_dir(app: AppHandle, window: Window, state: State<'_, DirWatchers>, path: String) -> Result<(), String> {
+// Runs in `crate::blocking` (not on the event-loop thread nor a tokio worker):
+// a UNC / WSL path makes the metadata check inside `start` a slow network round-trip.
+#[tauri::command]
+pub async fn watch_dir(app: AppHandle, window: Window, path: String) -> Result<(), String> {
+    crate::blocking(move || {
+        let state = app.state::<DirWatchers>();
+        watch_dir_blocking(&app, &window, &state, path)
+    })
+    .await
+}
+
+fn watch_dir_blocking(app: &AppHandle, window: &Window, state: &DirWatchers, path: String) -> Result<(), String> {
     let label = window.label().to_string();
     state.forget(&label);
     let watcher = start(app.clone(), label.clone(), &path)?;

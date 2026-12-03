@@ -328,6 +328,28 @@ fn start_reaper() {
     });
 }
 
+/// Cancels a removed session. Only quick locks here, so the caller may be the main thread: the child is killed
+/// the settings restored and the phase set at once (`finish` then saves nothing). The `operation` lock - held by a poll running a CLI
+/// (up to 15 s) or by `read_vibe`'s `finish` - is waited for by `settle_cancelled`.
+fn cancel_session(session: &AuthSession) {
+    lock(&session.killer).kill();
+    // The browser settings are restored here, not behind the `operation` lock: shutdown waits only 3 s for that
+    // lock, and a poll that holds it must not leave the CLI's settings changed. Taking is idempotent.
+    let settings = lock(&session.settings).take();
+    drop(settings);
+    let mut state = lock(&session.state);
+    if state.phase == "waiting" { state.phase = "cancelled".into(); }
+    state.output.clear(); state.url = None; state.code = None;
+}
+
+/// What needs the `operation` lock once an operation in progress is done: the browser settings are dropped
+/// (which restores them) and the session ends as cancelled.
+fn settle_cancelled(session: &AuthSession) {
+    let _operation = lock(&session.operation);
+    lock(&session.killer).kill(); lock(&session.settings).take();
+    let mut state = lock(&session.state); state.phase = "cancelled".into(); state.output.clear(); state.url = None; state.code = None;
+}
+
 pub fn cancel_owner(owner: &str) {
     cancel_key_ops(|(o, _, _)| o == owner);
     let removed: Vec<_> = {
@@ -335,23 +357,28 @@ pub fn cancel_owner(owner: &str) {
         let ids: Vec<_> = sessions.iter().filter(|(_, s)| s.owner == owner).map(|(id, _)| id.clone()).collect();
         ids.into_iter().filter_map(|id| sessions.remove(&id)).collect()
     };
-    for session in removed {
-        let _operation = lock(&session.operation);
-        lock(&session.killer).kill(); lock(&session.settings).take();
-        let mut state = lock(&session.state); state.phase = "cancelled".into(); state.output.clear(); state.url = None; state.code = None;
-    }
+    if removed.is_empty() { return; }
+    for session in &removed { cancel_session(session); }
+    // The caller is the window's `Destroyed` handler (main thread): not blocked behind a running poll.
+    let _ = std::thread::Builder::new().name("auth-cancel".into()).spawn(move || {
+        for session in removed { settle_cancelled(&session); }
+    });
 }
 
 /// Exit also covers phone-owned login sessions and exits without window destruction.
 pub(crate) fn shutdown() {
     let _reservation = lock(&RESERVATIONS);
     cancel_key_ops(|_| true);
-    let sessions = std::mem::take(&mut *lock(&SESSIONS));
-    for session in sessions.into_values() {
-        let _operation = lock(&session.operation);
-        lock(&session.killer).kill();
-        lock(&session.settings).take();
-    }
+    let sessions: Vec<_> = std::mem::take(&mut *lock(&SESSIONS)).into_values().collect();
+    if sessions.is_empty() { return; }
+    for session in &sessions { cancel_session(session); }
+    // The main thread waits for the settings to be restored, but not for a poll that is stuck.
+    let (done, wait) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new().name("auth-shutdown".into()).spawn(move || {
+        for session in sessions { settle_cancelled(&session); }
+        let _ = done.send(());
+    });
+    if spawned.is_ok() { let _ = wait.recv_timeout(Duration::from_secs(3)); }
 }
 
 fn send_rpc(session: &AuthSession, id: u64, method: &str, params: Value) -> Result<(), String> {

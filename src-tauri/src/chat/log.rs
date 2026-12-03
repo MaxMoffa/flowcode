@@ -176,6 +176,8 @@ pub(crate) const FIRST_PAGE_EVENTS: usize = 300;
 pub(crate) const FIRST_PAGE_TURNS: usize = 3;
 /// Saved previews kept (the oldest files go first).
 const MAX_PREVIEWS: usize = 200;
+/// Least time between two prunes of the previews directory.
+const PRUNE_EVERY_MS: u64 = 10 * 60 * 1000;
 
 /// `<app data>/chat-previews/`.
 fn previews_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
@@ -190,23 +192,40 @@ fn preview_path(app: &AppHandle, session_id: &str) -> Option<std::path::PathBuf>
 
 /// Saves the log's last page (the first-page rule) as the session's preview,
 /// so reopening the chat shows it before the agent has loaded the session.
-/// Best effort: a failure is ignored. Keeps at most `MAX_PREVIEWS` files.
-pub(crate) fn persist_preview(app: &AppHandle, log: &Log, session_id: &str) {
+/// Best effort: a failure is ignored. Keeps at most `MAX_PREVIEWS` files (the
+/// directory is pruned at most every `PRUNE_EVERY_MS`). The log lock is held
+/// only to copy the page; the file IO runs after it is released.
+pub(crate) fn persist_preview(app: &AppHandle, log: &Mutex<Log>, session_id: &str) {
     let Some(path) = preview_path(app, session_id) else { return };
-    let (events, _, _) = log.tail_page(None, FIRST_PAGE_EVENTS, FIRST_PAGE_TURNS);
+    // One writer at a time, from the snapshot to the rename: two overlapping writers could otherwise leave the
+    // older snapshot as the file. Taken before the log lock (never the other way round), and not held across
+    // anything slow.
+    static PREVIEW_WRITE: Mutex<()> = Mutex::new(());
+    static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let _write = lock(&PREVIEW_WRITE);
+    let (events, _, _) = lock(log).tail_page(None, FIRST_PAGE_EVENTS, FIRST_PAGE_TURNS);
     if events.is_empty() {
         return;
     }
     let Some(dir) = path.parent() else { return };
     let Ok(json) = serde_json::to_vec(&events) else { return };
+    drop(events);
     if std::fs::create_dir_all(dir).is_err() {
         return;
     }
-    let tmp = path.with_extension("json.tmp");
+    let n = TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
     if std::fs::write(&tmp, json).is_err() || std::fs::rename(&tmp, &path).is_err() {
         let _ = std::fs::remove_file(&tmp);
         return;
     }
+    static LAST_PRUNE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let now = crate::util::now_ms();
+    let last = LAST_PRUNE.load(std::sync::atomic::Ordering::Relaxed);
+    if last != 0 && now.saturating_sub(last) < PRUNE_EVERY_MS {
+        return;
+    }
+    LAST_PRUNE.store(now, std::sync::atomic::Ordering::Relaxed);
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()

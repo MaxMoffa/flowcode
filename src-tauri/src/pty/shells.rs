@@ -146,9 +146,13 @@ pub(super) fn wsl_installed() -> bool {
 /// real, usable install - offering it otherwise would just hand back a
 /// shell option that fails the moment it's picked.
 ///
-/// `(async)`: probing for WSL spawns `wsl.exe`, which must not block the UI thread.
-#[tauri::command(async)]
-pub fn list_shell_options() -> Vec<ShellOption> {
+/// Probing for WSL spawns `wsl.exe`, so the body runs in `crate::blocking`.
+#[tauri::command]
+pub async fn list_shell_options() -> Vec<ShellOption> {
+    crate::blocking(move || Ok(list_shell_options_blocking())).await.unwrap_or_default()
+}
+
+pub(crate) fn list_shell_options_blocking() -> Vec<ShellOption> {
     // Labels are language-neutral names: the frontend words "system" and
     // "cmd" in the UI language itself (see shellOptions.ts), since this list
     // is fetched once and must follow a later language change.

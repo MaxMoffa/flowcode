@@ -496,15 +496,16 @@ fn no_browser_opener(in_wsl: bool) -> &'static str {
     if cfg!(windows) && !in_wsl { "cmd /c exit 0" } else { "true" }
 }
 
-// `(async)` - i.e. "run this off the main thread". A plain `#[tauri::command]`
-// on a non-async fn runs on the event-loop thread, where the warmup wait below
-// (and openpty/spawn_command's own blocking syscalls) would stall the window.
+// An `async fn` running `spawn` in `crate::blocking`: a plain sync command runs
+// on the event-loop thread, and `#[tauri::command(async)]` on a sync fn runs
+// inline on a tokio worker; either way the warmup wait below (and
+// openpty/spawn_command's own blocking syscalls) would pin that thread.
 // Tauri hands every argument to a command separately, so there is no struct to
 // group these into without changing the frontend call: the command only
 // repackages them for `spawn`.
 #[allow(clippy::too_many_arguments)]
-#[tauri::command(async)]
-pub fn pty_spawn(
+#[tauri::command]
+pub async fn pty_spawn(
     app: AppHandle,
     window: tauri::Window,
     cwd: Option<String>,
@@ -517,7 +518,9 @@ pub fn pty_spawn(
     no_browser: Option<bool>,
 ) -> Result<String, String> {
     let opts = SpawnOpts { cwd, cols, rows, shell, profile, tools, no_browser };
-    spawn(app, window.label().to_string(), opts, Some(on_event))
+    let label = window.label().to_string();
+    // Blocking pool, not a tokio worker: openpty / ConPTY spawn / the warmup wait can stall for a long time.
+    crate::blocking(move || spawn(app, label, opts, Some(on_event))).await
 }
 
 /// What a new pty session is started with (the arguments of `pty_spawn`).
@@ -884,10 +887,13 @@ pub fn pty_resize(state: State<'_, PtyState>, id: String, cols: u16, rows: u16) 
     state.resize(&id, cols, rows)
 }
 
-#[tauri::command(async)]
-pub fn pty_kill(state: State<'_, PtyState>, id: String) -> Result<(), String> {
-    state.kill(&id);
-    Ok(())
+#[tauri::command]
+pub async fn pty_kill(app: AppHandle, id: String) -> Result<(), String> {
+    crate::blocking(move || {
+        app.state::<PtyState>().kill(&id);
+        Ok(())
+    })
+    .await
 }
 
 /// One thread per session performs its writes and resizes in order. A write
@@ -956,8 +962,12 @@ fn take_stale(sessions: &mut HashMap<String, PtySession>) -> Vec<PtySession> {
 /// program itself never notices. Returns the `seq` of the last output already
 /// sent - the old terminal waits until it has processed that one before
 /// snapshotting its screen, so nothing sent before the detach is lost.
-#[tauri::command(async)]
-pub fn pty_detach(state: State<'_, PtyState>, id: String) -> Result<u64, String> {
+#[tauri::command]
+pub async fn pty_detach(app: AppHandle, id: String) -> Result<u64, String> {
+    crate::blocking(move || detach_blocking(&app.state::<PtyState>(), id)).await
+}
+
+fn detach_blocking(state: &PtyState, id: String) -> Result<u64, String> {
     let mut sessions = lock(&state.0);
     let session = sessions.get_mut(&id).ok_or("unknown pty session")?;
     session.owner = None;
@@ -975,13 +985,16 @@ pub fn pty_detach(state: State<'_, PtyState>, id: String) -> Result<u64, String>
 
 /// Second half of the move: the session's new terminal (in `window`) takes
 /// over its output, starting with whatever was held since `pty_detach`.
-#[tauri::command(async)]
-pub fn pty_attach(
-    window: tauri::Window,
-    state: State<'_, PtyState>,
-    id: String,
-    on_event: Channel<PtyEvent>,
-) -> Result<(), String> {
+#[tauri::command]
+pub async fn pty_attach(window: tauri::Window, id: String, on_event: Channel<PtyEvent>) -> Result<(), String> {
+    crate::blocking(move || {
+        let state = window.state::<PtyState>();
+        attach_blocking(&window, &state, id, on_event)
+    })
+    .await
+}
+
+fn attach_blocking(window: &tauri::Window, state: &PtyState, id: String, on_event: Channel<PtyEvent>) -> Result<(), String> {
     // Only the sink's Arc is taken under the global sessions lock: draining
     // and sending up to MBs of buffered output must not block every other
     // session. The sink lock alone keeps drain + channel swap atomic against

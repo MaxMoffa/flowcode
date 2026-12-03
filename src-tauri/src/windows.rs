@@ -32,25 +32,40 @@ pub enum Placement {
     Bounds { x: i32, y: i32, width: u32, height: u32 },
 }
 
+const GETTER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Where a window has to sit for the cursor to land on its first tab, as if
-/// the tab had been carried there.
-fn under_cursor(app: &AppHandle, scale: f64) -> Option<PhysicalPosition<i32>> {
-    let cursor = app.cursor_position().ok()?;
-    Some(PhysicalPosition::new(
-        (cursor.x - 110.0 * scale).round() as i32,
-        (cursor.y - 18.0 * scale).round() as i32,
-    ))
+/// the tab had been carried there. `None` when the cursor cannot be read in time.
+async fn under_cursor(app: &AppHandle, scale: f64) -> Option<PhysicalPosition<i32>> {
+    let app = app.clone();
+    let cursor = crate::browser_view::off_runtime_guarded("cursor".into(), GETTER_TIMEOUT, "reading the cursor", move || {
+        app.cursor_position().map_err(|e| e.to_string())
+    })
+    .await
+    .ok()?;
+    Some(spot_for(cursor, scale))
+}
+
+fn spot_for(cursor: PhysicalPosition<f64>, scale: f64) -> PhysicalPosition<i32> {
+    PhysicalPosition::new((cursor.x - 110.0 * scale).round() as i32, (cursor.y - 18.0 * scale).round() as i32)
 }
 
 /// Whether any monitor still shows the point - saved bounds from a monitor
-/// unplugged since would otherwise open a window nobody can see.
-fn on_some_monitor(app: &AppHandle, x: i32, y: i32) -> bool {
-    app.available_monitors().is_ok_and(|monitors| {
-        monitors.iter().any(|m| {
+/// unplugged since would otherwise open a window nobody can see. On a timeout
+/// the saved position is trusted.
+async fn on_some_monitor(app: &AppHandle, x: i32, y: i32) -> bool {
+    let app = app.clone();
+    let monitors = crate::browser_view::off_runtime_guarded("monitors".into(), GETTER_TIMEOUT, "listing monitors", move || {
+        app.available_monitors().map_err(|e| e.to_string())
+    })
+    .await;
+    match monitors {
+        Ok(monitors) => monitors.iter().any(|m| {
             let (p, s) = (m.position(), m.size());
             x >= p.x && y >= p.y && x < p.x + s.width as i32 && y < p.y + s.height as i32
-        })
-    })
+        }),
+        Err(_) => true,
+    }
 }
 
 #[tauri::command]
@@ -85,17 +100,33 @@ pub async fn window_open(
     let _ = new.set_resizable(true);
     match placement {
         Placement::AtCursor => {
-            if let Ok(size) = window.outer_size() {
+            let w = window.clone();
+            let size = crate::browser_view::off_runtime_guarded(
+                format!("outer:{}", window.label()),
+                GETTER_TIMEOUT,
+                "reading the window size",
+                move || w.outer_size().map_err(|e| e.to_string()),
+            )
+            .await;
+            if let Ok(size) = size {
                 let _ = new.set_size(size);
             }
-            let scale = window.scale_factor().unwrap_or(1.0);
-            if let Some(pos) = under_cursor(&app, scale) {
+            let w = window.clone();
+            let scale = crate::browser_view::off_runtime_guarded(
+                format!("scale-open:{}", window.label()),
+                GETTER_TIMEOUT,
+                "reading the scale",
+                move || w.scale_factor().map_err(|e| e.to_string()),
+            )
+            .await
+            .unwrap_or(1.0);
+            if let Some(pos) = under_cursor(&app, scale).await {
                 let _ = new.set_position(pos);
             }
         }
         Placement::Bounds { x, y, width, height } => {
             let _ = new.set_size(PhysicalSize::new(width, height));
-            if on_some_monitor(&app, x + 40, y + 20) {
+            if on_some_monitor(&app, x + 40, y + 20).await {
                 let _ = new.set_position(PhysicalPosition::new(x, y));
             } else {
                 let _ = new.center();
@@ -120,7 +151,11 @@ pub fn window_take_init(window: Window, inits: State<'_, WindowInits>) -> Option
 #[tauri::command]
 pub fn window_move_to_cursor(app: AppHandle, window: Window) -> Result<(), String> {
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
-    let pos = under_cursor(&app, scale).ok_or(tr("posizione del cursore non disponibile", "cursor position unavailable"))?;
+    // Sync command: runs on the main thread, where the getter answers directly.
+    let pos = app
+        .cursor_position()
+        .map(|c| spot_for(c, scale))
+        .map_err(|_| tr("posizione del cursore non disponibile", "cursor position unavailable"))?;
     window.set_position(pos).map_err(|e| e.to_string())
 }
 

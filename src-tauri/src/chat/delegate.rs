@@ -582,7 +582,7 @@ fn check_delegation(cfg: &ToolsConfig, depth: u8, agent: &str, ready: bool) -> R
 }
 
 fn agent_ready(app: &AppHandle, agent: &str) -> bool {
-    launch_command(agent).is_some() && super::chat_adapter_ready(app.clone(), agent.to_string())
+    launch_command(agent).is_some() && super::adapter_ready(app, agent)
 }
 
 fn string_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {

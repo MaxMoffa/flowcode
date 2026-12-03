@@ -172,7 +172,11 @@ pub(crate) fn read_manifest(dir: &Path) -> Result<ViewPluginManifest, String> {
 }
 
 #[tauri::command]
-pub fn view_plugins_list(app: AppHandle) -> Result<Vec<ViewPluginManifest>, String> {
+pub async fn view_plugins_list(app: AppHandle) -> Result<Vec<ViewPluginManifest>, String> {
+    crate::blocking(move || view_plugins_list_blocking(app)).await
+}
+
+pub(crate) fn view_plugins_list_blocking(app: AppHandle) -> Result<Vec<ViewPluginManifest>, String> {
     let dir = views_dir(&app)?;
     let mut views = Vec::new();
     for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
@@ -293,7 +297,11 @@ fn clean_stale_staging(views: &Path, id: &str) {
 }
 
 #[tauri::command]
-pub fn view_plugin_delete(app: AppHandle, id: String) -> Result<(), String> {
+pub async fn view_plugin_delete(app: AppHandle, id: String) -> Result<(), String> {
+    crate::blocking(move || view_plugin_delete_blocking(app, id)).await
+}
+
+fn view_plugin_delete_blocking(app: AppHandle, id: String) -> Result<(), String> {
     // Checked before any path is built from it.
     if !valid_id(&id) {
         return Err(tr("Id della vista non valido", "Invalid view id").to_string());

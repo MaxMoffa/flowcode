@@ -334,7 +334,7 @@ impl ChatState {
         chat.drop_resume("cancelled");
         // The tasks it delegated end with the conversation; dropping them kills them, so after the rest.
         let children = self.take_children(&chat);
-        persist_preview(app, &lock(&chat.log), &old);
+        persist_preview(app, &chat.log, &old);
         chat.begin_renew(&old);
         // The new session has no transcript yet: it can't be resumed (so not hibernated) until a prompt is sent.
         chat.prompted.store(false, Ordering::Release);
@@ -983,7 +983,12 @@ pub(super) fn handshake(chat: &Chat, cwd: &str, resume: Option<String>, strict: 
             "clientInfo": { "name": "flowcode", "version": env!("CARGO_PKG_VERSION") },
         })
     };
-    let init = chat.request("initialize", init_params, SETUP_TIMEOUT);
+    // While the Codex start gate is held, other starts wait on this one: a stuck agent must not hold them for the whole setup timeout.
+    // The wait itself still lasts the whole setup timeout (a cold WSL boot is slow): only the gate is let go after 30 s.
+    let gated = gate.is_some();
+    let mut release_gate = || drop(gate.take());
+    let early = if gated { Some((GATED_INIT_TIMEOUT, &mut release_gate as &mut dyn FnMut())) } else { None };
+    let init = chat.request_releasing("initialize", init_params, SETUP_TIMEOUT, early);
     let init = if v2 { init.map_err(|e| v2_initialize_error(chat, e))? } else { init? };
     // The agent opened its state store to answer `initialize`: others may start now.
     drop(gate.take());
@@ -1073,6 +1078,9 @@ pub(super) const START_RETRIES: u32 = 3;
 /// loading a session: several Codex
 /// processes initializing `~/.codex` together (a restored window opening many
 /// chats, a restart racing the agent it replaces) make some of them fail.
+/// How long `initialize` may hold the start gate; the start itself goes on waiting after that.
+const GATED_INIT_TIMEOUT: Duration = Duration::from_secs(30);
+
 pub(super) type StartGate = std::sync::MutexGuard<'static, ()>;
 
 pub(super) fn start_gate(agent: &str) -> Option<StartGate> {
@@ -1257,7 +1265,7 @@ pub(super) fn start_once(
         hib_retry_at: AtomicU64::new(0),
     });
     {
-        let chat = Arc::clone(&chat);
+        let chat = Arc::downgrade(&chat);
         std::thread::spawn(move || read_stdout(chat, stdout, 0));
     }
     {
@@ -1266,7 +1274,7 @@ pub(super) fn start_once(
     }
     {
         let chat = Arc::downgrade(&chat);
-        std::thread::spawn(move || write_replies(chat, queued));
+        std::thread::spawn(move || write_replies(chat, queued, 0));
     }
     // The agent sees Linux paths when it runs in WSL.
     match handshake(&chat, wsl.as_ref().map_or(&cwd, |w| &w.cwd), resume, strict, &mut gate, false) {

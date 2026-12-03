@@ -2,17 +2,16 @@
 //!
 //! The main thread hung for good once and left no stack. A small dump (thread
 //! stacks and info, handles, modules; no full memory, a few MB) answers "where
-//! was it stuck". Written from the watch thread, which is not the stuck one.
+//! was it stuck". Written by a short-lived child process (`--hang-dump`, handled
+//! at the top of main.rs), never in-process, so a lock held by the hung thread
+//! can't deadlock the dump too.
 
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 
-use windows_sys::Win32::Foundation::GetLastError;
-use windows_sys::Win32::System::Diagnostics::Debug::{
-    MiniDumpWithHandleData, MiniDumpWithIndirectlyReferencedMemory, MiniDumpWithProcessThreadData,
-    MiniDumpWithThreadInfo, MiniDumpWithUnloadedModules, MiniDumpWriteDump,
-};
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// The dump child gets this long before it is killed.
+const CHILD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Dumps kept in the folder; older ones go.
 const KEEP: usize = 5;
@@ -37,32 +36,40 @@ fn stale(names: &[String], keep: usize) -> Vec<String> {
 pub(crate) fn write_hang_dump(dir: &Path, reason: &str) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{reason}: create {}: {e}", dir.display()))?;
     let path = dir.join(format!("hang-{}.dmp", file_stamp(crate::util::now_ms())));
-    let file = std::fs::File::create(&path).map_err(|e| format!("{reason}: create {}: {e}", path.display()))?;
-    let kind = MiniDumpWithThreadInfo
-        | MiniDumpWithUnloadedModules
-        | MiniDumpWithHandleData
-        | MiniDumpWithProcessThreadData
-        | MiniDumpWithIndirectlyReferencedMemory;
-    // SAFETY: valid pseudo-handle, pid and an open file handle that outlives the call; the optional params are null.
-    let ok = unsafe {
-        MiniDumpWriteDump(
-            GetCurrentProcess(),
-            GetCurrentProcessId(),
-            file.as_raw_handle() as _,
-            kind,
-            std::ptr::null(),
-            std::ptr::null(),
-            std::ptr::null(),
-        )
+    // Out of process: a child copy of this exe (see `run_hang_dump_child` in main.rs) dumps us.
+    let exe = std::env::current_exe().map_err(|e| format!("{reason}: current_exe: {e}"))?;
+    let mut child = std::process::Command::new(exe)
+        .arg("--hang-dump")
+        .arg(std::process::id().to_string())
+        .arg(&path)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("{reason}: spawn dump child: {e}"))?;
+    let started = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() >= CHILD_TIMEOUT => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_file(&path);
+                return Err(format!("{reason}: dump child timed out after {} s", CHILD_TIMEOUT.as_secs()));
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(200)),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = std::fs::remove_file(&path);
+                return Err(format!("{reason}: waiting for dump child: {e}"));
+            }
+        }
     };
-    if ok == 0 {
-        // SAFETY: plain thread-local error read, right after the failing call.
-        let code = unsafe { GetLastError() };
-        drop(file);
+    if !status.success() {
         let _ = std::fs::remove_file(&path);
-        return Err(format!("{reason}: MiniDumpWriteDump failed (GetLastError {code})"));
+        return Err(format!("{reason}: dump child failed ({status})"));
     }
-    drop(file);
     if let Ok(rd) = std::fs::read_dir(dir) {
         let names: Vec<String> = rd.flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
         for old in stale(&names, KEEP) {

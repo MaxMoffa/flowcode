@@ -126,5 +126,5 @@ tokio = { version = "1", features = ["test-util"] }
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
+panic = "unwind"
 strip = true

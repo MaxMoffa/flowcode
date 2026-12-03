@@ -82,7 +82,7 @@ fn package_of(root: &Path, manifest: ViewPluginManifest) -> ViewPackage {
 /// file: run it off the async threads.
 pub(super) fn list(app: &AppHandle) -> Result<Vec<ViewPackage>, String> {
     let dir = view_plugins::views_dir(app)?;
-    Ok(view_plugins::view_plugins_list(app.clone())?
+    Ok(view_plugins::view_plugins_list_blocking(app.clone())?
         .into_iter()
         .filter(for_phones)
         .map(|manifest| {

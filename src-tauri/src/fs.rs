@@ -72,9 +72,10 @@ pub(crate) fn user_home() -> Option<PathBuf> {
 /// real post-exit prompt by shape alone, so this asks the filesystem instead
 /// of guessing.
 ///
-/// Every command below that touches the filesystem is `async` (or
-/// `#[tauri::command(async)]`): a plain sync command runs on the main thread,
-/// and a WSL UNC path (`\\wsl.localhost\...`) or a big folder can take a
+/// Every command below that touches the filesystem is an `async fn` whose body
+/// runs in `crate::blocking`: a plain sync command runs on the main thread,
+/// `#[tauri::command(async)]` on a sync fn runs inline on a tokio worker, and
+/// a WSL UNC path (`\\wsl.localhost\...`) or a big folder can take a
 /// noticeable time to answer - long enough to freeze the whole window.
 #[tauri::command]
 pub async fn is_directory(path: String) -> bool {
@@ -273,7 +274,11 @@ pub fn home_dir() -> Result<String, String> {
 /// the user has changed since. `None` when there's no file: a Flowcode that
 /// wasn't set up by the installer (dev builds, older installs).
 #[tauri::command]
-pub fn take_installer_features(app: AppHandle) -> Option<Vec<String>> {
+pub async fn take_installer_features(app: AppHandle) -> Option<Vec<String>> {
+    crate::blocking(move || Ok(take_installer_features_blocking(app))).await.unwrap_or_default()
+}
+
+fn take_installer_features_blocking(app: AppHandle) -> Option<Vec<String>> {
     let path = app.path().app_config_dir().ok()?.join("installer-features.json");
     let raw = std::fs::read_to_string(&path).ok()?;
     let _ = std::fs::remove_file(&path);
@@ -293,7 +298,11 @@ pub fn take_installer_features(app: AppHandle) -> Option<Vec<String>> {
 /// may have written here yet, and opening a path that doesn't exist would
 /// just fail silently.
 #[tauri::command]
-pub fn config_dir(app: AppHandle) -> Result<String, String> {
+pub async fn config_dir(app: AppHandle) -> Result<String, String> {
+    crate::blocking(move || config_dir_blocking(app)).await
+}
+
+fn config_dir_blocking(app: AppHandle) -> Result<String, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir.to_string_lossy().into_owned())
@@ -319,13 +328,21 @@ fn overrides_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-pub fn read_shortcuts_defaults(app: AppHandle) -> Result<String, String> {
+pub async fn read_shortcuts_defaults(app: AppHandle) -> Result<String, String> {
+    crate::blocking(move || read_shortcuts_defaults_blocking(app)).await
+}
+
+fn read_shortcuts_defaults_blocking(app: AppHandle) -> Result<String, String> {
     let path = defaults_path(&app).ok_or("bundled shortcuts.json not found")?;
     std::fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn read_shortcuts_overrides(app: AppHandle) -> Result<String, String> {
+pub async fn read_shortcuts_overrides(app: AppHandle) -> Result<String, String> {
+    crate::blocking(move || read_shortcuts_overrides_blocking(app)).await
+}
+
+fn read_shortcuts_overrides_blocking(app: AppHandle) -> Result<String, String> {
     let path = overrides_path(&app)?;
     match std::fs::read_to_string(&path) {
         Ok(contents) => Ok(contents),
@@ -335,7 +352,11 @@ pub fn read_shortcuts_overrides(app: AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn write_shortcuts_overrides(app: AppHandle, contents: String) -> Result<(), String> {
+pub async fn write_shortcuts_overrides(app: AppHandle, contents: String) -> Result<(), String> {
+    crate::blocking(move || write_shortcuts_overrides_blocking(app, contents)).await
+}
+
+fn write_shortcuts_overrides_blocking(app: AppHandle, contents: String) -> Result<(), String> {
     let path = overrides_path(&app)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -382,8 +403,12 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     result
 }
 
-#[tauri::command(async)]
-pub fn create_file_entry(dir: String, name: String) -> Result<FsEntry, String> {
+#[tauri::command]
+pub async fn create_file_entry(dir: String, name: String) -> Result<FsEntry, String> {
+    crate::blocking(move || create_file_entry_blocking(dir, name)).await
+}
+
+pub(crate) fn create_file_entry_blocking(dir: String, name: String) -> Result<FsEntry, String> {
     let path = Path::new(&dir).join(validate_name(&name)?);
     // `create_new` fails atomically if the name is taken - no exists()/create
     // race that could truncate a file created in between.
@@ -395,15 +420,23 @@ pub fn create_file_entry(dir: String, name: String) -> Result<FsEntry, String> {
     Ok(FsEntry::new(&path, false))
 }
 
-#[tauri::command(async)]
-pub fn create_dir_entry(dir: String, name: String) -> Result<FsEntry, String> {
+#[tauri::command]
+pub async fn create_dir_entry(dir: String, name: String) -> Result<FsEntry, String> {
+    crate::blocking(move || create_dir_entry_blocking(dir, name)).await
+}
+
+pub(crate) fn create_dir_entry_blocking(dir: String, name: String) -> Result<FsEntry, String> {
     let path = Path::new(&dir).join(validate_name(&name)?);
     std::fs::create_dir(&path).map_err(map_exists_error)?;
     Ok(FsEntry::new(&path, true))
 }
 
-#[tauri::command(async)]
-pub fn rename_entry(path: String, new_name: String) -> Result<FsEntry, String> {
+#[tauri::command]
+pub async fn rename_entry(path: String, new_name: String) -> Result<FsEntry, String> {
+    crate::blocking(move || rename_entry_blocking(path, new_name)).await
+}
+
+pub(crate) fn rename_entry_blocking(path: String, new_name: String) -> Result<FsEntry, String> {
     let src = Path::new(&path);
     let parent = src.parent().ok_or("cannot rename the root directory")?;
     let dest = parent.join(validate_name(&new_name)?);
@@ -570,8 +603,12 @@ const TEXT_SNIFF_BYTES: usize = 8 * 1024;
 /// Longest path a clicked chat/terminal link may name.
 const LINK_PATH_MAX: usize = 4096;
 
-#[tauri::command(async)]
-pub fn read_text_file(path: String) -> Result<String, String> {
+#[tauri::command]
+pub async fn read_text_file(path: String) -> Result<String, String> {
+    crate::blocking(move || read_text_file_blocking(path)).await
+}
+
+fn read_text_file_blocking(path: String) -> Result<String, String> {
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > EDITOR_MAX_BYTES) {
         return Err(tr(
             "File troppo grande da aprire nell'editor (oltre 20 MB).",
@@ -582,8 +619,12 @@ pub fn read_text_file(path: String) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
-#[tauri::command(async)]
-pub fn write_text_file(path: String, contents: String) -> Result<(), String> {
+#[tauri::command]
+pub async fn write_text_file(path: String, contents: String) -> Result<(), String> {
+    crate::blocking(move || write_text_file_blocking(path, contents)).await
+}
+
+fn write_text_file_blocking(path: String, contents: String) -> Result<(), String> {
     write_atomic(Path::new(&path), contents.as_bytes()).map_err(|e| e.to_string())
 }
 
@@ -636,8 +677,12 @@ pub(crate) fn system_time_to_millis(time: std::io::Result<std::time::SystemTime>
         .map(|d| d.as_millis() as u64)
 }
 
-#[tauri::command(async)]
-pub fn get_file_info(path: String) -> Result<FileInfo, String> {
+#[tauri::command]
+pub async fn get_file_info(path: String) -> Result<FileInfo, String> {
+    crate::blocking(move || get_file_info_blocking(path)).await
+}
+
+pub(crate) fn get_file_info_blocking(path: String) -> Result<FileInfo, String> {
     let target = Path::new(&path);
     let meta = std::fs::metadata(target).map_err(|e| e.to_string())?;
     let name = target
@@ -1006,10 +1051,10 @@ mod tests {
         let b = scratch.0.join("b.txt");
         std::fs::write(&a, "source").unwrap();
         std::fs::write(&b, "destination").unwrap();
-        assert!(rename_entry(a.to_string_lossy().into_owned(), "b.txt".into()).is_err());
+        assert!(rename_entry_blocking(a.to_string_lossy().into_owned(), "b.txt".into()).is_err());
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "source");
         assert_eq!(std::fs::read_to_string(&b).unwrap(), "destination");
-        assert!(rename_entry(a.to_string_lossy().into_owned(), "A.txt".into()).is_ok());
+        assert!(rename_entry_blocking(a.to_string_lossy().into_owned(), "A.txt".into()).is_ok());
         assert_eq!(std::fs::read_to_string(scratch.0.join("A.txt")).unwrap(), "source");
     }
 
@@ -1036,7 +1081,7 @@ mod tests {
         };
         file.write_all(b"destination").unwrap();
         drop(file);
-        assert!(rename_entry(a.to_string_lossy().into_owned(), "A.txt".into()).is_err());
+        assert!(rename_entry_blocking(a.to_string_lossy().into_owned(), "A.txt".into()).is_err());
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "source");
         assert_eq!(std::fs::read_to_string(&upper).unwrap(), "destination");
     }

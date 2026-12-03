@@ -187,7 +187,7 @@ async fn list_agents(app: &AppHandle) -> Result<Value, String> {
                     let app = &app;
                     scope.spawn(move || {
                         let installed = crate::plugins::cli_is_installed(id);
-                        let adapter = crate::chat::chat_adapter_ready(app.clone(), id.to_string());
+                        let adapter = crate::chat::adapter_ready(app, id);
                         let signed_in = installed && crate::plugins::cli_is_logged_in(app, id, None);
                         json!({ "id": id, "installed": installed, "signed_in": signed_in, "ready": installed && signed_in && adapter })
                     })

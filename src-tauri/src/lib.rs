@@ -67,8 +67,10 @@ use tauri::Manager;
 
 /// Runs blocking work (filesystem walks, process spawns, process-table
 /// refreshes) on Tokio's blocking pool. Tauri runs a plain sync command on the
-/// main/event-loop thread, so anything slow there freezes the whole window;
-/// an `async` command awaiting this keeps the UI responsive instead.
+/// main/event-loop thread, and `#[tauri::command(async)]` on a sync `fn` runs
+/// its body INLINE on a tokio core worker (not on the blocking pool): either
+/// way slow IO there pins the thread. Slow work belongs in an `async fn`
+/// command that awaits this.
 pub(crate) async fn blocking<T, F>(f: F) -> Result<T, String>
 where
     T: Send + 'static,
@@ -98,8 +100,10 @@ pub fn run() {
         // can't carry comments) names this scheme and nothing else: it governs
         // both where an iframe may load from and where it may navigate, which
         // is what stops a view from sending itself off to exfiltrate data.
-        .register_uri_scheme_protocol("flowcode-plugin", |ctx, request| {
-            view_plugins::serve(ctx.app_handle(), &request)
+        // Asynchronous for the same reason as `flowcode-preview` below: reading a view's file off the main thread.
+        .register_asynchronous_uri_scheme_protocol("flowcode-plugin", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || responder.respond(view_plugins::serve(&app, &request)));
         })
         // Serves the browser panel's host page and the files of a previewed
         // folder (see preview.rs). Its own scheme, separate from flowcode-plugin,
@@ -181,6 +185,10 @@ pub fn run() {
             });
             // After the marker exists, look for sessions that died uncleanly.
             crash::init(app.handle());
+            // Judge a leftover GPU marker now, while `crash` still knows which sessions died badly.
+            if let Ok(dir) = app.path().app_local_data_dir() {
+                dictation::init_gpu_guard(dir);
+            }
             mem_watch::start(app.handle());
             stall_watch::start(app.handle());
             Ok(())
@@ -316,6 +324,7 @@ pub fn run() {
             dictation::cleanup::dictation_cleanup,
             dictation::dictation_models,
             dictation::dictation_gpus,
+            dictation::dictation_reset_gpu_guard,
             dictation::dictation_download_model,
             dictation::dictation_cancel_download,
             dictation::dictation_delete_model,
@@ -492,4 +501,46 @@ pub fn run() {
                 app.state::<PtyState>().shutdown();
             }
         });
+}
+
+#[cfg(test)]
+mod command_guard_tests {
+    use std::path::Path;
+
+    fn rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                rs_files(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// `#[tauri::command(async)]` on a sync `fn` runs the body inline on a
+    /// tokio worker, where slow IO pins the worker. Commands must be `async fn`
+    /// going through `crate::blocking` instead.
+    #[test]
+    fn no_sync_fn_behind_command_async_attribute() {
+        let mut files = Vec::new();
+        rs_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let mut bad = Vec::new();
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            let lines: Vec<&str> = text.lines().collect();
+            for (i, line) in lines.iter().enumerate() {
+                if line.trim() != "#[tauri::command(async)]" {
+                    continue;
+                }
+                let next = lines[i + 1..].iter().map(|l| l.trim()).find(|l| !l.is_empty() && !l.starts_with("#[") && !l.starts_with("//"));
+                if let Some(next) = next {
+                    if !next.contains("async fn") {
+                        bad.push(format!("{}:{}: {}", file.display(), i + 1, next));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "sync fn behind #[tauri::command(async)]:\n{}", bad.join("\n"));
+    }
 }

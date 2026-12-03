@@ -149,7 +149,7 @@ pub struct DiskInfo {
     available: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Default)]
 pub struct SystemInfo {
     /// Full OS name (e.g. "Windows 11 Pro", "macOS 15.1", a Linux distro
     /// name) - `None` only if the OS layer itself couldn't be read.
@@ -172,10 +172,15 @@ pub struct SystemInfo {
 
 /// System/memory/disk info for the ASCII splash written into a fresh
 /// terminal tab - read fresh on every call (no caching): this only ever runs
-/// once per new tab. `(async)` (like the WSL lookups below, which spawn
-/// `wsl.exe`) so the disk/memory queries never run on the UI thread.
-#[tauri::command(async)]
-pub fn system_info() -> SystemInfo {
+/// once per new tab. Runs in `crate::blocking` (like the WSL lookups below,
+/// which spawn `wsl.exe`): `#[tauri::command(async)]` on a sync fn would run
+/// it on a tokio worker, not the blocking pool.
+#[tauri::command]
+pub async fn system_info() -> SystemInfo {
+    crate::blocking(move || Ok(system_info_blocking())).await.unwrap_or_default()
+}
+
+pub(crate) fn system_info_blocking() -> SystemInfo {
     let mut sys = System::new();
     sys.refresh_memory();
 
@@ -232,8 +237,12 @@ pub fn set_window_square_corners(window: tauri::Window, square: bool) {
 /// never configures (every path answers ForbiddenPath), and a file the
 /// explorer lists can live anywhere - a `\\wsl.localhost\<distro>\...` share
 /// included, which ShellExecute opens like any other UNC path.
-#[tauri::command(async)]
-pub fn open_with_default_app(path: String) -> Result<(), String> {
+#[tauri::command]
+pub async fn open_with_default_app(path: String) -> Result<(), String> {
+    crate::blocking(move || open_with_default_app_blocking(path)).await
+}
+
+fn open_with_default_app_blocking(path: String) -> Result<(), String> {
     let target = openable_path(&path)?;
     tauri_plugin_opener::open_path(target, None::<&str>).map_err(|e| e.to_string())
 }
@@ -242,10 +251,14 @@ pub fn open_with_default_app(path: String) -> Result<(), String> {
 /// address, or a local file (an artifact `.html`/`.svg` included, which
 /// `open_with_default_app` refuses). Pages a browser renders are opened as
 /// `file://` URLs so they land in the default browser, not in an editor.
-#[tauri::command(async)]
-pub fn open_in_system_browser(target: String) -> Result<(), String> {
+#[tauri::command]
+pub async fn open_in_system_browser(target: String) -> Result<(), String> {
+    crate::blocking(move || open_in_system_browser_blocking(target)).await
+}
+
+fn open_in_system_browser_blocking(target: String) -> Result<(), String> {
     let t = target.trim();
-    if t.len() >= 7 && (t[..7].eq_ignore_ascii_case("http://") || t.len() >= 8 && t[..8].eq_ignore_ascii_case("https://")) {
+    if t.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("http://")) || t.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("https://")) {
         if t.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Err("Invalid address.".into());
         }
@@ -468,8 +481,12 @@ pub(crate) fn kill_wsl_tagged(distro: Option<&str>, var: &str, value: &str) {
 /// browsable `\\wsl.localhost\<distro>\...` UNC path - see wslPath.ts.
 /// `None` on any non-Windows platform (no `wsl.exe` to spawn) or if WSL
 /// itself isn't installed, both of which just fail the process spawn below.
-#[tauri::command(async)]
-pub fn wsl_default_distro() -> Option<String> {
+#[tauri::command]
+pub async fn wsl_default_distro() -> Option<String> {
+    crate::blocking(move || Ok(wsl_default_distro_blocking())).await.unwrap_or_default()
+}
+
+pub(crate) fn wsl_default_distro_blocking() -> Option<String> {
     let mut cmd = std::process::Command::new("wsl.exe");
     cmd.args(["-l", "-v"]);
     let output = run_wsl(cmd)?;
@@ -496,8 +513,12 @@ pub fn wsl_default_distro() -> Option<String> {
 /// distro itself rather than assumed to be `/home/<user>`, which neither
 /// `root` nor a custom passwd entry matches. `user` comes from the title's
 /// own `user@host:` prefix; `None` falls back to the distro's default user.
-#[tauri::command(async)]
-pub fn wsl_home_dir(distro: String, user: Option<String>) -> Option<String> {
+#[tauri::command]
+pub async fn wsl_home_dir(distro: String, user: Option<String>) -> Option<String> {
+    crate::blocking(move || Ok(wsl_home_dir_blocking(distro, user))).await.unwrap_or_default()
+}
+
+pub(crate) fn wsl_home_dir_blocking(distro: String, user: Option<String>) -> Option<String> {
     let mut cmd = std::process::Command::new("wsl.exe");
     cmd.args(["-d", &distro]);
     if let Some(user) = user.as_deref().filter(|u| !u.is_empty()) {
@@ -549,8 +570,12 @@ fn friendly_arch() -> &'static str {
 /// same list. Empty when there is none. A command spanning several lines is
 /// saved with a trailing backtick on each line but the last; those are joined
 /// back into one entry.
-#[tauri::command(async)]
-pub fn powershell_history() -> Vec<String> {
+#[tauri::command]
+pub async fn powershell_history() -> Vec<String> {
+    crate::blocking(move || Ok(powershell_history_blocking())).await.unwrap_or_default()
+}
+
+fn powershell_history_blocking() -> Vec<String> {
     const MAX_ENTRIES: usize = 500;
     let path = if cfg!(target_os = "windows") {
         std::env::var_os("APPDATA").map(|dir| {

@@ -480,10 +480,43 @@ impl Chat {
 
     /// Sends a request and waits for its answer.
     pub(super) fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+        self.request_releasing(method, params, timeout, None)
+    }
+
+    /// Like `request`, but after `early.0` of waiting without an answer runs `early.1` once (it releases a lock
+    /// the caller holds) and keeps waiting for the rest of `timeout`.
+    pub(super) fn request_releasing(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        early: Option<(Duration, &mut dyn FnMut())>,
+    ) -> Result<Value, String> {
         let (tx, rx) = mpsc::channel();
         let id = self.register(Pending::Waiter(tx))?;
         self.send_request(id, method, params)?;
-        match rx.recv_timeout(timeout) {
+        let first = match early {
+            Some((after, release)) if after < timeout => match rx.recv_timeout(after) {
+                Err(RecvTimeoutError::Timeout) => {
+                    release();
+                    timeout - after
+                }
+                other => return self.request_answer(id, method, timeout, other),
+            },
+            _ => timeout,
+        };
+        let answer = rx.recv_timeout(first);
+        self.request_answer(id, method, timeout, answer)
+    }
+
+    fn request_answer(
+        &self,
+        id: u64,
+        method: &str,
+        timeout: Duration,
+        received: Result<Result<Value, String>, RecvTimeoutError>,
+    ) -> Result<Value, String> {
+        match received {
             Ok(answer) => answer,
             Err(RecvTimeoutError::Timeout) => {
                 lock(&self.pending).remove(&id);
@@ -1166,14 +1199,17 @@ impl Chat {
     /// waiting on it and tell the window.
     pub(super) fn finish(&self, generation: u64) {
         // A reader of a process the chat has since replaced (hibernation) must not reap, kill or tear down the new one.
-        let _swap = lock(&self.proc_swap);
+        let swap = lock(&self.proc_swap);
         if self.proc_gen.load(Ordering::Acquire) != generation {
             return;
         }
         let Some(code) = self.reap(generation) else { return };
         // Linux processes in the distro survive the adapter's exit (and the
-        // Windows job doesn't reach them): sweep them now it is gone.
-        self.kill_wsl_group();
+        // Windows job doesn't reach them): sweep them now it is gone - on
+        // its own thread, `wsl.exe` is not waited on under `proc_swap`.
+        if let Some(plan) = self.wsl_kill_plan() {
+            plan.run_detached();
+        }
         // The stderr thread usually ends with the process; don't wait on a
         // grandchild that kept the pipe open.
         for _ in 0..10 {
@@ -1191,6 +1227,8 @@ impl Chat {
             self.exited.store(true, Ordering::Release);
             std::mem::take(&mut *map)
         };
+        // The chat is marked exited: the teardown below needs no more of the swap lock.
+        drop(swap);
         // Nobody is left to answer the open permission requests: close each
         // in the views before they hear the agent exited. Taken out of the
         // map first - `emit` locks it - so a `resolve_permission` racing
@@ -1316,22 +1354,54 @@ impl Chat {
     }
 
     pub(super) fn kill_wsl_group(&self) {
+        if let Some(plan) = self.wsl_kill_plan() {
+            plan.run();
+        }
+    }
+
+    /// What `kill_wsl_group` would kill, taken without any `wsl.exe` call (so it can be taken under a lock and
+    /// run after it is released). It names this process's group and the chat's tag.
+    pub(super) fn wsl_kill_plan(&self) -> Option<WslKill> {
         #[cfg(target_os = "windows")]
         if self.wsl {
             let group = self.wsl_group.swap(0, Ordering::AcqRel);
-            if group > 1 {
+            return Some(WslKill { group, distro: self.wsl_distro.clone(), tag: self.wsl_tag.clone() });
+        }
+        None
+    }
+}
+
+/// A deferred `Chat::kill_wsl_group`.
+#[allow(dead_code)]
+pub(super) struct WslKill {
+    group: u32,
+    distro: Option<String>,
+    tag: Option<String>,
+}
+
+impl WslKill {
+    pub(super) fn run(self) {
+        #[cfg(target_os = "windows")]
+        {
+            if self.group > 1 {
                 let mut cmd = Command::new("wsl.exe");
-                if let Some(distro) = &self.wsl_distro { cmd.arg("-d").arg(distro); }
-                cmd.args(["--exec", "kill", "-KILL", "--", &format!("-{group}")]);
+                if let Some(distro) = &self.distro { cmd.arg("-d").arg(distro); }
+                cmd.args(["--exec", "kill", "-KILL", "--", &format!("-{}", self.group)]);
                 let _ = crate::system::run_wsl(cmd);
             }
             // Also by tag: the group line may never have been read (killed
             // early, stderr noisy), and children that left the group (setsid)
             // escape the group kill.
-            if let Some(tag) = &self.wsl_tag {
-                crate::system::kill_wsl_tagged(self.wsl_distro.as_deref(), WSL_TAG_ENV, tag);
+            if let Some(tag) = &self.tag {
+                crate::system::kill_wsl_tagged(self.distro.as_deref(), WSL_TAG_ENV, tag);
             }
         }
+    }
+
+    /// Runs it on its own thread: the caller doesn't wait on `wsl.exe` (nothing needs the result).
+    pub(super) fn run_detached(self) {
+        #[cfg(target_os = "windows")]
+        let _ = std::thread::Builder::new().name("wsl-kill".into()).spawn(move || self.run());
     }
 }
 
@@ -1421,10 +1491,20 @@ pub(super) fn kill_if_running(child: &mut Child) {
 
 /// The chat's writer thread: sends the queued replies (see `Chat::replies`)
 /// until the chat is gone - its sender dropped with it.
-pub(super) fn write_replies(chat: Weak<Chat>, replies: mpsc::Receiver<Value>) {
+///
+/// Tied to `generation`, the process it was started for: after a hibernation the shared `writer` holds the
+/// next process's stdin, so a reply still queued for the old one is dropped, and a failed write of the old
+/// one doesn't mark the new one as refusing input.
+pub(super) fn write_replies(chat: Weak<Chat>, replies: mpsc::Receiver<Value>, generation: u64) {
     while let Ok(reply) = replies.recv() {
         let Some(chat) = chat.upgrade() else { return };
+        if chat.proc_gen.load(Ordering::Acquire) != generation {
+            return;
+        }
         if let Err(e) = chat.write_now(&reply) {
+            if chat.proc_gen.load(Ordering::Acquire) != generation {
+                return;
+            }
             chat.write_failed.store(true, Ordering::Release);
             eprintln!("chat {}: {e}", chat.id);
         }
@@ -1535,7 +1615,8 @@ pub(crate) fn kill_tree(pid: u32) {
     }
 }
 
-pub(super) fn read_stdout(chat: Arc<Chat>, stdout: impl Read, generation: u64) {
+/// Holds the chat weakly, like `read_stderr`: a reader kept open by a grandchild must not keep the chat alive.
+pub(super) fn read_stdout(chat: Weak<Chat>, stdout: impl Read, generation: u64) {
     let mut reader = BufReader::new(stdout);
     let mut buf = Vec::new();
     // A process the chat hibernated (or replaced) is not the chat's agent any more: what it says or its end is nothing.
@@ -1545,6 +1626,7 @@ pub(super) fn read_stdout(chat: Arc<Chat>, stdout: impl Read, generation: u64) {
         match read_line_capped(&mut reader, &mut buf, MAX_LINE_BYTES) {
             Ok(None) | Err(_) => break,
             Ok(Some(true)) => {
+                let Some(chat) = chat.upgrade() else { return };
                 if !current(&chat) {
                     return;
                 }
@@ -1554,11 +1636,13 @@ pub(super) fn read_stdout(chat: Arc<Chat>, stdout: impl Read, generation: u64) {
                 }
             }
             Ok(Some(false)) => {
+                let Some(chat) = chat.upgrade() else { return };
                 eprintln!("chat {}: skipped an agent message over {MAX_LINE_BYTES} bytes", chat.id);
                 chat.emit(ChatBody::Ext { method: "_flowcode/warning".into(), params: json!({ "message": format!("the agent sent a message over {} MiB; it was skipped", MAX_LINE_BYTES >> 20) }) });
             }
         }
     }
+    let Some(chat) = chat.upgrade() else { return };
     if !current(&chat) {
         return;
     }

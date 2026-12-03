@@ -1,12 +1,15 @@
-//! Crash detection. A release build aborts on panic (`panic = "abort"`) and is
-//! stripped, so nothing in-process can report a crash after the fact. Instead
+//! Crash detection. A release build is stripped and some crashes (native
+//! faults, a panic on the main thread, which the hook turns into an abort)
+//! kill the process, so nothing in-process can report them after the fact. Instead
 //! each real app session leaves a small marker file on disk and removes it on a
 //! clean exit; whatever markers a later launch finds belonging to dead
 //! processes are sessions that ended badly.
 //!
 //! Layout, all under `<app_data_dir>/crash/`:
 //! - `session-<pid>.json`  written at startup, removed on a clean exit
-//! - `panic-<pid>.json`    written by the panic hook just before the abort
+//! - `panic-<pid>.json`    written by the panic hook for a main-thread panic, just before the abort
+//! - `panic-nonfatal-<pid>-<n>.json` a panic on another thread (the app survives):
+//!   never a crash report; kept (max 5) for the diagnostics package only
 //! - `signal-<pid>.json`   Unix: written by the fatal-signal handler (SIGSEGV, SIGBUS, ...)
 //! - `pending-<id>.json`   a finished report waiting for the frontend to show
 //! - `diagnosis-<id>.json` what an agent concluded about that report (see `attach_diagnosis`)
@@ -28,6 +31,22 @@ use tauri::{Emitter, Manager};
 /// Where crash files live. Set once in `init`; the panic hook reads it, so a
 /// panic before `init` simply leaves no trace.
 static CRASH_DIR: OnceLock<PathBuf> = OnceLock::new();
+/// Pids of the earlier sessions whose `session-<pid>.json` was still there when this one started: they ended
+/// without a clean exit. Taken before `detect` clears them, so later questions about them still get an answer.
+static UNCLEAN_PIDS: OnceLock<Vec<u32>> = OnceLock::new();
+
+/// Whether the process `pid` (an earlier run of the app) ended badly: killed, crashed or powered off, as opposed
+/// to a clean exit. False for a pid this module has not seen, and before `init`.
+pub(crate) fn ended_badly(pid: u32) -> bool {
+    UNCLEAN_PIDS.get().is_some_and(|p| p.contains(&pid))
+}
+
+/// The thread that called `install_panic_hook` (the process's main thread).
+static MAIN_THREAD: OnceLock<std::thread::ThreadId> = OnceLock::new();
+/// Non-fatal panics seen by this process (caps the files written).
+static NONFATAL_COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const NONFATAL_MAX_PER_PROCESS: u32 = 20;
+const NONFATAL_KEEP_FILES: usize = 5;
 
 const ISSUE_URL: &str = "https://github.com/MaxMoffa/flowcode/issues/new";
 /// Browsers and GitHub choke on very long URLs; stay well under common limits.
@@ -207,6 +226,17 @@ pub fn init(app: &tauri::AppHandle) {
     }
     let _ = CRASH_DIR.set(dir.clone());
     let pid = std::process::id();
+    let unclean: Vec<u32> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name();
+            name.to_str()?.strip_prefix("session-")?.strip_suffix(".json")?.parse::<u32>().ok()
+        })
+        .filter(|p| *p != pid)
+        .collect();
+    let _ = UNCLEAN_PIDS.set(unclean);
     let marker = Marker { pid, started_at: now_ms(), version: env!("CARGO_PKG_VERSION").to_string() };
     let _ = write_json(&marker_path(&dir, pid), &marker);
     #[cfg(unix)]
@@ -216,8 +246,8 @@ pub fn init(app: &tauri::AppHandle) {
     std::thread::spawn(move || detect(&dir, &log_dir, pid));
 }
 
-/// Clean exit: nothing to report. Also drops a panic file a caught panic (debug
-/// builds unwind) may have left, which would otherwise sit around forever.
+/// Clean exit: nothing to report. Also drops a fatal panic file a caught panic (e.g. in tests
+/// or a hook that did not abort) may have left, which would otherwise sit around forever.
 pub fn end_session() {
     let Some(dir) = CRASH_DIR.get() else { return };
     let pid = std::process::id();
@@ -228,9 +258,13 @@ pub fn end_session() {
 }
 
 /// Chains the previous hook (so the usual stderr message still appears) after
-/// recording the panic. Runs before the abort, so this is the only moment the
-/// message and location are still available. Must never panic itself.
+/// recording the panic. Release builds unwind, so a panic on a background
+/// thread or task is survivable and only logged (non-fatal file); a panic on
+/// the main thread may leave state corrupt (and cannot unwind out of window
+/// procedures), so it is recorded as a crash and the process aborts.
+/// Must never panic itself. Call it from the main thread.
 pub fn install_panic_hook() {
+    let _ = MAIN_THREAD.set(std::thread::current().id());
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let message = if let Some(s) = info.payload().downcast_ref::<&str>() {
@@ -245,12 +279,16 @@ pub fn install_panic_hook() {
             .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
             .unwrap_or_else(|| "unknown".to_string());
         let thread = std::thread::current().name().unwrap_or("<unnamed>").to_string();
-        write_panic_file(&message, &location, &thread);
+        let fatal = MAIN_THREAD.get().is_none_or(|id| *id == std::thread::current().id());
+        write_panic_file(&message, &location, &thread, fatal);
         previous(info);
+        if fatal {
+            std::process::abort();
+        }
     }));
 }
 
-fn write_panic_file(message: &str, location: &str, thread: &str) {
+fn write_panic_file(message: &str, location: &str, thread: &str, fatal: bool) {
     let Some(dir) = CRASH_DIR.get() else { return };
     let file = PanicFile {
         message: message.to_string(),
@@ -258,7 +296,35 @@ fn write_panic_file(message: &str, location: &str, thread: &str) {
         thread: thread.to_string(),
         at: now_ms(),
     };
-    let _ = write_json(&panic_path(dir, std::process::id()), &file);
+    let pid = std::process::id();
+    if fatal {
+        let _ = write_json(&panic_path(dir, pid), &file);
+        return;
+    }
+    let n = NONFATAL_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if n >= NONFATAL_MAX_PER_PROCESS {
+        return;
+    }
+    let _ = write_json(&dir.join(format!("panic-nonfatal-{pid}-{n}.json")), &file);
+    prune_nonfatal(dir);
+}
+
+/// Keeps only the newest `NONFATAL_KEEP_FILES` non-fatal panic files.
+fn prune_nonfatal(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with("panic-nonfatal-") && n.ends_with(".json")))
+        .map(|e| (e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), e.path()))
+        .collect();
+    if files.len() <= NONFATAL_KEEP_FILES {
+        return;
+    }
+    files.sort();
+    let extra = files.len() - NONFATAL_KEEP_FILES;
+    for (_, path) in files.into_iter().take(extra) {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 // ---------------------------------------------------------------- fatal signals
@@ -849,7 +915,7 @@ fn parse_iso_ms(s: &str) -> Option<u64> {
     let (hms, frac) = time.split_once('.').unwrap_or((time, ""));
     let mut t = hms.split(':').map(|x| x.parse::<i64>().ok());
     let (hh, mm, ss) = (t.next()??, t.next()??, t.next()??);
-    let ms: i64 = format!("{frac:0<3}")[..3].parse().ok()?;
+    let ms: i64 = format!("{frac:0<3}").get(..3)?.parse().ok()?;
     let days = days_from_civil(y, m, day);
     let total = ((days * 24 + hh) * 60 + mm) * 60 + ss;
     u64::try_from(total * 1000 + ms).ok()
@@ -1600,7 +1666,7 @@ pub fn crash_issue_url(title: String, body: String) -> String {
 #[tauri::command]
 pub fn crash_simulate(kind: String) -> Result<(), String> {
     if kind == "panic" {
-        write_panic_file("simulated crash", "src/crash.rs:0:0", "main");
+        write_panic_file("simulated crash", "src/crash.rs:0:0", "main", true);
     }
     std::process::abort();
 }

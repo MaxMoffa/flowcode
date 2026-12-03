@@ -639,7 +639,8 @@ fn is_network_path(path: &str) -> bool {
 fn lexical(path: &str) -> String {
     let path = path.replace('\\', "/");
     let drive = path.as_bytes().get(1) == Some(&b':');
-    let (prefix, rest) = if drive { (&path[..3.min(path.len())], &path[3.min(path.len())..]) }
+    let cut = if path.is_char_boundary(3.min(path.len())) { 3.min(path.len()) } else { 0 };
+    let (prefix, rest) = if drive { (&path[..cut], &path[cut..]) }
         else if let Some(rest) = path.strip_prefix('/') { ("/", rest) } else { ("", path.as_str()) };
     let mut parts = Vec::new();
     for part in rest.split('/') {
