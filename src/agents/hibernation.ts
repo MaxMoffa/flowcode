@@ -73,11 +73,22 @@ export function applyHibernationEvent(
 }
 
 /** The ptys whose agent is hibernated or waking, kept from the backend's events; `onNotice` hears what a wake-up lost. */
-export function useHibernatedPtys(onNotice: (key: MessageKey) => void): ReadonlyMap<string, "asleep" | "waking"> {
+export function useHibernatedPtys(onNotice: (key: MessageKey) => void, isLive?: (ptyId: string) => boolean): ReadonlyMap<string, "asleep" | "waking"> {
   const [paused, setPaused] = useState<ReadonlyMap<string, "asleep" | "waking">>(new Map());
   useEffect(() => {
     const unlisten = listen<HibernationEvent>("agent-hibernation", ({ payload }) => {
-      setPaused((prev) => applyHibernationEvent(prev, payload));
+      setPaused((prev) => {
+        const next = applyHibernationEvent(prev, payload);
+        // Drop ids of ptys that were closed meanwhile (they never send "awake").
+        if (!isLive) return next;
+        let pruned: Map<string, "asleep" | "waking"> | null = null;
+        for (const id of next.keys()) {
+          if (id === payload.ptyId || isLive(id)) continue;
+          pruned ??= new Map(next);
+          pruned.delete(id);
+        }
+        return pruned ?? next;
+      });
       const key = hibernateNoticeKey(payload.notice);
       if (key) onNotice(key);
     });

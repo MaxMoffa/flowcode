@@ -74,7 +74,7 @@
 .chat-compaction.is-in_progress .chat-compaction-line::before,
 .chat-compaction.is-in_progress .chat-compaction-line::after {
   background: linear-gradient(90deg, transparent, var(--c), transparent) 0 0 / 200% 100%;
-  animation: chat-compaction-sheen 1.4s linear infinite;
+  animation: chat-compaction-sheen 1.4s steps(17) infinite;
 }
 .chat-compaction-spin { animation: chat-compaction-rot 0.9s linear infinite; transform-origin: center; }
 

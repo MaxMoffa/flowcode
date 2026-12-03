@@ -601,16 +601,18 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
   wslDistroRef.current = wslDistro;
   // This chat's delegates' ids, kept apart so an event of any chat is checked with a lookup, not a scan of the items.
   const childIdsRef = useRef<Set<string>>(new Set());
+  // One scan of the items per change, shared by both effects below.
+  const delegateList = useMemo(() => delegatesOf(model.items), [model.items]);
   // Layout effect: the set is current before any event arriving after this commit is checked.
   useLayoutEffect(() => {
-    childIdsRef.current = new Set(delegatesOf(model.items).map((d) => d.childChatId));
-  }, [model.items]);
+    childIdsRef.current = new Set(delegateList.map((d) => d.childChatId));
+  }, [delegateList]);
   // The chats this chat delegated to are owners too (their pages and questions show here).
   const childOwnersRef = useRef(new Map<string, () => void>());
   useEffect(() => {
     if (attachChatId || !chatId) return;
     const live = childOwnersRef.current;
-    const ids = new Set(delegatesOf(model.items).map((d) => d.childChatId));
+    const ids = new Set(delegateList.map((d) => d.childChatId));
     for (const id of ids) {
       if (!live.has(id)) live.set(id, registerControlOwner({ owner: { kind: "chat", id }, hostId: chatId, tabId: openTabIdRef.current, label: basename(cwd) || agent }));
     }
@@ -621,7 +623,7 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
         live.delete(id);
       }
     }
-  }, [model.items, chatId, attachChatId]);
+  }, [delegateList, chatId, attachChatId]);
   useEffect(() => {
     const live = childOwnersRef.current;
     return () => {

@@ -5,7 +5,7 @@
 /** Length of the arc, head to tail end, in % of the outline. */
 const SWEEP_LENGTH = 45;
 /** Slices the arc's fading tail is drawn in: enough for a smooth fade, few enough to keep the per-frame repaint cheap (each is an animated stroke). */
-const SWEEP_SLICES = 16;
+const SWEEP_SLICES = 8;
 /** One dash per slice, the tail end first, for an arc `length` % long drawn in
  * `slices` slices. Each runs from its slice up to the head (all end at
  * `length`, so they move as one) and they stack: slice k's opacity is picked

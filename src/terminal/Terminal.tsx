@@ -162,7 +162,7 @@ export const TerminalView = memo(forwardRef<TerminalHandle, TerminalViewProps>(
   const serializeAddonRef = useRef<SerializeAddon | null>(null);
   // Serializing walks the whole scrollback; the periodic session save asks
   // for every tab, so an unchanged one answers from this cache.
-  const serializeCacheRef = useRef({ text: "", dirty: true });
+  const serializeCacheRef = useRef({ text: "", dirty: true, at: 0 });
   // Same idea for the phone's snapshot, which serializes with other options.
   const remoteSerializeCacheRef = useRef({ text: "", dirty: true });
   const restoredContentRef = useRef(restoredContent);
@@ -640,11 +640,15 @@ export const TerminalView = memo(forwardRef<TerminalHandle, TerminalViewProps>(
       writePty(id, data);
     },
     wasUsed: () => usedRef.current,
-    serialize: () => {
+    serialize: (maxAgeMs?: number) => {
       const cache = serializeCacheRef.current;
       const addon = serializeAddonRef.current;
       if (!addon) return cache.text;
+      // Periodic saves tolerate a stale copy (busy TUIs are always dirty);
+      // explicit flushes pass no age and always get a fresh one.
+      if (cache.dirty && maxAgeMs !== undefined && cache.at > 0 && Date.now() - cache.at < maxAgeMs) return cache.text;
       if (cache.dirty) {
+        cache.at = Date.now();
         cache.text = addon.serialize({
           scrollback: SESSION_SCROLLBACK_LINES,
           excludeAltBuffer: true,

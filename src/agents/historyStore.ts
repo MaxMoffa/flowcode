@@ -24,6 +24,16 @@ let state: HistoryLists = { claude: {}, claudeLast: null, codex: [], vibe: [], o
 const listeners = new Set<() => void>();
 
 function update(patch: Partial<HistoryLists>) {
+  // An unchanged poll must not wake the subscribers.
+  const changed = (Object.keys(patch) as (keyof HistoryLists)[]).some((k) => {
+    if (k === "claude") {
+      const a = state.claude, b = patch.claude!;
+      const ak = Object.keys(a), bk = Object.keys(b);
+      return ak.length !== bk.length || bk.some((x) => a[x] !== b[x]);
+    }
+    return state[k] !== patch[k];
+  });
+  if (!changed) return;
   state = { ...state, ...patch };
   listeners.forEach((l) => l());
 }
@@ -52,19 +62,35 @@ const GLOBAL_COMMANDS: Record<GlobalAgent, string> = {
 };
 
 /** Refreshes one agent's list apart from the others: each shows as soon as it answers. A rejection keeps what was last known. */
+const refreshing = new Set<string>();
+
 export function refreshGlobalAgent(agent: GlobalAgent): void {
+  if (refreshing.has(agent)) return;
+  refreshing.add(agent);
   invoke<never[]>(GLOBAL_COMMANDS[agent], { fresh: false })
     .then((r) => update({ [agent]: keepIfSame(state[agent] as never[], r) } as Partial<HistoryLists>))
     .catch(() => {})
-    .finally(() => markLoaded(agent));
+    .finally(() => {
+      refreshing.delete(agent);
+      markLoaded(agent);
+    });
 }
 
 export function refreshClaude(roots: string[]): void {
   const key = JSON.stringify(roots);
+  const flight = `claude:${key}`;
+  if (refreshing.has(flight)) return;
+  refreshing.add(flight);
   invoke<ClaudeSessionEntry[]>("list_claude_sessions", { roots })
-    .then((r) => update({ claude: { ...state.claude, [key]: keepIfSame(state.claude[key] ?? [], r) }, claudeLast: r }))
+    .then((r) => {
+      const kept = keepIfSame(state.claude[key] ?? [], r);
+      update({ claude: { ...state.claude, [key]: kept }, claudeLast: keepIfSame(state.claudeLast ?? [], kept) });
+    })
     .catch(() => {})
-    .finally(() => markLoaded(`claude:${key}`));
+    .finally(() => {
+      refreshing.delete(flight);
+      markLoaded(flight);
+    });
 }
 
 // ---- repo roots, by folder ----

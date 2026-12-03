@@ -4,6 +4,9 @@ import { listen } from "@tauri-apps/api/event";
 import { saveWindowSession, type SavedWindow } from "./session";
 import { windowSnapshot, type WindowSnapshotState } from "./windowSnapshot";
 
+/** The 15 s save reuses a terminal's serialized scrollback up to this old. */
+const PERIODIC_CONTENT_MAX_AGE_MS = 120_000;
+
 interface Options {
   ready: boolean;
   window: Window;
@@ -56,7 +59,7 @@ export function useWindowSession(options: Options) {
           if (cancelled) { opts.dirty.current = true; return; }
           const state = opts.state();
           const dirtyEditors = state.dirtyEditors === true;
-          const snapshot = opts.restore() ? windowSnapshot(state, bounds) : null;
+          const snapshot = opts.restore() ? windowSnapshot(state, bounds, periodic ? PERIODIC_CONTENT_MAX_AGE_MS : undefined) : null;
           const json = JSON.stringify({ snapshot, dirtyEditors });
           if (periodic && json === lastSaved) return;
           await saveWindowSession(snapshot, flushGen, dirtyEditors);

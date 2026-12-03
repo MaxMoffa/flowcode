@@ -328,7 +328,7 @@
   fill: none;
   stroke: var(--ansi-bright-blue);
   stroke-width: 1.5;
-  animation: term-tab-sweep 1.6s linear infinite;
+  animation: term-tab-sweep 1.6s steps(19) infinite;
 }
 
 /* One fixed keyframe for every slice (TabStrip's SWEEP_DASHES): var() offsets in @keyframes don't animate. */

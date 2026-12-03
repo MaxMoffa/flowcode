@@ -14,7 +14,7 @@ export interface WindowSnapshotState {
   shellOf: (tab: TermTab) => string | undefined;
 }
 
-export function windowSnapshot(state: WindowSnapshotState, bounds?: SavedWindow["bounds"]): SavedWindow {
+export function windowSnapshot(state: WindowSnapshotState, bounds?: SavedWindow["bounds"], maxContentAgeMs?: number): SavedWindow {
   const { terminals, restoredContent, restoreContent } = state;
   // A delegated child's tab is a view of a chat that dies with the app: nothing to restore.
   const kept = state.tabs.filter((tab) => tab.kind !== "diff" && !(tab.kind === "chat" && tab.delegate) && !isDialogTab(tab) && (tab.kind !== "terminal" || state.restoredTabIds.has(tab.id) || terminals.get(tab.id)?.wasUsed()));
@@ -26,7 +26,7 @@ export function windowSnapshot(state: WindowSnapshotState, bounds?: SavedWindow[
         const term = terminals.get(tab.id);
         return { kind: "terminal", cwd: tab.cwd, label: tab.label, customLabel: tab.customLabel, notifyMuted: tab.notifyMuted, peerAccept: tab.peerAccept,
           shell: state.shellOf(tab), profileId: tab.profileId,
-          content: !restoreContent ? undefined : term?.wasUsed() ? term.serialize() : restoredContent.get(tab.id) };
+          content: !restoreContent ? undefined : term?.wasUsed() ? term.serialize(maxContentAgeMs) : restoredContent.get(tab.id) };
       }
       if (tab.kind === "chat") {
         const sessionId = restoreContent && tab.talked !== false ? tab.sessionId : undefined;

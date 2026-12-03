@@ -31,8 +31,9 @@ export interface TerminalHandle {
   sendInput: (data: string) => void;
   /** This tab's normal-screen text (with colors) for session restore - the
    * last `SESSION_SCROLLBACK_LINES` lines, never a full-screen program's
-   * alternate screen (that frame means nothing once the program is gone). */
-  serialize: () => string;
+   * alternate screen (that frame means nothing once the program is gone).
+   * With `maxAgeMs` a dirty cache younger than that is returned as is. */
+  serialize: (maxAgeMs?: number) => string;
   /** Whether anything was ever sent to this tab's shell on the user's
    * behalf - typed/pasted input, a command run in it, an explorer `cd`.
    * A tab that's still `false` at exit is a virgin one (opened, never

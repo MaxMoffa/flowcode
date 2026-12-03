@@ -71,7 +71,7 @@
   background-size: 250% 100%;
   -webkit-background-clip: text;
   background-clip: text;
-  animation: ft-shine 2.2s linear infinite;
+  animation: ft-shine 2.2s steps(26) infinite;
 }
 
 .frog-thinking-meta {

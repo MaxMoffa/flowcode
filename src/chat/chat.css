@@ -3623,7 +3623,7 @@ summary.chat-step-row {
 .chat-subcard-bar.is-running i {
   background: linear-gradient(90deg, var(--accent-2, var(--fg-muted)), var(--accent), var(--accent-2, var(--fg-muted)));
   background-size: 200% 100%;
-  animation: chat-subcard-shimmer 1.6s linear infinite;
+  animation: chat-subcard-shimmer 1.6s steps(19) infinite;
 }
 
 .chat-subcard-bar.is-bad i {

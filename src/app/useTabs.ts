@@ -24,7 +24,7 @@ export function useTabs(S: TabsCtx) {
     pendingShellOverrideRef, pendingTypedCommandsRef, reservedIdsRef, resetTabZoom, resolvedStartPath,
     restoredContentRef, restoredTabIdsRef, sessionDirtyRef, setActiveTabId, setActiveTerminalId, setDirtyIds,
     setHandoffs, setSidebarCollapsed, setTabFontSize, setTabs, showPluginToast, startDirPendingRef, stripTabs, t,
-    tabFontSizeOverrides, tabs, termCallbacksRef, termRefs, confirm,
+    tabFontSizeOverrides, tabs, termCallbacksRef, termRefs, confirm, chatCallbacksRef,
   } = S;
   /** Ctrl+Tab / Ctrl+Shift+Tab: the next/previous tab in strip order,
    * wrapping around at the ends. */
@@ -343,6 +343,12 @@ export function useTabs(S: TabsCtx) {
     forgetTabPanels(id);
     termRefs.current.delete(id);
     termCallbacksRef.current.delete(id);
+    const gone = tabs.find((t) => t.id === id);
+    chatCallbacksRef.current.delete(id);
+    if (gone?.kind === "chat") {
+      chatCallbacksRef.current.delete(gone.paneKey ?? gone.id);
+      for (const pane of gone.parked ?? []) chatCallbacksRef.current.delete(pane.paneKey);
+    }
     editorRefs.current.delete(id);
     pendingCommandsRef.current.delete(id);
     pendingShellOverrideRef.current.delete(id);

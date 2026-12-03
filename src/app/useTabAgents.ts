@@ -57,7 +57,13 @@ export function useTabAgents(S: TabAgentsCtx) {
     return { tabAgents: next, sessionByTab: byTab };
   }, [agentSessions, tabs, ptyVersion]);
   // Agents hibernated by hand (see agents/hibernation.ts): tabs by id, and waking one by bringing its tab to the front.
-  const pausedPtys = useHibernatedPtys((key) => showPluginToast(t(key)));
+  const pausedPtys = useHibernatedPtys(
+    (key) => showPluginToast(t(key)),
+    (ptyId) => {
+      for (const handle of termRefs.current.values()) if (handle.getPtyId() === ptyId) return true;
+      return false;
+    },
+  );
   const hibernatedTabs = useMemo(() => {
     const byTab = new Map<string, "asleep" | "waking">();
     if (pausedPtys.size === 0) return byTab;
