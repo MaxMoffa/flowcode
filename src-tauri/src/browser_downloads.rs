@@ -454,7 +454,7 @@ pub fn browser_download_open(id: String) -> Result<(), String> {
     crate::system::open_with_default_app(item.path.ok_or("no path")?)
 }
 
-fn reveal_path(path: &Path) -> Result<(), String> {
+pub(crate) fn reveal_path(path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

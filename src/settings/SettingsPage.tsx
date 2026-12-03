@@ -25,6 +25,10 @@ import type { AgentCli } from "../agents/cliInfo";
 import { DEFAULT_CONTRAST, DEFAULT_PALETTE_ID } from "../themes/palettes";
 import { useUpdater, type UpdateStatus } from "../update/UpdateContext";
 import pkg from "../../package.json";
+import { formatBytes } from "../../shared/format";
+import { REPORT_PROBLEM_CLOSED_EVENT, diagBuildPackage, diagOpenFolder, diagReveal, diagSummary, openReportProblem, type DiagSummary } from "../diagnostics/diagnostics";
+import { eventDay, eventTime } from "../diagnostics/eventWhen";
+import "../diagnostics/report-problem.css";
 import { LANGUAGES, t, useI18n, type LanguagePreference, type MessageKey } from "../i18n";
 import { SECTION_DESCRIPTION_KEYS, SECTION_TITLE_KEYS } from "./settingsIndex";
 import { NeverAskSettings } from "../favorites/NeverAskSettings";
@@ -256,6 +260,60 @@ export function SettingsPage({
     setVersionCopied(true);
     if (versionCopiedTimer.current) clearTimeout(versionCopiedTimer.current);
     versionCopiedTimer.current = setTimeout(() => setVersionCopied(false), 1200);
+  }
+
+  const [diag, setDiag] = useState<DiagSummary | null>(null);
+  const [diagCreated, setDiagCreated] = useState<string | null>(null);
+  const [diagBusy, setDiagBusy] = useState(false);
+  const diagCreatedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // The diagnostics summary is read while the info section is shown and again once the report dialog closes.
+  useEffect(() => {
+    if (section !== "info") return;
+    let cancelled = false;
+    const load = () => {
+      diagSummary().then(
+        (s) => !cancelled && setDiag(s),
+        (err: unknown) => console.warn("diag_summary failed", err),
+      );
+    };
+    load();
+    window.addEventListener(REPORT_PROBLEM_CLOSED_EVENT, load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(REPORT_PROBLEM_CLOSED_EVENT, load);
+    };
+  }, [section]);
+
+  useEffect(
+    () => () => {
+      if (diagCreatedTimer.current) clearTimeout(diagCreatedTimer.current);
+    },
+    [],
+  );
+
+  async function handleDiagOpenFolder() {
+    try {
+      await diagOpenFolder();
+    } catch (e) {
+      window.alert(t("settings.diagFiles.error", { error: String(e) }));
+    }
+  }
+
+  async function handleDiagPackage() {
+    if (diagBusy) return;
+    setDiagBusy(true);
+    try {
+      const built = await diagBuildPackage(false, null);
+      await diagReveal(built.path);
+      setDiagCreated(built.name);
+      if (diagCreatedTimer.current) clearTimeout(diagCreatedTimer.current);
+      diagCreatedTimer.current = setTimeout(() => setDiagCreated(null), 6000);
+      diagSummary().then(setDiag, () => {});
+    } catch (e) {
+      window.alert(t("settings.diagFiles.error", { error: String(e) }));
+    }
+    setDiagBusy(false);
   }
 
   async function handleOpenConfigDir() {
@@ -846,6 +904,50 @@ export function SettingsPage({
                     {updateStatus.kind === "checking" ? t("common.checking") : t("settings.updates.check")}
                   </button>
                 )}
+              </SettingRow>
+            </SettingsGroup>
+
+            <SettingsGroup title={t("settings.group.diagnostics")}>
+              <SettingRow
+                id="reportProblem"
+                label={t("settings.reportProblem.label")}
+                desc={
+                  <>
+                    {t("settings.reportProblem.desc")}
+                    {diag?.recent && (
+                      <span className="settings-pill is-warn">
+                        {t("settings.reportProblem.pill", { when: `${eventDay(diag.recent.atMs, language)} ${eventTime(diag.recent.atMs, language)}` })}
+                      </span>
+                    )}
+                  </>
+                }
+              >
+                <button type="button" className="settings-choice is-primary" onClick={() => openReportProblem()}>
+                  {t("settings.reportProblem.button")}
+                </button>
+              </SettingRow>
+              <SettingRow
+                id="diagnosticFiles"
+                label={t("settings.diagFiles.label")}
+                desc={
+                  <>
+                    {t("settings.diagFiles.desc")}
+                    {(diagCreated || diag) && (
+                      <span className="settings-row-status">
+                        {diagCreated
+                          ? t("settings.diagFiles.created", { name: diagCreated })
+                          : diag && t("settings.diagFiles.status", { logs: diag.logCount, dumps: diag.dumpCount, crashes: diag.crashCount, size: formatBytes(diag.totalBytes) })}
+                      </span>
+                    )}
+                  </>
+                }
+              >
+                <button type="button" className="settings-choice" onClick={() => void handleDiagOpenFolder()}>
+                  {t("settings.diagFiles.open")}
+                </button>
+                <button type="button" className="settings-choice" disabled={diagBusy} onClick={() => void handleDiagPackage()}>
+                  {t("settings.diagFiles.package")}
+                </button>
               </SettingRow>
             </SettingsGroup>
 

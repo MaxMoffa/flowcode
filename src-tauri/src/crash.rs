@@ -856,7 +856,7 @@ fn parse_iso_ms(s: &str) -> Option<u64> {
 }
 
 /// Days since 1970-01-01 for a proleptic Gregorian date (Hinnant's algorithm).
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+pub(crate) fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -1466,9 +1466,18 @@ fn percent_encode(s: &str) -> String {
     out
 }
 
+/// Text with usernames, paths, keys and the like masked (same rules as crash reports).
+pub(crate) fn scrub_text(text: &str) -> String {
+    scrub(text, &ScrubCtx::from_env())
+}
+
 fn build_issue_url(title: &str, body: &str) -> String {
+    build_issue_url_with_label(title, body, "crash")
+}
+
+pub(crate) fn build_issue_url_with_label(title: &str, body: &str, label: &str) -> String {
     let url = |b: &str| {
-        format!("{ISSUE_URL}?title={}&body={}&labels=crash", percent_encode(title), percent_encode(b))
+        format!("{ISSUE_URL}?title={}&body={}&labels={}", percent_encode(title), percent_encode(b), percent_encode(label))
     };
     let full = url(body);
     if full.len() <= MAX_URL_LEN {

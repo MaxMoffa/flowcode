@@ -7,6 +7,7 @@ import { TabStrip } from "./terminal/TabStrip";
 import { HostSelector } from "./remoteHosts/HostSelector";
 import { PairHostDialog } from "./remoteHosts/PairHostDialog";
 import { CrashReportDialog } from "./crash/CrashReportDialog";
+import { ReportProblemDialog } from "./diagnostics/ReportProblemDialog";
 import { useDiagnosisTabEvents } from "./crash/diagnosis";
 import { useBrowserDiagnosisEvents } from "./browser/browserDiagnosis";
 import { useBrowserControlBridge } from "./browser/control";
@@ -496,6 +497,7 @@ function Shell() {
       {pluginToast && <PluginToast message={pluginToast} />}
       {pairingHost && <PairHostDialog onClose={() => setPairingHost(false)} />}
       {isMainWindow && <CrashReportDialog />}
+      <ReportProblemDialog />
       {pluginDialog && (
         <PluginDialog plugin={pluginDialog} onRunButton={(button) => runPlugin(button)} onClose={() => setPluginDialog(null)} />
       )}

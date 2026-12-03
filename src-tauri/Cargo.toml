@@ -45,6 +45,7 @@ portable-pty = "0.9"
 vt100 = "0.18"
 uuid = { version = "1", features = ["v4"] }
 sysinfo = { version = "0.32", default-features = false, features = ["system", "disk", "multithread"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
 flowcode-shared = { path = "shared" }
 # Self-update (updater.rs): GitHub's releases API and the installer download.
 ureq = "2"

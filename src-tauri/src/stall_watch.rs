@@ -131,7 +131,7 @@ fn hang_dump_if_due(probe: &mut Probe, now: u64, log: &std::path::Path) {
         return;
     }
     probe.dumped = true;
-    let dir = log.parent().unwrap_or(std::path::Path::new(".")).join("dumps");
+    let dir = log.parent().unwrap_or(std::path::Path::new(".")).join("diagnostics").join("dumps");
     let line = match crate::hang_dump::write_hang_dump(&dir, probe.name) {
         Ok(path) => format!("{} hang dump: {}", probe.name, path.display()),
         Err(e) => format!("hang dump failed: {e}"),

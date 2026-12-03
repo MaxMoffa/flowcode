@@ -1,0 +1,183 @@
+/* "Report a problem" dialog: translated from docs/design/diagnostics-report-variants.html
+ * (variant A). Reuses the crash dialog's classes; only the new pieces live here. */
+
+.crash-head-ico.is-info {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+.crash-head-ico.is-ok {
+  background: color-mix(in srgb, var(--ansi-green) 15%, transparent);
+  color: var(--ansi-green);
+}
+
+/* Detected event. */
+.report-detect {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ansi-yellow) 40%, transparent);
+  background: color-mix(in srgb, var(--ansi-yellow) 8%, transparent);
+}
+
+.report-detect > svg {
+  color: var(--ansi-yellow);
+}
+
+.report-detect b {
+  display: block;
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.report-detect small {
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+
+.report-detect .crash-btn {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+/* Kind: 4-way segmented control. */
+.report-seg {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.report-seg button {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 8px 7px;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.report-seg button svg {
+  display: block;
+  margin: 0 auto 4px;
+}
+
+.report-seg button:hover {
+  background: var(--ctrl-hover-bg);
+}
+
+.report-seg button.is-on {
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  color: var(--fg);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+/* Attachment checklist. */
+.report-attach {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+}
+
+.report-attach-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  color: var(--fg);
+  font-size: 12.5px;
+}
+
+.report-attach-head b {
+  font-weight: 600;
+}
+
+.report-chk {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 7px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--fg);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.report-chk.is-fixed {
+  cursor: default;
+}
+
+.report-chk input {
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.report-chk small {
+  display: block;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+
+.report-chk small.is-warn {
+  color: var(--ansi-yellow);
+}
+
+.report-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12.5px;
+}
+
+/* Done state. */
+.report-done {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: start;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ansi-green) 35%, transparent);
+  background: color-mix(in srgb, var(--ansi-green) 8%, transparent);
+}
+
+.report-done > svg {
+  color: var(--ansi-green);
+}
+
+.report-done-zip {
+  color: var(--fg);
+  font-family: "Cascadia Code", Consolas, ui-monospace, monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.report-done ol {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+/* Status pill in Settings -> Informazioni. */
+.settings-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 4px;
+  padding: 1px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+}
+
+.settings-pill.is-warn {
+  color: var(--ansi-yellow);
+  background: color-mix(in srgb, var(--ansi-yellow) 12%, transparent);
+}

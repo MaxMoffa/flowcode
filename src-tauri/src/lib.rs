@@ -60,6 +60,7 @@ mod browser_view;
 mod browser_control;
 mod menu_popup;
 mod browser_downloads;
+mod diagnostics;
 
 use pty::PtyState;
 use tauri::Manager;
@@ -251,6 +252,12 @@ pub fn run() {
             browser_downloads::browser_download_retry,
             set_ui_language,
             crash::crash_pending,
+            diagnostics::diag_summary,
+            diagnostics::diag_open_folder,
+            diagnostics::diag_build_package,
+            diagnostics::diag_mark_reported,
+            diagnostics::diag_reveal,
+            diagnostics::diag_issue_url,
             crash::crash_dismiss,
             crash::crash_dismiss_all,
             crash::crash_issue_url,

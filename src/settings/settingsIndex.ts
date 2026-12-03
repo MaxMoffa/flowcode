@@ -139,6 +139,8 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { id: "acpV2", section: "experimental", label: "settings.experimental.acpV2.label", desc: "settings.experimental.acpV2.desc", keywords: "sperimentale experimental acp protocollo protocol v2 claude codex stato state turno turn beta" },
   { id: "version", section: "info", label: "settings.group.version", desc: "settings.version.copyDesc", keywords: "versione version copia copy" },
   { id: "updates", section: "info", label: "settings.updates.label", desc: "settings.updates.desc", keywords: "aggiornamenti updates aggiorna upgrade" },
+  { id: "reportProblem", section: "info", label: "settings.reportProblem.label", desc: "settings.reportProblem.desc", keywords: "segnala problema report bug issue blocco hang crash log dump diagnostica diagnostics pacchetto zip" },
+  { id: "diagnosticFiles", section: "info", label: "settings.diagFiles.label", desc: "settings.diagFiles.desc", keywords: "segnala problema report bug issue blocco hang crash log dump diagnostica diagnostics pacchetto zip" },
   { id: "configDir", section: "info", label: "settings.configDir.label", desc: "settings.configDir.desc", keywords: "configurazione config cartella folder json manutenzione" },
   { id: "gpu", section: "info", label: "settings.gpu.label", desc: "settings.gpu.desc", keywords: "gpu accelerazione hardware acceleration scheda video graphics glitch grafica rendering driver" },
   { id: "reset", section: "info", label: "settings.reset.label", desc: "settings.reset.desc", keywords: "ripristina reset default predefinite manutenzione" },
