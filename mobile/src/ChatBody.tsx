@@ -6,7 +6,9 @@ import { lineDiff, stopKind, toolImages, type ChatItem, type DelegateInfo, type 
 import { hiddenDelegateTool, hiddenGuardian, nestSubagents, subagentInfo, subagentItems, subagentPrompt, subagentReport, subagentState, type SubagentItem } from "../../src/chat/chatTimeline";
 import type { ChatImageRef, ChatPlanEntry, ChatToolCall, ChatToolContent } from "../../src/chat/chatTypes";
 import { UserText } from "../../src/chat/CommandChip";
+import { parseResumeSummary } from "../../src/chat/resumeSummary";
 import { ChatCompaction } from "./ChatCompaction";
+import { ChatResumeCard } from "./ChatResumeCard";
 import { DelegateStrip } from "./ChatDelegates";
 import { ChatPeerCard, ChatPeerOut } from "./ChatPeer";
 import { ChatGoalMarker } from "./ChatGoalMarker";
@@ -338,13 +340,16 @@ const AgentText = memo(function AgentText({ text, images, onLink }: { text: stri
 /** One item; redrawn only when it changed (the model keeps the object of an unchanged item). */
 const Item = memo(function Item({ item, onLink }: { item: ChatItem; onLink: (url: string) => void }) {
   switch (item.type) {
-    case "user":
+    case "user": {
+      const resumed = item.images?.length ? null : parseResumeSummary(item.text);
+      if (resumed) return <ChatResumeCard summary={resumed.summary} onLink={onLink} />;
       return (
         <>
           {item.images && item.images.length > 0 && <ChatUserImages images={item.images} />}
           {(item.text || !item.images?.length) && <div className="chat-user"><UserText text={item.text} /></div>}
         </>
       );
+    }
     case "agent":
       return <AgentText text={item.text} images={item.images} onLink={onLink} />;
     case "thought":

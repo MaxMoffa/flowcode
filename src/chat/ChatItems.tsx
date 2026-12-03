@@ -13,6 +13,8 @@ import { LinkPreviews } from "./LinkPreviews";
 import { ChatImages } from "./ChatImage";
 import { CompactionDivider } from "./CompactionDivider";
 import { UserText } from "./CommandChip";
+import { ResumeSummaryCard } from "./ResumeSummaryCard";
+import { parseResumeSummary } from "./resumeSummary";
 import { PeerMessageCard, PeerOutStrip } from "./PeerMessageCard";
 import { basename } from "../lib/path";
 import { ChatPathLink } from "../lib/fileLinks";
@@ -471,6 +473,8 @@ export const ChatItemView = memo(function ChatItemView({ item }: ChatItemViewPro
   switch (item.type) {
     case "user": {
       const files = item.attachments ?? [];
+      const resumed = files.length === 0 && !item.images?.length ? parseResumeSummary(item.text) : null;
+      if (resumed) return <ResumeSummaryCard summary={resumed.summary} />;
       return (
         <>
           {item.images && item.images.length > 0 && <ChatImages images={item.images} variant="thumb" rev={item.id} />}
