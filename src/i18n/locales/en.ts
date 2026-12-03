@@ -1844,6 +1844,7 @@ export const en: Record<MessageKey, string> = {
   "crash.cause.failFast": "Forced shutdown (internal error or out of memory)",
   "crash.cause.stackOverflow": "Stack overflow",
   "crash.cause.heapCorruption": "Memory corruption",
+  "crash.cause.exit": "A system library (GTK/Wayland) closed Flowcode without a crash signal.",
   "crash.cause.unknown": "Unknown error",
   "crash.diag.analyzeWith": "Analyze with {agent}",
   "crash.diag.pick": "Choose the agent",

@@ -11,18 +11,23 @@
 //! - `panic-nonfatal-<pid>-<n>.json` a panic on another thread (the app survives):
 //!   never a crash report; kept (max 5) for the diagnostics package only
 //! - `signal-<pid>.json`   Unix: written by the fatal-signal handler (SIGSEGV, SIGBUS, ...)
+//! - `stderr-<pid>.log`    Unix release builds without a terminal: the process's stderr (GTK prints why it
+//!   exits there); renamed to `stderr-prev.log` once its session is settled
+//! - `exit-<pid>.json`     Unix: written by an atexit hook when the process exits without `end_session`
 //! - `pending-<id>.json`   a finished report waiting for the frontend to show
 //! - `diagnosis-<id>.json` what an agent concluded about that report (see `attach_diagnosis`)
 //! - `muted.json`          signatures the user asked never to be told about
 //!
 //! Evidence of a crash, in order: a panic file, a Windows "Application Error"
-//! event, a signal file, a systemd-coredump entry (Linux, `coredumpctl`).
+//! event, a signal file, a systemd-coredump entry (Linux, `coredumpctl`), a fatal
+//! GTK/GLib line in the captured stderr or an exit marker (a library calling `_exit`).
 //! A marker with none of these is dropped without a report: the user shutting
 //! down the OS or killing the process looks exactly like that, and must not
 //! pop a crash dialog.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use crate::util::now_ms;
 use sysinfo::{Pid, ProcessesToUpdate, System};
@@ -40,6 +45,9 @@ static UNCLEAN_PIDS: OnceLock<Vec<u32>> = OnceLock::new();
 pub(crate) fn ended_badly(pid: u32) -> bool {
     UNCLEAN_PIDS.get().is_some_and(|p| p.contains(&pid))
 }
+
+/// Set by `end_session`: the atexit hook only writes its marker for an exit that skipped it.
+static ENDED: AtomicBool = AtomicBool::new(false);
 
 /// The thread that called `install_panic_hook` (the process's main thread).
 static MAIN_THREAD: OnceLock<std::thread::ThreadId> = OnceLock::new();
@@ -62,6 +70,10 @@ struct Marker {
     pid: u32,
     started_at: u64,
     version: String,
+    /// The desktop session it ran in (see `desktop_session`); a GTK "lost the compositor" exit from an
+    /// earlier session is a logout or shutdown, not a crash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    desktop: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -183,6 +195,34 @@ fn signal_path(dir: &Path, pid: u32) -> PathBuf {
     dir.join(format!("signal-{pid}.json"))
 }
 
+fn exit_path(dir: &Path, pid: u32) -> PathBuf {
+    dir.join(format!("exit-{pid}.json"))
+}
+
+fn stderr_path(dir: &Path, pid: u32) -> PathBuf {
+    dir.join(format!("stderr-{pid}.log"))
+}
+
+/// The session is settled: keep its stderr as `stderr-prev.log` (for the diagnostics package) and drop its exit marker.
+fn archive_session_files(dir: &Path, pid: u32) {
+    let _ = std::fs::rename(stderr_path(dir, pid), dir.join("stderr-prev.log"));
+    let _ = std::fs::remove_file(exit_path(dir, pid));
+}
+
+/// The atexit marker (see `on_exit`).
+#[cfg_attr(not(unix), allow(dead_code))]
+#[derive(Serialize, Deserialize)]
+struct ExitFile {
+    at: u64,
+}
+
+/// What a clean-looking exit left behind: GTK/GLib's fatal stderr lines and/or the atexit marker.
+struct ExitInfo {
+    module: String,
+    lines: String,
+    at: Option<u64>,
+}
+
 /// Writes through a temp file so a crash mid-write never leaves half a JSON.
 fn write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
     let tmp = path.with_extension("tmp");
@@ -237,20 +277,100 @@ pub fn init(app: &tauri::AppHandle) {
         .filter(|p| *p != pid)
         .collect();
     let _ = UNCLEAN_PIDS.set(unclean);
-    let marker = Marker { pid, started_at: now_ms(), version: env!("CARGO_PKG_VERSION").to_string() };
+    let marker = Marker { pid, started_at: now_ms(), version: env!("CARGO_PKG_VERSION").to_string(), desktop: desktop_session() };
     let _ = write_json(&marker_path(&dir, pid), &marker);
     #[cfg(unix)]
-    fatal::install(&dir, pid);
+    {
+        fatal::install(&dir, pid);
+        capture_stderr(&dir, pid);
+        // SAFETY: registers a plain extern "C" fn; `on_exit` never panics.
+        unsafe { libc::atexit(on_exit) };
+    }
     // remote/lifecycle.rs writes remote.log under app_config_dir, not app_data_dir.
     let log_dir = app.path().app_config_dir().unwrap_or(base);
     std::thread::spawn(move || detect(&dir, &log_dir, pid));
 }
 
+/// Identifies the running desktop session: boot id plus the login session / compositor instance. Changes on
+/// logout and reboot, which end the compositor and make GTK exit on its own.
+fn desktop_session() -> Option<String> {
+    if !cfg!(unix) {
+        return None;
+    }
+    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").map(|s| s.trim().to_string()).unwrap_or_default();
+    let vars = ["XDG_SESSION_ID", "HYPRLAND_INSTANCE_SIGNATURE", "WAYLAND_DISPLAY", "DISPLAY"];
+    let env: Vec<String> = vars.iter().map(|v| std::env::var(v).unwrap_or_default()).collect();
+    let id = format!("{boot}|{}", env.join("|"));
+    (id.len() > vars.len()).then_some(id)
+}
+
+/// Points fd 2 at `stderr-<pid>.log`. GTK reports a fatal Wayland/X11 error on stderr and then calls
+/// `_exit`, so only a direct synchronous dup2 (no pipe, no thread) keeps the line. Skipped in debug
+/// builds and when stderr is a terminal, so `tauri dev` keeps its console.
+#[cfg(unix)]
+fn capture_stderr(dir: &Path, pid: u32) {
+    use std::os::unix::ffi::OsStrExt;
+    if cfg!(debug_assertions) {
+        return;
+    }
+    // SAFETY: plain libc calls on a locally owned fd and the process's own fd 2.
+    unsafe {
+        if libc::isatty(2) != 0 {
+            return;
+        }
+        let Ok(path) = std::ffi::CString::new(stderr_path(dir, pid).as_os_str().as_bytes()) else { return };
+        let fd = libc::open(
+            path.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND | libc::O_CLOEXEC,
+            0o600 as libc::c_uint,
+        );
+        if fd < 0 {
+            return;
+        }
+        let ok = libc::dup2(fd, 2) >= 0;
+        if fd != 2 {
+            libc::close(fd);
+        }
+        if !ok {
+            return;
+        }
+    }
+    // O_APPEND keeps writes correct after a truncate.
+    let _ = std::thread::Builder::new().name("stderr-cap".into()).spawn(|| loop {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        // SAFETY: fstat/ftruncate on fd 2, which this module pointed at the log.
+        unsafe {
+            let mut st: libc::stat = std::mem::zeroed();
+            if libc::fstat(2, &mut st) == 0 && st.st_size as u64 > STDERR_CAP_BYTES {
+                libc::ftruncate(2, 0);
+            }
+        }
+    });
+}
+
+#[cfg(unix)]
+const STDERR_CAP_BYTES: u64 = 8 * 1024 * 1024;
+
+/// atexit hook: leaves `exit-<pid>.json` when the process exits without `end_session` (a library calling
+/// `exit()`). Must never panic.
+#[cfg(unix)]
+extern "C" fn on_exit() {
+    if ENDED.load(Ordering::SeqCst) {
+        return;
+    }
+    if let Some(dir) = CRASH_DIR.get() {
+        let _ = write_json(&exit_path(dir, std::process::id()), &ExitFile { at: now_ms() });
+    }
+}
+
 /// Clean exit: nothing to report. Also drops a fatal panic file a caught panic (e.g. in tests
 /// or a hook that did not abort) may have left, which would otherwise sit around forever.
 pub fn end_session() {
+    ENDED.store(true, Ordering::SeqCst);
     let Some(dir) = CRASH_DIR.get() else { return };
     let pid = std::process::id();
+    #[cfg(unix)]
+    archive_session_files(dir, pid);
     let _ = std::fs::remove_file(marker_path(dir, pid));
     let _ = std::fs::remove_file(panic_path(dir, pid));
     // A handled fault (a library recovering from its own SIGSEGV) may have left one.
@@ -391,6 +511,7 @@ impl Buf {
 fn signal_name(n: i32) -> String {
     match n {
         4 => "SIGILL".to_string(),
+        5 => "SIGTRAP".to_string(),
         6 => "SIGABRT".to_string(),
         8 => "SIGFPE".to_string(),
         11 => "SIGSEGV".to_string(),
@@ -406,6 +527,7 @@ fn signal_description(name: &str) -> &'static str {
         "SIGBUS" => "Bus error (invalid memory access)",
         "SIGILL" => "Illegal instruction (CPU feature not supported)",
         "SIGFPE" => "Arithmetic exception",
+        "SIGTRAP" => "Trace/breakpoint trap (fatal error in a library, e.g. GLib g_error)",
         "SIGABRT" => "Abort (failed assertion, allocation failure or fatal error in a library)",
         _ => "Fatal signal",
     }
@@ -421,13 +543,13 @@ mod fatal {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::OnceLock;
 
-    const SIGNALS: [c_int; 5] = [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGFPE, libc::SIGABRT];
+    const SIGNALS: [c_int; 6] = [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGFPE, libc::SIGABRT, libc::SIGTRAP];
     type Action = extern "C" fn(c_int, *mut libc::siginfo_t, *mut c_void);
 
     /// NUL-terminated target path, built at install so the handler never allocates.
     static PATH: OnceLock<Vec<u8>> = OnceLock::new();
     /// Actions that were installed before ours, to chain to.
-    static PREV: OnceLock<[libc::sigaction; 5]> = OnceLock::new();
+    static PREV: OnceLock<[libc::sigaction; 6]> = OnceLock::new();
     static MAIN_THREAD: AtomicUsize = AtomicUsize::new(0);
     static BUSY: AtomicBool = AtomicBool::new(false);
 
@@ -454,7 +576,7 @@ mod fatal {
                 let ss = libc::stack_t { ss_sp: stack.as_mut_ptr().cast(), ss_flags: 0, ss_size: size };
                 libc::sigaltstack(&ss, std::ptr::null_mut());
             }
-            let mut prev: [libc::sigaction; 5] = std::mem::zeroed();
+            let mut prev: [libc::sigaction; 6] = std::mem::zeroed();
             for (i, &sig) in SIGNALS.iter().enumerate() {
                 let mut act: libc::sigaction = std::mem::zeroed();
                 act.sa_sigaction = on_fatal as Action as usize;
@@ -746,6 +868,7 @@ fn detect(dir: &Path, app_data: &Path, own_pid: u32) {
             undecided.push((path, marker));
         } else {
             let _ = std::fs::remove_file(&path);
+            archive_session_files(dir, marker.pid);
         }
     }
 
@@ -757,7 +880,64 @@ fn detect(dir: &Path, app_data: &Path, own_pid: u32) {
     for (path, marker) in undecided {
         settle(dir, app_data, &marker, &events, &muted);
         let _ = std::fs::remove_file(&path);
+        archive_session_files(dir, marker.pid);
     }
+}
+
+/// Lines of `text` that show a system library ending the process on purpose, and the module to blame
+/// ("gtk" or "glib"): the last five such lines. `Gdk-CRITICAL` alone is not evidence (a warning).
+#[cfg(any(unix, test))]
+fn fatal_exit_lines(text: &str) -> Option<(String, String)> {
+    const GTK: [&str; 7] = [
+        "dispatching to Wayland display",
+        "Lost connection to Wayland compositor",
+        "Gdk-ERROR",
+        "Gtk-ERROR",
+        "Fatal IO error",
+        "X Window System error",
+        "Error reading events from display",
+    ];
+    let hits: Vec<&str> = text.lines().filter(|l| GTK.iter().any(|p| l.contains(p)) || l.contains("GLib-ERROR")).collect();
+    let last = hits.last()?;
+    let module = if GTK.iter().any(|p| last.contains(p)) { "gtk" } else { "glib" };
+    Some((module.to_string(), hits[hits.len().saturating_sub(5)..].join("\n")))
+}
+
+/// The last `n` lines of the file's final 256 KiB, whatever its encoding.
+#[cfg(unix)]
+fn tail_text(path: &Path, n: usize) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    f.seek(SeekFrom::Start(len.saturating_sub(256 * 1024))).ok()?;
+    let mut buf = Vec::new();
+    f.take(256 * 1024).read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    let lines: Vec<&str> = text.lines().collect();
+    let tail = lines[lines.len().saturating_sub(n)..].join("\n");
+    (!tail.trim().is_empty()).then_some(tail)
+}
+
+/// Exit evidence of a dead session plus the tail of its captured stderr (unix only).
+#[cfg(unix)]
+fn exit_evidence(dir: &Path, pid: u32) -> (Option<ExitInfo>, Option<String>) {
+    let tail = tail_text(&stderr_path(dir, pid), 40);
+    let found = tail.as_deref().and_then(fatal_exit_lines);
+    let marker = read_json::<ExitFile>(&exit_path(dir, pid));
+    let stderr_tail = tail.map(|t| {
+        let lines: Vec<&str> = t.lines().collect();
+        lines[lines.len().saturating_sub(30)..].join("\n")
+    });
+    if found.is_none() && marker.is_none() {
+        return (None, stderr_tail);
+    }
+    let (module, lines) = found.unwrap_or_default();
+    (Some(ExitInfo { module, lines, at: marker.map(|m| m.at) }), stderr_tail)
+}
+
+#[cfg(not(unix))]
+fn exit_evidence(_dir: &Path, _pid: u32) -> (Option<ExitInfo>, Option<String>) {
+    (None, None)
 }
 
 /// Writes a pending report for a dead session if there is evidence of a crash
@@ -777,11 +957,18 @@ fn settle(dir: &Path, app_data: &Path, marker: &Marker, events: &[AppErrorEvent]
     // Unix: a signal file or coredump entry stands in for the Event Log. The
     // coredump also names the faulting library, which the handler cannot.
     let core = if panic.is_none() && native.is_none() { query_coredump(marker.pid, marker.started_at) } else { None };
-    if panic.is_none() && native.is_none() && signal.is_none() && core.is_none() {
+    // A library that exits on its own (GTK on a lost Wayland connection) leaves no signal: its stderr
+    // line and/or the atexit marker are the evidence.
+    let (mut exit, stderr_tail) = exit_evidence(dir, marker.pid);
+    // GTK leaving because the compositor went away in another desktop session = logout/shutdown.
+    if exit.as_ref().is_some_and(|x| x.module == "gtk") && marker.desktop.is_some() && marker.desktop != desktop_session() {
+        exit = None;
+    }
+    if panic.is_none() && native.is_none() && signal.is_none() && core.is_none() && exit.is_none() {
         return false;
     }
     let memory_log = dir.parent().map(|p| p.join("memory.log")).unwrap_or_default();
-    let report = build_report(marker, panic, native, signal, core, &app_data.join("remote.log"), &memory_log);
+    let report = build_report(marker, panic, native, signal, core, exit, stderr_tail, &app_data.join("remote.log"), &memory_log);
     if !muted.contains(&report.signature) {
         let _ = write_json(&dir.join(format!("pending-{}.json", report.id)), &report);
     }
@@ -1018,6 +1205,8 @@ fn build_report(
     native: Option<AppErrorEvent>,
     signal: Option<SignalFile>,
     core: Option<CoreInfo>,
+    exit: Option<ExitInfo>,
+    stderr_tail: Option<String>,
     log_path: &Path,
     memory_log: &Path,
 ) -> CrashReport {
@@ -1036,6 +1225,9 @@ fn build_report(
     });
     // A panic outranks the signal its abort raises; a Windows event outranks both.
     let unix_native = panic.is_none() && native.is_none() && (signal.is_some() || core.is_some());
+    // Last resort: the process left without a crash signal (see `fatal_exit_lines`).
+    let exit = exit.filter(|_| panic.is_none() && native.is_none() && signal.is_none() && core.is_none());
+    let exit_native = exit.is_some();
     let native_info = native
         .as_ref()
         .map(|e| {
@@ -1047,6 +1239,15 @@ fn build_report(
                 module_version: e.module_version.clone(),
                 offset: e.fault_offset.clone(),
             }
+        })
+        .or_else(|| {
+            exit.as_ref().map(|x| NativeInfo {
+                exception_code: "EXIT".to_string(),
+                exception_name: "Closed by a system library without a crash signal (GTK/Wayland/X11)".to_string(),
+                module: x.module.clone(),
+                module_version: String::new(),
+                offset: String::new(),
+            })
         })
         .or_else(|| {
             if !unix_native {
@@ -1070,7 +1271,8 @@ fn build_report(
         .map(|p| p.at)
         .or_else(|| native.as_ref().and_then(|e| e.time_ms))
         .or_else(|| signal.as_ref().map(|s| s.at).filter(|&t| t > 0))
-        .or_else(|| core.as_ref().and_then(|c| c.time_ms));
+        .or_else(|| core.as_ref().and_then(|c| c.time_ms))
+        .or_else(|| exit.as_ref().and_then(|x| x.at));
     let kind = if panic_info.is_some() { "panic" } else { "native" };
     let version = marker.version.clone();
 
@@ -1081,7 +1283,7 @@ fn build_report(
             format!("Crash: panic at {} (v{version})", p.location),
         ),
         // The fault address and offset vary between runs: leave them out so muting works.
-        (None, Some(n)) if unix_native => {
+        (None, Some(n)) if unix_native || exit_native => {
             let module = if n.module.is_empty() { "flowcode" } else { n.module.as_str() };
             let signature = if n.module.is_empty() {
                 n.exception_code.clone()
@@ -1109,6 +1311,7 @@ fn build_report(
             body.push_str(&format!("- Uptime: {}\n", format_uptime(t - marker.started_at)));
         }
     }
+    let unix_native = unix_native || exit_native;
     body.push_str(if unix_native { "\n### Native crash\n" } else { "\n### Error\n" });
     if let Some(p) = &panic_info {
         body.push_str(&format!(
@@ -1127,7 +1330,15 @@ fn build_report(
             body.push_str("- Likely cause: no Rust panic was recorded, so most likely a failed memory allocation (out of memory); otherwise an abort in native code\n");
         }
     }
-    if let (Some(n), true) = (&native_info, unix_native) {
+    if let (Some(x), Some(n)) = (&exit, &native_info) {
+        body.push_str("- Signal: none (process exited)\n");
+        if !n.module.is_empty() {
+            body.push_str(&format!("- Module: {}\n", n.module));
+        }
+        if !x.lines.is_empty() {
+            body.push_str(&format!("- Message:\n```\n{}\n```\n", x.lines));
+        }
+    } else if let (Some(n), true) = (&native_info, unix_native) {
         body.push_str(&format!("- Signal: `{}` ({})\n", n.exception_code, n.exception_name));
         if let Some(s) = &signal {
             body.push_str(&format!("- Code: {}\n- Fault address: `{}`\n- Thread: {}\n", s.code, s.addr, s.thread));
@@ -1155,6 +1366,9 @@ fn build_report(
     }
     if let Some(log) = last_lines(log_path, 20) {
         body.push_str(&format!("\n### Recent log\n```\n{log}\n```\n"));
+    }
+    if let Some(t) = &stderr_tail {
+        body.push_str(&format!("\n### Last stderr lines\n```\n{t}\n```\n"));
     }
     body.push_str(&format!(
         "\n### Signature\n`{signature}`\n\n<!-- flowcode-crash-signature: {signature} -->"
@@ -1747,7 +1961,7 @@ mod tests {
     }
 
     fn marker() -> Marker {
-        Marker { pid: 42, started_at: 1_794_910_000_000, version: "0.41.1".into() }
+        Marker { pid: 42, started_at: 1_794_910_000_000, version: "0.41.1".into(), desktop: None }
     }
 
     #[test]
@@ -1757,7 +1971,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<SignalFile>(raw).unwrap(), sig_file());
         assert!(serde_json::from_str::<SignalFile>(r#"{"signal":6,"code":-6,"addr":"0x0","thread":"other"}"#).is_ok());
 
-        let r = build_report(&marker(), None, None, Some(sig_file()), None, Path::new("/nonexistent"), Path::new("/nonexistent"));
+        let r = build_report(&marker(), None, None, Some(sig_file()), None, None, None, Path::new("/nonexistent"), Path::new("/nonexistent"));
         assert_eq!(r.kind, "native");
         assert_eq!(r.signature, "sigsegv");
         assert_eq!(r.title, "Crash: SIGSEGV in flowcode (v0.41.1)");
@@ -1770,8 +1984,8 @@ mod tests {
         let core = CoreInfo { module: "libwebkit2gtk-4.1.so.0".into(), ..Default::default() };
         let mut s2 = sig_file();
         s2.addr = "0x7ffd1234".into();
-        let a = build_report(&marker(), None, None, Some(sig_file()), Some(core.clone()), Path::new("/nonexistent"), Path::new("/nonexistent"));
-        let b = build_report(&marker(), None, None, Some(s2), Some(core), Path::new("/nonexistent"), Path::new("/nonexistent"));
+        let a = build_report(&marker(), None, None, Some(sig_file()), Some(core.clone()), None, None, Path::new("/nonexistent"), Path::new("/nonexistent"));
+        let b = build_report(&marker(), None, None, Some(s2), Some(core), None, None, Path::new("/nonexistent"), Path::new("/nonexistent"));
         assert_eq!(a.signature, "sigsegv in libwebkit2gtk-4.1.so.0");
         assert_eq!(a.signature, b.signature);
         assert_eq!(a.title, "Crash: SIGSEGV in libwebkit2gtk-4.1.so.0 (v0.41.1)");
@@ -1781,7 +1995,7 @@ mod tests {
         let p = PanicFile { message: "m".into(), location: "src/a.rs:1:1".into(), thread: "t".into(), at: 5 };
         let mut abrt = sig_file();
         abrt.signal = 6;
-        let r = build_report(&marker(), Some(p), None, Some(abrt), None, Path::new("/nonexistent"), Path::new("/nonexistent"));
+        let r = build_report(&marker(), Some(p), None, Some(abrt), None, None, None, Path::new("/nonexistent"), Path::new("/nonexistent"));
         assert_eq!(r.kind, "panic");
     }
 
@@ -1809,12 +2023,46 @@ mod tests {
             process_id: Some(marker().pid),
             ..Default::default()
         };
-        let r = build_report(&marker(), None, Some(ev), None, None, Path::new("/nonexistent"), Path::new("/nonexistent"));
+        let r = build_report(&marker(), None, Some(ev), None, None, None, None, Path::new("/nonexistent"), Path::new("/nonexistent"));
         assert!(r.body.contains("Likely cause"));
     }
 
     #[test]
+    fn fatal_exit_lines_find_library_exits() {
+        let wl = "(flowcode:42): Gdk-Message: 10:00:00.000: Error 71 (Protocol error) dispatching to Wayland display.";
+        let (m, l) = fatal_exit_lines(&format!("noise\n{wl}\nmore")).unwrap();
+        assert_eq!((m.as_str(), l.as_str()), ("gtk", wl));
+        assert_eq!(fatal_exit_lines("x\n(a): GLib-ERROR **: out of memory").unwrap().0, "glib");
+        assert_eq!(fatal_exit_lines("Lost connection to Wayland compositor.").unwrap().0, "gtk");
+        assert!(fatal_exit_lines("Gdk-CRITICAL **: gdk_window_get_state: assertion failed").is_none());
+        assert!(fatal_exit_lines("just a normal line\nanother").is_none());
+        let many: String = (0..9).map(|i| format!("Fatal IO error {i}\n")).collect();
+        assert_eq!(fatal_exit_lines(&many).unwrap().1.lines().count(), 5);
+    }
+
+    #[test]
+    fn exit_only_evidence_makes_a_native_report() {
+        let exit = ExitInfo { module: "gtk".into(), lines: "Error 71 (Protocol error) dispatching to Wayland display.".into(), at: Some(1_794_910_830_000) };
+        let r = build_report(&marker(), None, None, None, None, Some(exit), Some("a\nb".into()), Path::new("/nonexistent"), Path::new("/nonexistent"));
+        assert_eq!(r.kind, "native");
+        assert_eq!(r.native.as_ref().unwrap().exception_code, "EXIT");
+        assert_eq!(r.signature, "exit in gtk");
+        assert_eq!(r.title, "Crash: EXIT in gtk (v0.41.1)");
+        assert_eq!(r.crashed_at, Some(1_794_910_830_000));
+        assert!(r.body.contains("- Signal: none (process exited)"));
+        assert!(r.body.contains("dispatching to Wayland display"));
+        assert!(r.body.contains("### Last stderr lines\n```\na\nb\n```"));
+        assert!(r.body.find("### Last stderr lines").unwrap() < r.body.find("### Signature").unwrap());
+        // A signal outranks the exit evidence.
+        let exit = ExitInfo { module: "gtk".into(), lines: String::new(), at: None };
+        let r = build_report(&marker(), None, None, Some(sig_file()), None, Some(exit), None, Path::new("/nonexistent"), Path::new("/nonexistent"));
+        assert_eq!(r.signature, "sigsegv");
+        assert!(!r.body.contains("Last stderr lines"));
+    }
+
+    #[test]
     fn signal_names() {
+        assert_eq!(signal_name(5), "SIGTRAP");
         assert_eq!(signal_name(11), "SIGSEGV");
         assert_eq!(signal_name(6), "SIGABRT");
         assert_eq!(signal_name(99), "signal 99");

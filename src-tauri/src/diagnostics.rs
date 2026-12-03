@@ -19,7 +19,9 @@ const MIN_HANG_S: u64 = 30;
 const RECENT_MS: u64 = 7 * 24 * 3600 * 1000;
 const TAIL_LINES: usize = 3000;
 const TAIL_OLD_LINES: usize = 1000;
-const LOGS: [&str; 6] = ["stall.log", "memory.log", "memory.log.old", "remote.log", "remote.log.old", "webview-restarts.json"];
+const LOGS: [&str; 4] = ["stall.log", "memory.log", "memory.log.old", "webview-restarts.json"];
+/// Logs under `app_config_dir` (a different folder from the data dir on Linux/macOS).
+const CONFIG_LOGS: [&str; 4] = ["remote.log", "remote.log.old", "remote-client.log", "remote-client.log.old"];
 const LABELS: [&str; 4] = ["hang", "performance", "bug", "feedback"];
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -73,6 +75,17 @@ pub struct DiagReportInfo {
 
 fn app_data(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+/// Where the remote logs live; the data dir when there is no config dir.
+fn app_config(app: &tauri::AppHandle, data: &Path) -> PathBuf {
+    app.path().app_config_dir().unwrap_or_else(|_| data.to_path_buf())
+}
+
+/// `name` under the config dir, or under the data dir if only an older build left it there.
+fn config_file(config: &Path, data: &Path, name: &str) -> PathBuf {
+    let p = config.join(name);
+    if p.exists() { p } else { data.join(name) }
 }
 
 fn diag_dir(data: &Path) -> PathBuf {
@@ -207,11 +220,12 @@ fn is_crash_text(name: &str) -> bool {
     name != "muted.json" && [".json", ".txt", ".log"].iter().any(|x| name.ends_with(x))
 }
 
-fn summarize(data: &Path, now: u64) -> DiagSummary {
+fn summarize(data: &Path, config: &Path, now: u64) -> DiagSummary {
     let diag = diag_dir(data);
     let mut files = Vec::new();
-    for name in LOGS {
-        if let Ok(meta) = std::fs::metadata(data.join(name)) {
+    let paths = LOGS.iter().map(|n| (*n, data.join(n))).chain(CONFIG_LOGS.iter().map(|n| (*n, config_file(config, data, n))));
+    for (name, path) in paths {
+        if let Ok(meta) = std::fs::metadata(path) {
             files.push(DiagFile { name: name.into(), kind: "log".into(), bytes: meta.len(), modified_ms: modified_ms(&meta) });
         }
     }
@@ -347,6 +361,7 @@ fn build_package(
     report: Option<DiagReportInfo>,
 ) -> Result<DiagPackage, String> {
     let data = app_data(app)?;
+    let config = app_config(app, &data);
     let diag = ensure_dirs(&data)?;
     let reports = diag.join("reports");
     let now = crate::util::now_ms();
@@ -354,7 +369,7 @@ fn build_package(
     let path = reports.join(&name);
     let file = std::fs::File::create(&path).map_err(|e| format!("create {}: {e}", path.display()))?;
     // A half-written zip must not stay behind looking like a valid package.
-    if let Err(e) = write_package(zip::ZipWriter::new(file), app, &data, &diag, now, include_dump, report.as_ref()) {
+    if let Err(e) = write_package(zip::ZipWriter::new(file), app, &data, &config, &diag, now, include_dump, report.as_ref()) {
         let _ = std::fs::remove_file(&path);
         return Err(e);
     }
@@ -371,6 +386,7 @@ fn write_package(
     mut zip: zip::ZipWriter<std::fs::File>,
     app: &tauri::AppHandle,
     data: &Path,
+    config: &Path,
     diag: &Path,
     now: u64,
     include_dump: bool,
@@ -386,9 +402,15 @@ fn write_package(
         }
     }
     add_rotating(&mut zip, &data, "memory.log")?;
-    add_rotating(&mut zip, &data, "remote.log")?;
+    for name in ["remote.log", "remote-client.log"] {
+        // Config dir first; an older build kept remote.log under the data dir.
+        let dir = if config.join(name).exists() { config } else { data };
+        add_rotating(&mut zip, dir, name)?;
+    }
     for f in list_dir(&data.join("crash"), "crash", is_crash_text) {
         if let Some(t) = read_text(&data.join("crash").join(&f.name)) {
+            // stderr captures can be large: the end is what matters.
+            let t = if f.name.starts_with("stderr-") { tail_lines(&t, TAIL_LINES) } else { t };
             add_text(&mut zip, &format!("crash/{}", f.name), &t)?;
         }
     }
@@ -415,7 +437,11 @@ fn check_label(label: &str) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn diag_summary(app: tauri::AppHandle) -> Result<DiagSummary, String> {
-    crate::blocking(move || Ok(summarize(&app_data(&app)?, crate::util::now_ms()))).await
+    crate::blocking(move || {
+        let data = app_data(&app)?;
+        Ok(summarize(&data, &app_config(&app, &data), crate::util::now_ms()))
+    })
+    .await
 }
 
 #[tauri::command]

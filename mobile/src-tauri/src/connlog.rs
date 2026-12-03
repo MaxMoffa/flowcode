@@ -21,19 +21,35 @@ pub struct Entry {
     pub text: String,
 }
 
+/// Receives every event pushed (not the metrics line); must not block.
+pub type Sink = Box<dyn Fn(&str) + Send + Sync>;
+
 #[derive(Default)]
 pub struct ConnLog {
     entries: Mutex<VecDeque<Entry>>,
+    sink: Option<Sink>,
 }
 
 impl ConnLog {
+    /// A log that also hands each pushed event to `sink` (e.g. a file writer).
+    #[allow(dead_code)] // desktop only
+    pub fn with_sink(sink: Sink) -> Self {
+        ConnLog { entries: Mutex::default(), sink: Some(sink) }
+    }
+
     pub fn push(&self, text: impl Into<String>) {
         let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        if entries.len() >= CAPACITY {
-            entries.pop_front();
+        let text = text.into();
+        {
+            let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+            if entries.len() >= CAPACITY {
+                entries.pop_front();
+            }
+            entries.push_back(Entry { at, text: text.clone() });
         }
-        entries.push_back(Entry { at, text: text.into() });
+        if let Some(sink) = &self.sink {
+            sink(&text);
+        }
     }
 
     /// Records the link's quality, replacing the previous such line instead of
@@ -82,5 +98,16 @@ mod tests {
         log.push_metrics("direct 18 ms");
         let all: Vec<_> = log.snapshot().into_iter().map(|e| e.text).collect();
         assert_eq!(all, ["dial ok", "path changed", "link: direct 18 ms"]);
+    }
+
+    #[test]
+    fn sink_gets_events_but_not_metrics() {
+        let seen = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        let s2 = seen.clone();
+        let log = ConnLog::with_sink(Box::new(move |t| s2.lock().unwrap().push(t.to_string())));
+        log.push("dial ok");
+        log.push_metrics("direct 20 ms");
+        log.push("closed");
+        assert_eq!(*seen.lock().unwrap(), ["dial ok", "closed"]);
     }
 }

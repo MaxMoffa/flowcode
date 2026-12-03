@@ -74,6 +74,8 @@ const NATIVE_CAUSES: Record<string, MessageKey> = {
   "0xc0000409": "crash.cause.failFast",
   "0xc00000fd": "crash.cause.stackOverflow",
   "0xc0000374": "crash.cause.heapCorruption",
+  // Linux: a system library closed the app without a crash signal.
+  EXIT: "crash.cause.exit",
 };
 
 /** Message key of the human cause line shown in the dialog. */

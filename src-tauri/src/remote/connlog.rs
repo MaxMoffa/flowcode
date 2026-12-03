@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use crate::util::{lock, now_ms};
 
 /// `remote.log` is rotated (to `remote.log.old`) once it grows past this.
-pub(super) const LOG_CAP_BYTES: u64 = 256 * 1024;
+pub(crate) const LOG_CAP_BYTES: u64 = 256 * 1024;
 
 /// `YYYY-MM-DD HH:MM:SS.mmm` (UTC) for a Unix time in milliseconds.
 pub(crate) fn format_utc(ms: u64) -> String {

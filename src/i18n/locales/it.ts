@@ -1850,6 +1850,7 @@ export const it = {
   "crash.cause.failFast": "Chiusura forzata (errore interno o memoria esaurita)",
   "crash.cause.stackOverflow": "Stack esaurito",
   "crash.cause.heapCorruption": "Memoria corrotta",
+  "crash.cause.exit": "Una libreria di sistema (GTK/Wayland) ha chiuso Flowcode senza un segnale di crash.",
   "crash.cause.unknown": "Errore sconosciuto",
   "crash.diag.analyzeWith": "Analizza con {agent}",
   "crash.diag.pick": "Scegli l'agente",

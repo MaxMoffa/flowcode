@@ -30,7 +30,7 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 use store::{Codec, OpenError, Pairing};
 use tauri::{AppHandle, Emitter, Manager, State, Window};
@@ -39,6 +39,31 @@ use tokio::sync::{mpsc, Notify};
 /// Messages waiting for a link; `remote_host_send` refuses more ("busy")
 /// instead of growing without bound while the link is stuck.
 const OUT_QUEUE: usize = 256;
+
+/// `<app_config_dir>/remote-client.log`: where the connection events to other PCs are also written.
+static CLIENT_LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
+/// One writer thread for every host, so the calling tasks never touch the file.
+static CLIENT_LOG_TX: OnceLock<Mutex<std::sync::mpsc::Sender<String>>> = OnceLock::new();
+
+/// A connection log for host `id` that mirrors its events to `remote-client.log` (memory-only before the path is set).
+fn client_log(id: &str, name: &str) -> connlog::ConnLog {
+    let Some(path) = CLIENT_LOG_PATH.get() else { return connlog::ConnLog::default() };
+    let tx = CLIENT_LOG_TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let path = path.clone();
+        let _ = std::thread::Builder::new().name("remote-client-log".into()).spawn(move || {
+            for line in rx {
+                crate::remote::connlog::append_capped(&path, &line, crate::remote::connlog::LOG_CAP_BYTES);
+            }
+        });
+        Mutex::new(tx)
+    });
+    let who: String = if id.is_empty() { name } else { id }.chars().take(10).collect();
+    connlog::ConnLog::with_sink(Box::new(move |text| {
+        let line = format!("{} [{who}] {text}", crate::remote::connlog::format_utc(crate::util::now_ms()));
+        let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(line);
+    }))
+}
 
 const EVT_STATE: &str = "remote-host://state";
 const EVT_MSGS: &str = "remote-host://msgs";
@@ -166,6 +191,7 @@ struct Conn {
 
 impl Conn {
     fn new(info: HostInfo) -> Conn {
+        let log = Arc::new(client_log(&info.id, &info.host_name));
         Conn {
             task: None,
             generation: 0,
@@ -173,7 +199,7 @@ impl Conn {
             quic: None,
             info,
             retry: Arc::new(Notify::new()),
-            log: Arc::new(connlog::ConnLog::default()),
+            log,
             cache: Vec::new(),
             ptys: HashMap::new(),
             chats: HashMap::new(),
@@ -370,6 +396,11 @@ impl Drop for PairGuard<'_> {
 impl RemoteClients {
     pub fn new(app: &AppHandle) -> Arc<RemoteClients> {
         let dir = app.path().app_data_dir().unwrap_or_default().join("remote-client");
+        // remote/lifecycle.rs keeps remote.log under app_config_dir; this one sits beside it.
+        if let Ok(cfg) = app.path().app_config_dir() {
+            let _ = std::fs::create_dir_all(&cfg);
+            let _ = CLIENT_LOG_PATH.set(cfg.join("remote-client.log"));
+        }
         Arc::new(RemoteClients {
             dir,
             codec: Dpapi,
