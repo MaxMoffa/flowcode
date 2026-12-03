@@ -82,7 +82,7 @@ fn run(app: tauri::AppHandle, log: std::path::PathBuf) {
             log_line(
                 &log,
                 &format!(
-                    "job {} in {} procs (peak {}) | gui {} | system commit {}/{} ({pct}%){}{}",
+                    "job {} in {} procs (peak {}) | gui {} | system commit {}/{} ({pct}%){}{} | vmmem {} | abandoned readers {}",
                     gib(job),
                     samples.len(),
                     gib(job_peak),
@@ -91,6 +91,8 @@ fn run(app: tauri::AppHandle, log: std::path::PathBuf) {
                     gib(limit),
                     if names.is_empty() { "" } else { " | top: " },
                     names,
+                    gib(vmmem_bytes()),
+                    flowcode_shared::abandoned_readers(),
                 ),
             );
         }
@@ -237,6 +239,19 @@ fn private_bytes(pid: u32) -> Option<(u64, u64)> {
         CloseHandle(h);
         (ok != 0).then(|| (c.PrivateUsage as u64, c.PeakPagefileUsage as u64))
     }
+}
+
+/// Working set of the WSL / Hyper-V VM processes (`vmmem`, `vmmemWSL`): outside Flowcode's
+/// job, but what a WSL chat or terminal makes grow.
+#[cfg(windows)]
+fn vmmem_bytes() -> u64 {
+    crate::system::with_processes(|sys| {
+        sys.processes()
+            .values()
+            .filter(|p| p.name().to_string_lossy().to_ascii_lowercase().starts_with("vmmem"))
+            .map(|p| p.memory())
+            .sum()
+    })
 }
 
 /// System commit charge and commit limit, in bytes.

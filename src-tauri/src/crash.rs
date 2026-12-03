@@ -813,7 +813,10 @@ fn query_app_error_events() -> Vec<AppErrorEvent> {
         .arg(format!("/q:{query}"))
         .args(["/f:xml", "/rd:true", "/c:100"])
         .creation_flags(flowcode_shared::CREATE_NO_WINDOW);
-    let Ok(out) = cmd.output() else { return Vec::new() };
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    // Bounded: a stuck event log service must not hang the crash scan.
+    let Ok(child) = cmd.spawn() else { return Vec::new() };
+    let Ok(out) = flowcode_shared::wait_with_timeout(child, std::time::Duration::from_secs(10)) else { return Vec::new() };
     let xml = String::from_utf8_lossy(&out.stdout);
     parse_app_error_events(&xml)
         .into_iter()

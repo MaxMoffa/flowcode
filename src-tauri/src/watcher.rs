@@ -64,25 +64,41 @@ fn changes_listing(kind: &EventKind) -> bool {
 /// to Windows over a 9P share, which doesn't deliver change notifications
 /// for what happens on the Linux side. The folder's modified time does move
 /// on every create/delete/rename in it though, and reading it is a single
-/// cheap call - so it is checked once a second instead.
+/// cheap call - so it is checked every few seconds instead.
 fn is_network_path(path: &str) -> bool {
     path.starts_with("\\\\") || path.starts_with("//")
 }
 
 fn poll(app: AppHandle, label: String, path: String) -> Result<Watch, String> {
     let modified = |p: &str| std::fs::metadata(p).and_then(|m| m.modified());
-    let mut last = modified(&path).map_err(|e| e.to_string())?;
+    let last = modified(&path).map_err(|e| e.to_string())?;
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     std::thread::spawn(move || {
+        // The metadata call can block for long on a stalled 9P share (WSL stopped): it
+        // runs on its own thread, and a tick is skipped while the previous one is
+        // still out, so a stall can't stack up threads.
+        let in_flight = Arc::new(AtomicBool::new(false));
+        let last = Arc::new(std::sync::Mutex::new(last));
         while !flag.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_secs(1));
-            match modified(&path) {
-                Ok(now) if now != last => {
-                    last = now;
-                    let _ = app.emit_to(label.as_str(), "fs-changed", path.as_str());
+            std::thread::sleep(Duration::from_secs(5));
+            if in_flight.swap(true, Ordering::AcqRel) {
+                continue;
+            }
+            let (busy, shared, app, label, path, stop) =
+                (in_flight.clone(), last.clone(), app.clone(), label.clone(), path.clone(), flag.clone());
+            let spawned = std::thread::Builder::new().name("watch-poll".into()).spawn(move || {
+                if let Ok(now) = std::fs::metadata(&path).and_then(|m| m.modified()) {
+                    let mut last = shared.lock().unwrap_or_else(|e| e.into_inner());
+                    if *last != now && !stop.load(Ordering::Relaxed) {
+                        *last = now;
+                        let _ = app.emit_to(label.as_str(), "fs-changed", path.as_str());
+                    }
                 }
-                _ => {}
+                busy.store(false, Ordering::Release);
+            });
+            if spawned.is_err() {
+                in_flight.store(false, Ordering::Release);
             }
         }
     });

@@ -297,6 +297,8 @@ struct Call {
     base: Vec<Value>,
     /// The terminal that shows this call's output.
     terminal: Option<String>,
+    /// The call reported `completed` / `failed` (or its terminal's exit said so).
+    done: bool,
 }
 
 #[derive(Default)]
@@ -306,7 +308,10 @@ struct Term {
     /// The tool call that shows it.
     call: Option<String>,
     exit: Option<Exit>,
+    /// Its call is over and it exited: the buffers are freed, only `call` / `exit` stay for later lookups.
+    released: bool,
 }
+
 
 #[derive(Clone)]
 struct Exit {
@@ -700,6 +705,16 @@ fn tool_call(state: &mut V2State, session_id: &str, update: &Value) -> Vec<Out> 
             add_exit_fields(&mut out, &exit);
         }
     }
+    let status = out.get("status").and_then(Value::as_str);
+    if matches!(status, Some("completed" | "failed")) {
+        if let Some(call) = state.calls.get_mut(&key) {
+            call.done = true;
+        }
+    } else if status.is_some() {
+        if let Some(call) = state.calls.get_mut(&key) {
+            call.done = false;
+        }
+    }
 
     if !first && !restarted && out.keys().all(|k| k == "toolCallId" || k == "_meta") {
         return vec![]; // a cancel advert, a metadata reset...: nothing v1 shows
@@ -710,7 +725,27 @@ fn tool_call(state: &mut V2State, session_id: &str, update: &Value) -> Vec<Out> 
         let title = out.get("name").and_then(Value::as_str).unwrap_or(id).to_string();
         out.insert("title".into(), json!(title));
     }
-    update_out(Value::Object(out))
+    let result = update_out(Value::Object(out));
+    release_if_done(state, &key);
+    result
+}
+
+/// Once a call is over (and its terminal, if any, exited) nothing more is shown from its buffers: frees them.
+/// The entries stay (small) so later lookups - exit codes, call ids, "is this call known" - still answer.
+fn release_if_done(state: &mut V2State, key: &(String, String)) {
+    let Some(call) = state.calls.get_mut(key) else { return };
+    if !call.done {
+        return;
+    }
+    if let Some(terminal) = call.terminal.clone() {
+        let Some(term) = state.terminals.get_mut(&(key.0.clone(), terminal)) else { return };
+        if term.exit.is_none() {
+            return;
+        }
+        term.buf = Vec::new();
+        term.released = true;
+    }
+    call.base = Vec::new();
 }
 
 /// The call's content: what it lists plus its terminal's output so far as text.
@@ -778,7 +813,7 @@ fn terminal_update(state: &mut V2State, session_id: &str, update: &Value) -> Vec
     let key = (session_id.to_string(), terminal_id.to_string());
     let term = state.terminals.entry(key.clone()).or_default();
     let mut changed = false;
-    if let Some(data) = update.pointer("/output/data").and_then(Value::as_str) {
+    if let Some(data) = update.pointer("/output/data").and_then(Value::as_str).filter(|_| !term.released) {
         term.buf.clear();
         term.truncated = false;
         append(term, &decode(data));
@@ -795,7 +830,11 @@ fn terminal_update(state: &mut V2State, session_id: &str, update: &Value) -> Vec
 fn terminal_chunk(state: &mut V2State, session_id: &str, update: &Value) -> Vec<Out> {
     let (Some(terminal_id), Some(data)) = (as_str(update, "terminalId"), as_str(update, "data")) else { return vec![] };
     let key = (session_id.to_string(), terminal_id.to_string());
-    append(state.terminals.entry(key.clone()).or_default(), &decode(data));
+    let term = state.terminals.entry(key.clone()).or_default();
+    if term.released {
+        return vec![];
+    }
+    append(term, &decode(data));
     terminal_out(state, &key)
 }
 
@@ -813,7 +852,7 @@ fn terminal_out(state: &mut V2State, key: &(String, String)) -> Vec<Out> {
         None => return vec![],
     };
     let call_key = (key.0.clone(), call_id.clone());
-    if !state.calls.contains_key(&call_key) {
+    if !state.calls.contains_key(&call_key) || state.terminals.get(key).is_some_and(|t| t.released) {
         return vec![];
     }
     let mut out = serde_json::Map::new();
@@ -822,8 +861,15 @@ fn terminal_out(state: &mut V2State, key: &(String, String)) -> Vec<Out> {
     out.insert("content".into(), Value::Array(call_content(state, &call_key)));
     if let Some(exit) = state.terminals.get(key).and_then(|t| t.exit.clone()) {
         add_exit_fields(&mut out, &exit);
+        if matches!(out.get("status").and_then(Value::as_str), Some("completed" | "failed")) {
+            if let Some(call) = state.calls.get_mut(&call_key) {
+                call.done = true;
+            }
+        }
     }
-    update_out(Value::Object(out))
+    let result = update_out(Value::Object(out));
+    release_if_done(state, &call_key);
+    result
 }
 
 // --- diffs ----------------------------------------------------------------------

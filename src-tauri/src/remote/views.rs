@@ -133,7 +133,7 @@ pub(super) async fn send_file(out: &mpsc::Sender<ServerMsg>, view_id: &str, hash
             total,
             data: base64::engine::general_purpose::STANDARD.encode(&bytes[offset..end]),
         };
-        if out.send(msg).await.is_err() {
+        if !super::wait_room(out).await || out.send(msg).await.is_err() {
             return false;
         }
         offset = end;

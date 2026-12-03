@@ -49,12 +49,21 @@ static FILE_SLOTS: Semaphore = Semaphore::const_new(3);
 pub(super) fn spawn_accept_loop(connection: Connection, shared: Arc<Shared>, conn_id: u64) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let slots = Arc::new(Semaphore::new(MAX_STREAMS));
+        // The stream tasks live in this set: aborting the loop with the connection drops them too.
+        let mut streams = tokio::task::JoinSet::new();
         loop {
             // A slot first, so a flood waits in QUIC's own stream limits.
-            let Ok(permit) = Arc::clone(&slots).acquire_owned().await else { break };
-            let Ok((send, recv)) = connection.accept_bi().await else { break };
+            let permit = tokio::select! {
+                p = Arc::clone(&slots).acquire_owned() => match p { Ok(p) => p, Err(_) => break },
+                Some(_) = streams.join_next(), if !streams.is_empty() => continue,
+            };
+            let accepted = tokio::select! {
+                a = connection.accept_bi() => a,
+                Some(_) = streams.join_next(), if !streams.is_empty() => continue,
+            };
+            let Ok((send, recv)) = accepted else { break };
             let shared = Arc::clone(&shared);
-            tokio::spawn(async move {
+            streams.spawn(async move {
                 serve_stream(&shared, conn_id, send, recv).await;
                 drop(permit);
             });

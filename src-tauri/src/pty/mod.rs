@@ -413,7 +413,12 @@ impl PtyState {
         let session = sessions.get(id)?;
         let (tx, rx) = mpsc::channel(REMOTE_QUEUE);
         let lag = Arc::new(RemoteLag::default());
-        lock(&session.sink).remote.push(RemoteSub { tx, lag: Arc::clone(&lag) });
+        {
+            let mut sink = lock(&session.sink);
+            // Subscribers whose phone went away are dropped here too, not only on output.
+            sink.remote.retain(|sub| !sub.tx.is_closed());
+            sink.remote.push(RemoteSub { tx, lag: Arc::clone(&lag) });
+        }
         Some((RemoteFeed { rx, lag }, session.cols, session.rows, session.owner.clone()))
     }
 

@@ -102,6 +102,20 @@ const OUT_QUEUE: usize = 1024;
 /// Slots of `OUT_QUEUE` kept for replies and pushes: terminal output stops
 /// (and resyncs later) when only this many are free.
 const OUT_RESERVE: usize = 64;
+
+/// Bulk senders (image / file chunks) call this before each chunk: waits until
+/// the queue has room beyond `OUT_RESERVE`, so they never eat the slots that
+/// replies and pushes need. False when the connection is gone. (Queues no
+/// bigger than the reserve, as in tests, are never waited on.)
+pub(super) async fn wait_room(out: &tokio::sync::mpsc::Sender<flowcode_remote_proto::ServerMsg>) -> bool {
+    while out.max_capacity() > OUT_RESERVE && out.capacity() <= OUT_RESERVE {
+        if out.is_closed() {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    !out.is_closed()
+}
 /// Bulk replies (see `is_bulk`) held back while interactive frames go first;
 /// past this many the writer sends one before taking more from the queue, so
 /// the held ones can't grow without limit.

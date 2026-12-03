@@ -1591,6 +1591,21 @@ pub(crate) fn kill_tree(pid: u32) {
 /// `spawn_agent`), so the whole group can be signalled.
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn kill_tree(pid: u32) {
+    // A terminal shell leads its own session (setsid) but interactive shells put every
+    // job in its own process group, so the group kill below misses `npm run dev &` and
+    // friends: first (while the leader still answers getsid) kill every process of a
+    // session the pid leads. Only when the pid really is the session leader -
+    // otherwise the sid is the app's own.
+    {
+        use sysinfo::{Pid, System};
+        let sys = System::new_all();
+        let leader = Pid::from_u32(pid);
+        if sys.process(leader).and_then(|p| p.session_id()) == Some(leader) {
+            for (id, process) in sys.processes() {
+                if *id != leader && process.session_id() == Some(leader) { process.kill(); }
+            }
+        }
+    }
     let killed_group = Command::new("kill")
         .args(["-KILL", "--", &format!("-{pid}")])
         .stdin(Stdio::null())

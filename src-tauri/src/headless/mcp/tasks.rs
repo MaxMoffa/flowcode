@@ -54,6 +54,9 @@ pub async fn delegate(app: &AppHandle, sandbox: &str, agent: &str, prompt: &str,
     if prompt.trim().is_empty() {
         return Err("prompt is empty".into());
     }
+    if prune(app) >= MAX_TASKS {
+        return Err(format!("too many open tasks ({MAX_TASKS}): close some with close_task"));
+    }
     let root = super::sandbox::root(app)?;
     let dir = super::sandbox::dir(&root, sandbox)?;
     let chat_id = super::super::open_chat_tab(app, agent, dir.to_string_lossy().into_owned()).await.map_err(|e| format!("could not start {agent}: {e}"))?;
@@ -72,6 +75,22 @@ pub async fn delegate(app: &AppHandle, sandbox: &str, agent: &str, prompt: &str,
         return Err(e);
     }
     Ok(json!({ "task_id": chat_id, "sandbox": sandbox, "agent": agent, "status": "running" }))
+}
+
+/// Most tasks open at once.
+const MAX_TASKS: usize = 256;
+
+/// Forgets the tasks whose chat no longer exists (closed from a client); how many are left.
+fn prune(app: &AppHandle) -> usize {
+    let state = app.state::<ChatState>();
+    let ids: Vec<String> = with_tasks(|t| t.keys().cloned().collect());
+    let gone: Vec<String> = ids.into_iter().filter(|id| state.task_report(id).is_err()).collect();
+    with_tasks(|t| {
+        for id in &gone {
+            t.remove(id);
+        }
+        t.len()
+    })
 }
 
 async fn discard(app: &AppHandle, task_id: &str) {

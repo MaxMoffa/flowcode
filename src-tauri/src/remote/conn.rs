@@ -23,7 +23,7 @@ pub(super) async fn run_connection(
     let compress = Arc::new(AtomicBool::new(false));
     let mut writer = tokio::spawn(write_task(send, out_rx, Arc::clone(&compress)));
     let (in_tx, mut in_rx) = mpsc::channel::<ClientMsg>(IN_QUEUE);
-    let reader = tokio::spawn(read_task(recv, in_tx, out_tx.clone(), compress));
+    let mut reader = tokio::spawn(read_task(recv, in_tx, out_tx.clone(), compress));
     // Every stream after the control one is a preview stream (in-app browser).
     let previews = preview::spawn_accept_loop(connection.clone(), Arc::clone(&shared), conn_id);
 
@@ -53,6 +53,7 @@ pub(super) async fn run_connection(
         auth_requests: Arc::new(AtomicUsize::new(0)),
         auth_supported: false,
         resized_supported: false,
+        tasks: ConnTasks::default(),
     };
     if let Some(token) = token {
         conn.send(ServerMsg::Paired { token, device_name: device.name.clone() });
@@ -102,7 +103,13 @@ pub(super) async fn run_connection(
         tokio::select! {
             msg = in_rx.recv() => match msg {
                 Some(msg) => conn.handle(msg).await,
-                None => break,
+                None => {
+                    // The reader ended (it dropped the input queue): it says why.
+                    if let Ok(reason) = (&mut reader).await {
+                        why = reason;
+                    }
+                    break;
+                }
             },
             _ = tick.tick() => conn.prune_subs(),
             // The refresh task published a list; only a different one goes out.
@@ -245,6 +252,48 @@ pub(super) struct Conn {
     pub(super) auth_supported: bool,
     /// The client advertised `resized`: it follows the size of the ptys it has open.
     pub(super) resized_supported: bool,
+    /// Per-request tasks, aborted with the connection.
+    pub(super) tasks: ConnTasks,
+}
+
+/// Chat image requests waiting or running for one connection.
+const IMAGE_QUEUE: usize = 16;
+/// Chat images read and queued at once for one connection.
+const IMAGE_CONN_SLOTS: usize = 2;
+
+/// The detached tasks one connection started for its requests, so they end with it
+/// (they would otherwise run on, then find the queue closed), and the kinds of
+/// request already running (a polling client doesn't stack the same heavy one).
+pub(super) struct ConnTasks {
+    handles: std::sync::Mutex<Vec<tokio::task::AbortHandle>>,
+    lanes: std::sync::Mutex<HashMap<&'static str, Arc<Lane>>>,
+    pub(super) image_queue: Arc<tokio::sync::Semaphore>,
+    pub(super) image_slots: Arc<tokio::sync::Semaphore>,
+}
+
+impl Default for ConnTasks {
+    fn default() -> Self {
+        Self {
+            handles: Default::default(),
+            lanes: Default::default(),
+            image_queue: Arc::new(tokio::sync::Semaphore::new(IMAGE_QUEUE)),
+            image_slots: Arc::new(tokio::sync::Semaphore::new(IMAGE_CONN_SLOTS)),
+        }
+    }
+}
+
+/// One request kind of one connection: a turn at a time, and how many are running or waiting.
+struct Lane {
+    turn: tokio::sync::Semaphore,
+    queued: AtomicUsize,
+}
+
+struct LaneGuard(Arc<Lane>);
+
+impl Drop for LaneGuard {
+    fn drop(&mut self) {
+        self.0.queued.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl Conn {
@@ -254,6 +303,41 @@ impl Conn {
         if let Err(mpsc::error::TrySendError::Full(_)) = self.out_tx.try_send(msg) {
             self.overflow.store(true, Ordering::Relaxed);
         }
+    }
+
+    /// Starts a request task that ends with the connection.
+    pub(super) fn spawn_task<F>(&self, fut: F)
+    where
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let handle = tokio::spawn(fut).abort_handle();
+        let mut handles = self.tasks.handles.lock().unwrap_or_else(|e| e.into_inner());
+        handles.retain(|h| !h.is_finished());
+        handles.push(handle);
+    }
+
+    /// Like `spawn_task`, but of one `kind` only one request runs at a time. A
+    /// request that arrives meanwhile waits its turn, up to `waiting` of them;
+    /// past that it is dropped (the client's own timeout or next poll covers it).
+    pub(super) fn spawn_guarded<F>(&self, kind: &'static str, waiting: usize, fut: F)
+    where
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let lane = {
+            let mut lanes = self.tasks.lanes.lock().unwrap_or_else(|e| e.into_inner());
+            let lane = Arc::clone(lanes.entry(kind).or_insert_with(|| Arc::new(Lane { turn: tokio::sync::Semaphore::new(1), queued: std::sync::atomic::AtomicUsize::new(0) })));
+            // `queued` counts the running one and the waiting ones.
+            if lane.queued.fetch_add(1, Ordering::AcqRel) > waiting {
+                lane.queued.fetch_sub(1, Ordering::AcqRel);
+                return;
+            }
+            lane
+        };
+        self.spawn_task(async move {
+            let _leave = LaneGuard(Arc::clone(&lane));
+            let Ok(_turn) = lane.turn.acquire().await else { return };
+            fut.await;
+        });
     }
 
     /// Tells the leader window a phone wants an update check / install.
@@ -298,6 +382,9 @@ impl Conn {
         }
         for (_, (task, _)) in self.chat_subs.drain() {
             task.abort();
+        }
+        for handle in self.tasks.handles.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
+            handle.abort();
         }
     }
 

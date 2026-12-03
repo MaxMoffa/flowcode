@@ -117,16 +117,35 @@ pub fn wait_with_timeout(
     // The result goes through a channel rather than a `JoinHandle`: a
     // grandchild that outlives the child can keep the pipe open forever, and
     // joining would then hang. A reader that misses its deadline is abandoned.
-    fn drain(pipe: Option<impl Read + Send + 'static>) -> std::sync::mpsc::Receiver<Vec<u8>> {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    use std::sync::Arc;
+    // Reader state: 0 running, 1 abandoned (still blocked), 2 finished.
+    struct Reader {
+        rx: std::sync::mpsc::Receiver<Vec<u8>>,
+        state: Arc<AtomicU8>,
+    }
+    impl Reader {
+        fn abandon(&self) {
+            if self.state.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+                note_abandoned_reader();
+            }
+        }
+    }
+    fn drain(pipe: Option<impl Read + Send + 'static>) -> Reader {
         let (tx, rx) = std::sync::mpsc::channel();
+        let state = Arc::new(AtomicU8::new(0));
+        let flag = Arc::clone(&state);
         std::thread::spawn(move || {
             let mut buf = Vec::new();
             if let Some(mut pipe) = pipe {
                 let _ = pipe.read_to_end(&mut buf);
             }
             let _ = tx.send(buf);
+            if flag.swap(2, Ordering::AcqRel) == 1 {
+                ABANDONED_READERS.fetch_sub(1, Ordering::Relaxed);
+            }
         });
-        rx
+        Reader { rx, state }
     }
     let out = drain(child.stdout.take());
     let err = drain(child.stderr.take());
@@ -139,6 +158,9 @@ pub fn wait_with_timeout(
         if Instant::now() >= deadline {
             kill_tree(&mut child);
             let _ = child.wait();
+            // A grandchild may still hold the pipes open: those readers are given up on.
+            out.abandon();
+            err.abandon();
             return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out"));
         }
         std::thread::sleep(std::time::Duration::from_millis(25));
@@ -147,10 +169,32 @@ pub fn wait_with_timeout(
     // of the budget (at least a short grace) for them, then give up on them.
     let wait = deadline.saturating_duration_since(Instant::now()).max(std::time::Duration::from_millis(500));
     let readers_deadline = Instant::now() + wait;
-    let collect = |rx: std::sync::mpsc::Receiver<Vec<u8>>| {
-        rx.recv_timeout(readers_deadline.saturating_duration_since(Instant::now())).unwrap_or_default()
+    let collect = |reader: Reader| match reader.rx.recv_timeout(readers_deadline.saturating_duration_since(Instant::now())) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            reader.abandon();
+            Vec::new()
+        }
     };
     Ok(std::process::Output { status, stdout: collect(out), stderr: collect(err) })
+}
+
+/// Reader threads of `wait_with_timeout` given up on while a grandchild still holds
+/// their pipe open (they end when it does).
+static ABANDONED_READERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static ABANDONED_WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+const ABANDONED_READERS_WARN: usize = 32;
+
+fn note_abandoned_reader() {
+    let now = ABANDONED_READERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    if now > ABANDONED_READERS_WARN && !ABANDONED_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        eprintln!("flowcode: {now} pipe reader threads are stuck behind processes that outlived their command");
+    }
+}
+
+/// How many pipe reader threads are currently abandoned and still blocked.
+pub fn abandoned_readers() -> usize {
+    ABANDONED_READERS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 fn kill_tree(child: &mut std::process::Child) {

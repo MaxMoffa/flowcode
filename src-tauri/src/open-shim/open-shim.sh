@@ -18,6 +18,10 @@ self=$0
 first=
 files=
 case "$name" in xdg-open|open|wslview|flowcode-open) files=1 ;; esac
+# Depth guard: a real opener that falls back to $BROWSER or PATH lands here again;
+# once we are inside one of our own launches, never contact the app a second time.
+depth=${FLOWCODE_OPEN_DEPTH:-0}
+case "$depth" in ''|*[!0-9]*) depth=0 ;; esac
 skipped=
 for arg in "$@"; do
   case "$name:$arg" in
@@ -29,6 +33,7 @@ for arg in "$@"; do
   break
 done
 target=
+[ "$depth" -ge 1 ] && first=
 case "$first" in
   [Hh][Tt][Tt][Pp]://*|[Hh][Tt][Tt][Pp][Ss]://*) target=$first ;;
   *)
@@ -89,6 +94,26 @@ find_real() {
   IFS=$old_ifs
   return 1
 }
+# The real opener must not find this shim again: no BROWSER (generic xdg-open falls
+# back to it), no shim dir on PATH, and a depth mark for the next shim to see.
+real_env() {
+  unset BROWSER
+  shim_self_dir=
+  case "$self" in */*) shim_self_dir=${self%/*} ;; esac
+  new_path=
+  old_ifs=$IFS
+  IFS=:
+  for dir in $PATH; do
+    [ -n "$dir" ] || continue
+    [ "$dir" = "$shim_self_dir" ] && continue
+    [ -n "$FLOWCODE_SHIM_DIR" ] && [ "$dir" = "$FLOWCODE_SHIM_DIR" ] && continue
+    new_path=${new_path:+$new_path:}$dir
+  done
+  IFS=$old_ifs
+  PATH=$new_path
+  FLOWCODE_OPEN_DEPTH=$((depth + 1))
+  export PATH FLOWCODE_OPEN_DEPTH
+}
 real=
 find_real "$name" || {
   # A page Flowcode did not take may be opened by any other opener there is.
@@ -99,6 +124,7 @@ find_real "$name" || {
     done
   fi
 }
+real_env
 if [ -z "$real" ]; then
   # Nothing else to run: the Windows side opens it (WSL interop, Git Bash).
   if [ -n "$target" ] && command -v explorer.exe >/dev/null 2>&1; then

@@ -215,7 +215,8 @@ async fn send_events(out: &mpsc::Sender<ServerMsg>, chat_id: &str, events: Vec<C
             Dest::Replay(page) => ServerMsg::ChatEvents { chat_id, events, replay: true, partial, has_more: page.map(|p| p.0), first_seq: page.map(|p| p.1) },
             Dest::Older(has_more, first_seq) => ServerMsg::ChatOlder { chat_id, events, partial, has_more, first_seq },
         };
-        if out.send(msg).await.is_err() {
+        // Replays and pages are bulk: they leave the reserve for replies and pushes.
+        if !super::wait_room(out).await || out.send(msg).await.is_err() {
             return false;
         }
     }
@@ -287,6 +288,14 @@ pub(super) async fn stream_chat(
                 Err(_) => break,
             }
         }
+        // The queue is down to its reserve (the phone reads slowly): send nothing now, like a lag.
+        // Once there is room again the log is replayed after the last event the phone has.
+        if !lagged && out.max_capacity() > super::OUT_RESERVE && out.capacity() <= super::OUT_RESERVE {
+            lagged = true;
+            if !super::wait_room(&out).await {
+                return;
+            }
+        }
         if lagged {
             let resynced = shared.app.state::<ChatState>().subscribe(&chat_id, last_seq);
             let Ok((past, rx)) = resynced else { return };
@@ -337,7 +346,7 @@ pub(super) async fn send_image(out: &mpsc::Sender<ServerMsg>, key: &str, mime: O
             mime: mime.map(str::to_string),
             missing: false,
         };
-        if out.send(msg).await.is_err() {
+        if !super::wait_room(out).await || out.send(msg).await.is_err() {
             return false;
         }
         offset = end;

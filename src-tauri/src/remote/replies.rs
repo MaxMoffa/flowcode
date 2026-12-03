@@ -2,12 +2,15 @@
 
 use super::*;
 
+/// Chat images read and queued at once, across all phones (each up to 32 MiB in memory).
+static IMAGE_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
 impl Conn {
     /// Lists the agent view plugins for the phone. Reading and hashing the
     /// packages happens on the blocking pool, and `viewfile` chunks reuse the hashes.
     pub(super) fn send_views(&self) {
         let (shared, out) = (Arc::clone(&self.shared), self.out_tx.clone());
-        tauri::async_runtime::spawn(async move {
+        self.spawn_task(async move {
             let app = shared.app.clone();
             match crate::blocking(move || views::list(&app)).await {
                 Ok(views) => {
@@ -24,7 +27,7 @@ impl Conn {
     /// Sends one file of a view plugin, in chunks.
     pub(super) fn send_view_file(&self, view_id: String, path: String) {
         let (shared, out) = (Arc::clone(&self.shared), self.out_tx.clone());
-        tauri::async_runtime::spawn(async move {
+        self.spawn_task(async move {
             let app = shared.app.clone();
             let known = lock(&shared.view_hashes).get(&view_id).cloned();
             let (id, file) = (view_id.clone(), path.clone());
@@ -46,8 +49,18 @@ impl Conn {
     /// `missing` message if it can't be read.
     pub(super) fn send_chat_image(&self, chat_id: Option<String>, id: Option<String>, path: Option<String>, url: Option<String>, request_id: Option<String>) {
         let (shared, out) = (Arc::clone(&self.shared), self.out_tx.clone());
-        tauri::async_runtime::spawn(async move {
-            let key = request_id.or_else(|| id.clone()).or_else(|| path.clone()).or_else(|| url.clone()).unwrap_or_default();
+        let key = request_id.clone().or_else(|| id.clone()).or_else(|| path.clone()).or_else(|| url.clone()).unwrap_or_default();
+        // At most IMAGE_QUEUE requests wait per connection; the rest are answered "missing" right away.
+        let Ok(queued) = Arc::clone(&self.tasks.image_queue).try_acquire_owned() else {
+            let _ = self.out_tx.try_send(ServerMsg::ChatImage { key, offset: 0, total: 0, data: String::new(), mime: None, missing: true });
+            return;
+        };
+        let conn_slots = Arc::clone(&self.tasks.image_slots);
+        self.spawn_task(async move {
+            let _queued = queued;
+            // Whole images are held in memory and queued as chunks: few at once, per connection and overall.
+            let Ok(_conn_slot) = conn_slots.acquire_owned().await else { return };
+            let Ok(_slot) = IMAGE_SLOTS.acquire().await else { return };
             let web_images = shared.settings.borrow().get("chatWebImages").and_then(|v| v.as_bool()) == Some(true);
             let app = shared.app.clone();
             let read = crate::blocking(move || match (id, path, url) {
@@ -78,7 +91,7 @@ impl Conn {
     /// link preview setting is "never" or the page has nothing to show.
     pub(super) fn send_link_preview(&self, url: String) {
         let (shared, out) = (Arc::clone(&self.shared), self.out_tx.clone());
-        tauri::async_runtime::spawn(async move {
+        self.spawn_task(async move {
             let never = shared.settings.borrow().get("linkPreviews").and_then(|v| v.as_str()) == Some("never");
             let preview = if never { None } else { crate::link_preview::link_preview(url.clone()).await.ok() };
             // A reply is one frame: the pictures go first if it would not fit.
@@ -91,7 +104,7 @@ impl Conn {
     /// none if the desktop's setting is off or no icon was found.
     pub(super) fn send_mcp_icon(&self, chat_id: Option<String>, server: String) {
         let (shared, out) = (Arc::clone(&self.shared), self.out_tx.clone());
-        tauri::async_runtime::spawn(async move {
+        self.spawn_task(async move {
             let off = shared.settings.borrow().get("chatMcpIcons").and_then(|v| v.as_bool()) == Some(false);
             let icon = if off {
                 None
@@ -108,7 +121,7 @@ impl Conn {
     /// left out.
     pub(super) fn send_agent_insight(&self, pty_id: Option<String>, chat_id: Option<String>) {
         let (shared, out) = (Arc::clone(&self.shared), self.out_tx.clone());
-        tauri::async_runtime::spawn(async move {
+        self.spawn_guarded("insight", 0, async move {
             let key = pty_id.clone().or_else(|| chat_id.clone()).unwrap_or_default();
             // (cli, session id, profile, folder, inside WSL)
             let target: Option<(String, Option<String>, Option<String>, String, bool)> = if let Some(pty) = pty_id {
@@ -172,7 +185,7 @@ impl Conn {
     /// unreadable (not Claude, no session, no transcript).
     pub(super) fn send_chat_cache_info(&self, chat_id: String) {
         let (shared, out) = (Arc::clone(&self.shared), self.out_tx.clone());
-        tauri::async_runtime::spawn(async move {
+        self.spawn_guarded("cache", 2, async move {
             let chat = shared.app.state::<ChatState>().list().into_iter().find(|c| c.chat_id == chat_id);
             let info = match chat {
                 Some(c) if c.agent == "claude" => match c.session_id {

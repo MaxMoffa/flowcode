@@ -241,18 +241,28 @@ pub async fn serve(app: AppHandle) {
         println!("MCP: the token is kept in {}", path.display());
     }
     let token = Arc::new(token);
+    // Open connections at once: past this, new ones wait in the listener's backlog.
+    let slots = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
     loop {
+        let Ok(permit) = Arc::clone(&slots).acquire_owned().await else { return };
         let Ok((stream, _)) = listener.accept().await else {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             continue;
         };
         let (app, token) = (app.clone(), Arc::clone(&token));
         tauri::async_runtime::spawn(async move {
+            let _permit = permit;
             let service = service_fn(move |req| route(app.clone(), Arc::clone(&token), req));
-            let _ = hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), service).await;
+            let mut http = hyper::server::conn::http1::Builder::new();
+            // A client that opens a socket and never finishes its request headers must not hold a slot.
+            http.timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(std::time::Duration::from_secs(10));
+            let _ = http.serve_connection(TokioIo::new(stream), service).await;
         });
     }
 }
+
+/// Most MCP HTTP connections served at once.
+const MAX_CONNECTIONS: usize = 64;
 
 #[cfg(test)]
 mod tests {

@@ -227,7 +227,7 @@ impl Conn {
             ClientMsg::Shells { request_id } => {
                 if request_id.len() > MAX_ID_BYTES { return; }
                 let out = self.out_tx.clone();
-                tauri::async_runtime::spawn(async move {
+                self.spawn_guarded("shells", 1, async move {
                     // Probes for WSL (spawns wsl.exe): off the connection loop.
                     let result = crate::blocking(|| serde_json::to_value(crate::pty::shells::list_shell_options_blocking()).map_err(|e| e.to_string())).await;
                     let (result, error) = match result { Ok(v) => (Some(v), None), Err(e) => (None, Some(e)) };
@@ -237,7 +237,7 @@ impl Conn {
             ClientMsg::HostInfo { request_id } => {
                 if request_id.len() > MAX_ID_BYTES { return; }
                 let out = self.out_tx.clone();
-                tauri::async_runtime::spawn(async move {
+                self.spawn_guarded("hostinfo", 1, async move {
                     let result = crate::blocking(|| serde_json::to_value(crate::system::system_info_blocking()).map_err(|e| e.to_string())).await;
                     let (result, error) = match result { Ok(v) => (Some(v), None), Err(e) => (None, Some(e)) };
                     let _ = out.send(ServerMsg::HostInfo { request_id, result, error }).await;
@@ -284,11 +284,10 @@ impl Conn {
                 let Some(slot) = OlderSlot::take(self.id, &chat_id) else { return };
                 let shared = Arc::clone(&self.shared);
                 let out = self.out_tx.clone();
-                let task = tokio::spawn(async move {
+                self.spawn_task(async move {
                     let _slot = slot;
                     super::chat::send_older(shared, chat_id, before_seq, out).await;
                 });
-                drop(task);
             }
             ClientMsg::ChatClose { chat_id } => {
                 self.paused_chats.retain(|(id, _)| *id != chat_id);
@@ -614,7 +613,7 @@ impl Conn {
                     proto::FsRequest::Search { dirs_only, .. } => Some(explorer::begin_search(self.id, *dirs_only)),
                     _ => None,
                 };
-                tauri::async_runtime::spawn(async move {
+                self.spawn_task(async move {
                     let result = crate::blocking(move || explorer::run_for(request, config.as_deref(), slot)).await;
                     let (response, error) = match result { Ok(r) => (Some(r), None), Err(e) => (None, Some(e)) };
                     let _ = out.send(ServerMsg::Fs { request_id, response, error }).await;
@@ -623,7 +622,7 @@ impl Conn {
             ClientMsg::Git { request_id, request } => {
                 if request_id.len() > MAX_ID_BYTES { return; }
                 let out = self.out_tx.clone();
-                tauri::async_runtime::spawn(async move {
+                self.spawn_task(async move {
                     let (result, error) = match run_git(request).await { Ok(v) => (Some(v), None), Err(e) => (None, Some(e)) };
                     let _ = out.send(ServerMsg::Git { request_id, result, error }).await;
                 });
@@ -632,7 +631,7 @@ impl Conn {
                 if request_id.len() > MAX_ID_BYTES { return; }
                 let app = self.shared.app.clone();
                 let out = self.out_tx.clone();
-                tauri::async_runtime::spawn(async move {
+                self.spawn_guarded("history", 2, async move {
                     let (result, error) = match run_history(app, cwd).await { Ok(v) => (Some(v), None), Err(e) => (None, Some(e)) };
                     let _ = out.send(ServerMsg::History { request_id, result, error }).await;
                 });
@@ -644,13 +643,13 @@ impl Conn {
                 let invalid = items.len() > 500
                     || items.iter().any(|i| bad_path(&i.cli, 32) || bad_path(&i.session_id, 256) || i.profile.as_deref().is_some_and(|p| bad_path(p, 128)) || i.wsl_distro.as_deref().is_some_and(|d| bad_path(d, 128)));
                 if invalid {
-                    let _ = self.out_tx.send(ServerMsg::HistoryDelete { request_id, result: None, error: Some(tr("Richiesta non valida", "Invalid request").to_string()) }).await;
+                    self.send(ServerMsg::HistoryDelete { request_id, result: None, error: Some(tr("Richiesta non valida", "Invalid request").to_string()) });
                     return;
                 }
                 // Sessions open in a tab here (chat or terminal) are never deleted: the tab would lose its history.
                 let mut open: std::collections::HashSet<String> = self.shared.chat_infos().into_iter().filter_map(|c| c.session_id).collect();
                 open.extend(self.shared.app.state::<ChatState>().list().into_iter().filter_map(|c| c.session_id));
-                open.extend(self.shared.refresh_tabs(Duration::from_millis(250)).await.into_iter().filter_map(|t| t.session_id));
+                open.extend(self.shared.latest_tabs().into_iter().filter_map(|t| t.session_id));
                 let (items, refused): (Vec<_>, Vec<_>) = items.into_iter().partition(|i| !open.contains(&i.session_id));
                 let app = self.shared.app.clone();
                 let out = self.out_tx.clone();
@@ -671,7 +670,7 @@ impl Conn {
                 if request_id.len() > MAX_ID_BYTES { return; }
                 let app = self.shared.app.clone();
                 let out = self.out_tx.clone();
-                tauri::async_runtime::spawn(async move {
+                self.spawn_guarded("stats", 1, async move {
                     let reply = match crate::spend::activity_stats(app, Some(today_start)).await {
                         Ok(v) => (serde_json::to_value(v).ok(), None),
                         Err(e) => (None, Some(e)),
@@ -708,7 +707,7 @@ impl Conn {
     {
         let cwd = self.shared.app.state::<crate::windows::WindowTabs>().cwd_of(&pty_id);
         let out = self.out_tx.clone();
-        tauri::async_runtime::spawn(async move {
+        self.spawn_task(async move {
             let result = match cwd {
                 None => Err(tr("Terminale non trovato", "Terminal not found").to_string()),
                 Some(cwd) => {

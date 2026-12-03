@@ -539,6 +539,8 @@ impl Chat {
         *lock(&self.hib_snapshot) = Some(self.snapshot());
         self.retire_process();
         lock(&self.v2).reset();
+        // Asleep for a while: shrink every old tool output (no recent window) and free spare capacity.
+        lock(&self.log).compact_all();
         lock(&self.stderr).clear();
         lock(&self.children).clear();
         lock(&self.launches).clear();

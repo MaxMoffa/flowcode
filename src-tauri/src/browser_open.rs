@@ -156,7 +156,7 @@ fn system_open(target: &str) -> bool {
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("/usr/bin/open").arg(target).status().is_ok_and(|s| s.success())
+        std::process::Command::new("/usr/bin/open").arg(target).env_remove("BROWSER").status().is_ok_and(|s| s.success())
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -170,6 +170,11 @@ fn system_open(target: &str) -> bool {
             let Some(found) = found else { continue };
             let mut command = std::process::Command::new(found);
             command.args(first).arg(target);
+            // No BROWSER (generic xdg-open falls back to it, i.e. to our shim) and no shim dir on PATH.
+            command.env_remove("BROWSER");
+            if let Ok(clean) = std::env::join_paths(std::env::split_paths(&path).filter(|dir| !is_own_dir(dir))) {
+                command.env("PATH", clean);
+            }
             if command.status().is_ok_and(|s| s.success()) {
                 return true;
             }

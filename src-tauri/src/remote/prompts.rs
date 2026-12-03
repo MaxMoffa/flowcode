@@ -38,6 +38,16 @@ impl PromptReceipts {
             return if receipt.digest == digest { Ok(Arc::clone(&receipt.result)) } else { Err("Prompt request id reused with different content".into()) };
         }
         if receipts.len() >= MAX_RECEIPTS {
+            // Full: make room by dropping the oldest finished receipt past its retry window.
+            let victim = receipts.iter()
+                .filter(|(_, r)| r.result.initialized() && now.saturating_sub(r.timestamp) > RETRY_MS)
+                .min_by_key(|(_, r)| r.timestamp)
+                .map(|(k, _)| k.clone());
+            if let Some(k) = victim {
+                receipts.remove(&k);
+            }
+        }
+        if receipts.len() >= MAX_RECEIPTS {
             return Err("Too many prompt receipts; retry later".into());
         }
         let result = Arc::new(OnceCell::new());

@@ -125,6 +125,8 @@ pub(super) async fn stream_pty(shared: Arc<Shared>, pty_id: String, out: mpsc::S
     };
 
     let mut last_request = tokio::time::Instant::now();
+    // The wait between snapshot requests: grows while the window doesn't answer, resets on an answer.
+    let mut request_gap = RESYNC_MIN_GAP;
     // When the last output frame went out: bursts are paced from it.
     let mut last_sent = tokio::time::Instant::now();
     let reply = request_snapshot(&shared, &pty_id, owner).await;
@@ -186,7 +188,7 @@ pub(super) async fn stream_pty(shared: Arc<Shared>, pty_id: String, out: mpsc::S
                 continue;
             }
             // At most one snapshot request per RESYNC_MIN_GAP.
-            if last_request.elapsed() < RESYNC_MIN_GAP {
+            if last_request.elapsed() < request_gap {
                 tokio::time::sleep(RESYNC_POLL).await;
                 continue;
             }
@@ -194,7 +196,11 @@ pub(super) async fn stream_pty(shared: Arc<Shared>, pty_id: String, out: mpsc::S
             last_request = tokio::time::Instant::now();
             let owner = shared.app.state::<PtyState>().owner_of(&pty_id);
             // Unanswered: the phone keeps what it has; ask again after the gap.
-            let Some((data, seq)) = request_snapshot(&shared, &pty_id, owner).await else { continue };
+            let Some((data, seq)) = request_snapshot(&shared, &pty_id, owner).await else {
+                request_gap = if request_gap < Duration::from_secs(3) { Duration::from_secs(3) } else { (request_gap * 2).min(Duration::from_secs(60)) };
+                continue;
+            };
+            request_gap = RESYNC_MIN_GAP;
             if let Some(size) = shared.app.state::<PtyState>().sizes().get(&pty_id) {
                 (cols, rows) = *size;
             }

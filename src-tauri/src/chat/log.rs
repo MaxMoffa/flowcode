@@ -18,16 +18,24 @@ pub(super) fn text_chunk(update: &Value) -> Option<(&str, Option<&Value>, &str)>
     Some((kind, update.get("messageId").filter(|id| !id.is_null()), text))
 }
 
-/// Roughly how many bytes a JSON value takes: its strings and keys, plus a
-/// little for the rest. Cheaper than serializing it, and enough for a cap.
+/// Heap bytes a `serde_json::Value` node costs besides its text (the `Value` itself, allocator slack).
+const NODE_OVERHEAD: usize = 32;
+/// What an object key costs besides its text (the `String`, the map entry).
+const KEY_OVERHEAD: usize = 40;
+
+/// Roughly how many bytes a JSON value takes IN MEMORY: its strings and keys plus a per-node overhead (a
+/// parsed `Value` is several times its JSON text for small nodes). Cheaper than measuring it, and enough for a cap.
 pub(super) fn approx_size(value: &Value) -> usize {
     match value {
-        Value::String(s) => s.len() + 2,
-        Value::Array(items) => 2 + items.iter().map(approx_size).sum::<usize>(),
-        Value::Object(map) => 2 + map.iter().map(|(k, v)| k.len() + 4 + approx_size(v)).sum::<usize>(),
-        _ => 8,
+        Value::String(s) => s.len() + NODE_OVERHEAD,
+        Value::Array(items) => NODE_OVERHEAD + items.iter().map(approx_size).sum::<usize>(),
+        Value::Object(map) => NODE_OVERHEAD + map.iter().map(|(k, v)| k.len() + KEY_OVERHEAD + approx_size(v)).sum::<usize>(),
+        _ => NODE_OVERHEAD,
     }
 }
+
+/// What each entry of `LogEntry::offsets` costs.
+const OFFSET_BYTES: usize = std::mem::size_of::<usize>();
 
 /// `approx_size` of an event, with its envelope.
 pub(super) fn body_size(body: &ChatBody) -> usize {
@@ -116,7 +124,7 @@ impl LogEntry {
             ChatBody::Update { update } if text_chunk(update).is_some() => vec![0],
             _ => Vec::new(),
         };
-        LogEntry { first_seq: event.seq, size: body_size(&event.body), offsets, compacted: false, event }
+        LogEntry { first_seq: event.seq, size: body_size(&event.body) + offsets.len() * OFFSET_BYTES, offsets, compacted: false, event }
     }
 
     /// Merges `next` into this entry if both are text chunks of the same
@@ -141,8 +149,8 @@ impl LogEntry {
         merged.push_str(text);
         self.event.seq = next.seq;
         self.event.at = next.at;
-        self.size += text.len();
-        Some(text.len())
+        self.size += text.len() + OFFSET_BYTES;
+        Some(text.len() + OFFSET_BYTES)
     }
 
     /// This entry for someone who has seen every event up to `after_seq`
@@ -270,7 +278,12 @@ impl Log {
     /// stay; the payloads stay valid JSON, just shorter, ending in a marker.
     /// Returns the bytes freed.
     pub(super) fn compact(&mut self) -> usize {
-        let end = self.events.len().saturating_sub(COMPACT_KEEP_RECENT);
+        self.compact_keeping(COMPACT_KEEP_RECENT)
+    }
+
+    /// `compact`, sparing only the last `keep` entries.
+    pub(super) fn compact_keeping(&mut self, keep: usize) -> usize {
+        let end = self.events.len().saturating_sub(keep);
         let mut freed = 0;
         for entry in self.events.iter_mut().take(end).filter(|e| !e.compacted) {
             entry.compacted = true;
@@ -311,6 +324,18 @@ impl Log {
             self.bytes = self.bytes.saturating_sub(dropped.size);
         }
         event
+    }
+
+    /// Fully compacts the log (no recent window) and gives back spare capacity - for a chat that is put to
+    /// sleep and will not stream for a while. `offsets` stay: a replay from inside a merged run, or a merge
+    /// after the wake, still needs them. Returns the bytes freed.
+    pub(super) fn compact_all(&mut self) -> usize {
+        let freed = self.compact_keeping(0);
+        for entry in self.events.iter_mut() {
+            entry.offsets.shrink_to_fit();
+        }
+        self.events.shrink_to_fit();
+        freed
     }
 
     /// What someone who has seen every event up to `after_seq` is missing
@@ -685,9 +710,9 @@ mod tests {
 
     #[test]
     fn json_sizes_are_approximated() {
-        assert_eq!(approx_size(&json!("abc")), 5);
-        assert_eq!(approx_size(&json!({ "k": "v" })), 2 + 1 + 4 + 3);
-        assert_eq!(approx_size(&json!([1, null])), 2 + 8 + 8);
+        assert_eq!(approx_size(&json!("abc")), 3 + NODE_OVERHEAD);
+        assert_eq!(approx_size(&json!({ "k": "v" })), NODE_OVERHEAD + 1 + KEY_OVERHEAD + 1 + NODE_OVERHEAD);
+        assert_eq!(approx_size(&json!([1, null])), 3 * NODE_OVERHEAD);
         assert!(body_size(&ChatBody::User { text: "x".repeat(1000), attachments: Vec::new(), images: Vec::new(), peer: None }) >= 1000);
     }
 }

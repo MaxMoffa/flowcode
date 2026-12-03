@@ -116,17 +116,22 @@ pub(super) fn msg_pty_id(msg: &ServerMsg) -> Option<String> {
 /// Reading in its own task: `read_frame` isn't cancel-safe, so it can't sit
 /// directly in the connection's `select!`. A phone that sends faster than the
 /// queue drains is hung up on.
-pub(super) async fn read_task(mut recv: RecvStream, in_tx: mpsc::Sender<ClientMsg>, out: mpsc::Sender<ServerMsg>, compress: Arc<AtomicBool>) {
+pub(super) async fn read_task(mut recv: RecvStream, in_tx: mpsc::Sender<ClientMsg>, out: mpsc::Sender<ServerMsg>, compress: Arc<AtomicBool>) -> &'static str {
+    const INPUT_FULL: &str = "input queue full (phone sends faster than the desktop handles)";
+    const STREAM_ENDED: &str = "phone closed the stream or the link broke";
     loop {
         match read_frame::<_, ClientMsg>(&mut recv).await {
             // Meant for the transport, not the connection loop.
             Ok(ClientMsg::Hello { caps }) => {
                 compress.store(caps.iter().any(|c| c == "compress"), Ordering::Relaxed);
-                if in_tx.try_send(ClientMsg::Hello { caps }).is_err() { break; }
+                if in_tx.try_send(ClientMsg::Hello { caps }).is_err() { return INPUT_FULL; }
             }
             Ok(msg) => {
-                if in_tx.try_send(msg).is_err() {
-                    break;
+                if let Err(mpsc::error::TrySendError::Full(_)) = in_tx.try_send(msg) {
+                    return INPUT_FULL;
+                }
+                if in_tx.is_closed() {
+                    return STREAM_ENDED;
                 }
             }
             // The frame was consumed whole: say so and carry on.
@@ -134,7 +139,7 @@ pub(super) async fn read_task(mut recv: RecvStream, in_tx: mpsc::Sender<ClientMs
                 let message = tr("Messaggio non valido", "Invalid message").to_string();
                 let _ = out.try_send(ServerMsg::Error { message, pty_id: None, chat_id: None, fatal: false });
             }
-            Err(_) => break,
+            Err(_) => return STREAM_ENDED,
         }
     }
 }

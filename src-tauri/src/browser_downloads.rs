@@ -485,7 +485,10 @@ pub(crate) fn reveal_path(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         if path.exists() {
-            return std::process::Command::new("open").arg("-R").arg(path).spawn().map(|_| ()).map_err(|e| e.to_string());
+            return std::process::Command::new("open").arg("-R").arg(path).spawn().map_err(|e| e.to_string()).map(|mut child| {
+                // Reaped on a short thread, or the finished `open` stays a zombie.
+                std::thread::spawn(move || { let _ = child.wait(); });
+            });
         }
     }
     let dir = if path.is_dir() { path } else { path.parent().ok_or("no folder")? };
