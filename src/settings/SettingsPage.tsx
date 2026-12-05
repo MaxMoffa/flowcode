@@ -785,6 +785,11 @@ export function SettingsPage({
                   stateLabels={onOff}
                 />
               </SettingRow>
+              {(document.documentElement.dataset.platform === "macos" || document.documentElement.dataset.platform === "linux") && (
+                <SettingRow id="browserUnderlay" label={t("settings.browser.underlay.label")} desc={t("settings.browser.underlay.desc")}>
+                  <Switch checked={browserSettings.underlay} onChange={(on) => setBrowserSetting("underlay", on)} label={t("settings.browser.underlay.label")} stateLabels={onOff} />
+                </SettingRow>
+              )}
             </SettingsGroup>
 
             <SettingsGroup title={t("settings.group.browserControl")} desc={t("settings.group.browserControl.desc")}>

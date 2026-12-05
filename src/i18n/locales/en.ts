@@ -1074,6 +1074,8 @@ export const en: Record<MessageKey, string> = {
   "settings.browser.autoReload.desc": "Refreshes the preview when the agent changes the file",
   "settings.browser.scripts.label": "Allow scripts in artifacts",
   "settings.browser.scripts.desc": "Artifacts run sandboxed, with no access to the app or your files",
+  "settings.browser.underlay.label": "Page under the interface (experimental)",
+  "settings.browser.underlay.desc": "App menus and windows appear over the live page. Turn off if the page does not show or does not get clicks.",
   "settings.group.browserControl": "Control by agents",
   "settings.group.browserControl.desc": "Agents use the panel's tabs with your logins. They only see the tabs they open or that you hand over.",
   "settings.browser.control.label": "Permission",

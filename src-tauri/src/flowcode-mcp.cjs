@@ -58,12 +58,12 @@ const BROWSER_TOOLS = [
   ),
   browserTool(
     "browser_screenshot",
-    "Take a PNG screenshot of the visible page, or of one element. Use it to check layout and visuals; use browser_snapshot to read content and find refs.",
+    "Take a screenshot of the visible page, or of one element (macOS and Linux: always the visible page, as a JPEG). Use it to check layout and visuals; use browser_snapshot to read content and find refs.",
     { ref: REF_PROP },
   ),
   browserTool(
     "browser_click",
-    "Click an element by its ref (a real, trusted mouse click at the element's centre; it is scrolled into view first).",
+    "Click an element by its ref (a mouse click at the element's centre; it is scrolled into view first). On Windows the click is real input; on macOS and Linux it is synthetic (isTrusted=false), which a few sites ignore.",
     {
       ref: REF_PROP,
       double: { type: "boolean", description: "Double-click." },
@@ -73,7 +73,7 @@ const BROWSER_TOOLS = [
   ),
   browserTool(
     "browser_type",
-    "Type text into a text field by its ref. Never works on password fields: ask the user to fill those in (use call_user to get their attention).",
+    "Type text into a text field by its ref. Never works on password fields: ask the user to fill those in (use call_user to get their attention). On macOS and Linux the typing is synthetic (isTrusted=false).",
     {
       ref: REF_PROP,
       text: { type: "string", description: "The text to type." },
@@ -84,7 +84,7 @@ const BROWSER_TOOLS = [
   ),
   browserTool(
     "browser_press",
-    "Press a key or shortcut on the focused element: Enter, Tab, Escape, Backspace, Delete, ArrowDown, PageDown, Home, F5, Ctrl+A, Shift+Tab...",
+    "Press a key or shortcut on the focused element: Enter, Tab, Escape, Backspace, Delete, ArrowDown, PageDown, Home, F5, Ctrl+A, Shift+Tab... On macOS and Linux the key events are synthetic (isTrusted=false) and only the usual default actions are reproduced (submit on Enter, Tab focus, Backspace, arrows, scrolling).",
     { key: { type: "string", description: "Key name, optionally with modifiers: Ctrl, Alt, Shift, Meta joined with +." } },
     ["key"],
   ),

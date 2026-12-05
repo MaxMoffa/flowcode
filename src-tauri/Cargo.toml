@@ -107,8 +107,12 @@ jpeg-encoder = "0.6"
 [target.'cfg(target_os = "macos")'.dependencies]
 # Same versions wry resolves to (Cargo.lock): the browser reads WKWebView's URL
 # itself, since wry's url() panics when it is nil (browser_view.rs).
-objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKNavigation"] }
-objc2-foundation = { version = "0.3", features = ["NSURL", "NSString"] }
+objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKNavigation", "WKSnapshotConfiguration", "block2"] }
+objc2-foundation = { version = "0.3", features = ["NSURL", "NSString", "NSError", "NSData", "NSDictionary", "NSValue", "NSObject"] }
+# Snapshot to JPEG + delegate hooks (browser_view_mac.rs); same versions as in Cargo.lock.
+objc2 = "0.6"
+block2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSImage", "NSImageRep", "NSBitmapImageRep"] }
 
 [target.'cfg(not(target_os = "windows"))'.dependencies]
 notify-rust = "4.18.1"

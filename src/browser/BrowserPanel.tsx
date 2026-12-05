@@ -43,6 +43,7 @@ import {
 } from "./browserStore";
 import { nativeView, onNativeError, onNativeLoad, onNativeNavigated, onNativeNewWindow, onNativeTitle, useNativeBrowserView, useNativeThemeBackground } from "./nativeView";
 import { useViewportCovered } from "./useViewportCovered";
+import { useUnderlay, useUnderlayMode } from "./useUnderlay";
 import { holesKey } from "./holesDecision";
 import type { PresenceState } from "../hooks/usePresence";
 import { useExitGhost } from "../hooks/useExitGhost";
@@ -710,6 +711,11 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   // The native view is above the DOM: while an overlay covers the viewport (a menu, a dialog, this
   // panel's own popovers) a snapshot stands in for the page and the view is hidden.
   const { visible, covered, holes: scannedHoles } = useViewportCovered(viewportRef, !dragging);
+  // macOS / Linux "page under the interface": the native view sits below the app's webview, so DOM
+  // overlays show over the live page by themselves (useUnderlay) and nothing freezes for them.
+  const underlay = useUnderlayMode();
+  /** The page whose native view reported itself on screen (onShown) since it last went away. */
+  const [shownId, setShownId] = useState<string | null>(null);
   // Windows: a small overlay is cut out of the native view (a hole) instead of freezing the page. The tabs
   // drawer has a full-panel scrim and keeps the freeze frame; the ⋯ menu and downloads popover are small.
   const holeCapable = document.documentElement.dataset.platform === "windows";
@@ -718,7 +724,7 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   const [, setHolesBrokenTick] = useState(0);
   const holes = holesBroken.current ? null : scannedHoles;
   const holeMode = holeCapable && holes !== null && holes.length > 0;
-  const overlayNow = (covered && !holeMode) || tabsOpen || (!holeCapable && (menuOpen || dlShown));
+  const overlayNow = !underlay && ((covered && !holeMode) || tabsOpen || (!holeCapable && (menuOpen || dlShown)));
   // A resize drag also parks the view: resized live, WebView2 stretches its last frame while the page
   // lays out again (a laggy, rubbery page). A still snapshot at its own size stands in until the drop.
   // The panel sliding out: the snapshot leaves with the card (the native view can't follow a CSS transform).
@@ -728,14 +734,16 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   // A failed page is shown by us instead: the native view stays hidden until a load works again.
   // Sliding in, the native view would sit at its final place over a card still on its way: it waits for the end.
   const nativeLive = !!urlPage && visible && motion !== "entering" && !!nativeUrl && !urlPage.error;
-  // Told to the context menu, which then opens in a popup window instead of the DOM.
+  // Told to the context menu, which then opens in a popup window instead of the DOM (not needed
+  // with the page under the interface: DOM menus show over it).
   useEffect(() => {
-    if (!nativeLive || !urlId) return;
+    if (!nativeLive || !urlId || underlay) return;
     setNativeViewLive(urlId, true);
     prewarmMenuPopup();
     return () => setNativeViewLive(urlId, false);
-  }, [nativeLive, urlId]);
-  const drawerHeld = tabsOpen && nativeLive && !suspended;
+  }, [nativeLive, urlId, underlay]);
+  // Hidden until the freeze frame stands in (not in underlay mode: the drawer shows over the live page).
+  const drawerHeld = !underlay && tabsOpen && nativeLive && !suspended;
   // An agent drives this page: ring around the view and a bar under it (settings "off" turns the whole thing inert).
   const control = urlPage?.control && controlSetting !== "off" ? urlPage.control : null;
   const toastInset = (toast || diagToast || openError || closedToast) && urlPage ? TOAST_INSET : 0;
@@ -762,6 +770,7 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
       if (urlId && nativeUrl && /reserved app host|dev server cannot be opened/i.test(reason)) setPageError(urlId, { kind: "blocked", code: "BLOCKED_LOCAL_ORIGIN", url: nativeUrl });
     },
     onShown: () => {
+      setShownId(urlId);
       const release = () => {
         if (suspendedFor.current === null) setFreeze(null);
       };
@@ -771,8 +780,15 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
     },
   });
 
+  // Underlay: the app turns see-through over the view once it is on screen, live and not moving.
+  useEffect(() => {
+    if (!nativeLive || suspended) setShownId(null);
+  }, [nativeLive, suspended]);
+  const underlayActive = underlay && nativeLive && !suspended && !dragging && motion === "open" && !!urlId && shownId === urlId;
+  useUnderlay(viewportRef, underlayActive, insetBottom, control ? CONTROL_RING : 0);
+
   // A right click outside the viewport usually opens a menu over it: capture the page early so the
-  // snapshot is ready (and decoded) when the overlay shows up.
+  // snapshot is ready (and decoded) when the overlay shows up (not needed in underlay mode).
   const specSnap = useRef<{ id: string; at: number; p: Promise<string | null> } | null>(null);
   const takeSnapshot = (id: string) => {
     const hit = specSnap.current;
@@ -784,7 +800,7 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   const takeSnapshotRef = useRef(takeSnapshot);
   takeSnapshotRef.current = takeSnapshot;
   useEffect(() => {
-    if (!nativeLive || !urlId) return;
+    if (!nativeLive || !urlId || underlay) return;
     const early = (e: Event) => {
       if (e.type === "pointerdown" && (e as PointerEvent).button !== 2) return;
       if (e.target instanceof Node && viewportRef.current?.contains(e.target)) return;
@@ -796,7 +812,7 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
       document.removeEventListener("contextmenu", early, true);
       document.removeEventListener("pointerdown", early, true);
     };
-  }, [nativeLive, urlId]);
+  }, [nativeLive, urlId, underlay]);
 
   useEffect(() => {
     const mine = ++coverSeq.current;
@@ -1023,8 +1039,8 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
 
       <DownloadsBar items={downloadItems} />
 
-      <div ref={viewportRef} className={"browser-panel-viewport" + (dragging ? " is-dragging" : "") + (page ? " has-page" : "")}>
-        {loading && <div className="browser-panel-loadbar" />}
+      <div ref={viewportRef} className={"browser-panel-viewport" + (dragging ? " is-dragging" : "") + (page ? " has-page" : "") + (underlayActive ? " is-underlay" : "")}>
+        {loading && <div className="browser-panel-loadbar" data-underlay-keep />}
         <iframe key={hostUrl} ref={frameRef} className="browser-panel-frame" src={hostUrl} title={t("browser.title")} />
         {page?.kind === "pdf" && (
           <Suspense fallback={null}>
@@ -1064,12 +1080,12 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
           </div>
         )}
         {openError && !closedToast && (
-          <div className="browser-panel-toast" data-cover-ignore role="alert">
+          <div className="browser-panel-toast" data-cover-ignore data-underlay-keep role="alert">
             <span>{t("browser.openExternalFailed", { error: openError })}</span>
           </div>
         )}
         {diagToast && !openError && !closedToast && (
-          <div className="browser-panel-toast" data-cover-ignore role="status">
+          <div className="browser-panel-toast" data-cover-ignore data-underlay-keep role="status">
             <PopupIcon />
             <span>{t("browser.toast.diagnosing", { agent: cliName(diagToast.agent), host: diagToast.host })}</span>
             <button
@@ -1085,7 +1101,7 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
           </div>
         )}
         {toast && !diagToast && !openError && !closedToast && (
-          <div className="browser-panel-toast" data-cover-ignore role="status">
+          <div className="browser-panel-toast" data-cover-ignore data-underlay-keep role="status">
             <PopupIcon />
             <span>{t("browser.toast.newTab", { host: toast.host })}</span>
             {toastSourceOpen && (

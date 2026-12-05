@@ -30,6 +30,7 @@ mod hang_dump;
 mod process_job;
 mod provider_launcher;
 pub use provider_launcher::run_if_requested as run_provider_cli;
+mod browser_view_mac;
 mod browser_open;
 pub use browser_open::run_if_requested as run_browser_open;
 mod provider_auth;
@@ -57,6 +58,8 @@ mod watcher;
 mod webview_health;
 mod windows;
 mod browser_view;
+mod browser_underlay;
+mod browser_popup;
 mod browser_control;
 mod menu_popup;
 mod browser_downloads;
@@ -255,6 +258,8 @@ pub fn run() {
             browser_view::browser_view_clear_data,
             browser_view::browser_view_snapshot,
             browser_view::browser_view_set_holes,
+            browser_underlay::browser_view_set_underlay,
+            browser_underlay::browser_view_set_passthrough,
             browser_view::browser_favicon,
             browser_view::browser_probe_local,
             browser_view::browser_view_theme,

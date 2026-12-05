@@ -455,6 +455,17 @@
   border: 0;
 }
 
+/* Page under the interface (macOS / Linux, useUnderlay.ts): the native page is
+   below the app's webview, so the viewport paints nothing of its own. */
+.browser-panel-viewport.is-underlay,
+.browser-panel-viewport.is-underlay.has-page {
+  background: transparent;
+}
+
+.browser-panel-viewport.is-underlay > .browser-panel-frame {
+  visibility: hidden;
+}
+
 /* Freeze frame: what the native page showed, left in the DOM while an overlay
    (menu, dialog) covers it - the native view is hidden then. */
 .browser-panel-freeze {

@@ -56,7 +56,7 @@ const isWindows = () => document.documentElement.dataset.platform === "windows";
 const FINE_INSET = 2;
 
 /** The overlay roots over the viewport, found on a finer grid than `sample` uses. */
-function scanRoots(el: HTMLElement, r: DOMRect): Element[] {
+export function scanRoots(el: HTMLElement, r: DOMRect): Element[] {
   const step = Math.max(28, Math.round(Math.min(r.width, r.height) / 14));
   const axis = (from: number, size: number) => {
     const list: number[] = [];

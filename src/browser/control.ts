@@ -6,7 +6,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useEffect } from "react";
 import { createStore } from "../lib/externalStore";
-import { isWindowsPlatform } from "../lib/path";
 import { getBrowserSettings } from "./browserSettings";
 import { onNativeLoad, onNativeNavigated } from "./nativeView";
 import {
@@ -303,8 +302,6 @@ export function resumePage(pageId: string) {
 
 /** Tells the backend to watch a page for the user's own input while an agent drives it and it is on screen. */
 export function watchControlledPage(pageId: string, on: boolean) {
-  // Only Windows can watch the page for input (elsewhere the backend does nothing).
-  if (!isWindowsPlatform()) return;
   void invoke("browser_control_watch", { window: windowLabel(), pageId, on }).catch(() => {});
 }
 

@@ -1075,6 +1075,8 @@ export const it = {
   "settings.browser.autoReload.desc": "Aggiorna l'anteprima quando l'agente modifica il file",
   "settings.browser.scripts.label": "Consenti script negli artefatti",
   "settings.browser.scripts.desc": "Gli artefatti girano isolati, senza accesso all'app né ai tuoi file",
+  "settings.browser.underlay.label": "Pagina sotto l'interfaccia (sperimentale)",
+  "settings.browser.underlay.desc": "Menu e finestre dell'app compaiono sopra la pagina viva. Disattiva se la pagina non si vede o non riceve i click.",
   "settings.group.browserControl": "Controllo da parte degli agenti",
   "settings.group.browserControl.desc": "Gli agenti usano le schede del pannello con i tuoi login. Vedono solo le schede che aprono o che gli cedi.",
   "settings.browser.control.label": "Permesso",

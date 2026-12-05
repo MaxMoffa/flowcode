@@ -108,7 +108,7 @@ pub async fn browser_view_theme(color: String) -> Result<(), String> {
 
 /// WKWebsiteDataStore identifier of the browser children (macOS 14+).
 #[cfg(target_os = "macos")]
-const MAC_STORE_ID: [u8; 16] = *b"flowcode-browser";
+pub(crate) const MAC_STORE_ID: [u8; 16] = *b"flowcode-browser";
 
 /// Live children kept per window; the least recently shown is destroyed past this.
 const MAX_LIVE: usize = 4;
@@ -169,7 +169,7 @@ fn view_label(window: &str, page_id: &str) -> String {
 
 /// Only http(s) pages of the open web / the user's own servers. Refuses every
 /// origin Tauri would treat as local (see the module doc).
-fn validate_url(raw: &str) -> Result<Url, String> {
+pub(crate) fn validate_url(raw: &str) -> Result<Url, String> {
     let url: Url = raw.trim().parse().map_err(|e| format!("invalid url: {e}"))?;
     if !matches!(url.scheme(), "http" | "https") {
         return Err("only http(s) urls can be opened".into());
@@ -290,7 +290,7 @@ struct ErrorPayload<'a> {
     url: &'a str,
 }
 
-fn emit_error(app: &AppHandle, window: &str, page_id: &str, kind: &str, code: &str, url: &str) {
+pub(crate) fn emit_error(app: &AppHandle, window: &str, page_id: &str, kind: &str, code: &str, url: &str) {
     emit(app, window, "browser-view-error", ErrorPayload { page_id, kind, code, url });
 }
 
@@ -548,6 +548,7 @@ fn build_child(
 
     let mut builder = WebviewBuilder::new(label, WebviewUrl::External(url));
     builder = builder.devtools(true);
+    builder = crate::browser_control::with_init_script(builder);
     if let Some(c) = theme_bg() {
         builder = builder.background_color(c);
     }
@@ -612,10 +613,13 @@ fn build_child(
     }
     {
         let (app, win, pid) = (app.clone(), win.clone(), page_id.to_string());
-        builder = builder.on_new_window(move |url, _| {
-            // Denied: the frontend opens it as a new tab. A popup that needs
-            // `window.opener` (OAuth popups) therefore cannot work.
+        builder = builder.on_new_window(move |url, features| {
+            // Popup-like requests (OAuth) become a real window so `window.opener`
+            // works; everything else is denied and the frontend opens a new tab.
             if validate_url(url.as_str()).is_ok() {
+                if let Some(r) = crate::browser_popup::try_popup(&app, &win, &url, features) {
+                    return r;
+                }
                 emit(&app, &win, "browser-view-new-window", UrlPayload { page_id: &pid, url: url.as_str() });
             }
             NewWindowResponse::Deny
@@ -647,6 +651,8 @@ fn build_child(
         let _ = child.close();
         return Err(e);
     }
+    // macOS / Linux "page under the interface" mode: stack it under the app webview.
+    crate::browser_underlay::child_built(window);
     // The caller gave up waiting (`BUILD_TIMEOUT`): a child nobody tracks would
     // sit visible over the UI, so it dies here.
     if state.compare_exchange(BUILD_RUNNING, BUILD_DONE, Ordering::AcqRel, Ordering::Acquire).is_err() {
@@ -781,7 +787,12 @@ fn attach_error_handlers(app: &AppHandle, window: &str, label: &str, page_id: &s
     let _ = wv.with_webview(move |pw| unsafe { attach_webview2_errors(pw, app, window, page_id) });
     #[cfg(target_os = "linux")]
     let _ = wv.with_webview(move |pw| attach_webkit_errors(pw, app, window, page_id));
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        let label = label.to_string();
+        let _ = wv.with_webview(move |pw| crate::browser_view_mac::attach(pw, app, window, page_id, label));
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     let _ = (wv, app, window, page_id);
 }
 
@@ -904,6 +915,8 @@ fn attach_webkit_errors(pw: tauri::webview::PlatformWebview, app: AppHandle, win
 }
 
 fn destroy(app: &AppHandle, label: &str) {
+    #[cfg(target_os = "macos")]
+    crate::browser_view_mac::forget(label);
     lock(&HIDDEN).remove(label);
     lock(&POLLERS).remove(label);
     if let Some(wv) = app.get_webview(label) {
@@ -1208,9 +1221,8 @@ pub async fn browser_view_clear_data(
 
 /// JPEG data URL of what the page currently shows, for the frontend's freeze
 /// frame while a DOM overlay must cover the (always on top) native view.
-/// Windows (WebView2) and Linux (WebKitGTK); macOS has no capture yet (WKWebView
-/// `takeSnapshot` needs an AppKit image-to-JPEG path that is not written), so
-/// there `None` and the frontend shows a plain placeholder.
+/// Windows (WebView2), Linux (WebKitGTK) and macOS (WKWebView `takeSnapshot`,
+/// encoded in `browser_view_mac`).
 ///
 /// The capture starts on the UI thread (`with_webview`) and completes there
 /// too, so the command never waits on that thread: the completion handler sends
@@ -1244,7 +1256,15 @@ pub async fn browser_view_snapshot(
         let jpeg = tauri::async_runtime::spawn_blocking(move || shot.encode_jpeg()).await.ok().flatten();
         Ok(snapshot_data_url(jpeg))
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel::<Option<Vec<u8>>>();
+        if wv.with_webview(move |pw| crate::browser_view_mac::snapshot_jpeg(pw, tx)).is_err() {
+            return Ok(None);
+        }
+        Ok(snapshot_data_url(recv_snapshot(rx).await))
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = wv;
         Ok(None)
@@ -1252,7 +1272,7 @@ pub async fn browser_view_snapshot(
 }
 
 /// Waits for a capture handler's answer, at most 900 ms.
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 async fn recv_snapshot<T>(rx: tokio::sync::oneshot::Receiver<Option<T>>) -> Option<T> {
     match tokio::time::timeout(Duration::from_millis(900), rx).await {
         Ok(Ok(v)) => v,
@@ -1260,7 +1280,7 @@ async fn recv_snapshot<T>(rx: tokio::sync::oneshot::Receiver<Option<T>>) -> Opti
     }
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn snapshot_data_url(jpeg: Option<Vec<u8>>) -> Option<String> {
     use base64::Engine;
     jpeg.map(|b| format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))
@@ -1348,6 +1368,24 @@ fn capture_raw_webkit(pw: tauri::webview::PlatformWebview, tx: tokio::sync::ones
         });
         let _ = tx.send(shot);
     });
+}
+
+/// Linux: a JPEG of what the page shows, for the agent's screenshot tool. Waits (polling, so it works on any thread
+/// but never the GTK one) for the capture that `browser_view_snapshot` also uses.
+#[cfg(target_os = "linux")]
+pub(crate) fn capture_jpeg_blocking(app: &AppHandle, label: &str, timeout: Duration) -> Option<Vec<u8>> {
+    let wv = app.get_webview(label)?;
+    let (tx, mut rx) = tokio::sync::oneshot::channel::<Option<RawShot>>();
+    wv.with_webview(move |pw| capture_raw_webkit(pw, tx)).ok()?;
+    let start = std::time::Instant::now();
+    let shot = loop {
+        match rx.try_recv() {
+            Ok(shot) => break shot?,
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty) if start.elapsed() < timeout => std::thread::sleep(Duration::from_millis(15)),
+            Err(_) => return None,
+        }
+    };
+    shot.encode_jpeg()
 }
 
 /// A DOM overlay's shape in CSS px of the app window's page (clientX/clientY space).

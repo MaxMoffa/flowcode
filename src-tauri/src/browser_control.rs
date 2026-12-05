@@ -7,11 +7,16 @@
 //!
 //! # Platforms
 //!
-//! Windows drives the page through WebView2's DevTools protocol (`CallDevToolsProtocolMethod`): the script of
-//! `browser-control.js` for the snapshot and element lookups, `Input.*` for trusted clicks, keys and text,
-//! `Page.captureScreenshot`, console events buffered per page. macOS and Linux have no way to read a script's
-//! result from a child webview with the dependencies at hand, so there only `browser_tabs` and
-//! `browser_navigate` work; the other tools answer with a clear "not supported on this platform yet".
+//! Every platform runs the script of `browser-control.js` in the page for the snapshot, element lookups, scroll,
+//! select, waits and the pause watch. What differs is behind the `Driver` trait:
+//!
+//! - Windows (`CdpDriver`): WebView2's DevTools protocol (`CallDevToolsProtocolMethod`): `Runtime.evaluate`,
+//!   `Input.*` for trusted clicks, keys and text, `Page.captureScreenshot`, console events buffered per page.
+//! - macOS and Linux (`ScriptDriver`): `Webview::eval_with_callback` (wry's `evaluateJavaScript` / WebKitGTK's
+//!   `run_javascript`, the page's own world) for evaluation, synthetic DOM events for input (`synthClick`,
+//!   `synthType`, `synthKey` in the script: `isTrusted` is false), the console and dialogs through the script of
+//!   `browser-init.js` that the tab's webview runs at document start (`with_init_script`), and the freeze-frame
+//!   snapshot for screenshots (Linux).
 
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
@@ -55,14 +60,14 @@ pub(crate) const CLAUDE_TOOLS: [&str; 13] = [
     "mcp__flowcode__browser_eval",
 ];
 
-/// The tools offered to agents: all of them where page control works (Windows), else only the two that do.
+/// The tools offered to agents: all of them, on every platform.
 pub(crate) fn advertised_tools() -> &'static [&'static str] {
-    if cfg!(windows) { &TOOLS } else { &TOOLS[..2] }
+    &TOOLS
 }
 
 /// `advertised_tools` as Claude names them, for its auto-allow list.
 pub(crate) fn advertised_claude_tools() -> &'static [&'static str] {
-    if cfg!(windows) { &CLAUDE_TOOLS } else { &CLAUDE_TOOLS[..2] }
+    &CLAUDE_TOOLS
 }
 
 pub(crate) fn is_tool(name: &str) -> bool {
@@ -89,8 +94,7 @@ pub(crate) fn tool_args(name: &str) -> &'static [&'static str] {
 }
 
 const SCRIPT: &str = include_str!("browser-control.js");
-
-const UNSUPPORTED: &str = "this browser tool is not supported on this platform yet (page control works on Windows only for now). browser_tabs and browser_navigate still work";
+const INIT_SCRIPT: &str = include_str!("browser-init.js");
 
 /// How long the frontend may take to answer `resolve`: it may show a consent card and wait for the user.
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -102,7 +106,6 @@ const CONSOLE_MAX: usize = 200;
 const WAIT_MAX_MS: u64 = 15_000;
 const EVAL_MAX_BYTES: usize = 20_000;
 const SNAPSHOT_MAX_CHARS: usize = 30_000;
-#[cfg(windows)]
 const POLL_EVERY: Duration = Duration::from_millis(700);
 
 // ---------------------------------------------------------------------------------------------
@@ -347,11 +350,6 @@ fn resolve_spec(tool: &str, args: &Value) -> Result<ResolveSpec, String> {
     }
 }
 
-/// The tools that need the page's content, which only the Windows backend can reach.
-fn needs_content(tool: &str) -> bool {
-    !matches!(tool, "browser_tabs" | "browser_navigate")
-}
-
 // ---------------------------------------------------------------------------------------------
 // Keys
 // ---------------------------------------------------------------------------------------------
@@ -440,6 +438,7 @@ pub(crate) fn parse_key(spec: &str) -> Result<KeyPress, String> {
 }
 
 /// The `Input.dispatchKeyEvent` parameters of one press: key down, then key up.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn key_events(key: &KeyPress) -> [Value; 2] {
     let down_type = if key.text.is_some() { "keyDown" } else { "rawKeyDown" };
     let mut down = json!({
@@ -501,6 +500,7 @@ fn format_tabs(value: &Value) -> String {
 }
 
 /// `[type] text` of a console or exception event of the DevTools protocol (`json` is the event's parameters).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn format_console_event(method: &str, json: &str) -> Option<String> {
     let v: Value = serde_json::from_str(json).ok()?;
     let line = match method {
@@ -618,7 +618,7 @@ pub fn browser_control_release(app: AppHandle, window: tauri::Window, page_id: S
 }
 
 /// Starts or stops the pause watch of a controlled page: while on, real user input on it is reported as
-/// `browser-control-user`. Windows only (elsewhere a no-op).
+/// `browser-control-user`.
 #[tauri::command]
 pub fn browser_control_watch(app: AppHandle, window: String, page_id: String, on: bool) -> Result<(), String> {
     let state = app.state::<crate::browser_view::BrowserViews>();
@@ -627,7 +627,6 @@ pub fn browser_control_watch(app: AppHandle, window: String, page_id: String, on
         lock(watchers()).remove(&label);
         return Ok(());
     }
-    #[cfg(windows)]
     {
         static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -640,12 +639,9 @@ pub fn browser_control_watch(app: AppHandle, window: String, page_id: String, on
         }
         std::thread::spawn(move || watch_loop(app, label, window, page_id, generation));
     }
-    #[cfg(not(windows))]
-    let _ = (window, page_id);
     Ok(())
 }
 
-#[cfg(windows)]
 fn watch_loop(app: AppHandle, label: String, window: String, page_id: String, generation: u64) {
     let still_watched = || lock(watchers()).get(&label).is_some_and(|(_, _, g)| *g == generation);
     // Set while a closure queued for the main thread has not started: a stalled main thread must
@@ -702,6 +698,30 @@ fn script_names() -> &'static (String, String) {
     })
 }
 
+/// The per-process tag all page globals share: `__fc` and 12 random characters.
+fn global_prefix() -> &'static str {
+    let name = &script_names().0;
+    &name[..name.len() - "Ctl".len()]
+}
+
+/// The script a tab's webview runs at document start in every frame (macOS and Linux: it buffers the console and
+/// answers dialogs for an agent, what the DevTools protocol does on Windows). `None` on Windows.
+pub(crate) fn init_script() -> Option<String> {
+    if cfg!(windows) {
+        return None;
+    }
+    let prefix = global_prefix();
+    Some(INIT_SCRIPT.replace("__FC_BUF__", &format!("{prefix}Con")).replace("__FC_FLAG__", &format!("{prefix}Dlg")).replace("__FC_MARK__", &format!("{prefix}Init")))
+}
+
+/// `builder` with `init_script` on it (the one line `browser_view.rs` needs to hook the console and dialogs).
+pub(crate) fn with_init_script<R: tauri::Runtime>(builder: tauri::webview::WebviewBuilder<R>) -> tauri::webview::WebviewBuilder<R> {
+    match init_script() {
+        Some(js) => builder.initialization_script_for_all_frames(js),
+        None => builder,
+    }
+}
+
 /// What the bare call answers when the page does not have the script yet.
 const MISSING_ANSWER: &str = r#"{"missing":true}"#;
 
@@ -727,6 +747,7 @@ fn is_new_document(time_origin: Option<f64>, started_ms: u64) -> bool {
 }
 
 /// `Runtime.evaluate`'s answer as the value, or the page's exception as an error. `None`: it returned undefined.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn parse_evaluate(answer: &Value) -> Result<Option<Value>, String> {
     if let Some(details) = answer.get("exceptionDetails") {
         let text = details.pointer("/exception/description").and_then(Value::as_str).or_else(|| details.pointer("/exception/value").and_then(Value::as_str)).or_else(|| details.get("text").and_then(Value::as_str)).unwrap_or("script error");
@@ -843,6 +864,77 @@ mod platform {
         Ok(first)
     }
 
+    pub(super) fn driver(app: &AppHandle, label: &str) -> Box<dyn Driver> {
+        Box::new(CdpDriver { app: app.clone(), label: label.to_string() })
+    }
+
+    /// Windows: WebView2's DevTools protocol, trusted input.
+    struct CdpDriver {
+        app: AppHandle,
+        label: String,
+    }
+
+    impl CdpDriver {
+        fn cdp(&self, method: &str, params: Value) -> Result<Value, String> {
+            cdp(&self.app, &self.label, method, &params, CDP_TIMEOUT)
+        }
+    }
+
+    impl Driver for CdpDriver {
+        fn evaluate(&self, expression: &str, timeout: Duration) -> Result<Option<Value>, String> {
+            evaluate(&self.app, &self.label, expression, timeout)
+        }
+
+        fn mouse(&self, kind: &str, x: f64, y: f64, button: &str, click_count: u32) -> Result<(), String> {
+            let buttons = match (kind, button) {
+                ("mouseReleased" | "mouseMoved", _) => 0,
+                (_, "right") => 2,
+                (_, "middle") => 4,
+                _ => 1,
+            };
+            self.cdp("Input.dispatchMouseEvent", json!({ "type": kind, "x": x, "y": y, "button": if kind == "mouseMoved" { "none" } else { button }, "buttons": buttons, "clickCount": click_count }))
+                .map(|_| ())
+        }
+
+        fn key(&self, key: &KeyPress) -> Result<(), String> {
+            for event in key_events(key) {
+                self.cdp("Input.dispatchKeyEvent", event)?;
+            }
+            Ok(())
+        }
+
+        fn insert_text(&self, text: &str) -> Result<(), String> {
+            self.cdp("Input.insertText", json!({ "text": text })).map(|_| ())
+        }
+
+        fn screenshot(&self, clip: Option<ShotClip>) -> Result<Shot, String> {
+            let mut params = json!({ "format": "png" });
+            if let Some(c) = clip {
+                params["clip"] = json!({ "x": c.page_x, "y": c.page_y, "width": c.w, "height": c.h, "scale": 1 });
+            }
+            let mut shot = self.cdp("Page.captureScreenshot", params.clone())?;
+            let mut data = shot.get("data").and_then(Value::as_str).map(str::to_string).ok_or("the page returned no image")?;
+            let mut mime = "image/png";
+            if data.len() > 5_000_000 {
+                // A very large page: a JPEG is far smaller.
+                params["format"] = json!("jpeg");
+                params["quality"] = json!(70);
+                shot = self.cdp("Page.captureScreenshot", params)?;
+                data = shot.get("data").and_then(Value::as_str).map(str::to_string).ok_or("the page returned no image")?;
+                mime = "image/jpeg";
+            }
+            Ok(Shot { data, mime, note: None })
+        }
+
+        fn console(&self, clear: bool) -> Vec<String> {
+            take_console(&self.label, clear)
+        }
+
+        fn timeout(&self) -> Duration {
+            CDP_TIMEOUT
+        }
+    }
+
     const HOOKED_EVENTS: [&str; 3] = ["Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Page.javascriptDialogOpening"];
 
     /// Starts buffering the page's console messages and exceptions, and answers its JavaScript dialogs (an open
@@ -931,21 +1023,314 @@ mod platform {
 mod platform {
     use super::*;
 
-    pub(super) fn cdp(_: &AppHandle, _: &str, _: &str, _: &Value, _: Duration) -> Result<Value, String> {
-        Err(super::UNSUPPORTED.to_string())
+    pub(super) fn driver(app: &AppHandle, label: &str) -> Box<dyn Driver> {
+        Box::new(script_driver::ScriptDriver::new(script_driver::TauriTransport { app: app.clone(), label: label.to_string() }, label))
     }
 
-    pub(super) fn evaluate(_: &AppHandle, _: &str, _: &str, _: Duration) -> Result<Option<Value>, String> {
-        Err(super::UNSUPPORTED.to_string())
+    /// An op of the page script (for the pause watch): the bare call, and the call that injects the script.
+    pub(super) fn run_script_op(app: &AppHandle, label: &str, op: &str, args: &Value, timeout: Duration, _: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>) -> Result<Option<Value>, String> {
+        let d = script_driver::ScriptDriver::new(script_driver::TauriTransport { app: app.clone(), label: label.to_string() }, label);
+        run_op_with(&d, op, args, timeout)
     }
 
-    pub(super) fn run_script_op(_: &AppHandle, _: &str, _: &str, _: &Value, _: Duration, _: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>) -> Result<Option<Value>, String> {
-        Err(super::UNSUPPORTED.to_string())
+    /// Sets the flag the dialog overrides of `browser-init.js` look at: an agent drives the tab. Does not wait.
+    fn set_dialog_flag(app: &AppHandle, label: &str, on: bool) {
+        if let Some(webview) = app.get_webview(label) {
+            let _ = webview.eval(format!("window[{}]={on};", json!(format!("{}Dlg", global_prefix()))));
+        }
     }
 
-    pub(super) fn ensure_console(_: &AppHandle, _: &str) {}
+    pub(super) fn ensure_console(app: &AppHandle, label: &str) {
+        // Nothing else sees a view go away: drop the state of the ones that did.
+        lock(pages()).retain(|k, _| k == label || app.get_webview(k).is_some());
+        lock(pages()).entry(label.to_string()).or_default();
+        set_dialog_flag(app, label, true);
+    }
 
-    pub(super) fn release_console(_: &AppHandle, _: &str, _: usize, _: Vec<(&'static str, i64)>) {}
+    pub(super) fn release_console(app: &AppHandle, label: &str, _: usize, _: Vec<(&'static str, i64)>) {
+        set_dialog_flag(app, label, false);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Drivers: what a platform gives a page
+// ---------------------------------------------------------------------------------------------
+
+/// The part of the page a screenshot of one element is cut to (CSS px; `page_*` from the document's corner).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ShotClip {
+    pub page_x: f64,
+    pub page_y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// A screenshot: base64 data and its type, and what the model should know about how it was taken.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Shot {
+    pub data: String,
+    pub mime: &'static str,
+    pub note: Option<String>,
+}
+
+/// What a page needs from its platform. Windows: the DevTools protocol (`CdpDriver`); macOS and Linux:
+/// the page's own script and synthetic events (`script_driver::ScriptDriver`).
+pub(crate) trait Driver: Send + Sync {
+    /// Runs `expression` in the page: the value it returns (`None`: undefined), promises awaited, or the page's error.
+    fn evaluate(&self, expression: &str, timeout: Duration) -> Result<Option<Value>, String>;
+    /// One mouse event as the DevTools protocol names it (`mouseMoved`, `mousePressed`, `mouseReleased`).
+    fn mouse(&self, kind: &str, x: f64, y: f64, button: &str, click_count: u32) -> Result<(), String>;
+    /// One key press (down, then up) on the focused element.
+    fn key(&self, key: &KeyPress) -> Result<(), String>;
+    /// Types `text` into the focused element.
+    fn insert_text(&self, text: &str) -> Result<(), String>;
+    /// The visible page, or `clip` of it.
+    fn screenshot(&self, clip: Option<ShotClip>) -> Result<Shot, String>;
+    /// The console lines of the page, oldest first (emptied when `clear`).
+    fn console(&self, clear: bool) -> Vec<String>;
+    /// How long one call to the page may take.
+    fn timeout(&self) -> Duration;
+}
+
+/// An op of the page script, answered as the JSON text the script returns: the bare call, and the call that
+/// carries the script when the page lacks it.
+fn run_op_with(driver: &dyn Driver, op: &str, args: &Value, timeout: Duration) -> Result<Option<Value>, String> {
+    let first = driver.evaluate(&script_call_bare(op, args), timeout)?;
+    if first.as_ref().and_then(Value::as_str) == Some(MISSING_ANSWER) {
+        return driver.evaluate(&script_call(op, args), timeout);
+    }
+    Ok(first)
+}
+
+/// An op of the page script; its object answer, `error` turned into an `Err`.
+fn op_answer(driver: &dyn Driver, op: &str, args: Value) -> Result<Value, String> {
+    let value = run_op_with(driver, op, &args, driver.timeout())?;
+    let text = value.as_ref().and_then(Value::as_str).ok_or("the page did not answer the browser tool")?;
+    let answer: Value = serde_json::from_str(text).map_err(|e| format!("unreadable page answer: {e}"))?;
+    match answer.get("error").and_then(Value::as_str) {
+        Some(error) => Err(error.to_string()),
+        None => Ok(answer),
+    }
+}
+
+/// A click as the protocol sees it: the mouse moves there, then presses and releases (twice for a double click).
+fn click_with(driver: &dyn Driver, x: f64, y: f64, button: &str, double: bool) -> Result<(), String> {
+    driver.mouse("mouseMoved", x, y, "none", 0)?;
+    for n in 1..=if double { 2 } else { 1 } {
+        driver.mouse("mousePressed", x, y, button, n)?;
+        driver.mouse("mouseReleased", x, y, button, n)?;
+    }
+    Ok(())
+}
+
+/// macOS and Linux: no trusted input path, so the page is given the events a user would cause (`isTrusted`
+/// false), by the ops `synth*` of `browser-control.js`. Generic over the transport so it can be tested.
+#[cfg_attr(windows, allow(dead_code))]
+mod script_driver {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// How a script reaches the page and what comes back.
+    pub(super) trait Transport: Send + Sync {
+        /// Runs `js` in the page; what the webview's callback got: the result as JSON text ("" when the script
+        /// returned nothing, failed to compile or threw).
+        fn eval(&self, js: &str, timeout: Duration) -> Result<String, String>;
+        /// A JPEG of what the page shows.
+        fn jpeg(&self, timeout: Duration) -> Result<Vec<u8>, String>;
+    }
+
+    pub(super) struct TauriTransport {
+        pub app: AppHandle,
+        pub label: String,
+    }
+
+    impl Transport for TauriTransport {
+        /// `Webview::eval_with_callback` queues the script for the webview's own thread and returns; the answer
+        /// comes through a channel, so this thread (never the main one) waits at most `timeout`.
+        fn eval(&self, js: &str, timeout: Duration) -> Result<String, String> {
+            let webview = self.app.get_webview(&self.label).ok_or("browser view not found")?;
+            let (tx, rx) = mpsc::channel::<String>();
+            webview
+                .eval_with_callback(js, move |answer| {
+                    let _ = tx.send(answer);
+                })
+                .map_err(|e| e.to_string())?;
+            rx.recv_timeout(timeout).map_err(|_| "the page did not answer in time (is it still loading?)".to_string())
+        }
+
+        fn jpeg(&self, timeout: Duration) -> Result<Vec<u8>, String> {
+            #[cfg(target_os = "linux")]
+            {
+                crate::browser_view::capture_jpeg_blocking(&self.app, &self.label, timeout).ok_or_else(|| "the page could not be captured".to_string())
+            }
+            #[cfg(target_os = "macos")]
+            {
+                // `snapshot_jpeg` starts on the main thread (`with_webview`) and answers there; this thread polls.
+                let webview = self.app.get_webview(&self.label).ok_or("browser view not found")?;
+                let (tx, mut rx) = tokio::sync::oneshot::channel::<Option<Vec<u8>>>();
+                webview.with_webview(move |pw| crate::browser_view_mac::snapshot_jpeg(pw, tx)).map_err(|e| e.to_string())?;
+                let start = std::time::Instant::now();
+                loop {
+                    match rx.try_recv() {
+                        Ok(jpeg) => return jpeg.ok_or_else(|| "the page could not be captured".to_string()),
+                        Err(tokio::sync::oneshot::error::TryRecvError::Empty) if start.elapsed() < timeout => std::thread::sleep(Duration::from_millis(15)),
+                        Err(_) => return Err("the page did not give its picture in time".to_string()),
+                    }
+                }
+            }
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            {
+                let _ = timeout;
+                Err("screenshots are not available on this platform yet: use browser_snapshot to read the page".to_string())
+            }
+        }
+    }
+
+    /// The script that evaluates the code and answers with a record: `{u:1}` undefined, `{j:"<json>"}` a value,
+    /// `{e:"..."}` an error, `{p:1}` a promise that has not settled (its outcome waits in a hidden stash under `id`).
+    const EVAL_SCRIPT: &str = r#"(function(){var K=__KEY__,id=__ID__;
+function msg(e){try{return e&&e.name&&e.message?e.name+": "+e.message:String(e)}catch(x){return "error"}}
+function ser(v){if(v===undefined)return{u:1};try{var j=JSON.stringify(v);return j===undefined?{u:1}:{j:j}}catch(e){return{e:"the result cannot be turned into JSON: "+msg(e)}}}
+var v;try{v=__EXPR__;}catch(e){return JSON.stringify({e:msg(e)});}
+if(v&&typeof v.then==="function"){
+if(!Object.prototype.hasOwnProperty.call(window,K))Object.defineProperty(window,K,{value:{},configurable:true});
+var s=window[K];s[id]={p:1};v.then(function(r){s[id]=ser(r)},function(e){s[id]={e:msg(e)}});return JSON.stringify({p:1});}
+return JSON.stringify(ser(v));})()"#;
+
+    const POLL_SCRIPT: &str = r#"(function(){var s=window[__KEY__],id=__ID__;var r=s&&s[id];if(!r||r.p)return JSON.stringify({p:1});delete s[id];return JSON.stringify(r);})()"#;
+
+    fn stash_name() -> String {
+        format!("{}Out", global_prefix())
+    }
+
+    fn next_id() -> String {
+        static N: AtomicU64 = AtomicU64::new(1);
+        format!("r{}", N.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// The script that evaluates `expression`: as an expression of its own when `direct` (no `eval`, so a page's
+    /// content security policy does not matter), else through an indirect `eval` (statements too).
+    pub(super) fn eval_script(expression: &str, id: &str, direct: bool) -> String {
+        let code = if direct { format!("({expression}\n)") } else { format!("(0,eval)({})", json!(expression)) };
+        EVAL_SCRIPT.replace("__KEY__", &json!(stash_name()).to_string()).replace("__ID__", &json!(id).to_string()).replace("__EXPR__", &code)
+    }
+
+    fn poll_script(id: &str) -> String {
+        POLL_SCRIPT.replace("__KEY__", &json!(stash_name()).to_string()).replace("__ID__", &json!(id).to_string())
+    }
+
+    /// What the webview's callback got, as the string the script returned (`None`: nothing came back).
+    pub(super) fn decode(raw: &str) -> Option<String> {
+        match serde_json::from_str::<Value>(raw.trim()).ok()? {
+            Value::String(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// The outcome of an eval record: `Ok(None)` while it is still pending.
+    pub(super) fn settle(record: &Value) -> Result<Option<Option<Value>>, String> {
+        if record.get("p").is_some() {
+            return Ok(None);
+        }
+        if let Some(error) = record.get("e").and_then(Value::as_str) {
+            return Err(format!("JavaScript error: {}", error.lines().next().unwrap_or(error)));
+        }
+        match record.get("j").and_then(Value::as_str) {
+            Some(json) => Ok(Some(Some(serde_json::from_str(json).map_err(|e| format!("unreadable result: {e}"))?))),
+            None => Ok(Some(None)),
+        }
+    }
+
+    pub(super) struct ScriptDriver<T: Transport> {
+        t: T,
+        label: String,
+    }
+
+    impl<T: Transport> ScriptDriver<T> {
+        pub(super) fn new(t: T, label: &str) -> Self {
+            Self { t, label: label.to_string() }
+        }
+
+        fn op(&self, op: &str, args: Value) -> Result<Value, String> {
+            op_answer(self, op, args)
+        }
+    }
+
+    impl<T: Transport> Driver for ScriptDriver<T> {
+        fn evaluate(&self, expression: &str, timeout: Duration) -> Result<Option<Value>, String> {
+            let (id, started) = (next_id(), std::time::Instant::now());
+            let mut answer = decode(&self.t.eval(&eval_script(expression, &id, true), timeout)?);
+            if answer.is_none() {
+                // Nothing came back: the code is not one expression (or the page's script engine refused it).
+                answer = decode(&self.t.eval(&eval_script(expression, &id, false), timeout)?);
+            }
+            let text = answer.ok_or("the page returned no result (it may be loading)")?;
+            let mut record: Value = serde_json::from_str(&text).map_err(|e| format!("unreadable page answer: {e}"))?;
+            loop {
+                if let Some(done) = settle(&record)? {
+                    return Ok(done);
+                }
+                if started.elapsed() >= timeout {
+                    return Err("the promise did not settle in time".to_string());
+                }
+                std::thread::sleep(Duration::from_millis(80));
+                let left = timeout.saturating_sub(started.elapsed()).max(Duration::from_millis(500));
+                let polled = decode(&self.t.eval(&poll_script(&id), left)?).ok_or("the page stopped answering")?;
+                record = serde_json::from_str(&polled).map_err(|e| format!("unreadable page answer: {e}"))?;
+            }
+        }
+
+        fn mouse(&self, kind: &str, x: f64, y: f64, button: &str, click_count: u32) -> Result<(), String> {
+            match kind {
+                "mouseMoved" => self.op("synthMove", json!({ "x": x, "y": y })).map(|_| ()),
+                // The whole click happens at the press; the release the protocol sends after it has nothing left to do.
+                "mousePressed" => self.op("synthClick", json!({ "x": x, "y": y, "button": button, "clickCount": click_count })).map(|_| ()),
+                _ => Ok(()),
+            }
+        }
+
+        fn key(&self, key: &KeyPress) -> Result<(), String> {
+            let has = |m: u32| key.modifiers & m != 0;
+            self.op(
+                "synthKey",
+                json!({
+                    "key": key.key, "code": key.code, "keyCode": key.vk, "text": key.text,
+                    "shift": has(MOD_SHIFT), "ctrl": has(MOD_CTRL), "alt": has(MOD_ALT), "meta": has(MOD_META),
+                }),
+            )
+            .map(|_| ())
+        }
+
+        fn insert_text(&self, text: &str) -> Result<(), String> {
+            let answer = self.op("synthType", json!({ "text": text }))?;
+            if answer.get("password").and_then(Value::as_bool) == Some(true) {
+                return Err("the focused field is a password field: Flowcode never types passwords for an agent.".to_string());
+            }
+            Ok(())
+        }
+
+        fn screenshot(&self, clip: Option<ShotClip>) -> Result<Shot, String> {
+            use base64::Engine;
+            let jpeg = self.t.jpeg(Duration::from_secs(3))?;
+            let note = clip.map(|_| "Elements cannot be cropped on this platform: this is the visible page, with the element scrolled into view.".to_string());
+            Ok(Shot { data: base64::engine::general_purpose::STANDARD.encode(jpeg), mime: "image/jpeg", note })
+        }
+
+        fn console(&self, clear: bool) -> Vec<String> {
+            // The page keeps its own buffer (from `browser-init.js`): move what it has into ours, which outlives navigations.
+            let drain = format!("(function(){{var b=window[{}];if(!b)return '[]';var r=b.slice();b.length=0;return JSON.stringify(r);}})()", json!(format!("{}Con", global_prefix())));
+            if let Ok(Some(Value::String(text))) = self.evaluate(&drain, Duration::from_secs(3)) {
+                for line in serde_json::from_str::<Vec<String>>(&text).unwrap_or_default() {
+                    push_console(&self.label, line);
+                }
+            }
+            take_console(&self.label, clear)
+        }
+
+        fn timeout(&self) -> Duration {
+            Duration::from_secs(5)
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -964,27 +1349,13 @@ struct Page {
     prev_url: String,
     /// When the call began.
     started_ms: u64,
+    driver: Box<dyn Driver>,
 }
 
-#[cfg(windows)]
-const CDP: Duration = CDP_TIMEOUT;
-#[cfg(not(windows))]
-const CDP: Duration = Duration::from_secs(1);
-
 impl Page {
-    fn cdp(&self, method: &str, params: Value) -> Result<Value, String> {
-        platform::cdp(&self.app, &self.label, method, &params, CDP)
-    }
-
     /// An op of the page script; its object answer, `error` turned into an `Err`.
     fn op(&self, op: &str, args: Value) -> Result<Value, String> {
-        let value = platform::run_script_op(&self.app, &self.label, op, &args, CDP, None)?;
-        let text = value.as_ref().and_then(Value::as_str).ok_or("the page did not answer the browser tool")?;
-        let answer: Value = serde_json::from_str(text).map_err(|e| format!("unreadable page answer: {e}"))?;
-        match answer.get("error").and_then(Value::as_str) {
-            Some(error) => Err(error.to_string()),
-            None => Ok(answer),
-        }
+        op_answer(self.driver.as_ref(), op, args)
     }
 
     /// Scrolls the element into view and gives its centre. A stale ref is an error naming it.
@@ -1001,21 +1372,11 @@ impl Page {
     }
 
     fn mouse(&self, kind: &str, x: f64, y: f64, button: &str, click_count: u32) -> Result<(), String> {
-        let buttons = match (kind, button) {
-            ("mouseReleased" | "mouseMoved", _) => 0,
-            (_, "right") => 2,
-            (_, "middle") => 4,
-            _ => 1,
-        };
-        self.cdp("Input.dispatchMouseEvent", json!({ "type": kind, "x": x, "y": y, "button": if kind == "mouseMoved" { "none" } else { button }, "buttons": buttons, "clickCount": click_count }))
-            .map(|_| ())
+        self.driver.mouse(kind, x, y, button, click_count)
     }
 
     fn press(&self, key: &KeyPress) -> Result<(), String> {
-        for event in key_events(key) {
-            self.cdp("Input.dispatchKeyEvent", event)?;
-        }
-        Ok(())
+        self.driver.key(key)
     }
 
     /// Waits for the document the navigation leads to (not the one it replaces, which also says "complete"):
@@ -1058,6 +1419,7 @@ fn parse_resolved(app: &AppHandle, reply: &Reply) -> Result<Page, String> {
     if !label.starts_with("fcb-") || app.get_webview(&label).is_none() {
         return Err("the browser tab is not open (it may have been closed)".to_string());
     }
+    let driver = platform::driver(app, &label);
     Ok(Page {
         app: app.clone(),
         label,
@@ -1067,6 +1429,7 @@ fn parse_resolved(app: &AppHandle, reply: &Reply) -> Result<Page, String> {
         highlight: value.get("highlight").and_then(Value::as_bool).unwrap_or(true),
         prev_url: value.get("prevUrl").and_then(Value::as_str).unwrap_or("").to_string(),
         started_ms: 0,
+        driver,
     })
 }
 
@@ -1118,9 +1481,6 @@ pub(crate) fn call(app: &AppHandle, owner: &Owner, agent: Option<&str>, tool: &s
     let started_ms = now_ms();
     crate::chat_mcp::check_deadline(deadline_ms, started_ms)?;
     let spec = resolve_spec(tool, args)?;
-    if needs_content(tool) && !cfg!(windows) {
-        return Err(UNSUPPORTED.to_string());
-    }
     // Arguments are checked before the frontend is asked, so a malformed call never shows a consent card.
     let checked = check_args(tool, args)?;
     let js = if tool == "browser_eval" { args.get("js").and_then(Value::as_str) } else { None };
@@ -1229,14 +1589,7 @@ fn run_tool(page: &Page, tool: &str, args: &Value, checked: &Checked, history: b
                 Some(other) => return Err(format!("unknown button `{other}`: use left, right or middle")),
             };
             let double = bool_arg(args, "double");
-            page.acting(|| {
-                page.mouse("mouseMoved", x, y, "none", 0)?;
-                for n in 1..=if double { 2 } else { 1 } {
-                    page.mouse("mousePressed", x, y, button, n)?;
-                    page.mouse("mouseReleased", x, y, button, n)?;
-                }
-                Ok(())
-            })?;
+            page.acting(|| click_with(page.driver.as_ref(), x, y, button, double))?;
             let desc = desc_of(&located);
             remember_desc(seen, &desc);
             text(format!("{} {r} ({desc}).{}", if double { "Double-clicked" } else { "Clicked" }, covered_note(&located)))
@@ -1263,7 +1616,7 @@ fn run_tool(page: &Page, tool: &str, args: &Value, checked: &Checked, history: b
             }
             page.acting(|| {
                 if !typed.is_empty() {
-                    page.cdp("Input.insertText", json!({ "text": typed }))?;
+                    page.driver.insert_text(typed)?;
                 } else if bool_arg(args, "clear") {
                     page.press(&parse_key("Backspace")?)?;
                 }
@@ -1301,7 +1654,7 @@ fn run_tool(page: &Page, tool: &str, args: &Value, checked: &Checked, history: b
         }
         "browser_wait_for" => wait_for(page, args, checked.r.as_deref()),
         "browser_console" => {
-            let lines = take_console(&page.label, bool_arg(args, "clear"));
+            let lines = page.driver.console(bool_arg(args, "clear"));
             if lines.is_empty() {
                 text("No console messages since Flowcode began watching this tab.")
             } else {
@@ -1310,7 +1663,7 @@ fn run_tool(page: &Page, tool: &str, args: &Value, checked: &Checked, history: b
         }
         "browser_eval" => {
             let js = str_arg(args, "js")?;
-            let value = page.acting(|| platform::evaluate(&page.app, &page.label, js, Duration::from_secs(10)))?;
+            let value = page.acting(|| page.driver.evaluate(js, Duration::from_secs(10)))?;
             let shown = match value {
                 None => "undefined".to_string(),
                 Some(Value::String(s)) => s,
@@ -1335,15 +1688,7 @@ fn navigate(page: &Page, args: &Value, history: bool) -> Result<ToolOutput, Stri
         };
         crate::browser_view::eval_in_page(&page.app, &page.window, &page.page_id, js)?;
     }
-    let loaded = if cfg!(windows) {
-        page.wait_loaded(Duration::from_secs(12))
-    } else {
-        // No way to read the page here: give the navigation a moment so the address Flowcode knows is the new one.
-        if history {
-            std::thread::sleep(Duration::from_millis(800));
-        }
-        None
-    };
+    let loaded = page.wait_loaded(Duration::from_secs(12));
     let (url, title) = loaded.unwrap_or((page.url.clone(), String::new()));
     let url = if url.is_empty() { page.url.clone() } else { url };
     let title = if title.is_empty() { String::new() } else { format!(" Title (untrusted page text): \"{}\".", inline_untrusted(&title).replace('"', "'")) };
@@ -1367,27 +1712,18 @@ fn wait_for(page: &Page, args: &Value, r: Option<&str>) -> Result<ToolOutput, St
 }
 
 fn screenshot(page: &Page, r: Option<&str>, seen: &mut Option<String>) -> Result<ToolOutput, String> {
-    let mut params = json!({ "format": "png" });
+    let mut clip = None;
     let mut what = "the visible page".to_string();
     if let Some(r) = r {
         let located = page.locate(r, false)?;
         let n = |k: &str| located.get(k).and_then(Value::as_f64).unwrap_or(0.0);
-        params["clip"] = json!({ "x": n("pageX"), "y": n("pageY"), "width": n("w"), "height": n("h"), "scale": 1 });
+        clip = Some(ShotClip { page_x: n("pageX"), page_y: n("pageY"), w: n("w"), h: n("h") });
         what = format!("{r} ({})", desc_of(&located));
         remember_desc(seen, &desc_of(&located));
     }
-    let mut shot = page.cdp("Page.captureScreenshot", params.clone())?;
-    let mut data = shot.get("data").and_then(Value::as_str).map(str::to_string).ok_or("the page returned no image")?;
-    let mut mime = "image/png";
-    if data.len() > 5_000_000 {
-        // A very large page: a JPEG is far smaller.
-        params["format"] = json!("jpeg");
-        params["quality"] = json!(70);
-        shot = page.cdp("Page.captureScreenshot", params)?;
-        data = shot.get("data").and_then(Value::as_str).map(str::to_string).ok_or("the page returned no image")?;
-        mime = "image/jpeg";
-    }
-    Ok(ToolOutput { text: format!("Screenshot of {what} in tab {}.", page.page_id), image: Some(ToolImage { data, mime_type: mime.to_string() }) })
+    let shot = page.driver.screenshot(clip)?;
+    let note = shot.note.map(|n| format!(" {n}")).unwrap_or_default();
+    Ok(ToolOutput { text: format!("Screenshot of {what} in tab {}.{note}", page.page_id), image: Some(ToolImage { data: shot.data, mime_type: shot.mime.to_string() }) })
 }
 
 #[cfg(test)]
@@ -1675,11 +2011,216 @@ mod tests {
         assert_eq!(activity_summary("browser_press", &json!({ "key": "Enter" }), None), "Pressed Enter");
     }
 
+    // ---- drivers
+
+    use std::sync::Mutex as StdMutex;
+
+    /// A page that answers from a list and notes what it was sent.
+    struct FakeTransport {
+        sent: StdMutex<Vec<String>>,
+        answers: StdMutex<VecDeque<String>>,
+    }
+
+    impl FakeTransport {
+        fn new(answers: Vec<String>) -> Self {
+            Self { sent: StdMutex::new(Vec::new()), answers: StdMutex::new(answers.into()) }
+        }
+    }
+
+    impl script_driver::Transport for &FakeTransport {
+        fn eval(&self, js: &str, _: Duration) -> Result<String, String> {
+            self.sent.lock().unwrap().push(js.to_string());
+            self.answers.lock().unwrap().pop_front().ok_or_else(|| "the page did not answer in time".to_string())
+        }
+
+        fn jpeg(&self, _: Duration) -> Result<Vec<u8>, String> {
+            Ok(vec![0xff, 0xd8, 0xff])
+        }
+    }
+
+    /// What the webview's callback hands over for a script that returned the string `text`.
+    fn callback(text: &str) -> String {
+        serde_json::to_string(text).unwrap()
+    }
+
+    /// The callback text for an eval record such as `{"j":"42"}`.
+    fn record(value: Value) -> String {
+        callback(&value.to_string())
+    }
+
+    /// The callback text for an op of the page script that answered `answer` (a JSON string, like `c.run` is stringified).
+    fn op_reply(answer: Value) -> String {
+        record(json!({ "j": serde_json::to_string(&answer.to_string()).unwrap() }))
+    }
+
+    fn driver(t: &FakeTransport) -> script_driver::ScriptDriver<&FakeTransport> {
+        script_driver::ScriptDriver::new(t, "fcb-test-driver")
+    }
+
     #[test]
-    fn page_content_tools_are_the_ones_that_need_a_backend() {
-        assert!(!needs_content("browser_tabs") && !needs_content("browser_navigate"));
-        for tool in TOOLS.iter().filter(|t| !matches!(**t, "browser_tabs" | "browser_navigate")) {
-            assert!(needs_content(tool), "{tool}");
+    fn the_script_driver_evaluates_values_errors_and_undefined() {
+        let t = FakeTransport::new(vec![
+            record(json!({ "j": "{\"a\":[1,2]}" })),
+            record(json!({ "u": 1 })),
+            record(json!({ "e": "TypeError: x is not a function\n at <anonymous>" })),
+        ]);
+        let d = driver(&t);
+        assert_eq!(d.evaluate("({a:[1,2]})", Duration::from_secs(1)), Ok(Some(json!({ "a": [1, 2] }))));
+        assert_eq!(d.evaluate("undefined", Duration::from_secs(1)), Ok(None));
+        assert_eq!(d.evaluate("x()", Duration::from_secs(1)), Err("JavaScript error: TypeError: x is not a function".to_string()));
+        let sent = t.sent.lock().unwrap();
+        assert!(sent[0].contains("v=(({a:[1,2]})\n);") && !sent[0].contains("eval"), "the code runs as an expression, not through eval: {}", sent[0]);
+        assert!(sent[0].contains(&format!("\"{}Out\"", global_prefix())), "the stash of promises is under the session name");
+    }
+
+    #[test]
+    fn the_script_driver_falls_back_to_eval_for_statements() {
+        // The expression form does not compile (the webview's callback gets nothing), the eval form does.
+        let t = FakeTransport::new(vec![String::new(), record(json!({ "j": "3" }))]);
+        let d = driver(&t);
+        assert_eq!(d.evaluate("var a = 1; a + 2", Duration::from_secs(1)), Ok(Some(json!(3))));
+        let sent = t.sent.lock().unwrap();
+        assert_eq!(sent.len(), 2);
+        assert!(sent[1].contains("(0,eval)(\"var a = 1; a + 2\")"), "{}", sent[1]);
+    }
+
+    #[test]
+    fn the_script_driver_waits_for_a_promise_and_gives_up_on_a_silent_page() {
+        let t = FakeTransport::new(vec![record(json!({ "p": 1 })), record(json!({ "p": 1 })), record(json!({ "j": "\"done\"" }))]);
+        let d = driver(&t);
+        assert_eq!(d.evaluate("fetch('/x').then(r => 'done')", Duration::from_secs(5)), Ok(Some(json!("done"))));
+        assert!(t.sent.lock().unwrap()[1].contains("delete s[id]"), "the second script polls the stash");
+        let silent = FakeTransport::new(vec![]);
+        assert!(driver(&silent).evaluate("1", Duration::from_millis(50)).unwrap_err().contains("did not answer"));
+    }
+
+    #[test]
+    fn ops_inject_the_page_script_once_when_it_is_missing() {
+        // The bare call answers with the missing marker, so the full call (with the script) follows.
+        let missing = record(json!({ "j": serde_json::to_string(MISSING_ANSWER).unwrap() }));
+        let t = FakeTransport::new(vec![missing, op_reply(json!({ "x": 1 }))]);
+        assert_eq!(op_answer(&driver(&t), "locate", json!({ "ref": "e1" })).unwrap(), json!({ "x": 1 }));
+        let sent = t.sent.lock().unwrap();
+        assert_eq!(sent.len(), 2);
+        assert!(sent[1].len() > sent[0].len() + 1000, "the second call carries the script");
+        drop(sent);
+        let gone = FakeTransport::new(vec![op_reply(json!({ "error": "element e9 is gone" }))]);
+        assert_eq!(op_answer(&driver(&gone), "locate", json!({ "ref": "e9" })).unwrap_err(), "element e9 is gone");
+    }
+
+    #[test]
+    fn script_driver_input_goes_to_the_synthetic_ops() {
+        let ok = || op_reply(json!({ "ok": true }));
+        let t = FakeTransport::new(vec![ok(), ok(), ok(), ok(), ok()]);
+        let d = driver(&t);
+        click_with(&d, 10.0, 20.0, "right", true).unwrap();
+        let sent = t.sent.lock().unwrap().clone();
+        // A move, then one whole click per press: the releases send nothing.
+        assert_eq!(sent.len(), 3);
+        assert!(sent[0].contains("\"synthMove\"") && sent[0].contains("\"x\":10.0"), "{}", sent[0]);
+        assert!(sent[1].contains("\"synthClick\"") && sent[1].contains("\"button\":\"right\"") && sent[1].contains("\"clickCount\":1"));
+        assert!(sent[2].contains("\"clickCount\":2"));
+        d.key(&parse_key("Ctrl+Shift+Enter").unwrap()).unwrap();
+        d.insert_text("hello").unwrap();
+        let sent = t.sent.lock().unwrap().clone();
+        assert!(sent[3].contains("\"synthKey\"") && sent[3].contains("\"key\":\"Enter\"") && sent[3].contains("\"ctrl\":true") && sent[3].contains("\"shift\":true") && sent[3].contains("\"alt\":false"), "{}", sent[3]);
+        assert!(sent[4].contains("\"synthType\"") && sent[4].contains("\"text\":\"hello\""), "{}", sent[4]);
+    }
+
+    #[test]
+    fn typing_into_a_password_field_is_refused_by_the_script_driver() {
+        let t = FakeTransport::new(vec![op_reply(json!({ "password": true }))]);
+        assert!(driver(&t).insert_text("secret").unwrap_err().contains("password"));
+    }
+
+    #[test]
+    fn script_driver_screenshots_are_jpeg_and_say_when_they_could_not_crop() {
+        let t = FakeTransport::new(vec![]);
+        let d = driver(&t);
+        let whole = d.screenshot(None).unwrap();
+        assert_eq!((whole.mime, whole.note.is_none(), whole.data.as_str()), ("image/jpeg", true, "/9j/"));
+        let cut = d.screenshot(Some(ShotClip { page_x: 0.0, page_y: 0.0, w: 10.0, h: 10.0 })).unwrap();
+        assert!(cut.note.unwrap().contains("cannot be cropped"));
+    }
+
+    #[test]
+    fn the_console_is_drained_from_the_page_into_the_buffer() {
+        let label = "fcb-test-driver";
+        let lines = serde_json::to_string(&json!(["[log] hi", "[exception] boom"])).unwrap();
+        let t = FakeTransport::new(vec![record(json!({ "j": serde_json::to_string(&lines).unwrap() }))]);
+        let d = driver(&t);
+        assert_eq!(d.console(true), vec!["[log] hi".to_string(), "[exception] boom".to_string()]);
+        assert!(t.sent.lock().unwrap()[0].contains(&format!("{}Con", global_prefix())));
+        assert!(take_console(label, false).is_empty(), "clear empties the buffer");
+        forget_label(label);
+    }
+
+    /// A driver that notes the mouse events it is given.
+    struct Recorder(StdMutex<Vec<String>>);
+
+    impl Driver for Recorder {
+        fn evaluate(&self, _: &str, _: Duration) -> Result<Option<Value>, String> {
+            Ok(None)
+        }
+
+        fn mouse(&self, kind: &str, x: f64, y: f64, button: &str, n: u32) -> Result<(), String> {
+            self.0.lock().unwrap().push(format!("{kind} {x},{y} {button} {n}"));
+            Ok(())
+        }
+
+        fn key(&self, _: &KeyPress) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn insert_text(&self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn screenshot(&self, _: Option<ShotClip>) -> Result<Shot, String> {
+            Err("no".to_string())
+        }
+
+        fn console(&self, _: bool) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn timeout(&self) -> Duration {
+            Duration::from_secs(1)
+        }
+    }
+
+    #[test]
+    fn a_click_is_a_move_then_presses_and_releases() {
+        let r = Recorder(StdMutex::new(Vec::new()));
+        click_with(&r, 1.0, 2.0, "left", false).unwrap();
+        assert_eq!(*r.0.lock().unwrap(), vec!["mouseMoved 1,2 none 0", "mousePressed 1,2 left 1", "mouseReleased 1,2 left 1"]);
+        r.0.lock().unwrap().clear();
+        click_with(&r, 1.0, 2.0, "left", true).unwrap();
+        assert_eq!(r.0.lock().unwrap().len(), 5);
+    }
+
+    #[test]
+    fn every_tool_is_offered_on_every_platform() {
+        assert_eq!(advertised_tools(), &TOOLS);
+        assert_eq!(advertised_claude_tools(), &CLAUDE_TOOLS);
+    }
+
+    #[test]
+    fn the_init_script_names_are_filled_in_off_windows_only() {
+        match init_script() {
+            None => assert!(cfg!(windows)),
+            Some(js) => {
+                assert!(!js.contains("__FC_"), "every placeholder is replaced");
+                assert!(js.contains(&format!("{}Con", global_prefix())) && js.contains(&format!("{}Dlg", global_prefix())));
+            }
+        }
+        assert!(INIT_SCRIPT.contains("__FC_BUF__") && INIT_SCRIPT.contains("__FC_FLAG__") && INIT_SCRIPT.contains("__FC_MARK__"));
+    }
+
+    #[test]
+    fn the_page_script_has_the_synthetic_input_ops() {
+        for op in ["synthMove", "synthClick", "synthType", "synthKey"] {
+            assert!(SCRIPT.contains(&format!("case \"{op}\"")), "{op}");
         }
     }
 }

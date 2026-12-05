@@ -31,6 +31,8 @@ export interface BrowserSettings {
   pauseOnUser: boolean;
   /** The element an agent touches is highlighted in the page. */
   highlightActions: boolean;
+  /** macOS / Linux: the native page sits under the app's webview, so DOM menus and dialogs show over it (useUnderlay.ts). */
+  underlay: boolean;
 }
 
 const key = (field: keyof BrowserSettings) => `flowcode.browser.${field}`;
@@ -49,6 +51,7 @@ function read(): BrowserSettings {
     externalInteract: readEnum(key("externalInteract"), EXTERNAL_INTERACT, "ask"),
     pauseOnUser: readBool(key("pauseOnUser"), true),
     highlightActions: readBool(key("highlightActions"), true),
+    underlay: readBool(key("underlay"), true),
   };
 }
 

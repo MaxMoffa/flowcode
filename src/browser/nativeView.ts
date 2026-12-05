@@ -50,6 +50,10 @@ export const nativeView = {
   snapshot: (pageId: string) => invoke<string | null>("browser_view_snapshot", { pageId }),
   /** Windows: cuts DOM overlay shapes (client CSS px) out of the view; an empty list clears them. */
   setHoles: (pageId: string, holes: HoleRect[]) => placed(() => invoke<void>("browser_view_set_holes", { pageId, holes })),
+  /** macOS / Linux: native pages of this window go under (true) or over the app's webview. Rejects where unsupported. */
+  setUnderlay: (on: boolean) => placed(() => invoke<void>("browser_view_set_underlay", { on })),
+  /** Underlay mode: input in `rect` (client CSS px; null = nowhere) goes to the page, except over `exclude`. */
+  setPassthrough: (rect: HoleRect | null, exclude: HoleRect[]) => placed(() => invoke<void>("browser_view_set_passthrough", { rect, exclude })),
   /** `<origin>/favicon.ico` of a public site as a data URL, or null. */
   favicon: (url: string) => invoke<string | null>("browser_favicon", { url }),
   /** Whether something listens at a loopback address (TCP connect, 700 ms). Rejects for any other host. */
@@ -130,7 +134,8 @@ export const onNativeNewWindow = (cb: (p: NativeNewWindow) => void) => sub("brow
 export const onNativeError = (cb: (p: NativeError) => void) => sub("browser-view-error", cb);
 export const onDownload = (cb: (p: DownloadItem) => void) => sub("browser-download", cb);
 
-function readRect(el: HTMLElement, insetBottom: number, ring = 0): NativeViewRect | null {
+/** Where the native view goes inside `el`: its box minus the bottom inset and the ring. */
+export function readRect(el: HTMLElement, insetBottom: number, ring = 0): NativeViewRect | null {
   const b = el.getBoundingClientRect();
   const height = b.height - insetBottom - 2 * ring;
   const width = b.width - 2 * ring;
