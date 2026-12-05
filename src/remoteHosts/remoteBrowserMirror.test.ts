@@ -6,7 +6,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
 import { browserTabsSnapshot, closePage, dropMirroredPages, getBrowser, navigatePage, openUrlOnMirrorHost, restorePages, closePages, setMirrorHooks, upsertMirroredPage, type MirrorTag } from "../browser/browserStore";
 import { toHostUrl } from "../browser/mirrorUrl";
-import { mirrorKey, mirrorTarget } from "./remoteBrowserMirror";
+import { createTargetCache, mirrorKey, mirrorTarget } from "./remoteBrowserMirror";
 
 const tag = (remoteId: string, key = "k"): MirrorTag => ({ hostId: "h1", remoteId, key });
 
@@ -20,6 +20,25 @@ describe("a remote browser tab as a page here", () => {
   it("keys change exactly when the page changes", () => {
     expect(mirrorKey({ id: "p", kind: "url", url: "http://a", canBack: false, canForward: true })).toBe(mirrorKey({ id: "p", kind: "url", url: "http://a", canBack: true, canForward: false }));
     expect(mirrorKey({ id: "p", kind: "url", url: "http://a", canBack: false, canForward: false })).not.toBe(mirrorKey({ id: "p", kind: "url", url: "http://b", canBack: false, canForward: false }));
+  });
+
+  it("asks for a tunnel again only for tabs whose key changed (or when forced)", async () => {
+    const calls: string[] = [];
+    const cache = createTargetCache(async (page) => {
+      calls.push(page.id);
+      return { kind: "url", url: "http://localhost:41000/" };
+    });
+    const tab = (url: string, canBack = false) => ({ id: "p1", kind: "url" as const, url, canBack, canForward: false });
+    await cache.get(tab("http://localhost:3000/"));
+    await cache.get(tab("http://localhost:3000/", true));
+    expect(calls).toEqual(["p1"]);
+    await cache.get(tab("http://localhost:3001/"));
+    expect(calls).toEqual(["p1", "p1"]);
+    await cache.get(tab("http://localhost:3001/"), true);
+    expect(calls).toHaveLength(3);
+    cache.keep(new Set());
+    await cache.get(tab("http://localhost:3001/"));
+    expect(calls).toHaveLength(4);
   });
 
   it("opens loopback pages and files of the page's folder through a tunnel, external ones directly", async () => {

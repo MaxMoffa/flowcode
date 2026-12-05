@@ -27,13 +27,6 @@ impl Drop for Tunnel {
     }
 }
 
-/// Removes every entry of host `id` from a registry keyed `(host, target)`; dropping a `Tunnel` stops it.
-pub(super) fn drop_host<V>(map: &mut std::collections::HashMap<(String, String), V>, id: &str) -> usize {
-    let before = map.len();
-    map.retain(|(host, _), _| host != id);
-    before - map.len()
-}
-
 impl RemoteClients {
     /// Stops the host's loopback listeners and the streams in flight through them: its link is gone (or replaced, or the PC forgotten), and a new link starts with none (the frontend asks again, `remote_host_tunnel` is idempotent).
     pub(super) fn close_tunnels(&self, id: &str) {
@@ -87,7 +80,6 @@ pub async fn remote_host_tunnel(clients: State<'_, Arc<RemoteClients>>, id: Stri
     let preferred = clients.tunnel_ports.lock().unwrap_or_else(|e| e.into_inner()).get(&(id.clone(), header.clone())).copied();
     let listener = bind_preferring(preferred).await.map_err(|e| e.to_string())?;
     let local_port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    clients.tunnel_ports.lock().unwrap_or_else(|e| e.into_inner()).insert((id.clone(), header.clone()), local_port);
     let touch = Arc::new(Notify::new());
     let touch_for_task = Arc::clone(&touch);
     let clients_for_task = Arc::clone(&clients);
@@ -117,8 +109,12 @@ pub async fn remote_host_tunnel(clients: State<'_, Arc<RemoteClients>>, id: Stri
     });
     let mut tunnels = clients.tunnels.lock().unwrap_or_else(|e| e.into_inner());
     // Two first requests at once: the later listener (and its task) just drops.
-    let entry = tunnels.entry((id, header_key)).or_insert(Tunnel { local_port, touch, task });
-    Ok(entry.local_port)
+    let entry = tunnels.entry((id.clone(), header_key.clone())).or_insert(Tunnel { local_port, touch, task });
+    let winner = entry.local_port;
+    drop(tunnels);
+    // Remembered only for the listener that won, so a lost race keeps the first port.
+    clients.tunnel_ports.lock().unwrap_or_else(|e| e.into_inner()).insert((id, header_key), winner);
+    Ok(winner)
 }
 
 /// Sends a file the composer staged (`chat_stage_attachment`) to the other PC's chat on a new stream of its link; returns the id it stored it under.
@@ -169,26 +165,4 @@ pub async fn remote_host_upload(clients: State<'_, Arc<RemoteClients>>, id: Stri
         }
     };
     tokio::time::timeout(Duration::from_secs(150), exchange).await.map_err(|_| "upload timed out".to_string())?
-}
-
-#[cfg(test)]
-mod tests {
-    use super::drop_host;
-    use std::collections::HashMap;
-
-    #[test]
-    fn dropping_a_host_removes_only_its_tunnels() {
-        let mut map: HashMap<(String, String), u8> = HashMap::new();
-        for (h, t) in [("a", "port 1
-"), ("a", "port 2
-"), ("b", "port 1
-")] {
-            map.insert((h.into(), t.into()), 0);
-        }
-        assert_eq!(drop_host(&mut map, "a"), 2);
-        assert_eq!(map.len(), 1);
-        assert!(map.contains_key(&("b".to_string(), "port 1
-".to_string())));
-        assert_eq!(drop_host(&mut map, "a"), 0);
-    }
 }

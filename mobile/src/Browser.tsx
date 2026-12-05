@@ -6,7 +6,7 @@ import { useChatInfo, useChatSession } from "./chats";
 import { useBrowserDrag, type Detent } from "./browserDrag";
 import { BrowserTabs, shownLabel, TabPlaceholder } from "./BrowserTabs";
 import { invoke } from "@tauri-apps/api/core";
-import { pageLabel, pageSrc, parseTyped, sandboxFor, tunnelSrc, type Page } from "./browserUrl";
+import { pageKey, pageLabel, pageSrc, parseTyped, sandboxFor, tunnelSrc, type Page } from "./browserUrl";
 import { openLink } from "./TermLink";
 import type { BrowserTabPage } from "../../shared/remote-types";
 import { reopenOp, useBrowserTabsSync, type Shown } from "./useBrowserTabsSync";
@@ -88,7 +88,7 @@ export function Browser({ ptyId, chatId = null, initialPage = null, linksChatId 
   // A dev-server page loads through the phone's loopback tunnel, a real origin (the tunnel's port is asked for below).
   const [tunnelUrl, setTunnelUrl] = useState<string | null>(null);
   const src = page ? (page.kind === "port" ? (tunnelUrl ?? "") : pageSrc(page)) : "";
-  const portKey = page?.kind === "port" ? pageSrc(page) : null;
+  const portKey = page?.kind === "port" ? pageKey(page) : null;
   const urlTab = synced && !sync.isLocal && sync.activeTab?.kind === "url" ? sync.activeTab : undefined;
   const rootRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<HTMLDivElement>(null);
@@ -172,7 +172,7 @@ export function Browser({ ptyId, chatId = null, initialPage = null, linksChatId 
   useEffect(() => {
     if (synced || !initialPage || initialPage === previousPage.current) return;
     previousPage.current = initialPage;
-    if (page && pageSrc(initialPage) === pageSrc(page)) return;
+    if (page && pageKey(initialPage) === pageKey(page)) return;
     setPages((previous) => [...previous.slice(0, index + 1), initialPage]);
     setIndex(index + 1);
     setEditing(false);
@@ -185,9 +185,15 @@ export function Browser({ ptyId, chatId = null, initialPage = null, linksChatId 
     if (!page || page.kind !== "port") return;
     let live = true;
     setFailed(false);
-    invoke<number>("preview_tunnel", { port: page.port })
+    // The bar runs while the desktop probes the port; a reload (Retry) probes again even when the tunnel exists.
+    setLoading(true);
+    invoke<number>("preview_tunnel", { port: page.port, force: reload > 0 })
       .then((local) => live && setTunnelUrl(tunnelSrc(page, local)))
-      .catch(() => live && setFailed(true));
+      .catch(() => {
+        if (!live) return;
+        setFailed(true);
+        setLoading(false);
+      });
     return () => {
       live = false;
     };
@@ -197,7 +203,8 @@ export function Browser({ ptyId, chatId = null, initialPage = null, linksChatId 
   // A new load (page or reload) shows the bar until `onLoad` or the timeout.
   useEffect(() => {
     if (!src) {
-      setLoading(false);
+      // A dev-server page has no address until its tunnel is up: the bar stays on meanwhile.
+      setLoading(page?.kind === "port");
       return;
     }
     setLoading(true);

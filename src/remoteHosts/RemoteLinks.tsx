@@ -1,10 +1,10 @@
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { openUrlInPreview } from "../browser/browserStore";
 import { FileLinkActionsContext, FileLinkCwdContext, FileLinkResolverContext, type FileLinkActions } from "../lib/fileLinks";
 import { LinkRewriteContext } from "../terminal/useOpenLink";
 import { absoluteRemote, checkRemotePath, openRemoteFile } from "./remoteFiles";
-import { useHost } from "./remoteHosts";
-import { chatFileUrl, tunnelUrl } from "./remoteTunnel";
+import { useHost, useHostLink } from "./remoteHosts";
+import { chatFileUrl, refreshTunnels, tunnelUrl } from "./remoteTunnel";
 
 /** `path` relative to `cwd` with forward slashes, or null when it is not under it. */
 export function relativeToFolder(path: string, cwd: string): string | null {
@@ -21,6 +21,11 @@ export function relativeToFolder(path: string, cwd: string): string | null {
 /** What links in a view of another PC do here: its localhost addresses go through a tunnel to this PC's browser panel, and the paths in its chat resolve against its disk and open in a read-only viewer (or, for pages, in the browser panel through that PC's file server). */
 export function RemoteLinks({ hostId, chatId, cwd, children }: { hostId: string; chatId?: string; cwd?: string; children: ReactNode }) {
   const host = useHost(hostId);
+  // A new link drops the old one's tunnels: asking again brings them back on the same local ports, so the links already opened work again.
+  const link = useHostLink(hostId);
+  useEffect(() => {
+    if (link > 0) refreshTunnels(hostId);
+  }, [hostId, link]);
   const canExplore = !!host?.caps.includes("fileExplorer");
   const canPreview = !!host?.caps.includes("chatPreview");
   const rewrite = useMemo(() => (url: string) => tunnelUrl(hostId, url), [hostId]);

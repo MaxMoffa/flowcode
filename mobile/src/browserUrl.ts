@@ -98,9 +98,13 @@ export function tunnelSrc(page: Extract<Page, { kind: "port" }>, localPort: numb
   return `http://127.0.0.1:${localPort}${portPath(page)}`;
 }
 
-/** The iframe URL of a page, served by the `flowcode-remote` scheme. `base` builds the scheme URL of a path (injectable for tests). A port page normally loads through `tunnelSrc`; this `/p/` URL is its address for comparisons. */
-export function pageSrc(page: Page, base: (path: string) => string = (p) => convertFileSrc(p, "flowcode-remote")): string {
-  if (page.kind === "port") return `${base("p").replace(/\/+$/, "")}/${page.port}${portPath(page)}`;
+/** Identifies a page for comparisons (is this page already open?): a dev-server page by port and path, any other by its URL. */
+export function pageKey(page: Page): string {
+  return page.kind === "port" ? `${page.port}${portPath(page)}` : pageSrc(page);
+}
+
+/** The iframe URL of a file page, served by the `flowcode-remote` scheme. `base` builds the scheme URL of a path (injectable for tests). Dev-server pages load through `tunnelSrc`, never through the scheme. */
+export function pageSrc(page: Exclude<Page, { kind: "port" }>, base: (path: string) => string = (p) => convertFileSrc(p, "flowcode-remote")): string {
   // A file of the desktop: the path is a literal file name (`%` and `#` are part of it and get
   // encoded). Only a `?` starts a query, and everything after it, hash included, is kept as is.
   if (page.kind === "deskFile") return pluginFileUrl(base("b"), `${page.pageId}/${page.name}`);

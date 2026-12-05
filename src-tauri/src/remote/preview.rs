@@ -14,7 +14,7 @@ use bytes::Bytes;
 use flowcode_remote_proto::{parse_preview_header, PreviewTarget, UploadMeta, UploadReply, PREVIEW_HEADER_MAX, UPLOAD_MAX_BYTES, UPLOAD_META_MAX};
 use http_body_util::Full;
 use hyper::body::Incoming;
-use hyper::header::{HeaderValue, ALLOW, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
+use hyper::header::{HeaderMap, HeaderValue, ACCEPT_RANGES, ALLOW, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, HOST, RANGE, X_CONTENT_TYPE_OPTIONS};
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -36,8 +36,12 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 /// Uploads buffered at once (each up to `UPLOAD_MAX_BYTES` in memory), across all phones.
 static UPLOAD_SLOTS: Semaphore = Semaphore::const_new(3);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
-/// Largest file the `files` server sends; it is read whole.
+/// Largest file the `files` server sends without a `Range`; it is read whole.
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+/// Most bytes one `Range` answer carries (a 206 may be shorter than asked, the
+/// client asks again), so a file of any size can be played and seeked in
+/// bounded memory.
+const RANGE_CHUNK: u64 = 16 * 1024 * 1024;
 /// Files held in memory at once, across all phones and streams (so at most
 /// `FILE_SLOTS * MAX_FILE_BYTES` at a time, instead of that per request).
 static FILE_SLOTS: Semaphore = Semaphore::const_new(3);
@@ -77,6 +81,16 @@ async fn serve_stream(shared: &Shared, conn_id: u64, mut send: iroh::endpoint::S
         return;
     };
     match target {
+        PreviewTarget::PortProbe(port) => {
+            // One status byte: the phone does not have to wait out a reset.
+            let ok = !port_blocked(port) && connect_loopback(port).await.is_some();
+            if !ok {
+                shared.log.line(&format!("preview: probe of port {port}: not reachable"));
+            }
+            let byte = if ok { flowcode_remote_proto::PROBE_OK } else { flowcode_remote_proto::PROBE_REFUSED };
+            let _ = tokio::io::AsyncWriteExt::write_all(&mut send, &[byte]).await;
+            let _ = send.finish();
+        }
         PreviewTarget::Port(port) => {
             if port_blocked(port) {
                 shared.log.line(&format!("preview: refused the tunnel to port {port} (not a web port)"));
@@ -222,10 +236,16 @@ fn port_blocked(port: u16) -> bool {
     BLOCKED_PORTS.contains(&port) || (cfg!(debug_assertions) && port == 1420)
 }
 
-/// Some dev servers bind only `::1`, others only `127.0.0.1`.
+/// Some dev servers bind only `::1`, others only `127.0.0.1`: both are tried
+/// at once and the first to connect wins (a refusal on one family can take
+/// seconds on Windows, it must not delay the other).
 async fn connect_loopback(port: u16) -> Option<TcpStream> {
+    let mut attempts = tokio::task::JoinSet::new();
     for ip in [SocketAddr::from((Ipv4Addr::LOCALHOST, port)), SocketAddr::from((Ipv6Addr::LOCALHOST, port))] {
-        if let Ok(Ok(tcp)) = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(ip)).await {
+        attempts.spawn(async move { tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(ip)).await.ok()?.ok() });
+    }
+    while let Some(done) = attempts.join_next().await {
+        if let Ok(Some(tcp)) = done {
             return Some(tcp);
         }
     }
@@ -268,7 +288,65 @@ fn browser_page_root(snapshot: &serde_json::Value, page_id: &str) -> Option<Path
 enum Served {
     Missing,
     TooLarge,
-    File { content_type: &'static str, len: u64, body: Vec<u8> },
+    Unsatisfiable { len: u64 },
+    File { content_type: &'static str, len: u64, part: Option<(u64, u64)>, body: Vec<u8> },
+}
+
+/// What a `Range` request header asks of a file of `len` bytes.
+#[derive(Debug, PartialEq, Eq)]
+enum RangeAsk {
+    /// No usable single range: the whole file.
+    Full,
+    /// Bytes `start..=end` (already clamped to the file and to `RANGE_CHUNK`).
+    Part(u64, u64),
+    /// Starts past the end of the file.
+    Unsatisfiable,
+}
+
+fn parse_range(value: Option<&str>, len: u64) -> RangeAsk {
+    let Some(spec) = value.and_then(|v| v.trim().strip_prefix("bytes=")) else { return RangeAsk::Full };
+    if len == 0 || spec.contains(',') {
+        return RangeAsk::Full;
+    }
+    let Some((from, to)) = spec.trim().split_once('-') else { return RangeAsk::Full };
+    let (start, end) = if from.is_empty() {
+        // `-N`: the last N bytes.
+        let Ok(n) = to.parse::<u64>() else { return RangeAsk::Full };
+        if n == 0 {
+            return RangeAsk::Unsatisfiable;
+        }
+        (len.saturating_sub(n), len - 1)
+    } else {
+        let Ok(start) = from.parse::<u64>() else { return RangeAsk::Full };
+        let end = if to.is_empty() {
+            len - 1
+        } else {
+            match to.parse::<u64>() {
+                Ok(end) if end >= start => end.min(len - 1),
+                _ => return RangeAsk::Full,
+            }
+        };
+        if start >= len {
+            return RangeAsk::Unsatisfiable;
+        }
+        (start, end)
+    };
+    RangeAsk::Part(start, end.min(start + RANGE_CHUNK - 1))
+}
+
+/// Only a request that names this PC (`localhost`, `127.0.0.1`, `[::1]`, any
+/// port) is answered: a page of the normal browser of the PC that exposes the
+/// tunnel could otherwise reach the files through a hostname it rebinds to
+/// 127.0.0.1 (DNS rebinding), and read them.
+fn host_allowed(headers: &HeaderMap) -> bool {
+    let Some(host) = headers.get(HOST).and_then(|v| v.to_str().ok()) else { return false };
+    let host = host.trim();
+    let name = if host.starts_with('[') {
+        host.find(']').map_or(host, |end| &host[..=end])
+    } else {
+        host.rsplit_once(':').map_or(host, |(name, _)| name)
+    };
+    ["localhost", "127.0.0.1", "[::1]"].iter().any(|ok| name.eq_ignore_ascii_case(ok))
 }
 
 async fn answer(root: Option<Arc<PathBuf>>, req: Request<Incoming>) -> Response<Full<Bytes>> {
@@ -281,22 +359,50 @@ async fn answer(root: Option<Arc<PathBuf>>, req: Request<Incoming>) -> Response<
             return res;
         }
     };
+    if !host_allowed(req.headers()) {
+        return status(StatusCode::FORBIDDEN);
+    }
     let Some(root) = root else { return status(StatusCode::NOT_FOUND) };
     let path = req.uri().path().to_string();
+    let range = req.headers().get(RANGE).and_then(|v| v.to_str().ok()).map(str::to_string);
     let _slot = if head { None } else { FILE_SLOTS.acquire().await.ok() };
     let served = tokio::task::spawn_blocking(move || {
         let Some(file) = resolve_file(&root, &path) else { return Served::Missing };
         let Ok(len) = file.metadata().map(|m| m.len()) else { return Served::Missing };
-        if len > MAX_FILE_BYTES {
+        let content_type = crate::view_plugins::content_type(&file.to_string_lossy());
+        let part = match parse_range(range.as_deref(), len) {
+            RangeAsk::Unsatisfiable => return Served::Unsatisfiable { len },
+            RangeAsk::Part(start, end) => Some((start, end)),
+            RangeAsk::Full => None,
+        };
+        if part.is_none() && len > MAX_FILE_BYTES {
             return Served::TooLarge;
         }
-        let content_type = crate::view_plugins::content_type(&file.to_string_lossy());
         if head {
-            return Served::File { content_type, len, body: Vec::new() };
+            return Served::File { content_type, len, part, body: Vec::new() };
         }
-        match std::fs::read(&file) {
-            Ok(body) if body.len() as u64 <= MAX_FILE_BYTES => Served::File { content_type, len: body.len() as u64, body },
-            Ok(_) => Served::TooLarge,
+        let read = || -> std::io::Result<Vec<u8>> {
+            use std::io::{Read, Seek, SeekFrom};
+            let mut f = std::fs::File::open(&file)?;
+            match part {
+                Some((start, end)) => {
+                    f.seek(SeekFrom::Start(start))?;
+                    let mut body = Vec::new();
+                    f.take(end - start + 1).read_to_end(&mut body)?;
+                    Ok(body)
+                }
+                None => std::fs::read(&file),
+            }
+        };
+        match read() {
+            // The file may have changed since its length was read.
+            Ok(body) if part.is_none() && body.len() as u64 > MAX_FILE_BYTES => Served::TooLarge,
+            Ok(body) if part.is_none() => Served::File { content_type, len: body.len() as u64, part: None, body },
+            Ok(body) => {
+                // Shorter than asked (the file shrank): say what was sent.
+                let start = part.map_or(0, |(s, _)| s);
+                Served::File { content_type, len, part: Some((start, start + (body.len() as u64).max(1) - 1)), body }
+            }
             Err(_) => Served::Missing,
         }
     })
@@ -305,14 +411,32 @@ async fn answer(root: Option<Arc<PathBuf>>, req: Request<Incoming>) -> Response<
     match served {
         Served::Missing => status(StatusCode::NOT_FOUND),
         Served::TooLarge => status(StatusCode::PAYLOAD_TOO_LARGE),
-        Served::File { content_type, len, body } => {
+        Served::Unsatisfiable { len } => {
+            let mut res = status(StatusCode::RANGE_NOT_SATISFIABLE);
+            if let Ok(v) = HeaderValue::from_str(&format!("bytes */{len}")) {
+                res.headers_mut().insert(CONTENT_RANGE, v);
+            }
+            res
+        }
+        Served::File { content_type, len, part, body } => {
+            // A HEAD has no body to measure; say how long the GET would be.
+            let size = match part {
+                Some((start, end)) => end - start + 1,
+                None => len,
+            };
             let mut res = Response::new(Full::new(Bytes::from(body)));
             let headers = res.headers_mut();
             headers.insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
             headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
             headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-            // A HEAD has no body to measure; say how long the GET would be.
-            headers.insert(CONTENT_LENGTH, HeaderValue::from(len));
+            headers.insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+            headers.insert(CONTENT_LENGTH, HeaderValue::from(size));
+            if let Some((start, end)) = part {
+                *res.status_mut() = StatusCode::PARTIAL_CONTENT;
+                if let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{end}/{len}")) {
+                    res.headers_mut().insert(CONTENT_RANGE, v);
+                }
+            }
             res
         }
     }
@@ -465,7 +589,7 @@ mod tests {
     #[tokio::test]
     async fn files_service_answers_http() {
         let root = site("preview-http");
-        let req = |method: &str, path: &str| format!("{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        let req = |method: &str, path: &str| format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:4000\r\nConnection: close\r\n\r\n");
 
         let res = get(Some(root.clone()), &req("GET", "/sub/?v=1")).await;
         assert!(res.starts_with("HTTP/1.1 200 OK"), "{res}");
@@ -484,5 +608,50 @@ mod tests {
         assert!(get(Some(root.clone()), &req("GET", "/..%2f..%2fsecret")).await.starts_with("HTTP/1.1 404"));
         assert!(get(Some(root.clone()), &req("POST", "/")).await.starts_with("HTTP/1.1 405"));
         assert!(get(None, &req("GET", "/")).await.starts_with("HTTP/1.1 404"));
+    }
+
+    #[tokio::test]
+    async fn files_service_refuses_foreign_hosts() {
+        let root = site("preview-host");
+        let req = |host: &str| format!("GET /a%20b.txt HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+        for ok in ["localhost", "localhost:5173", "127.0.0.1:61000", "[::1]:80", "LOCALHOST"] {
+            assert!(get(Some(root.clone()), &req(ok)).await.starts_with("HTTP/1.1 200"), "{ok}");
+        }
+        for bad in ["evil.example", "evil.example:80", "localhost.evil.com", "127.0.0.1.evil.com", "192.168.1.5:80"] {
+            assert!(get(Some(root.clone()), &req(bad)).await.starts_with("HTTP/1.1 403"), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn files_service_answers_ranges() {
+        let root = site("preview-range");
+        let req = |range: &str| format!("GET /a%20b.txt HTTP/1.1\r\nHost: localhost\r\nRange: {range}\r\nConnection: close\r\n\r\n");
+        let res = get(Some(root.clone()), &req("bytes=1-2")).await;
+        assert!(res.starts_with("HTTP/1.1 206"), "{res}");
+        let lower = res.to_ascii_lowercase();
+        assert!(lower.contains("content-range: bytes 1-2/4") && lower.contains("content-length: 2"), "{res}");
+        assert!(res.ends_with("ex"), "{res}");
+        assert!(get(Some(root.clone()), &req("bytes=9-")).await.starts_with("HTTP/1.1 416"));
+        let res = get(Some(root), "GET /a%20b.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await;
+        assert!(res.to_ascii_lowercase().contains("accept-ranges: bytes"), "{res}");
+    }
+
+    #[test]
+    fn range_headers_parse() {
+        let r = |v: &str, len| parse_range(Some(v), len);
+        assert_eq!(parse_range(None, 10), RangeAsk::Full);
+        assert_eq!(r("bytes=0-3", 10), RangeAsk::Part(0, 3));
+        assert_eq!(r("bytes=4-", 10), RangeAsk::Part(4, 9));
+        assert_eq!(r("bytes=4-99", 10), RangeAsk::Part(4, 9));
+        assert_eq!(r("bytes=-3", 10), RangeAsk::Part(7, 9));
+        assert_eq!(r("bytes=-99", 10), RangeAsk::Part(0, 9));
+        assert_eq!(r("bytes=10-", 10), RangeAsk::Unsatisfiable);
+        assert_eq!(r("bytes=-0", 10), RangeAsk::Unsatisfiable);
+        assert_eq!(r("bytes=5-2", 10), RangeAsk::Full);
+        assert_eq!(r("bytes=0-1,3-4", 10), RangeAsk::Full);
+        assert_eq!(r("items=0-1", 10), RangeAsk::Full);
+        assert_eq!(r("bytes=0-", 0), RangeAsk::Full);
+        // A huge file is answered a chunk at a time.
+        assert_eq!(r("bytes=0-", 1 << 40), RangeAsk::Part(0, RANGE_CHUNK - 1));
     }
 }

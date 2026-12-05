@@ -31,6 +31,25 @@ export async function mirrorTarget(hostId: string, page: BrowserTabPage): Promis
   return page.kind === "pdf" ? { kind: "pdf", src: url } : { kind: "url", url };
 }
 
+/** Remembers the target of each tab while its `mirrorKey` stays the same, so a snapshot that only changed a title or a back button does not ask the host for a tunnel again; `force` asks anyway (keepalive, new link). */
+export function createTargetCache(resolve: (page: BrowserTabPage) => Promise<MirrorTarget>) {
+  const cache = new Map<string, { key: string; target: MirrorTarget }>();
+  return {
+    async get(page: BrowserTabPage, force = false): Promise<MirrorTarget> {
+      const key = mirrorKey(page);
+      const hit = cache.get(page.id);
+      if (!force && hit && hit.key === key) return hit.target;
+      const target = await resolve(page);
+      cache.set(page.id, { key, target });
+      return target;
+    },
+    /** Forgets the tabs that are gone. */
+    keep(live: Set<string>) {
+      for (const id of cache.keys()) if (!live.has(id)) cache.delete(id);
+    },
+  };
+}
+
 /** The PC whose browser is mirrored now (the one in front), and the nonce of the tab we asked it to open: that tab comes forward when it shows up. */
 let current: { hostId: string; pending: string | null } | null = null;
 
@@ -56,14 +75,15 @@ function startBrowserMirror(hostId: string): { stop: () => void; refresh: () => 
   let generation = 0;
   let first = true;
   let last: BrowserTabsSnapshot | null = null;
+  const targets = createTargetCache((page) => mirrorTarget(hostId, page));
 
-  const apply = async (snapshot: BrowserTabsSnapshot) => {
+  const apply = async (snapshot: BrowserTabsSnapshot, force = false) => {
     last = snapshot;
     const mine = ++generation;
     const resolved = await Promise.all(
       snapshot.pages.map(async (page) => {
         try {
-          return { page, target: await mirrorTarget(hostId, page) };
+          return { page, target: await targets.get(page, force) };
         } catch {
           return { page, target: null }; // no tunnel now: the page shows up with the next snapshot
         }
@@ -72,6 +92,7 @@ function startBrowserMirror(hostId: string): { stop: () => void; refresh: () => 
     // A newer snapshot arrived while the tunnels were being made, or the PC left the front.
     if (stopped || mine !== generation) return;
     const live = new Set(snapshot.pages.map((p) => p.id));
+    targets.keep(live);
     dropMirroredPages(hostId, live);
     const wasFirst = first;
     first = false;
@@ -96,7 +117,7 @@ function startBrowserMirror(hostId: string): { stop: () => void; refresh: () => 
     .catch(() => {});
 
   const refresh = () => {
-    if (last && last.pages.length > 0) void apply(last);
+    if (last && last.pages.length > 0) void apply(last, true);
   };
   const keepalive = setInterval(refresh, KEEPALIVE_MS);
 

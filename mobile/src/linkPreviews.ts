@@ -63,6 +63,10 @@ onMessage((m) => {
   if (m.t === "ready" && m.hostName !== lastHost) {
     lastHost = m.hostName;
     store.set({ entries: {} });
+  } else if (m.t === "ready") {
+    // Back online: previews that failed while offline are asked again.
+    const entries = Object.fromEntries(Object.entries(store.get().entries).filter(([, v]) => v !== null));
+    store.set({ entries });
   }
   // The reply names the url that was asked, which the preview's own `url` repeats.
   if (m.t === "linkpreview") setEntry(m.url, cleanPreview(m.preview));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deskPageToPage, localLinkPage, pageLabel, pageToOp, pageSrc, tunnelSrc, parseTyped, sandboxFor, type Page } from "./browserUrl";
+import { deskPageToPage, localLinkPage, pageKey, pageLabel, pageToOp, pageSrc, tunnelSrc, parseTyped, sandboxFor, type Page } from "./browserUrl";
 
 const port = (p: number, path = "/"): Page => ({ kind: "port", port: p, path });
 
@@ -41,25 +41,21 @@ describe("tunnelSrc", () => {
   });
 });
 
+describe("pageKey", () => {
+  it("is the port and the encoded path for a dev-server page", () => {
+    expect(pageKey(port(5173, "/a/b?x=1"))).toBe("5173/a/b?x=1");
+    expect(pageKey(port(5173))).toBe("5173/");
+    expect(pageKey(port(5173, "/my page.html"))).toBe(pageKey(port(5173, "/my%20page.html")));
+    expect(pageKey(port(5173, "/100%/a"))).toBe("5173/100%25/a");
+    expect(pageKey(port(5173, "/app#/a/b?x=1"))).toBe("5173/app#/a/b?x=1");
+    expect(pageKey(port(5173))).not.toBe(pageKey(port(5174)));
+  });
+});
+
 describe("pageSrc", () => {
   const base = (p: string) => `scheme://x/${p}`;
-  it("composes port and file URLs", () => {
-    expect(pageSrc(port(5173, "/a/b?x=1"), base)).toBe("scheme://x/p/5173/a/b?x=1");
-    expect(pageSrc(port(5173), base)).toBe("scheme://x/p/5173/");
+  it("composes file URLs", () => {
     expect(pageSrc({ kind: "file", ptyId: "p1", path: "dist/my file.html" }, base)).toBe("scheme://x/f/p1/dist/my%20file.html");
-  });
-  it("does not double-encode port paths", () => {
-    expect(pageSrc(port(5173, "/my%20page.html"), base)).toBe("scheme://x/p/5173/my%20page.html");
-    expect(pageSrc(port(5173, "/my page.html"), base)).toBe("scheme://x/p/5173/my%20page.html");
-    expect(pageSrc(port(5173, "/100%/a"), base)).toBe("scheme://x/p/5173/100%25/a");
-    expect(pageSrc(port(5173, "/caffè"), base)).toBe("scheme://x/p/5173/caff%C3%A8");
-    expect(pageSrc(port(5173, "/caff%C3%A8"), base)).toBe("scheme://x/p/5173/caff%C3%A8");
-  });
-  it("keeps query and fragment out of the path", () => {
-    expect(pageSrc(port(5173, "/#/settings"), base)).toBe("scheme://x/p/5173/#/settings");
-    expect(pageSrc(port(5173, "/app#/a/b?x=1"), base)).toBe("scheme://x/p/5173/app#/a/b?x=1");
-    expect(pageSrc(port(5173, "/a%20b?q=x%20y&z=1#top"), base)).toBe("scheme://x/p/5173/a%20b?q=x%20y&z=1#top");
-    expect(pageSrc(port(5173, "/a b?q=1"), base)).toBe("scheme://x/p/5173/a%20b?q=1");
   });
   it("encodes literal file names", () => {
     expect(pageSrc({ kind: "file", ptyId: "p1", path: "a%b.html" }, base)).toBe("scheme://x/f/p1/a%25b.html");

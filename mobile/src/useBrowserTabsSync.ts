@@ -8,8 +8,10 @@ import { sendBrowserOp, useBrowserTabs, useSupports } from "./remote";
 /** What a page open on screen can be: an iframe page, or a placeholder (no iframe). */
 export type Shown = ReturnType<typeof deskPageToPage>;
 
-/** How long a requested tab is waited for before the local page simply stays. */
-const OPEN_WAIT_MS = 3000;
+/** How long a requested tab is waited for: the local page stays on screen meanwhile, and a late answer still takes over (unless another tab was chosen). */
+const OPEN_WAIT_MS = 30_000;
+/** How long an address typed over a tab is shown locally before the desktop's own tab is back on screen (a refused navigation never moves it). */
+const NAVIGATE_WAIT_MS = 15_000;
 
 export interface BrowserTabsSync {
   /** Whether the desktop shares its tabs; otherwise the browser keeps its own history. */
@@ -96,6 +98,12 @@ export function useBrowserTabsSync(): BrowserTabsSync {
   useEffect(() => {
     if (local?.navigatingFrom !== undefined && activeUrl !== null && activeUrl !== local.navigatingFrom) setLocal(null);
   }, [activeUrl, local]);
+
+  useEffect(() => {
+    if (local?.navigatingFrom === undefined) return;
+    const id = setTimeout(() => setLocal(null), NAVIGATE_WAIT_MS);
+    return () => clearTimeout(id);
+  }, [local]);
 
   const select = useCallback((id: string) => {
     waiting.current = null;

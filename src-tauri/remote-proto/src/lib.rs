@@ -48,6 +48,11 @@ pub const CAPABILITIES: &[&str] = &["fileExplorer", "rename", "profiles", "profi
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PreviewTarget {
     Port(u16),
+    /// Asks whether `Port` would connect: the desktop tries it and answers one
+    /// status byte (`PROBE_OK` / `PROBE_REFUSED`), then ends the stream. An
+    /// older desktop resets the stream (unknown header), which the phone takes
+    /// as "fall back to the `Port` probe".
+    PortProbe(u16),
     Files(String),
     /// Files under a chat's working folder; requires `chatPreview`.
     ChatFiles(String),
@@ -59,6 +64,21 @@ pub enum PreviewTarget {
     /// Files next to a desktop browser page (`BrowserTabs` `pages[].id`), served by
     /// the same confined file server; requires `browserTabs`.
     BrowserPage(String),
+}
+
+/// Status byte answering a `PortProbe`: the desktop connected to the port.
+pub const PROBE_OK: u8 = 1;
+/// Status byte answering a `PortProbe`: the port is blocked or nothing listens.
+pub const PROBE_REFUSED: u8 = 0;
+
+/// What a probe's answer says. `Some(true/false)` for a status byte, `None`
+/// for anything else (no byte, a reset from an older desktop): ask the old way.
+pub fn probe_verdict(byte: Option<u8>) -> Option<bool> {
+    match byte {
+        Some(PROBE_OK) => Some(true),
+        Some(PROBE_REFUSED) => Some(false),
+        _ => None,
+    }
 }
 
 /// Longest metadata line of an upload stream, newline included.
@@ -92,6 +112,7 @@ pub const PREVIEW_HEADER_MAX: usize = 512;
 pub fn preview_header(target: &PreviewTarget) -> String {
     match target {
         PreviewTarget::Port(port) => format!("port {port}\n"),
+        PreviewTarget::PortProbe(port) => format!("portprobe {port}\n"),
         PreviewTarget::Files(pty_id) => format!("files {pty_id}\n"),
         PreviewTarget::ChatFiles(chat_id) => format!("chatfiles {chat_id}\n"),
         PreviewTarget::ChatUpload(chat_id) => format!("chatupload {chat_id}\n"),
@@ -106,6 +127,7 @@ pub fn parse_preview_header(line: &str) -> Option<PreviewTarget> {
     let (kind, rest) = line.split_once(' ')?;
     match kind {
         "port" => rest.parse::<u16>().ok().filter(|p| *p != 0).map(PreviewTarget::Port),
+        "portprobe" => rest.parse::<u16>().ok().filter(|p| *p != 0).map(PreviewTarget::PortProbe),
         "files" if !rest.is_empty() && !rest.contains(char::is_whitespace) => Some(PreviewTarget::Files(rest.to_string())),
         "chatfiles" if !rest.is_empty() && !rest.contains(char::is_whitespace) => Some(PreviewTarget::ChatFiles(rest.to_string())),
         "chatupload" if !rest.is_empty() && !rest.contains(char::is_whitespace) => Some(PreviewTarget::ChatUpload(rest.to_string())),
@@ -120,17 +142,25 @@ pub const MAX_INPUT_BYTES: usize = 64 * 1024;
 
 #[cfg(test)]
 mod tests {
-    use super::{node_fingerprint, parse_preview_header, preview_header, PreviewTarget};
+    use super::{node_fingerprint, parse_preview_header, preview_header, probe_verdict, PreviewTarget, PROBE_OK, PROBE_REFUSED};
 
     #[test]
     fn preview_headers_round_trip_and_refuse_junk() {
-        for target in [PreviewTarget::Port(5173), PreviewTarget::Files("pty-1".into()), PreviewTarget::ChatFiles("chat-1".into()), PreviewTarget::ChatUpload("chat-1".into()), PreviewTarget::DictAudio("d-1".into()), PreviewTarget::BrowserPage("pg-1".into())] {
+        for target in [PreviewTarget::Port(5173), PreviewTarget::PortProbe(5173), PreviewTarget::Files("pty-1".into()), PreviewTarget::ChatFiles("chat-1".into()), PreviewTarget::ChatUpload("chat-1".into()), PreviewTarget::DictAudio("d-1".into()), PreviewTarget::BrowserPage("pg-1".into())] {
             assert_eq!(parse_preview_header(&preview_header(&target)), Some(target));
         }
         assert_eq!(parse_preview_header("port 80\r\n"), Some(PreviewTarget::Port(80)));
-        for bad in ["", "port", "port 0", "port 70000", "port x", "files", "files a b", "chatfiles", "chatfiles ", "chatfiles a b", "chatupload", "chatupload a b", "dictaudio", "dictaudio a b", "browserpage", "browserpage ", "browserpage a b", "ftp 1", "GET / HTTP/1.1"] {
+        for bad in ["", "port", "port 0", "port 70000", "port x", "portprobe 0", "portprobe", "files", "files a b", "chatfiles", "chatfiles ", "chatfiles a b", "chatupload", "chatupload a b", "dictaudio", "dictaudio a b", "browserpage", "browserpage ", "browserpage a b", "ftp 1", "GET / HTTP/1.1"] {
             assert_eq!(parse_preview_header(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn probe_status_bytes_parse() {
+        assert_eq!(probe_verdict(Some(PROBE_OK)), Some(true));
+        assert_eq!(probe_verdict(Some(PROBE_REFUSED)), Some(false));
+        assert_eq!(probe_verdict(Some(7)), None);
+        assert_eq!(probe_verdict(None), None);
     }
 
     #[test]

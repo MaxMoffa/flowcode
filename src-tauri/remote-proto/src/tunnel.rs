@@ -20,6 +20,16 @@ pub async fn bind_preferring(preferred: Option<u16>) -> std::io::Result<TcpListe
     TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await
 }
 
+/// Binds the first of `candidates` that is free, else any free loopback port.
+pub async fn bind_first(candidates: &[u16]) -> std::io::Result<TcpListener> {
+    for port in candidates {
+        if let Ok(listener) = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, *port))).await {
+            return Ok(listener);
+        }
+    }
+    TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await
+}
+
 /// Accepts connections and runs `on_conn` for each, until `idle` passes with no connection open and none arriving (or accepting fails). Streams in flight die with it.
 pub async fn serve_until_idle<F, Fut>(listener: TcpListener, idle: Duration, touch: Arc<Notify>, mut on_conn: F)
 where
@@ -105,6 +115,19 @@ mod tests {
         assert_eq!(again.local_addr().unwrap().port(), port);
         let other = bind_preferring(Some(port)).await.unwrap();
         assert_ne!(other.local_addr().unwrap().port(), port);
+    }
+
+    #[tokio::test]
+    async fn the_first_free_candidate_wins() {
+        let a = bind_first(&[]).await.unwrap();
+        let b = bind_first(&[]).await.unwrap();
+        let (pa, pb) = (a.local_addr().unwrap().port(), b.local_addr().unwrap().port());
+        // `a` is taken: `b`'s port is the first free one.
+        let got = bind_first(&[pa, pb]).await.unwrap();
+        assert_ne!(got.local_addr().unwrap().port(), pa);
+        drop(b);
+        let got = bind_first(&[pa, pb]).await.unwrap();
+        assert_eq!(got.local_addr().unwrap().port(), pb);
     }
 
     #[tokio::test]
