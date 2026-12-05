@@ -619,6 +619,53 @@ const COVERS = {
     for (const [x, y] of [[78, 36], [96, 46], [60, 30]]) firefly(c, x, y);
     return c;
   },
+  /** 0.45.0 "Every shore": a browser window floats on the pond with a live page
+   * (a little moon and pond of its own) and a menu card hovering over it; a small
+   * login popup sits beside. */
+  "v0.45.0"() {
+    const c = nightPond(450);
+    wordmark(c, "0.45.0");
+    reeds(c, 4, 86, 14, 1); reeds(c, 151, 86, 12, -1);
+    lilyPad(c, 36, 82, 26, 5);
+    frog(c, 24, 64, { cols: 20, rows: 16 });
+    // the browser window: frame, tab bar with three dots, address bar
+    const L = 62, T = 34, R = 128, B = 80;
+    c.rect(L - 1, T - 1, R - L + 3, B - T + 3, C.shadow);
+    c.rect(L, T, R - L + 1, B - T + 1, C.screenEdge);
+    c.hline(L, R, B, C.screenEdgeDark);
+    for (const [k, col] of [[0, "#d2705f"], [1, C.amber], [2, C.moss]]) c.set(L + 2 + k * 3, T + 2, col);
+    c.rect(L + 12, T + 1, 40, 3, C.screenEdgeDark);
+    c.hline(L + 14, L + 30, T + 2, C.inkDim);
+    // the live page: its own tiny night with a moon and water
+    const pT = T + 5;
+    const sky = ["#1c1628", "#22192e", "#291e35"];
+    for (let y = pT; y < B; y++) c.hline(L + 1, R - 1, y, sky[Math.min(2, Math.floor(((y - pT) * 3) / (B - pT)))]);
+    for (const [x, y] of [[L + 8, pT + 4], [L + 40, pT + 3], [L + 52, pT + 12]]) c.set(x, y, C.star);
+    for (let x = L + 1; x < R; x++) for (let y = B - 12; y < B; y++) c.set(x, y, (y - B) % 3 ? C.water[1] : C.water[2]);
+    c.ellipse(R - 14, pT + 9, 4, 4, C.moon);
+    c.hline(L + 6, L + 26, B - 8, C.rippleHi); c.hline(L + 30, L + 50, B - 5, C.ripple);
+    c.hline(R - 18, R - 10, B - 10, C.glint);
+    // the menu card floating over the live page, with a soft shadow
+    const mL = L + 18, mT = pT + 6, mW = 24, mH = 20;
+    c.rect(mL + 2, mT + 2, mW, mH, C.shadow);
+    c.rect(mL, mT, mW, mH, "#e9dfcc");
+    c.hline(mL, mL + mW - 1, mT, "#fff6e3");
+    for (let i = 0; i < 4; i++) c.hline(mL + 3, mL + 3 + [16, 12, 18, 10][i], mT + 4 + i * 4, i === 1 ? C.amber : "#6d6152");
+    c.rect(mL + 1, mT + 7, mW - 2, 3, "#d7c9ad");
+    c.hline(mL + 3, mL + 15, mT + 8, "#3d3428");
+    // a small login popup beside it
+    const pL = 136, pTp = 46;
+    c.rect(pL - 1, pTp - 1, 18, 22, C.shadow);
+    c.rect(pL, pTp, 16, 20, C.screenEdge);
+    c.rect(pL + 1, pTp + 3, 14, 16, C.screen);
+    c.ellipse(pL + 8, pTp + 8, 2, 2, C.ink);
+    c.hline(pL + 3, pL + 12, pTp + 13, C.inkDim);
+    c.rect(pL + 4, pTp + 15, 8, 2, C.prompt);
+    c.dots(curve(R + 2, T + 20, R + 6, T + 14, pL - 2, pTp + 4), 2, C.starDim);
+    c.hline(10, 60, 89, C.ripple); c.hline(70, 120, 88, C.rippleHi); c.hline(126, 150, 89, C.ripple);
+    for (const [x, y] of [[48, 40], [140, 34], [56, 28]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
