@@ -18,9 +18,12 @@ const previews = new Map<string, Promise<LinkPreview | null>>();
 function fetchPreview(url: string): Promise<LinkPreview | null> {
   let promise = previews.get(url);
   if (!promise) {
-    promise = invoke<LinkPreview>("link_preview", { url }).catch(() => null);
+    const own: Promise<LinkPreview | null> = invoke<LinkPreview>("link_preview", { url }).catch(() => null);
+    promise = own;
     previews.set(url, promise);
-    if (previews.size > 500) previews.delete(previews.keys().next().value as string);
+    // A failure is not remembered here: the backend keeps it for a few minutes, then the link is tried again.
+    void own.then((p) => { if (p === null && previews.get(url) === own) previews.delete(url); });
+    if (previews.size > 120) previews.delete(previews.keys().next().value as string);
   }
   return promise;
 }

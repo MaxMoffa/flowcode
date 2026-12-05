@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isPdfTarget, type AgentOpen } from "../../shared/agentOpen";
-import { checkPath } from "../lib/fileLinks";
+import { checkPath, isBrowserPage, opensInSystemBrowser } from "../lib/fileLinks";
 import { toWindowsPath } from "../terminal/wslPath";
 import { getBrowserSettings, type Target } from "./browserSettings";
 import { askFromAway, getBrowser, isLocalUrl, normalizeLocalUrl, openFileInPreview, openUrlInPreview, type ControlOwner } from "./browserStore";
@@ -48,6 +48,9 @@ export async function routeAgentOpen({ target, cwd, direct }: AgentOpen, distro:
   const path = distro && target.startsWith("/") ? toWindowsPath(distro, target) : target;
   const found = await checkPath(path, cwd);
   if (found?.kind !== "file") return;
-  if (inPanel(settings.artifacts) || isExecutablePath(found.path)) openFileInPreview(found.path, fromTabId);
+  if (inPanel(settings.artifacts)) openFileInPreview(found.path, fromTabId);
+  // Pages (html, svg) count as executable for the default app; the system browser only renders them.
+  else if (isBrowserPage(found.path) && opensInSystemBrowser(found.path)) void invoke("open_in_system_browser", { target: found.path }).catch(() => {});
+  else if (isExecutablePath(found.path)) openFileInPreview(found.path, fromTabId);
   else void invoke("open_with_default_app", { path: found.path }).catch(() => {});
 }

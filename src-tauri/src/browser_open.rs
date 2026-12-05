@@ -6,8 +6,8 @@
 //! - a hidden mode of the executable (`flowcode --flowcode-open <url|file> [ignored args]`,
 //!   also when the executable is run under the name `flowcode-open`): it asks the running app
 //!   to `open_in_browser`, through the MCP request-file protocol with the tab's or chat's own
-//!   token, and opens with the system default when the app does not answer, so an open is
-//!   never lost;
+//!   token, and opens with the system default when the app does not answer (an explicit refusal
+//!   is respected), so an open is never lost;
 //! - the environment of the agent's process (`native_env`): `BROWSER`, `FLOWCODE_OPEN_EXE` and a
 //!   PATH folder of shims;
 //! - the shims (`open-shim/open-shim.sh`, written under the names of the usual openers). WSL
@@ -58,8 +58,16 @@ fn is_http(text: &str) -> bool {
     (lower.starts_with("http://") || lower.starts_with("https://")) && !text.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
+/// Files a tool may hand to the browser: pages and media the preview can show. Anything else (a script,
+/// an executable, a document) would be launched by the system opener, not displayed.
+const PAGE_EXTENSIONS: &[&str] = &["html", "htm", "xhtml", "svg", "pdf", "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp"];
+
+fn is_page_file(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| PAGE_EXTENSIONS.iter().any(|known| ext.eq_ignore_ascii_case(known)))
+}
+
 /// What to open among the arguments a tool passes its browser: the first one that is an http(s)
-/// URL or an existing file. Flags and whatever else a tool appends are ignored, and the quotes
+/// URL or an existing page file (see `PAGE_EXTENSIONS`). Flags and whatever else a tool appends are ignored, and the quotes
 /// some launchers (Node's `open`, through PowerShell) leave around the URL are taken off.
 pub(crate) fn pick_target(args: &[String], cwd: &Path) -> Option<String> {
     for arg in args {
@@ -75,7 +83,7 @@ pub(crate) fn pick_target(args: &[String], cwd: &Path) -> Option<String> {
         }
         let path = Path::new(text);
         let full = if path.is_absolute() { path.to_path_buf() } else { cwd.join(path) };
-        if full.is_file() {
+        if full.is_file() && is_page_file(&full) {
             return Some(full.to_string_lossy().into_owned());
         }
     }
@@ -102,19 +110,32 @@ pub fn run_if_requested() {
     let Some(args) = requested(&args, stem.as_deref()) else { return };
     let cwd = std::env::current_dir().unwrap_or_default();
     let Some(target) = pick_target(&args, &cwd) else { std::process::exit(2) };
-    let routed = match (std::env::var("FLOWCODE_MCP_DIR"), std::env::var("FLOWCODE_MCP_TOKEN")) {
+    let answer = match (std::env::var("FLOWCODE_MCP_DIR"), std::env::var("FLOWCODE_MCP_TOKEN")) {
         (Ok(dir), Ok(token)) if !dir.is_empty() && !token.is_empty() => ask_app(Path::new(&dir), &token, &target, &cwd, ANSWER_WITHIN),
-        _ => false,
+        _ => AppAnswer::Silent,
     };
-    if routed || system_open(&target) {
-        std::process::exit(0);
+    match answer {
+        AppAnswer::Opened => std::process::exit(0),
+        // The app said no on purpose (a setting, a refused page): the system browser must not take over.
+        AppAnswer::Refused => std::process::exit(1),
+        AppAnswer::Silent => std::process::exit(if system_open(&target) { 0 } else { 1 }),
     }
-    std::process::exit(1);
+}
+
+/// How the running app reacted to an open request.
+#[derive(Debug, PartialEq, Eq)]
+enum AppAnswer {
+    /// It opened or accepted the target.
+    Opened,
+    /// It answered no.
+    Refused,
+    /// No answer in time (or no way to ask): the caller may open with the system default.
+    Silent,
 }
 
 /// The request file `flowcode-mcp.cjs` would write for an `open_in_browser` call (same names, same
-/// atomic rename), then waits for the answer file. `true` when the app opened or accepted the target.
-fn ask_app(dir: &Path, token: &str, target: &str, cwd: &Path, within: Duration) -> bool {
+/// atomic rename), then waits for the answer file. `Silent` when it never answered.
+fn ask_app(dir: &Path, token: &str, target: &str, cwd: &Path, within: Duration) -> AppAnswer {
     let id = uuid::Uuid::new_v4().to_string();
     let (request, response) = (dir.join(format!("req-{id}.json")), dir.join(format!("res-{id}.json")));
     let tmp = dir.join(format!("req-{id}.json.tmp"));
@@ -124,7 +145,7 @@ fn ask_app(dir: &Path, token: &str, target: &str, cwd: &Path, within: Duration) 
     });
     if std::fs::write(&tmp, body.to_string()).and_then(|()| std::fs::rename(&tmp, &request)).is_err() {
         let _ = std::fs::remove_file(&tmp);
-        return false;
+        return AppAnswer::Silent;
     }
     let started = Instant::now();
     while started.elapsed() < within {
@@ -132,10 +153,10 @@ fn ask_app(dir: &Path, token: &str, target: &str, cwd: &Path, within: Duration) 
         let Ok(text) = std::fs::read_to_string(&response) else { continue };
         let Ok(answer) = serde_json::from_str::<Value>(&text) else { continue };
         let _ = std::fs::remove_file(&response);
-        return answer.get("ok").and_then(Value::as_bool) == Some(true);
+        return if answer.get("ok").and_then(Value::as_bool) == Some(true) { AppAnswer::Opened } else { AppAnswer::Refused };
     }
     let _ = std::fs::remove_file(&request);
-    false
+    AppAnswer::Silent
 }
 
 /// `dir` is one of ours (a shim folder), which a lookup of the real opener must skip.
@@ -206,21 +227,27 @@ fn write_script(path: &Path, body: &str) -> std::io::Result<()> {
 }
 
 /// A copy of the executable named `flowcode-open.exe`, which BROWSER points to on Windows (see
-/// `COPY_STEM`): a hard link when the volume allows, else a plain copy, refreshed when the
-/// executable changes (an update, a rebuild). `false` when there is none.
+/// `COPY_STEM`): a plain copy (a hard link would share the file with the running app and block an
+/// installer's overwrite while a tool runs it), refreshed when size or modification time differ from
+/// the executable's (an update, a rebuild). `false` when there is none.
+#[cfg(windows)]
+fn same_file_stamp(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    a.len() == b.len() && a.modified().ok() == b.modified().ok()
+}
+
 #[cfg(windows)]
 fn ensure_copy(exe: &Path, copy: &Path) -> bool {
-    let same = |a: &std::fs::Metadata, b: &std::fs::Metadata| a.len() == b.len() && a.modified().ok() == b.modified().ok();
     let Ok(source) = exe.metadata() else { return false };
-    if copy.metadata().is_ok_and(|c| same(&source, &c)) {
+    if copy.metadata().is_ok_and(|c| same_file_stamp(&source, &c)) {
         return true;
     }
-    let _ = std::fs::remove_file(copy);
-    if std::fs::hard_link(exe, copy).is_ok() {
-        return true;
-    }
+    // An old hard link (earlier versions made one) is replaced by a real copy: removing the link leaves the app's file alone.
     let tmp = copy.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
-    let done = std::fs::copy(exe, &tmp).and_then(|_| std::fs::rename(&tmp, copy)).is_ok();
+    // `fs::copy` keeps the source's modification time on Windows, so the next launch finds the copy current.
+    let done = std::fs::copy(exe, &tmp).and_then(|_| {
+        let _ = std::fs::remove_file(copy);
+        std::fs::rename(&tmp, copy)
+    }).is_ok();
     if !done {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -247,7 +274,7 @@ fn shims(app: &AppHandle) -> Option<&'static Shims> {
                 write_script(&dir.join(name), &script).ok()?;
             }
             #[cfg(windows)]
-            let browser = Some(dir.join(format!("{COPY_STEM}.exe"))).filter(|copy| ensure_copy(&exe, copy));
+            let browser = Some(dir.join(format!("{COPY_STEM}.exe"))).filter(|copy| ensure_copy(&exe, copy)).map(|copy| short_path(&copy).unwrap_or(copy));
             #[cfg(not(windows))]
             let browser = Some(dir.join(COPY_STEM)).filter(|path| write_script(path, &script).is_ok());
             Some(Shims { dir, exe, browser })
@@ -258,6 +285,25 @@ fn shims(app: &AppHandle) -> Option<&'static Shims> {
         }
     }
     SHIMS.get()
+}
+
+/// The 8.3 name of a path that has a space, which survives every tool's parsing of BROWSER; `None`
+/// when the path has no space or the volume has short names off (the value is then quoted).
+#[cfg(windows)]
+fn short_path(path: &Path) -> Option<PathBuf> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    if !path.to_string_lossy().contains(' ') {
+        return None;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    // SAFETY: `wide` is NUL-terminated and the output buffer length is passed alongside it.
+    let mut buffer = vec![0u16; 1024];
+    let written = unsafe { windows_sys::Win32::Storage::FileSystem::GetShortPathNameW(wide.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    if written == 0 || written >= buffer.len() {
+        return None;
+    }
+    let short = PathBuf::from(OsString::from_wide(&buffer[..written]));
+    (!short.to_string_lossy().contains(' ')).then_some(short)
 }
 
 /// BROWSER as tools parse it: forward slashes (Python splits it like a shell, which eats backslashes),
@@ -328,6 +374,42 @@ mod tests {
     }
 
     #[test]
+    fn an_explicit_no_from_the_app_is_not_silence() {
+        let dir = std::env::temp_dir().join(format!("flowcode-open-no-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let answerer = {
+            let dir = dir.clone();
+            std::thread::spawn(move || {
+                for _ in 0..100 {
+                    std::thread::sleep(Duration::from_millis(20));
+                    for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                        let name = entry.file_name().to_string_lossy().into_owned();
+                        let Some(id) = name.strip_prefix("req-").and_then(|n| n.strip_suffix(".json")) else { continue };
+                        std::fs::write(dir.join(format!("res-{id}.json")), json!({ "ok": false, "text": "No" }).to_string()).unwrap();
+                        return;
+                    }
+                }
+            })
+        };
+        assert_eq!(ask_app(&dir, "tok", "http://x.test", Path::new("."), Duration::from_secs(3)), AppAnswer::Refused);
+        answerer.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_page_files_are_targets() {
+        let dir = std::env::temp_dir().join(format!("flowcode-open-ext-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["run.bat", "tool.exe", "notes.docx", "page.HTML", "pic.png"] {
+            std::fs::write(dir.join(name), "x").unwrap();
+        }
+        assert_eq!(pick_target(&strings(&["run.bat", "tool.exe", "notes.docx"]), &dir), None);
+        assert!(pick_target(&strings(&["page.HTML"]), &dir).is_some());
+        assert!(pick_target(&strings(&["pic.png"]), &dir).is_some());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn the_hidden_mode_starts_by_flag_or_by_the_copys_name_only() {
         let os = |a: &[&str]| a.iter().map(OsString::from).collect::<Vec<_>>();
         assert_eq!(requested(&os(&["--flowcode-open", "http://x"]), Some("flowcode")), Some(strings(&["http://x"])));
@@ -374,10 +456,10 @@ mod tests {
                 }
             })
         };
-        assert!(ask_app(&dir, "tok", "http://x.test/?a=1&b=2", Path::new("."), Duration::from_secs(3)));
+        assert_eq!(ask_app(&dir, "tok", "http://x.test/?a=1&b=2", Path::new("."), Duration::from_secs(3)), AppAnswer::Opened);
         answerer.join().unwrap();
         // Nobody answers: it gives up, and takes its request back.
-        assert!(!ask_app(&dir, "tok", "http://x.test", Path::new("."), Duration::from_millis(300)));
+        assert_eq!(ask_app(&dir, "tok", "http://x.test", Path::new("."), Duration::from_millis(300)), AppAnswer::Silent);
         assert!(std::fs::read_dir(&dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with("req-")));
         std::fs::remove_dir_all(&dir).unwrap();
     }

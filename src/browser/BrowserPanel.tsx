@@ -517,7 +517,13 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
         const src = `${convertFileSrc("f", "flowcode-preview")}/${token}/${encodeURIComponent(basename(page.path))}`;
         post({ type: "load", sequence, url: src, sandbox: artifactScripts ? "allow-scripts" : "" });
       },
-      () => current() && setLoading(null),
+      (e) => {
+        if (!current()) return;
+        setLoading(null);
+        // A file right in home or a drive root: its folder is too broad to serve to the page's scripts.
+        // The system browser opens it instead (its own file:// rules apply there).
+        if (/too broad/i.test(String(e))) invoke("open_in_system_browser", { target: page.path }).catch((err) => setOpenError(String(err)));
+      },
     );
     return () => {
       stale = true;

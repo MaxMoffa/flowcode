@@ -1068,7 +1068,7 @@ export const it = {
   "settings.browser.artifacts.label": "Artefatti",
   "settings.browser.artifacts.desc": "File HTML, SVG, PDF e immagini scritti dagli agenti, aperti da un link nella chat o nel terminale",
   "settings.browser.external.label": "Siti esterni",
-  "settings.browser.external.desc": "Molti siti non si lasciano incorporare: in quel caso l'anteprima offre di aprirli nel browser di sistema",
+  "settings.browser.external.desc": "Indirizzi web esterni al tuo computer. Si aprono nel browser dell'app, nel browser di sistema o dopo una conferma",
   "settings.browser.autoOpen.label": "Apri l'anteprima quando parte un server",
   "settings.browser.autoOpen.desc": "Mostra il pannello appena un terminale stampa un indirizzo localhost",
   "settings.browser.autoReload.label": "Ricarica automatica degli artefatti",

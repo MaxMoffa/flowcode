@@ -45,7 +45,10 @@ export const FileLinkCwdContext = createContext<string | null>(null);
 export const FileLinkWslContext = createContext<string | null>(null);
 
 /** Pages the system browser renders, as BROWSER_VIEWABLE_EXT in src-tauri/src/system.rs. */
-const isBrowserPage = (path: string) => /\.(html?|xhtml|svg)$/i.test(path);
+export const isBrowserPage = (path: string) => /\.(html?|xhtml|svg)$/i.test(path);
+
+/** Whether a previewable local file may go to the system browser: pages (html, svg) count as "executable" for the default app, but the browser only renders them. */
+export const opensInSystemBrowser = (path: string) => isPreviewableFile(path) && (isBrowserPage(path) || !isExecutablePath(path));
 
 /** How long an answer is trusted: a file can be created or deleted meanwhile. */
 const CHECK_TTL_MS = 60_000;
@@ -150,7 +153,7 @@ function pathMenuItems(target: PathTarget, actions: FileLinkActions | null, line
   }
   // Pages (html, svg) count as "executable" for the default app, which could run them in whatever handles
   // the extension; the system browser only renders them (open_in_system_browser hands it a file:// URL).
-  if (!remote && isFile && isPreviewableFile(target.path) && (isBrowserPage(target.path) || !isExecutablePath(target.path))) {
+  if (!remote && isFile && opensInSystemBrowser(target.path)) {
     items.push({
       label: t("pathLink.openInSystemBrowser"),
       icon: MenuIcons.openExternal,
@@ -215,7 +218,7 @@ export function useOpenPath(): (event: { clientX: number; clientY: number }, tar
           actions.openInPreview(target.path);
           return;
         }
-        if (artifacts === "system" && !actions.remote && !isExecutablePath(target.path)) {
+        if (artifacts === "system" && !actions.remote && opensInSystemBrowser(target.path)) {
           invoke("open_in_system_browser", { target: target.path }).catch(() => {});
           return;
         }

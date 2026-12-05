@@ -5,9 +5,10 @@
 //! the plugin and preview schemes, so an agent-view plugin iframe can't
 //! navigate itself to an outside site to exfiltrate data. Rather than widening
 //! the app CSP to `http: https:`, the panel frames a host page served here
-//! (preview scheme), and a web host page whose CSP allows `frame-src http:
-//! https:` frames web pages. Artifacts use a separate host whose CSP permits
-//! only preview-file URLs, including when a script navigates its own iframe.
+//! (preview scheme). Web pages themselves live in native views now, so both
+//! host pages may frame preview-scheme URLs only; artifacts use a host whose
+//! CSP permits only preview-file URLs, including when a script navigates its
+//! own iframe.
 //! The host only obeys `postMessage`s whose
 //! `event.source === window.parent`, so a sibling plugin frame can't use it as
 //! a proxy, and it ignores its query string, so a URL can't be smuggled in
@@ -35,16 +36,16 @@ const HOST_HTML: &str = include_str!("preview_host/index.html");
 const HOST_JS: &str = include_str!("preview_host/host.js");
 
 /// Sent with the host page only. Scripts come from the page's own files (no
-/// inline), and it may frame web pages and preview files and nothing else.
+/// inline), and it may frame preview files and nothing else.
 const HOST_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; \
-frame-src http: https: flowcode-preview:; base-uri 'none'; form-action 'none'; object-src 'none'";
+frame-src http://flowcode-preview.localhost/ flowcode-preview:; base-uri 'none'; form-action 'none'; object-src 'none'";
 /// The parent policy also blocks an artifact's own navigations, which its connect-src cannot cover.
 const ARTIFACT_HOST_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; \
 frame-src http://flowcode-preview.localhost/f/ flowcode-preview://localhost/f/; \
 base-uri 'none'; form-action 'none'; object-src 'none'";
 
 const FRAME_CHECK_USER_AGENT: &str = "Mozilla/5.0 (compatible; Flowcode browser panel)";
-const FRAME_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+const FRAME_CHECK_TIMEOUT: Duration = Duration::from_secs(3);
 const FRAME_CHECK_REDIRECTS: u32 = 5;
 const PDF_TIMEOUT: Duration = Duration::from_secs(30);
 const PDF_MAX_BYTES: u64 = 100 * 1024 * 1024;
@@ -62,6 +63,13 @@ fn random_token() -> Result<String, String> {
     Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// A preview root exposes every file under it to the page's scripts, so the
+/// home folder, a drive root and any folder that contains the home folder
+/// (`C:\Users`) are refused: an artifact saved there would read AppData and co.
+fn root_too_broad(root: &std::path::Path, home: Option<&std::path::Path>) -> bool {
+    root.parent().is_none() || home.is_some_and(|h| h.starts_with(root))
+}
+
 /// Registers `dir` for serving and returns its token. The same folder always
 /// gets the same token, so reopening a preview keeps its URLs stable. Off the
 /// main thread: canonicalize on a `\\wsl$` path can hang.
@@ -73,6 +81,9 @@ pub async fn preview_register_root(app: AppHandle, dir: String) -> Result<String
         let root = root.canonicalize().map_err(|e| e.to_string())?;
         if !root.is_dir() {
             return Err(format!("{dir}: not a directory"));
+        }
+        if root_too_broad(&root, crate::fs::user_home().and_then(|h| h.canonicalize().ok()).as_deref()) {
+            return Err("this folder is too broad to preview".into());
         }
         let state = app.state::<PreviewRoots>();
         let mut roots = lock(&state.0);
@@ -86,28 +97,9 @@ pub async fn preview_register_root(app: AppHandle, dir: String) -> Result<String
     .await
 }
 
-/// Whether response headers forbid framing the page: `X-Frame-Options` DENY or
-/// SAMEORIGIN, or a CSP `frame-ancestors` that doesn't allow `*` (`'none'`,
-/// `'self'` and specific hosts all keep the app out).
-fn frame_blocked(xfo: Option<&str>, csps: &[&str]) -> bool {
-    if xfo.is_some_and(|v| {
-        let v = v.trim();
-        v.eq_ignore_ascii_case("deny") || v.eq_ignore_ascii_case("sameorigin")
-    }) {
-        return true;
-    }
-    csps.iter().any(|csp| {
-        csp.split(';').any(|directive| {
-            let mut parts = directive.split_whitespace();
-            parts.next().is_some_and(|name| name.eq_ignore_ascii_case("frame-ancestors")) && !parts.any(|s| s == "*")
-        })
-    })
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FrameCheck {
-    pub blocked: bool,
     /// The response is a PDF: the panel shows it in its viewer instead of a frame.
     pub pdf: bool,
 }
@@ -121,15 +113,20 @@ fn local_frame_target(url: &str) -> bool {
         .is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified())
 }
 
-/// Asks a site whether it lets itself be framed, so the panel can say so
-/// instead of showing a blank iframe. Only headers are read. A network error
-/// is not a verdict: the iframe is left to try.
+fn is_pdf_content_type(value: &str) -> bool {
+    value.trim_start().get(..15).is_some_and(|head| head.eq_ignore_ascii_case("application/pdf"))
+}
+
+/// Whether an http(s) address serves a PDF, so the panel can open its viewer
+/// instead of the native view. Cheap: a HEAD request, or, where HEAD isn't
+/// allowed, a GET of the first kilobyte. A network error is not a verdict:
+/// the page is shown.
 #[tauri::command]
 pub async fn preview_frame_check(url: String) -> Result<FrameCheck, String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err("only http(s) URLs can be checked".to_string());
     }
-    if local_frame_target(&url) { return Ok(FrameCheck { blocked: false, pdf: false }); }
+    if local_frame_target(&url) { return Ok(FrameCheck { pdf: false }); }
     tauri::async_runtime::spawn_blocking(move || {
         let agent = ureq::AgentBuilder::new()
             .timeout(FRAME_CHECK_TIMEOUT)
@@ -137,18 +134,19 @@ pub async fn preview_frame_check(url: String) -> Result<FrameCheck, String> {
             .resolver(crate::link_preview::PublicOnly)
             .user_agent(FRAME_CHECK_USER_AGENT)
             .build();
-        let response = match agent.get(&url).call() {
+        // HEAD answered with a type (even an error page): that is the verdict.
+        if let Ok(response) | Err(ureq::Error::Status(_, response)) = agent.head(&url).call() {
+            if let Some(kind) = response.header("Content-Type") { return FrameCheck { pdf: is_pdf_content_type(kind) }; }
+        }
+        // HEAD refused or silent: the first bytes tell.
+        let response = match agent.get(&url).set("Range", "bytes=0-1023").call() {
             Ok(response) | Err(ureq::Error::Status(_, response)) => response,
-            Err(_) => return FrameCheck { blocked: false, pdf: false },
+            Err(_) => return FrameCheck { pdf: false },
         };
-        let xfo = response.header("X-Frame-Options");
-        let csp_values: Vec<String> =
-            response.all("Content-Security-Policy").into_iter().map(str::to_string).collect();
-        let csps: Vec<&str> = csp_values.iter().map(String::as_str).collect();
-        let pdf = response.header("Content-Type").is_some_and(|v| {
-            v.trim_start().get(..15).is_some_and(|head| head.eq_ignore_ascii_case("application/pdf"))
-        });
-        FrameCheck { blocked: frame_blocked(xfo, &csps), pdf }
+        if response.header("Content-Type").is_some_and(is_pdf_content_type) { return FrameCheck { pdf: true }; }
+        let mut head_bytes = Vec::new();
+        let _ = response.into_reader().take(1024).read_to_end(&mut head_bytes);
+        FrameCheck { pdf: head_bytes.starts_with(b"%PDF-") }
     })
     .await
     .map_err(|e| e.to_string())
@@ -302,6 +300,7 @@ fn file_response(kind: &str, body: Vec<u8>, token: &str) -> Response<Vec<u8>> {
         .header("X-Content-Type-Options", "nosniff")
         .header("Cache-Control", "no-store")
         .header("Access-Control-Allow-Origin", "*")
+        .header("Accept-Ranges", "bytes")
         .header("Content-Security-Policy", artifact_csp(&sources))
         .header("Referrer-Policy", "no-referrer")
         .body(body)
@@ -354,8 +353,48 @@ fn resolve_preview_file(app: &AppHandle, decoded_path: &str) -> Option<(String, 
     (file.starts_with(&root) && file.is_file()).then_some((rel, file))
 }
 
-/// Largest file served whole; bigger ones get a 413 instead of filling memory.
+/// Largest file served whole; bigger ones are only served by Range request.
 const PREVIEW_MAX_BYTES: u64 = 256 * 1024 * 1024;
+/// Most bytes one Range response carries; a longer request gets a shorter 206
+/// and the player asks for the rest.
+const RANGE_CHUNK: u64 = 8 * 1024 * 1024;
+
+#[derive(Debug, PartialEq, Eq)]
+enum RangeRequest {
+    /// No (usable) single range: serve the whole file.
+    Whole,
+    /// Inclusive byte offsets.
+    Bytes(u64, u64),
+    Unsatisfiable,
+}
+
+/// Parses a `Range` header against a file of `len` bytes. Only one `bytes`
+/// range is honoured; anything else is answered with the whole file.
+fn parse_range(header: Option<&str>, len: u64) -> RangeRequest {
+    let Some(spec) = header.and_then(|h| h.trim().strip_prefix("bytes=")) else { return RangeRequest::Whole };
+    if spec.contains(',') { return RangeRequest::Whole; }
+    let Some((from, to)) = spec.trim().split_once('-') else { return RangeRequest::Whole };
+    let (from, to) = (from.trim(), to.trim());
+    if from.is_empty() {
+        // Suffix: the last `n` bytes.
+        let Ok(n) = to.parse::<u64>() else { return RangeRequest::Whole };
+        if n == 0 || len == 0 { return RangeRequest::Unsatisfiable; }
+        return RangeRequest::Bytes(len.saturating_sub(n), len - 1);
+    }
+    let Ok(start) = from.parse::<u64>() else { return RangeRequest::Whole };
+    let end = if to.is_empty() { u64::MAX } else { match to.parse::<u64>() { Ok(e) => e, Err(_) => return RangeRequest::Whole } };
+    if start >= len || end < start { return RangeRequest::Unsatisfiable; }
+    RangeRequest::Bytes(start, end.min(len - 1).min(start.saturating_add(RANGE_CHUNK - 1)))
+}
+
+fn read_slice(file: &std::path::Path, start: u64, end: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::{Seek, SeekFrom};
+    let mut f = std::fs::File::open(file)?;
+    f.seek(SeekFrom::Start(start))?;
+    let mut body = Vec::new();
+    f.take(end - start + 1).read_to_end(&mut body)?;
+    Ok(body)
+}
 
 /// `Ok(None)` when the file is over the cap.
 fn read_capped(file: &std::path::Path) -> std::io::Result<Option<Vec<u8>>> {
@@ -378,19 +417,37 @@ pub fn serve(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
         "host/index.html" => host_response("text/html; charset=utf-8", HOST_HTML, HOST_CSP),
         "host/artifact.html" => host_response("text/html; charset=utf-8", HOST_HTML, ARTIFACT_HOST_CSP),
         "host/host.js" => host_response("text/javascript; charset=utf-8", HOST_JS, HOST_CSP),
-        _ => match resolve_preview_file(app, &path) {
-            Some((rel, file)) => match read_capped(&file) {
-                Ok(Some(body)) => {
-                    let kind = content_type(&rel);
-                    let body = if kind.starts_with("text/html") { inject_scrollbar_style(body) } else { body };
-                    let token = path.strip_prefix("f/").and_then(|p| p.split('/').next()).unwrap_or_default();
-                    file_response(kind, body, token)
+        _ => {
+            let Some((rel, file)) = resolve_preview_file(app, &path) else { return status_response(StatusCode::NOT_FOUND) };
+            let token = path.strip_prefix("f/").and_then(|p| p.split('/').next()).unwrap_or_default();
+            let Ok(len) = std::fs::metadata(&file).map(|m| m.len()) else { return status_response(StatusCode::NOT_FOUND) };
+            let range = request.headers().get("Range").and_then(|v| v.to_str().ok());
+            match parse_range(range, len) {
+                RangeRequest::Unsatisfiable => {
+                    let mut response = status_response(StatusCode::RANGE_NOT_SATISFIABLE);
+                    if let Ok(v) = format!("bytes */{len}").parse() { response.headers_mut().insert("Content-Range", v); }
+                    response
                 }
-                Ok(None) => status_response(StatusCode::PAYLOAD_TOO_LARGE),
-                Err(_) => status_response(StatusCode::NOT_FOUND),
-            },
-            None => status_response(StatusCode::NOT_FOUND),
-        },
+                RangeRequest::Bytes(start, end) => match read_slice(&file, start, end) {
+                    Ok(body) => {
+                        let mut response = file_response(content_type(&rel), body, token);
+                        *response.status_mut() = StatusCode::PARTIAL_CONTENT;
+                        if let Ok(v) = format!("bytes {start}-{end}/{len}").parse() { response.headers_mut().insert("Content-Range", v); }
+                        response
+                    }
+                    Err(_) => status_response(StatusCode::NOT_FOUND),
+                },
+                RangeRequest::Whole => match read_capped(&file) {
+                    Ok(Some(body)) => {
+                        let kind = content_type(&rel);
+                        let body = if kind.starts_with("text/html") { inject_scrollbar_style(body) } else { body };
+                        file_response(kind, body, token)
+                    }
+                    Ok(None) => status_response(StatusCode::PAYLOAD_TOO_LARGE),
+                    Err(_) => status_response(StatusCode::NOT_FOUND),
+                },
+            }
+        }
     }
 }
 
@@ -408,33 +465,13 @@ mod tests {
     }
 
     #[test]
-    fn frame_options_block_deny_and_sameorigin() {
-        assert!(frame_blocked(Some("DENY"), &[]));
-        assert!(frame_blocked(Some("sameorigin"), &[]));
-        assert!(frame_blocked(Some(" SameOrigin "), &[]));
-        assert!(!frame_blocked(Some("ALLOWALL"), &[]));
-    }
-
-    #[test]
-    fn frame_ancestors_block_unless_wildcard() {
-        assert!(frame_blocked(None, &["frame-ancestors 'none'"]));
-        assert!(frame_blocked(None, &["default-src 'self'; frame-ancestors 'self' https://x.com"]));
-        assert!(!frame_blocked(None, &["frame-ancestors *"]));
-        assert!(!frame_blocked(None, &["default-src 'self'; script-src 'none'"]));
-    }
-
-    #[test]
-    fn unrestricted_responses_are_not_blocked() {
-        assert!(!frame_blocked(None, &[]));
-    }
-
-    #[test]
-    fn artifact_host_refuses_outside_navigation_but_web_host_can_frame_web_pages() {
+    fn artifact_host_refuses_outside_navigation_and_web_host_frames_only_preview() {
         let artifact = host_response("text/html", HOST_HTML, ARTIFACT_HOST_CSP);
         let csp = artifact.headers()["Content-Security-Policy"].to_str().unwrap();
         let frames = csp.split(';').find(|part| part.trim_start().starts_with("frame-src ")).unwrap();
         assert_eq!(frames.trim(), "frame-src http://flowcode-preview.localhost/f/ flowcode-preview://localhost/f/");
-        assert!(HOST_CSP.contains("frame-src http: https:"));
+        assert!(!HOST_CSP.contains("https:"));
+        assert!(HOST_CSP.contains("frame-src http://flowcode-preview.localhost/ flowcode-preview:"));
         assert!(!csp.contains("allow-same-origin"));
     }
 
@@ -472,6 +509,53 @@ mod tests {
         for path in ["missing.txt", "missing.png.exe", "missing", "https://example.com/image"] {
             assert_eq!(read_local_image(path).unwrap_err(), "not an image file");
         }
+    }
+
+    #[test]
+    fn range_headers_are_parsed_against_the_file_length() {
+        assert_eq!(parse_range(None, 100), RangeRequest::Whole);
+        assert_eq!(parse_range(Some("bytes=0-9"), 100), RangeRequest::Bytes(0, 9));
+        assert_eq!(parse_range(Some("bytes=10-"), 100), RangeRequest::Bytes(10, 99));
+        assert_eq!(parse_range(Some("bytes=90-500"), 100), RangeRequest::Bytes(90, 99));
+        assert_eq!(parse_range(Some("bytes=-20"), 100), RangeRequest::Bytes(80, 99));
+        assert_eq!(parse_range(Some("bytes=-500"), 100), RangeRequest::Bytes(0, 99));
+        assert_eq!(parse_range(Some("bytes=100-"), 100), RangeRequest::Unsatisfiable);
+        assert_eq!(parse_range(Some("bytes=5-2"), 100), RangeRequest::Unsatisfiable);
+        assert_eq!(parse_range(Some("bytes=0-1,5-6"), 100), RangeRequest::Whole);
+        assert_eq!(parse_range(Some("items=0-1"), 100), RangeRequest::Whole);
+        assert_eq!(parse_range(Some("bytes=a-b"), 100), RangeRequest::Whole);
+        let big = 100 * RANGE_CHUNK;
+        assert_eq!(parse_range(Some("bytes=0-"), big), RangeRequest::Bytes(0, RANGE_CHUNK - 1));
+    }
+
+    #[test]
+    fn slices_are_read_by_seeking() {
+        let dir = std::env::temp_dir().join(format!("fc-range-{}", random_token().unwrap()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.bin");
+        std::fs::write(&file, b"0123456789").unwrap();
+        assert_eq!(read_slice(&file, 3, 5).unwrap(), b"345");
+        assert_eq!(read_slice(&file, 8, 9).unwrap(), b"89");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn broad_preview_roots_are_refused() {
+        use std::path::Path;
+        let home = Path::new("/users/me");
+        assert!(root_too_broad(Path::new("/"), Some(home)));
+        assert!(root_too_broad(Path::new("/users"), Some(home)));
+        assert!(root_too_broad(Path::new("/users/me"), Some(home)));
+        assert!(!root_too_broad(Path::new("/users/me/project"), Some(home)));
+        assert!(!root_too_broad(Path::new("/work/site"), Some(home)));
+        assert!(!root_too_broad(Path::new("/work/site"), None));
+    }
+
+    #[test]
+    fn pdf_content_types_are_recognised() {
+        assert!(is_pdf_content_type("application/pdf"));
+        assert!(is_pdf_content_type(" Application/PDF; charset=x"));
+        assert!(!is_pdf_content_type("text/html"));
     }
 
     #[test]

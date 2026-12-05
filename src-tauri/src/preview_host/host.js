@@ -1,9 +1,8 @@
 // Host page of the browser panel (see preview.rs): frames the real page on
 // behalf of the app, and only obeys its direct parent.
 (function () {
-  var ALLOWED = ["http://", "https://", "flowcode-preview://"];
+  var ALLOWED = ["http://flowcode-preview.localhost/", "flowcode-preview://"];
   var frame = null;
-  var current = null;
   var sequence = 0;
 
   function clear() {
@@ -15,7 +14,6 @@
 
   function load(url, sandbox, loadSequence) {
     clear();
-    current = { url: url, sandbox: sandbox };
     var f = document.createElement("iframe");
     f.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0;background:white";
     // The sandbox has to be in place before the first navigation.
@@ -41,13 +39,9 @@
       if (!ALLOWED.some(function (p) { return msg.url.indexOf(p) === 0; })) return;
       sequence = msg.sequence;
       load(msg.url, msg.sandbox, sequence);
-    } else if (msg.type === "reload") {
-      sequence = msg.sequence;
-      if (current) load(current.url, current.sandbox, sequence);
     } else if (msg.type === "clear") {
       sequence = msg.sequence;
       clear();
-      current = null;
     }
   });
 

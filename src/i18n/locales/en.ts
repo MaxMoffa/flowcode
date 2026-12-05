@@ -1067,7 +1067,7 @@ export const en: Record<MessageKey, string> = {
   "settings.browser.artifacts.label": "Artifacts",
   "settings.browser.artifacts.desc": "HTML, SVG, PDF and image files written by agents, opened from a link in the chat or terminal",
   "settings.browser.external.label": "External sites",
-  "settings.browser.external.desc": "Many sites won't let themselves be embedded: in that case the preview offers to open them in the system browser",
+  "settings.browser.external.desc": "Web addresses outside your machine. They open in the in-app browser, in the system browser, or after asking",
   "settings.browser.autoOpen.label": "Open the preview when a server starts",
   "settings.browser.autoOpen.desc": "Shows the panel as soon as a terminal prints a localhost address",
   "settings.browser.autoReload.label": "Auto-reload artifacts",

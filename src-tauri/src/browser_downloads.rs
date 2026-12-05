@@ -106,7 +106,32 @@ fn ensure_loaded(app: &AppHandle, store: &mut Store) {
     }
 }
 
+/// An address without query and fragment: presigned download links carry their secret there, and the
+/// history file has no use for it.
+fn scrub_url(url: &str) -> String {
+    match url.parse::<tauri::Url>() {
+        Ok(mut u) => {
+            u.set_query(None);
+            u.set_fragment(None);
+            u.to_string()
+        }
+        Err(_) => url.split(['?', '#']).next().unwrap_or("").to_string(),
+    }
+}
+
+/// Writes `text` to `file` whole or not at all (temp file, then rename).
+fn write_atomic(file: &Path, text: &str) -> std::io::Result<()> {
+    let tmp = file.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
+    let result = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, file));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
 fn persist(app: &AppHandle, store: &mut Store) {
+    // A download may have been requested before anything loaded the history: never overwrite it unread.
+    ensure_loaded(app, store);
     // Newest first; only finished/failed items, at most KEEP.
     let mut done: Vec<Item> =
         store.entries.iter().map(|e| e.item.clone()).filter(|i| i.state == "done" || i.state == "failed").collect();
@@ -118,8 +143,11 @@ fn persist(app: &AppHandle, store: &mut Store) {
     if let Some(dir) = file.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
+    for item in &mut done {
+        item.url = scrub_url(&item.url);
+    }
     if let Ok(text) = serde_json::to_string(&done) {
-        let _ = std::fs::write(file, text);
+        let _ = write_atomic(&file, &text);
     }
 }
 
@@ -198,8 +226,9 @@ fn split_ext(name: &str) -> (&str, &str) {
     }
 }
 
-/// `dir/name`, or `dir/stem (1).ext`, `(2)`... the first one `exists` denies.
-pub(crate) fn unique_path(dir: &Path, name: &str, exists: impl Fn(&Path) -> bool) -> PathBuf {
+/// `dir/name`, or `dir/stem (1).ext`, `(2)`... the first one `exists` denies (the naming rule `claim_unique` follows).
+#[cfg(test)]
+fn unique_path(dir: &Path, name: &str, exists: impl Fn(&Path) -> bool) -> PathBuf {
     let first = dir.join(name);
     if !exists(&first) {
         return first;
@@ -212,6 +241,29 @@ pub(crate) fn unique_path(dir: &Path, name: &str, exists: impl Fn(&Path) -> bool
         }
     }
     dir.join(format!("{stem} ({}){ext}", now_ms()))
+}
+
+/// Creates `dir/name` (or `dir/stem (n).ext`) as an empty file nobody else holds: `create_new` is the
+/// claim, so two downloads of the same name finishing together never pick the same path.
+pub(crate) fn claim_unique(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+    let claim = |path: &Path| std::fs::OpenOptions::new().write(true).create_new(true).open(path).map(|_| ());
+    let first = dir.join(name);
+    match claim(&first) {
+        Ok(()) => return Ok(first),
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e),
+        Err(_) => {}
+    }
+    let (stem, ext) = split_ext(name);
+    for n in 1..10_000 {
+        let p = dir.join(format!("{stem} ({n}){ext}"));
+        match claim(&p) {
+            Ok(()) => return Ok(p),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let p = dir.join(format!("{stem} ({}){ext}", now_ms()));
+    claim(&p).map(|()| p)
 }
 
 fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -263,9 +315,8 @@ pub fn on_requested(app: &AppHandle, window: &str, page_id: &str, url: &str, des
         path: None,
     };
     {
-        let mut st = lock(&STORE);
-        ensure_loaded(app, &mut st);
-        st.entries.push(Entry { item: item.clone(), pending, dropped: false });
+        // The saved history is read later (`persist`, the list command), not on the webview's thread.
+        lock(&STORE).entries.push(Entry { item: item.clone(), pending, dropped: false });
     }
     emit(app, window, &item);
     let app = app.clone();
@@ -278,6 +329,13 @@ pub fn on_requested(app: &AppHandle, window: &str, page_id: &str, url: &str, des
     });
 }
 
+/// Among the downloads of one address (index, "its pending file exists"), the one a path-less
+/// `Finished` most likely refers to: a success has its file on disk, a failure usually hasn't;
+/// otherwise the oldest.
+fn pick_by_url(candidates: &[(usize, bool)], success: bool) -> Option<usize> {
+    candidates.iter().find(|(_, exists)| *exists == success).or_else(|| candidates.first()).map(|(i, _)| *i)
+}
+
 /// `Finished`: the webview is done (or gave up) writing the pending file.
 /// Called on the main thread by the webview: everything that touches the disk
 /// (size, move, persist, deleting the pending file) runs on the blocking pool.
@@ -288,10 +346,22 @@ pub fn on_finished(app: &AppHandle, url: &str, path: Option<PathBuf>, success: b
 
 fn on_finished_blocking(app: &AppHandle, url: &str, path: Option<PathBuf>, success: bool) {
     let mut st = lock(&STORE);
-    let idx = st.entries.iter().position(|e| {
+    let candidate = |e: &Entry| {
         let active = e.item.state == "asking" && !e.item.finished || e.item.state == "downloading";
-        (active || e.dropped) && !e.pending.as_os_str().is_empty() && (path.as_deref() == Some(e.pending.as_path()) || (path.is_none() && e.item.url == url))
-    });
+        (active || e.dropped) && !e.pending.as_os_str().is_empty()
+    };
+    let idx = match path.as_deref() {
+        // The webview named the file: that is the download.
+        Some(done) => st.entries.iter().position(|e| candidate(e) && e.pending == done),
+        // No path: same address; with several of them the file on disk tells which one ended.
+        None => {
+            let same_url: Vec<(usize, bool)> = st.entries.iter().enumerate()
+                .filter(|(_, e)| candidate(e) && e.item.url == url)
+                .map(|(i, e)| (i, e.pending.is_file()))
+                .collect();
+            pick_by_url(&same_url, success)
+        }
+    };
     let Some(i) = idx else { return };
     if st.entries[i].dropped {
         let e = st.entries.remove(i);
@@ -340,8 +410,15 @@ fn finalize(app: &AppHandle, id: &str) {
         .map_err(|e| e.to_string())
         .and_then(|dir| {
             let _ = std::fs::create_dir_all(&dir);
-            let to = unique_path(&dir, &name, |p| p.exists());
-            move_file(&pending, &to).map(|_| to).map_err(|e| e.to_string())
+            let to = claim_unique(&dir, &name).map_err(|e| e.to_string())?;
+            // The claimed empty file is replaced by the download; a failed move gives the claim back.
+            match move_file(&pending, &to) {
+                Ok(()) => Ok(to),
+                Err(e) => {
+                    let _ = std::fs::remove_file(&to);
+                    Err(e.to_string())
+                }
+            }
         });
     let mut st = lock(&STORE);
     let Some(e) = st.entries.iter_mut().find(|e| e.item.id == id) else { return };
@@ -565,7 +642,11 @@ fn clear_finished(app: &AppHandle) {
 
 /// Asks the item's page to download its URL again (an `<a download>` click).
 #[tauri::command]
-pub fn browser_download_retry(app: AppHandle, id: String) -> Result<(), String> {
+pub async fn browser_download_retry(app: AppHandle, id: String) -> Result<(), String> {
+    crate::blocking(move || retry_download(&app, id)).await
+}
+
+fn retry_download(app: &AppHandle, id: String) -> Result<(), String> {
     let item = lock(&STORE)
         .entries
         .iter()
@@ -581,9 +662,9 @@ pub fn browser_download_retry(app: AppHandle, id: String) -> Result<(), String> 
     let js = format!(
         "(()=>{{const a=document.createElement('a');a.href={url};a.download='';a.style.display='none';document.body.appendChild(a);a.click();a.remove();}})()"
     );
-    crate::browser_view::eval_in_page(&app, &item.window, &item.page_id, &js)
+    crate::browser_view::eval_in_page(app, &item.window, &item.page_id, &js)
         .map_err(|_| "the page this file came from is closed".to_string())?;
-    remove_item(&app, &id)
+    remove_item(app, &id)
 }
 
 #[cfg(test)]
@@ -625,6 +706,52 @@ mod tests {
         assert_eq!(unique_path(dir, "a.tar.gz", taken(&["a.tar.gz"])), dir.join("a (1).tar.gz"));
         assert_eq!(unique_path(dir, "noext", taken(&["noext"])), dir.join("noext (1)"));
         assert_eq!(unique_path(dir, ".hidden", taken(&[".hidden"])), dir.join(".hidden (1)"));
+    }
+
+    #[test]
+    fn claiming_a_name_never_hands_out_the_same_path_twice() {
+        let dir = std::env::temp_dir().join(format!("fc-claim-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = claim_unique(&dir, "a.zip").unwrap();
+        let b = claim_unique(&dir, "a.zip").unwrap();
+        let c = claim_unique(&dir, "a.zip").unwrap();
+        assert_eq!(a, dir.join("a.zip"));
+        assert_eq!(b, dir.join("a (1).zip"));
+        assert_eq!(c, dir.join("a (2).zip"));
+        // A claim is replaced by the moved download, not skipped over.
+        let src = dir.join("src.tmp");
+        std::fs::write(&src, "data").unwrap();
+        move_file(&src, &b).unwrap();
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "data");
+        assert_eq!(claim_unique(&dir, "a.zip").unwrap(), dir.join("a (3).zip"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn same_address_downloads_are_told_apart_by_their_file() {
+        assert_eq!(pick_by_url(&[], true), None);
+        assert_eq!(pick_by_url(&[(4, false), (7, true)], true), Some(7));
+        assert_eq!(pick_by_url(&[(4, true), (7, false)], false), Some(7));
+        assert_eq!(pick_by_url(&[(4, false), (7, false)], true), Some(4));
+    }
+
+    #[test]
+    fn stored_addresses_lose_query_and_fragment() {
+        assert_eq!(scrub_url("https://a.example/f.zip?X-Amz-Signature=secret#x"), "https://a.example/f.zip");
+        assert_eq!(scrub_url("https://a.example/f.zip"), "https://a.example/f.zip");
+        assert_eq!(scrub_url("not a url?token=1"), "not a url");
+    }
+
+    #[test]
+    fn history_is_written_atomically() {
+        let dir = std::env::temp_dir().join(format!("fc-atomic-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("h.json");
+        write_atomic(&file, "[1]").unwrap();
+        write_atomic(&file, "[2]").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "[2]");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

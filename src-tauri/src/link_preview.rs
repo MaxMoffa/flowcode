@@ -22,15 +22,22 @@ use crate::util::lock;
 const MAX_URL_LEN: usize = 2048;
 /// Total time one request (all its redirect hops) may take.
 const TIMEOUT: Duration = Duration::from_secs(5);
+/// Total time one whole preview (page, then cover and icon) may take.
+const PREVIEW_DEADLINE: Duration = Duration::from_secs(8);
+/// A DNS lookup the system resolver leaves hanging is given up on after this.
+const DNS_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_REDIRECTS: usize = 3;
 /// Bytes of HTML read: the tags that matter are in the head.
 const MAX_HTML_BYTES: usize = 512 * 1024;
-/// Largest cover image or favicon.
-const MAX_IMAGE_BYTES: usize = 1024 * 1024;
+/// Largest cover image, and largest favicon.
+const MAX_COVER_BYTES: usize = 512 * 1024;
+const MAX_ICON_BYTES: usize = 128 * 1024;
 const USER_AGENT: &str = "Mozilla/5.0 (compatible; Flowcode link preview)";
 /// Previews kept, and for how long (a failure is kept for less, so a page that
 /// was down is tried again soon).
 const CACHE_ENTRIES: usize = 200;
+/// What the cached previews may weigh together (their pictures are base64 text).
+const CACHE_BYTES: usize = 24 * 1024 * 1024;
 const CACHE_TTL: Duration = Duration::from_secs(60 * 60);
 const CACHE_FAIL_TTL: Duration = Duration::from_secs(5 * 60);
 const TITLE_CHARS: usize = 200;
@@ -123,6 +130,17 @@ fn is_local_name(host: &str) -> bool {
     host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") || host.ends_with(".internal")
 }
 
+/// `netloc` resolved on a helper thread, given up on after `within` (the system resolver has no timeout
+/// of its own, and ureq's timeout starts only once it is connecting).
+fn resolve_within(netloc: &str, within: Duration) -> io::Result<Vec<SocketAddr>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let netloc = netloc.to_string();
+    std::thread::spawn(move || {
+        let _ = tx.send(netloc.to_socket_addrs().map(Iterator::collect::<Vec<_>>));
+    });
+    rx.recv_timeout(within).map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "name lookup timed out"))?
+}
+
 /// ureq's resolver: refuses a host that is, or resolves to, anything internal.
 pub(crate) struct PublicOnly;
 
@@ -133,7 +151,7 @@ impl ureq::Resolver for PublicOnly {
         if is_local_name(host) {
             return Err(refused());
         }
-        let addrs: Vec<SocketAddr> = netloc.to_socket_addrs()?.collect();
+        let addrs = resolve_within(netloc, DNS_TIMEOUT)?;
         if addrs.is_empty() || addrs.iter().any(|a| !is_public_ip(a.ip())) {
             return Err(refused());
         }
@@ -189,8 +207,12 @@ struct Fetched {
 /// content type is one of `types`; one larger than `max` is cut (`truncate`) or
 /// refused.
 fn fetch(url: &str, accept: &str, types: &[&str], max: usize, truncate: bool) -> Result<Fetched, String> {
+    fetch_until(url, accept, types, max, truncate, Instant::now() + TIMEOUT)
+}
+
+/// `fetch` that gives up at `deadline`, shared by the several requests of one preview.
+fn fetch_until(url: &str, accept: &str, types: &[&str], max: usize, truncate: bool, deadline: Instant) -> Result<Fetched, String> {
     let agent = ureq::AgentBuilder::new().redirects(0).resolver(PublicOnly).user_agent(USER_AGENT).build();
-    let deadline = Instant::now() + TIMEOUT;
     let mut url = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
         if split_url(&url).is_none() {
@@ -225,8 +247,8 @@ fn fetch(url: &str, accept: &str, types: &[&str], max: usize, truncate: bool) ->
 }
 
 /// An image as a `data:` URI; None if it can't be fetched or isn't an image.
-fn fetch_image(url: &str, types: &[&str]) -> Option<String> {
-    let image = fetch(url, "image/*", types, MAX_IMAGE_BYTES, false).ok()?;
+fn fetch_image(url: &str, types: &[&str], max: usize, deadline: Instant) -> Option<String> {
+    let image = fetch_until(url, "image/*", types, max, false, deadline).ok()?;
     if image.body.is_empty() {
         return None;
     }
@@ -444,7 +466,8 @@ fn load(url: &str) -> Result<LinkPreview, String> {
     if url.len() > MAX_URL_LEN || split_url(url).is_none() {
         return Err("not a web link".into());
     }
-    let page = fetch(url, "text/html,application/xhtml+xml", HTML_TYPES, MAX_HTML_BYTES, true)?;
+    let deadline = Instant::now() + PREVIEW_DEADLINE;
+    let page = fetch_until(url, "text/html,application/xhtml+xml", HTML_TYPES, MAX_HTML_BYTES, true, deadline)?;
     let info = page_info(&String::from_utf8_lossy(&page.body));
     if info.title.is_none() && info.description.is_none() && info.image.is_none() {
         return Err("nothing to preview".into());
@@ -457,8 +480,8 @@ fn load(url: &str) -> Result<LinkPreview, String> {
     }
     // The image and the icon are independent requests.
     let (image, favicon) = std::thread::scope(|scope| {
-        let image = scope.spawn(|| image_url.as_deref().and_then(|u| fetch_image(u, IMAGE_TYPES)));
-        let favicon = scope.spawn(|| icon_urls.iter().find_map(|u| fetch_image(u, ICON_TYPES)));
+        let image = scope.spawn(|| image_url.as_deref().and_then(|u| fetch_image(u, IMAGE_TYPES, MAX_COVER_BYTES, deadline)));
+        let favicon = scope.spawn(|| icon_urls.iter().find_map(|u| fetch_image(u, ICON_TYPES, MAX_ICON_BYTES, deadline)));
         (image.join().ok().flatten(), favicon.join().ok().flatten())
     });
     Ok(LinkPreview { url: url.to_string(), final_url: page.final_url, title: info.title, description: info.description, site_name: info.site_name, image, favicon })
@@ -481,7 +504,8 @@ pub(crate) fn site_icon(domain: &str) -> Option<String> {
     }
     let mut urls: Vec<String> = Vec::new();
     let home = format!("https://{domain}/");
-    if let Ok(page) = fetch(&home, "text/html,application/xhtml+xml", HTML_TYPES, MAX_HTML_BYTES, true) {
+    let deadline = Instant::now() + PREVIEW_DEADLINE;
+    if let Ok(page) = fetch_until(&home, "text/html,application/xhtml+xml", HTML_TYPES, MAX_HTML_BYTES, true, deadline) {
         let info = page_info(&String::from_utf8_lossy(&page.body));
         urls.extend(info.icons.iter().filter_map(|href| join_url(&page.final_url, href)).take(3));
         if let Some((scheme, authority, _)) = split_url(&page.final_url) {
@@ -491,7 +515,7 @@ pub(crate) fn site_icon(domain: &str) -> Option<String> {
     urls.push(format!("https://{domain}/favicon.ico"));
     let mut seen = std::collections::HashSet::new();
     urls.retain(|u| seen.insert(u.clone()));
-    urls.iter().find_map(|u| fetch_image(u, SITE_ICON_TYPES).filter(|d| d.len() <= MAX_SITE_ICON_CHARS))
+    urls.iter().find_map(|u| fetch_image(u, SITE_ICON_TYPES, MAX_SITE_ICON_CHARS * 3 / 4, deadline).filter(|d| d.len() <= MAX_SITE_ICON_CHARS))
 }
 
 /// A web image an agent's markdown points to: its bytes and content type.
@@ -510,6 +534,33 @@ struct CacheEntry {
     result: Result<LinkPreview, String>,
 }
 
+impl CacheEntry {
+    /// What the entry weighs: its text and its base64 pictures.
+    fn bytes(&self) -> usize {
+        match &self.result {
+            Ok(p) => {
+                let text = |s: &Option<String>| s.as_ref().map_or(0, String::len);
+                p.url.len() + p.final_url.len() + text(&p.title) + text(&p.description) + text(&p.site_name) + text(&p.image) + text(&p.favicon)
+            }
+            Err(e) => e.len(),
+        }
+    }
+}
+
+/// Adds `entry` for `url`, dropping the oldest entries until there are at most `max_entries` of them
+/// and together at most `max_bytes` (the new entry stays even if alone it is over).
+fn insert_bounded(cache: &mut HashMap<String, CacheEntry>, url: &str, entry: CacheEntry, max_entries: usize, max_bytes: usize) {
+    cache.remove(url);
+    let mut total: usize = cache.values().map(CacheEntry::bytes).sum::<usize>() + entry.bytes();
+    while !cache.is_empty() && (cache.len() + 1 > max_entries || total > max_bytes) {
+        let Some(oldest) = cache.iter().min_by_key(|(_, e)| e.at).map(|(k, _)| k.clone()) else { break };
+        if let Some(removed) = cache.remove(&oldest) {
+            total -= removed.bytes();
+        }
+    }
+    cache.insert(url.to_string(), entry);
+}
+
 static CACHE: OnceLock<Mutex<HashMap<String, CacheEntry>>> = OnceLock::new();
 
 fn cache() -> &'static Mutex<HashMap<String, CacheEntry>> {
@@ -525,13 +576,7 @@ fn preview_cached(url: &str) -> Result<LinkPreview, String> {
         }
     }
     let result = load(url);
-    let mut cache = lock(cache());
-    if cache.len() >= CACHE_ENTRIES && !cache.contains_key(url) {
-        if let Some(oldest) = cache.iter().min_by_key(|(_, e)| e.at).map(|(k, _)| k.clone()) {
-            cache.remove(&oldest);
-        }
-    }
-    cache.insert(url.to_string(), CacheEntry { at: Instant::now(), result: result.clone() });
+    insert_bounded(&mut lock(cache()), url, CacheEntry { at: Instant::now(), result: result.clone() }, CACHE_ENTRIES, CACHE_BYTES);
     result
 }
 
@@ -612,6 +657,39 @@ mod tests {
         for url in ["http://localhost/i.png", "http://127.0.0.1/i.png", "http://10.0.0.1/i.png", "http://[::1]/i.png", "http://169.254.169.254/i.png"] {
             assert!(fetch_chat_image(url).is_err(), "{url}");
         }
+    }
+
+    #[test]
+    fn the_cache_stays_within_its_byte_budget() {
+        let preview = |image_len: usize| LinkPreview { url: "u".into(), image: Some("x".repeat(image_len)), ..Default::default() };
+        let entry = |p: LinkPreview, age: u64| CacheEntry { at: Instant::now() - Duration::from_secs(age), result: Ok(p) };
+        let mut cache = HashMap::new();
+        insert_bounded(&mut cache, "a", entry(preview(400), 30), 10, 1000);
+        insert_bounded(&mut cache, "b", entry(preview(400), 20), 10, 1000);
+        assert_eq!(cache.len(), 2);
+        // The third does not fit next to both: the oldest goes.
+        insert_bounded(&mut cache, "c", entry(preview(400), 10), 10, 1000);
+        assert!(!cache.contains_key("a") && cache.contains_key("b") && cache.contains_key("c"));
+        assert!(cache.values().map(CacheEntry::bytes).sum::<usize>() <= 1000);
+        // One bigger than the whole budget still goes in, alone.
+        insert_bounded(&mut cache, "d", entry(preview(5000), 0), 10, 1000);
+        assert_eq!(cache.keys().collect::<Vec<_>>(), vec!["d"]);
+        // The entry count limit holds too, and replacing a url does not double count it.
+        let mut small = HashMap::new();
+        for (i, name) in ["a", "b", "c"].iter().enumerate() {
+            insert_bounded(&mut small, name, CacheEntry { at: Instant::now() - Duration::from_secs(10 - i as u64), result: Err("e".into()) }, 2, 1000);
+        }
+        assert_eq!(small.len(), 2);
+        assert!(!small.contains_key("a"));
+        insert_bounded(&mut small, "c", CacheEntry { at: Instant::now(), result: Err("e".into()) }, 2, 1000);
+        assert_eq!(small.len(), 2);
+    }
+
+    #[test]
+    fn a_hanging_name_lookup_is_given_up_on() {
+        // A numeric address resolves at once, and nothing blocks on a bad one.
+        assert!(resolve_within("127.0.0.1:80", Duration::from_secs(2)).is_ok());
+        assert!(resolve_within("not a host:80", Duration::from_secs(2)).is_err());
     }
 
     #[test]
