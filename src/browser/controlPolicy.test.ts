@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyConsent, decideControl, isLocalTarget, noGrants, ownerKey, parseOwner, sameOwner, type ControlGrants, type ControlPolicyInput } from "./controlPolicy";
+import { applyConsent, consentKey, decideControl, opensInPlace, isLocalTarget, noGrants, ownerKey, parseOwner, sameOwner, type ControlGrants, type ControlPolicyInput } from "./controlPolicy";
 
 const base = (over: Partial<ControlPolicyInput> = {}, grants: Partial<ControlGrants> = {}): ControlPolicyInput => ({
   settings: { control: "ask", eval: "local", externalInteract: "ask" },
@@ -118,5 +118,39 @@ describe("owner matching", () => {
     expect(sameOwner({ kind: "chat", id: "1" }, { kind: "chat", id: "1" })).toBe(true);
     expect(sameOwner({ kind: "chat", id: "1" }, { kind: "terminal", id: "1" })).toBe(false);
     expect(ownerKey({ kind: "chat", id: "1" })).not.toBe(ownerKey({ kind: "terminal", id: "1" }));
+  });
+});
+
+describe("browser_tabs", () => {
+  it("lists without a card unless control is off or denied", () => {
+    expect(decideControl(base({ action: "read", listOnly: true }))).toEqual({ decision: "allow" });
+    expect(decideControl(base({ listOnly: true, settings: { control: "off", eval: "local", externalInteract: "ask" } })).decision).toBe("deny");
+    expect(decideControl(base({ listOnly: true }, { access: "denied" })).decision).toBe("deny");
+  });
+});
+
+describe("opensInPlace", () => {
+  it("never replaces a tab the user is using", () => {
+    expect(opensInPlace({ hasTarget: true, newTab: false, owned: true, paused: false })).toBe(true);
+    expect(opensInPlace({ hasTarget: true, newTab: false, owned: true, paused: true })).toBe(false);
+    expect(opensInPlace({ hasTarget: true, newTab: true, owned: true, paused: false })).toBe(false);
+    expect(opensInPlace({ hasTarget: false, newTab: false, owned: true, paused: false })).toBe(false);
+    expect(opensInPlace({ hasTarget: true, newTab: false, owned: false, paused: false })).toBe(false);
+  });
+});
+
+describe("consentKey", () => {
+  const owner = { kind: "chat" as const, id: "c1" };
+  it("is the same for the same question", () => {
+    expect(consentKey(owner, "interact", "a.com")).toBe(consentKey(owner, "interact", "a.com"));
+  });
+  it("tells evals of different code apart, and ignores code for other cards", () => {
+    expect(consentKey(owner, "eval", "a.com", "alert(1)", "d1")).not.toBe(consentKey(owner, "eval", "a.com", "steal()", "d2"));
+    expect(consentKey(owner, "eval", "a.com", "same", "d1")).not.toBe(consentKey(owner, "eval", "a.com", "same", "d2"));
+    expect(consentKey(owner, "interact", "a.com", "x", "d1")).toBe(consentKey(owner, "interact", "a.com", "y", "d2"));
+  });
+  it("separates owners and hosts", () => {
+    expect(consentKey(owner, "eval", "a.com", "x", "d")).not.toBe(consentKey({ kind: "terminal", id: "c1" }, "eval", "a.com", "x", "d"));
+    expect(consentKey(owner, "eval", "a.com", "x", "d")).not.toBe(consentKey(owner, "eval", "b.com", "x", "d"));
   });
 });

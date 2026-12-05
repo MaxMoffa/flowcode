@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useEffect } from "react";
 import { createStore } from "../lib/externalStore";
+import { isWindowsPlatform } from "../lib/path";
 import { getBrowserSettings } from "./browserSettings";
 import { onNativeLoad, onNativeNavigated } from "./nativeView";
 import {
@@ -26,7 +27,7 @@ import {
   type PageControl,
   type PreviewPage,
 } from "./browserStore";
-import { applyConsent, decideControl, hostOfUrl, noGrants, ownerKey, parseOwner, sameOwner, type ConsentChoice, type ControlAction, type ControlCard, type ControlGrants } from "./controlPolicy";
+import { applyConsent, consentKey, decideControl, hostOfUrl, noGrants, opensInPlace, ownerKey, parseOwner, sameOwner, type ConsentChoice, type ControlAction, type ControlCard, type ControlGrants } from "./controlPolicy";
 
 export type { ControlOwner } from "./browserStore";
 
@@ -99,6 +100,8 @@ export interface ControlConsent {
   target: string;
   /** The code of an eval card. */
   code?: string;
+  /** Identifies the full code of an eval card (the shown code may be cut). */
+  codeDigest?: string;
   /** Settles when the user answered (or the owner went away): `null` for the latter. */
   answer: (choice: ConsentChoice | null) => void;
   done: Promise<ConsentChoice | null>;
@@ -112,13 +115,14 @@ export const useControlConsents = (hostId: string | null): ControlConsent[] => {
 
 let consentSeq = 0;
 
-function askConsent(info: ControlOwnerInfo, card: ControlCard, target: string, code?: string): Promise<ConsentChoice | null> {
-  // The same question already on screen (two calls racing): wait for that answer.
-  const open = consentStore.get().find((c) => ownerKey(c.owner) === ownerKey(info.owner) && c.card === card && c.target === target);
+function askConsent(info: ControlOwnerInfo, card: ControlCard, target: string, code?: string, codeDigest?: string): Promise<ConsentChoice | null> {
+  // The same question already on screen (two calls racing): wait for that answer. Other code is another question.
+  const key = consentKey(info.owner, card, target, code, codeDigest);
+  const open = consentStore.get().find((c) => consentKey(c.owner, c.card, c.target, c.code, c.codeDigest) === key);
   if (open) return open.done;
   let settle!: (choice: ConsentChoice | null) => void;
   const done = new Promise<ConsentChoice | null>((resolve) => (settle = resolve));
-  const consent: ControlConsent = { id: `consent-${++consentSeq}`, owner: info.owner, hostId: info.hostId, agent: info.agent, card, target, code, answer: (c) => settle(c), done };
+  const consent: ControlConsent = { id: `consent-${++consentSeq}`, owner: info.owner, hostId: info.hostId, agent: info.agent, card, target, code, codeDigest, answer: (c) => settle(c), done };
   consentStore.update((l) => [...l, consent]);
   const timer = setTimeout(() => settle(null), CONSENT_TIMEOUT_MS);
   void done.then(() => {
@@ -143,8 +147,10 @@ interface ResolveRequest {
   url?: string;
   action: ControlAction;
   newTab?: boolean;
-  /** The code of a `browser_eval`, for its card (the backend may omit it). */
+  /** The code of a `browser_eval`, for its card (cut by the backend when long). */
   code?: string;
+  /** A digest of the whole code, to tell two evals with the same beginning apart. */
+  codeDigest?: string;
 }
 
 export type ResolveReply = { ok: true; value: unknown } | { ok: false; value: string };
@@ -187,9 +193,14 @@ async function resolveControlRequest(req: ResolveRequest): Promise<ResolveReply 
   const state = () => getBrowser();
   const mine = () => controlledPagesOf(state().pages, req.owner);
 
-  const wanted = req.page ? state().pages.find((p) => p.id === req.page) : null;
-  const target = wanted ?? (req.tool === "browser_tabs" ? null : pickControlledPage(mine(), state().activeId));
-  const owned = !req.page || (!!wanted && wanted.kind === "url" && !!wanted.control && sameOwner(wanted.control.owner, req.owner));
+  /** The page the call means, read from the store as it is now (a card may take minutes: the page can change meanwhile). */
+  const look = () => {
+    const wanted = req.page ? state().pages.find((p) => p.id === req.page) : null;
+    const target = wanted ?? (req.tool === "browser_tabs" ? null : pickControlledPage(mine(), state().activeId));
+    const owned = !req.page || (!!wanted && wanted.kind === "url" && !!wanted.control && sameOwner(wanted.control.owner, req.owner));
+    const paused = target?.kind === "url" ? !!target.control?.paused : false;
+    return { target, owned, paused };
+  };
 
   let newUrl: string | null = null;
   if (req.action === "open" && req.url) {
@@ -198,31 +209,35 @@ async function resolveControlRequest(req: ResolveRequest): Promise<ResolveReply 
     newUrl = isLocalUrl(typed) ? normalizeLocalUrl(typed) : typed;
     if (isPdfTarget(newUrl)) return { ok: false, value: "that address is a PDF: Flowcode shows it in its own viewer, which can't be controlled" };
   }
-  const needsPage = req.tool !== "browser_tabs" && !(req.action === "open" && newUrl);
-  if (needsPage && !target) return { ok: false, value: NO_TAB };
-  const targetUrl = req.action === "open" && newUrl ? newUrl : target ? pageUrl(target) : null;
 
-  let approvedOnce = false;
-  for (let round = 0; round < 4 && !approvedOnce; round++) {
+  // Decide on what the page is now, and again after every card: the user may have paused it, closed it, or it
+  // may have gone from a local address to another site while the card was open. `once` covers only the card it answered.
+  let once: ControlCard | null = null;
+  let seen = look();
+  let decided = false;
+  for (let round = 0; round < 4 && !decided; round++) {
+    seen = look();
+    if (req.tool !== "browser_tabs" && !(req.action === "open" && newUrl) && !seen.target) return { ok: false, value: NO_TAB };
     const grants = grantsOf(req.owner);
-    const verdict = decideControl({
-      settings,
-      grants,
-      action: req.action,
-      url: targetUrl,
-      owned,
-      paused: target?.kind === "url" ? !!target.control?.paused : false,
-    });
+    const targetUrl = req.action === "open" && newUrl ? newUrl : seen.target ? pageUrl(seen.target) : null;
+    const verdict = decideControl({ settings, grants, action: req.action, url: targetUrl, owned: seen.owned, paused: seen.paused, listOnly: req.tool === "browser_tabs" });
     if (verdict.decision === "deny") return { ok: false, value: verdict.reason };
-    if (verdict.decision === "allow") break;
+    if (verdict.decision === "allow" || (verdict.decision === "ask" && verdict.card === once)) {
+      decided = true;
+      break;
+    }
     const host = hostOfUrl(targetUrl);
-    const choice = await askConsent({ ...info, agent }, verdict.card, verdict.card === "access" ? (targetUrl ? targetUrl.replace(/^https?:\/\//, "") : "") : host, req.code);
+    const choice = await askConsent({ ...info, agent }, verdict.card, verdict.card === "access" ? (targetUrl ? targetUrl.replace(/^https?:\/\//, "") : "") : host, req.code, req.codeDigest);
     if (choice === null) return { ok: false, value: "the user did not answer the permission request in time; ask again later or tell the user" };
     const applied = applyConsent(grants, verdict.card, choice, host);
     setGrants(req.owner, applied.grants);
     if (!applied.allowed) return { ok: false, value: verdict.card === "access" ? "the user denied browser access for this session" : "the user declined this action" };
-    if (choice === "once") approvedOnce = true;
+    if (choice === "once") once = verdict.card;
   }
+  // Out of rounds without a clear yes: no.
+  if (!decided) return { ok: false, value: "the permission could not be settled: ask again" };
+  // The answer was given about the page of the last look: use that one.
+  const { target, owned, paused } = seen;
 
   const now = Date.now();
   if (req.tool === "browser_tabs") {
@@ -231,9 +246,12 @@ async function resolveControlRequest(req: ResolveRequest): Promise<ResolveReply 
 
   let pageId: string;
   let pageAddress: string;
+  /** The address the tab had before this call, for the backend to tell a move inside the same document. */
+  const prevUrl = target?.kind === "url" ? (target.url ?? "") : "";
   if (req.action === "open" && newUrl) {
     const control: PageControl = { owner: req.owner, agent, paused: false, lastUsed: now };
-    if (target && !req.newTab && owned) {
+    // A tab the user is using is never replaced under them: open another one.
+    if (target && opensInPlace({ hasTarget: true, newTab: !!req.newTab, owned, paused })) {
       pageId = target.id;
       navigatePage(pageId, newUrl);
       patchPageControl(pageId, { lastUsed: now });
@@ -251,9 +269,10 @@ async function resolveControlRequest(req: ResolveRequest): Promise<ResolveReply 
     pageId = target.id;
     pageAddress = target.url;
     patchPageControl(pageId, { lastUsed: now });
-    if (req.action === "interact" || req.action === "open") revealPage(pageId, info.tabId);
+    // Every action needs the view to exist: a tab evicted from the panel is brought back, reads included.
+    revealPage(pageId, info.tabId);
   } else return { ok: false, value: NO_TAB };
-  return { ok: true, value: { pageId, url: pageAddress, highlight: settings.highlightActions } };
+  return { ok: true, value: { pageId, url: pageAddress, highlight: settings.highlightActions, prevUrl } };
 }
 
 /** The user hands one of their pages to an agent from the page's menu: no card, they chose. */
@@ -284,6 +303,8 @@ export function resumePage(pageId: string) {
 
 /** Tells the backend to watch a page for the user's own input while an agent drives it and it is on screen. */
 export function watchControlledPage(pageId: string, on: boolean) {
+  // Only Windows can watch the page for input (elsewhere the backend does nothing).
+  if (!isWindowsPlatform()) return;
   void invoke("browser_control_watch", { window: windowLabel(), pageId, on }).catch(() => {});
 }
 
@@ -308,7 +329,12 @@ export function useBrowserControlBridge() {
       listen<Record<string, unknown>>("browser-control-request", (raw) => {
         const reqId = typeof raw.reqId === "string" ? raw.reqId : null;
         const owner = parseOwner(raw.owner);
-        if (!reqId || !owner || raw.kind !== "resolve" || !knownControlOwner(owner)) return;
+        if (!reqId || !owner || raw.kind !== "resolve") return;
+        if (!knownControlOwner(owner)) {
+          // Not this window's chat or terminal: say so, so the backend can stop waiting once every window has.
+          void invoke("browser_control_reply", { reqId, ok: false, value: { notMine: true } }).catch(() => {});
+          return;
+        }
         const action = raw.action === "interact" || raw.action === "eval" || raw.action === "open" ? raw.action : "read";
         const req: ResolveRequest = {
           reqId,
@@ -319,7 +345,8 @@ export function useBrowserControlBridge() {
           page: typeof raw.page === "string" && raw.page ? raw.page : undefined,
           url: typeof raw.url === "string" && raw.url ? raw.url : undefined,
           newTab: raw.newTab === true,
-          code: typeof raw.code === "string" ? raw.code : typeof raw.js === "string" ? raw.js : undefined,
+          code: typeof raw.code === "string" ? raw.code : undefined,
+          codeDigest: typeof raw.codeDigest === "string" ? raw.codeDigest : undefined,
         };
         void resolveControlRequest(req)
           .catch((e): ResolveReply => ({ ok: false, value: String(e) }))

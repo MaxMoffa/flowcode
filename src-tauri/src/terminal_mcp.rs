@@ -123,7 +123,7 @@ impl TerminalMcp {
         }
         // The browser tools: Flowcode's own consent card is the gate (see `browser_control`).
         if tools.contains(&crate::browser_control::TOOLS[0]) {
-            allow.extend(crate::browser_control::CLAUDE_TOOLS);
+            allow.extend(crate::browser_control::advertised_claude_tools());
         }
         // The message tools: the target tab's policy (its consent card) is the gate.
         if tools.contains(&chat_mcp::SEND_MESSAGE) {

@@ -61,16 +61,19 @@ export interface ControlPolicyInput {
   owned: boolean;
   /** The user is using the page. */
   paused: boolean;
+  /** The call only lists the owner's own tabs (browser_tabs): no page is touched, so no card is needed. */
+  listOnly?: boolean;
 }
 
 const DENIED = "The user denied browser access for this session.";
 
 /** The decision for one action. Order: settings off -> ownership -> the user's access answer -> pause -> action-specific rules. */
 export function decideControl(i: ControlPolicyInput): ControlDecision {
-  const { settings, grants, action, url, owned, paused } = i;
+  const { settings, grants, action, url, owned, paused, listOnly } = i;
   if (settings.control === "off") return { decision: "deny", reason: "Browser control by agents is turned off in Flowcode's settings." };
   if (!owned) return { decision: "deny", reason: "that tab is not one you can control: use browser_tabs to list yours, or browser_navigate with a url to open one" };
   if (grants.access === "denied") return { decision: "deny", reason: DENIED };
+  if (listOnly) return { decision: "allow" };
 
   const local = isLocalTarget(url);
   // "local": local pages need no question; everything else (other sites, reading included) is asked once per session.
@@ -104,6 +107,16 @@ export function decideControl(i: ControlPolicyInput): ControlDecision {
       if (local) return { decision: "allow" };
       return grants.evalHosts.includes(host) ? { decision: "allow" } : { decision: "ask", card: "eval" };
   }
+}
+
+/** Whether a navigation to an address replaces the tab the agent already has (rather than opens another): never one the user is using. */
+export function opensInPlace(i: { hasTarget: boolean; newTab: boolean; owned: boolean; paused: boolean }): boolean {
+  return i.hasTarget && !i.newTab && i.owned && !i.paused;
+}
+
+/** Two consent requests that are the same question share one card. An eval card is about its code, so different code is a different question. */
+export function consentKey(owner: ControlOwner, card: ControlCard, target: string, code?: string, codeDigest?: string): string {
+  return [ownerKey(owner), card, target, card === "eval" ? `${codeDigest ?? ""}\n${code ?? ""}` : ""].join("\u0000");
 }
 
 /** What each card answer does to the grants. `once` leaves them alone (only the action goes on). Returns null when the answer is a no for this request. */

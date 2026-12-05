@@ -6,7 +6,8 @@ window.__fcCtl = (function () {
   var REF = "data-fc-ref";
   var SKIP = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, HEAD: 1, META: 1, LINK: 1, BR: 1, WBR: 1 };
   var refs = new Map();
-  var counter = 0;
+  // Refs start from a random base per document, so a ref from an earlier document does not hit another element.
+  var counter = Math.floor(Math.random() * 90000) * 100;
 
   // ---- user input watch: real input while the agent is not acting
   window.__fcAgentActing = false;
@@ -163,6 +164,8 @@ window.__fcCtl = (function () {
   }
 
   function snapshot(opts) {
+    // Elements that left the page are not kept alive by their refs.
+    refs.forEach(function (el, key) { if (!el.isConnected) refs.delete(key); });
     var max = (opts && opts.maxChars) || 30000;
     var lines = [];
     var size = 0;
@@ -400,7 +403,7 @@ window.__fcCtl = (function () {
       case "begin": window.__fcAgentActing = true; return { ok: true };
       case "end": window.__fcAgentActing = false; window.__fcAgentUntil = Date.now() + 400; return { ok: true };
       case "userAt": return { at: window.__fcUserAt || 0 };
-      case "ready": return { state: document.readyState, url: location.href, title: document.title };
+      case "ready": return { state: document.readyState, url: location.href, title: document.title, origin: performance.timeOrigin };
     }
     return { error: "unknown op " + op };
   }

@@ -117,7 +117,7 @@ pub(crate) fn enabled_tools(cfg: &ToolsConfig, depth: u8) -> Vec<&'static str> {
     }
     // Like `call_user`: a delegated child has no browser tab of its own to be given.
     if cfg.browser_control && depth == 0 {
-        tools.extend(crate::browser_control::TOOLS);
+        tools.extend(crate::browser_control::advertised_tools());
     }
     tools
 }
@@ -1316,14 +1316,14 @@ mod tests {
         let tools = |cfg: &ToolsConfig, depth| enabled_tools(cfg, depth);
         assert!(!tools(&on(), 0).iter().any(|t| t.starts_with("browser_")), "off by default");
         let with = ToolsConfig { browser_control: true, ..on() };
-        for tool in crate::browser_control::TOOLS {
+        for tool in crate::browser_control::advertised_tools().iter().copied() {
             assert!(tools(&with, 0).contains(&tool), "{tool}");
             assert!(terminal_tools(&with).contains(&tool), "terminal tabs get it too: {tool}");
             assert!(!tools(&with, 1).contains(&tool), "a delegated child has no tab: {tool}");
         }
         assert!(!tools(&ToolsConfig { enabled: false, ..with.clone() }, 0).iter().any(|t| t.starts_with("browser_")), "the master switch wins");
         let only = ToolsConfig { open: false, call: false, delegate: false, browser_control: true, ..on() };
-        assert_eq!(tools(&only, 0), crate::browser_control::TOOLS);
+        assert_eq!(tools(&only, 0), crate::browser_control::advertised_tools());
         let parsed: ToolsConfig = serde_json::from_value(json!({ "enabled": true, "browserControl": true })).unwrap();
         assert!(parsed.browser_control);
     }
