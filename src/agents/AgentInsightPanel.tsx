@@ -101,12 +101,12 @@ export function useAgentContextFill(agent: ActiveAgent) {
   return { context, ctx, percent, warn, readable };
 }
 
-const PIN_ICON = (
+export const PIN_ICON = (
   <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M12 17v5M9 4h6l-1 6 3 3H7l3-3-1-6z" />
   </svg>
 );
-const UNPIN_ICON = (
+export const UNPIN_ICON = (
   <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M12 17v5M9 4h6l-1 6 3 3H7l3-3-1-6z" />
     <path d="M3 3l18 18" />

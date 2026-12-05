@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AGENT_CLIS, type AgentCli } from "../agents/cliInfo";
-import { useSidebarTab } from "../sidebar/Sidebar";
+import type { SidebarTab } from "../sidebar/Sidebar";
+import { setAgentPanelPinned, useAgentPanelPinned } from "../agents/agentPanelState";
 import { SegmentedSwitch } from "../lib/SegmentedSwitch";
 import { useI18n } from "../i18n";
 import { expectNewTab, remoteEntries, sendToHost, terminalLike, useHost, useHostState } from "./remoteHosts";
@@ -22,7 +23,8 @@ const isAgentCli = (v: string | undefined): v is AgentCli => !!v && (AGENT_CLIS 
 
 /** The side panel while another PC is in front: its History (the sessions of the front tab's project) and its folders,
  * both read from that PC, in place of this PC's. */
-export function RemoteSidebar({ hostId }: { hostId: string }) {
+/** `tab`/`onTabChange`: the app's sidebar tab, so the header pill can bring up the pinned Agent tab here too. */
+export function RemoteSidebar({ hostId, tab, onTabChange }: { hostId: string; tab: SidebarTab; onTabChange: (tab: SidebarTab) => void }) {
   const { t } = useI18n();
   const host = useHost(hostId);
   const { tabs, chats, activeKey } = useHostState(hostId);
@@ -47,11 +49,13 @@ export function RemoteSidebar({ hostId }: { hostId: string }) {
         ? { chatId: front.chat.chatId, cli: agent.cli, profile: agent.profile, busy: front.chat.status === "busy" || front.chat.status === "waiting", label: front.chat.label }
         : { ptyId: front.tab.ptyId, cli: agent.cli, profile: agent.profile, busy: front.tab.status === "busy", label: front.tab.label }
       : null;
-  const [tab, setTab] = useSidebarTab(hasHistory || !!insightTarget);
+  // Like this PC's: the agent panel lives in the header pill, and in the sidebar only once pinned there.
+  const pinned = useAgentPanelPinned();
+  const setTab = onTabChange;
   const options = [
     ...(hasHistory ? [{ id: "history" as const, label: t("sidebar.tab.history") }] : []),
     ...(hasExplorer ? [{ id: "explorer" as const, label: t("git.tab.explorer") }] : []),
-    ...(insightTarget ? [{ id: "agent" as const, label: t("sidebar.tab.agent") }] : []),
+    ...(insightTarget && pinned ? [{ id: "agent" as const, label: t("sidebar.tab.agent") }] : []),
   ];
   const shown: "history" | "explorer" | "agent" = options.some((o) => o.id === tab) ? (tab as "history" | "explorer" | "agent") : (options[0]?.id ?? "explorer");
   // The other PC's repository, through its `git` messages; the drawer below the folders shows it.
@@ -119,9 +123,9 @@ export function RemoteSidebar({ hostId }: { hostId: string }) {
           </GitBackendContext.Provider>
         </div>
       )}
-      {insightTarget && shown === "agent" && (
+      {insightTarget && pinned && shown === "agent" && (
         <div className="sidebar-panel" role="tabpanel">
-          <RemoteAgentPanel key={insightTarget.chatId ?? insightTarget.ptyId} hostId={hostId} target={insightTarget} />
+          <RemoteAgentPanel key={insightTarget.chatId ?? insightTarget.ptyId} hostId={hostId} target={insightTarget} onUnpin={() => setAgentPanelPinned(false)} />
         </div>
       )}
     </aside>

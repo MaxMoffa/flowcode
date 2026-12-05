@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { ServerMsg } from "../../shared/remote-types";
 import { useI18n } from "../i18n";
 import { useOutsideClose } from "../hooks/useOutsideClose";
@@ -6,6 +6,7 @@ import { useExitGhost } from "../hooks/useExitGhost";
 import type { AgentCli } from "../agents/cliInfo";
 import { onHostMessages, sendToHost, useHost } from "./remoteHosts";
 import { RemoteAgentPanel } from "./RemoteAgentPanel";
+import { AgentPanelHostContext, getAgentPanelPinned, setAgentPanelPinned, useAgentPanelPinned } from "../agents/agentPanelState";
 import "../agents/agent-pill.css";
 
 const RADIUS = 7.5;
@@ -48,7 +49,11 @@ export function RemoteContextPill({ hostId, chatId, ptyId, cli, profile, label, 
   const enabled = !!host?.caps.includes("agentInsight") && host.status === "online";
   const key = chatId ?? ptyId ?? "";
   const percent = useRemoteContextFill(hostId, key, chatId === undefined, enabled);
-  const [open, setOpen] = useState(false);
+  const [popover, setOpen] = useState(false);
+  // Pinned (the same setting as this PC's agents): the pill brings up the sidebar's Agent tab instead of the popover.
+  const pinned = useAgentPanelPinned();
+  const panelHost = useContext(AgentPanelHostContext);
+  const open = popover && !pinned;
   const anchorRef = useRef<HTMLDivElement>(null);
   const popRef = useExitGhost<HTMLDivElement>();
   useOutsideClose(open, [anchorRef], () => setOpen(false), { escape: true });
@@ -64,7 +69,10 @@ export function RemoteContextPill({ hostId, chatId, ptyId, cli, profile, label, 
         aria-haspopup="dialog"
         aria-expanded={open}
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (getAgentPanelPinned() && panelHost) panelHost.showPinned();
+          else setOpen((v) => !v);
+        }}
       >
         <svg className="agent-pill-ring" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
           <circle className="agent-pill-track" cx="8" cy="8" r={RADIUS} fill="none" strokeWidth="2.4" />
@@ -84,7 +92,19 @@ export function RemoteContextPill({ hostId, chatId, ptyId, cli, profile, label, 
       </button>
       {open && (
         <div ref={popRef} className="agent-pop" role="dialog" aria-label={t("agentPanel.pill.title")}>
-          <RemoteAgentPanel hostId={hostId} target={{ chatId, ptyId, cli, profile, busy, label }} />
+          <RemoteAgentPanel
+            hostId={hostId}
+            target={{ chatId, ptyId, cli, profile, busy, label }}
+            onPin={
+              panelHost
+                ? () => {
+                    setAgentPanelPinned(true);
+                    setOpen(false);
+                    panelHost.showPinned();
+                  }
+                : undefined
+            }
+          />
         </div>
       )}
     </div>

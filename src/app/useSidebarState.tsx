@@ -41,7 +41,8 @@ export function useSidebarState(S: SidebarStateCtx) {
         : undefined;
   // The agent in front, for the sidebar's Agent tab (its own panel, not a second copy of the history source).
   const activeAgent = useActiveAgent();
-  const agentMode = !!(historyAgent && historyAgent.cwd) || !!activeAgent;
+  // Another PC in front: its sidebar has its own History / Agent tabs (RemoteSidebar), so the choice is kept.
+  const agentMode = activeHost !== LOCAL_HOST || !!(historyAgent && historyAgent.cwd) || !!activeAgent;
   const [sidebarTab, setSidebarTab] = useSidebarTab(agentMode);
   const sidebarVisible = !sidebarCollapsed && !panelLayout.parked.sidebar;
   // The Agent action is a shortcut to the sidebar's Agent tab: it closes the sidebar only when that tab is already showing.

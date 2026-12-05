@@ -27,7 +27,7 @@ export function renderSidebarPanel(S: ShellCtx): ReactNode {
   let sidebarPanel: ReactNode;
   if (activeHost !== LOCAL_HOST) {
     // Another PC in front: its history and folders, never this PC's.
-    sidebarPanel = <RemoteSidebar key={activeHost} hostId={activeHost} />;
+    sidebarPanel = <RemoteSidebar key={activeHost} hostId={activeHost} tab={sidebarTab} onTabChange={setSidebarTab} />;
   } else if (activeTab?.kind === "settings") {
     sidebarPanel = <SettingsNav />;
   } else if (activeTab?.kind === "changelog") {

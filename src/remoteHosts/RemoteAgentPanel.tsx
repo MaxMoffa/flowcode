@@ -5,7 +5,7 @@ import { useI18n } from "../i18n";
 import { agentCliIcon } from "../plugins/icons";
 import { formatTokens, modelDisplayName, type UsageMetric } from "../plugins/usage";
 import { CLI_INFO, type AgentCli } from "../agents/cliInfo";
-import { ContextPane, ContextRing, InsightTabs, PlanMetrics, SessionBlock, type Tab } from "../agents/AgentInsightPanel";
+import { ContextPane, ContextRing, InsightTabs, PIN_ICON, PlanMetrics, SessionBlock, UNPIN_ICON, type Tab } from "../agents/AgentInsightPanel";
 import { planKind, type AgentTools, type SessionUsage } from "../agents/insightMath";
 import { onHostMessages, sendToHost, useHost } from "./remoteHosts";
 import "../agents/agents-sidebar.css";
@@ -57,7 +57,8 @@ export interface RemoteAgentTarget {
 /** The agent in front on another PC, as the local Agent panel shows its own: context fill with "compact", the context
  * breakdown (memory, skills, conversation) with its tools, and the plan limits and session usage, as that PC reports
  * them (`agentinsight`, `usage`). Read-only apart from compacting. */
-export function RemoteAgentPanel({ hostId, target }: { hostId: string; target: RemoteAgentTarget }) {
+/** `onPin` (the header popover) / `onUnpin` (the pinned sidebar copy): the same pin button as the local panel's. */
+export function RemoteAgentPanel({ hostId, target, onPin, onUnpin }: { hostId: string; target: RemoteAgentTarget; onPin?: () => void; onUnpin?: () => void }) {
   const { t } = useI18n();
   const host = useHost(hostId);
   const usageItems = useHostUsage(hostId);
@@ -116,6 +117,7 @@ export function RemoteAgentPanel({ hostId, target }: { hostId: string; target: R
   const name = CLI_INFO[cli]?.name ?? cli;
   const model = context?.model ?? insight?.usage?.model ?? undefined;
   const subtitle = [model && modelDisplayName(model), chatId ? t("agentPanel.chat") : t("agentPanel.terminal"), target.label].filter(Boolean).join(" · ");
+  const headAction = onUnpin ? { title: t("agentPanel.unpin"), icon: UNPIN_ICON, run: onUnpin } : onPin ? { title: t("agentPanel.pin"), icon: PIN_ICON, run: onPin } : null;
 
   return (
     <div className="agents-sidebar agent-insight">
@@ -127,6 +129,11 @@ export function RemoteAgentPanel({ hostId, target }: { hostId: string; target: R
               <b title={name}>{name}</b>
               <small title={subtitle}>{subtitle}</small>
             </div>
+            {headAction && (
+              <button type="button" className="agent-insight-unpin" title={headAction.title} aria-label={headAction.title} onClick={headAction.run}>
+                {headAction.icon}
+              </button>
+            )}
           </div>
           <div className="agent-insight-ctx">
             <ContextRing percent={percent} warn={warn} />
