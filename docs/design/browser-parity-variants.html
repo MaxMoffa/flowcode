@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Flowcode — browser su macOS/Linux come su Windows: varianti menu sopra la pagina</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  --bg:#17120d; --surface:#1f1812; --surface2:#251d15; --fg:#e7d8c5; --fg-muted:#a08a6f; --border:rgba(232,184,128,.14);
+  --accent:#9db984; --accent-ink:#17210f; --danger:#e07a6a; --warn:#e0b36a; --track:rgba(232,184,128,.10); --hover:rgba(232,184,128,.09);
+  --menu:rgba(34,26,19,.92); --page:#f4f1ec; --page-fg:#2a2622; --desk:#0d0a07;
+}
+body.light{
+  --bg:#efe6d6; --surface:#f8f1e3; --surface2:#f1e8d7; --fg:#3a2b17; --fg-muted:#8b7457; --border:rgba(120,80,36,.2);
+  --accent:#4f6e3a; --accent-ink:#f6f9f0; --danger:#b8483a; --warn:#a8751f; --track:rgba(120,80,36,.10); --hover:rgba(140,88,32,.08);
+  --menu:rgba(251,246,236,.95); --desk:#cdbfa6;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 "Segoe UI",system-ui,sans-serif;padding:24px}
+h1{font-size:18px;margin:0 0 4px}
+h2{font-size:14px;margin:0 0 2px}
+.sub{color:var(--fg-muted);margin:0 0 14px;max-width:1180px}
+code{background:var(--track);padding:1px 5px;border-radius:4px}
+.bar{display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap;align-items:center}
+.bar button{background:transparent;color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:5px 12px;cursor:pointer;font:inherit}
+.bar button.on{background:var(--track)}
+.bar .lab{color:var(--fg-muted);margin-left:10px}
+.rec{display:inline-block;font-size:11px;background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:1px}
+
+/* fasi */
+.phases{display:grid;grid-template-columns:repeat(4,minmax(220px,1fr));gap:12px;margin:0 0 26px;max-width:1240px}
+.ph{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:10px 12px}
+.ph b{display:block;margin-bottom:4px}
+.ph small{color:var(--fg-muted)}
+.ph .os{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.pill{font-size:11px;border-radius:999px;padding:1px 8px;border:1px solid var(--border)}
+.pill.ok{background:rgba(157,185,132,.18)}
+.pill.no{background:rgba(224,122,106,.15)}
+.pill.part{background:rgba(224,179,106,.15)}
+
+.grid{display:grid;grid-template-columns:repeat(3,minmax(360px,1fr));gap:28px;align-items:start;max-width:1240px}
+.col p.d{margin:0 0 10px;color:var(--fg-muted);min-height:92px}
+.meta{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:10px 0 0;font-size:12px}
+.meta dt{color:var(--fg-muted)}
+.meta dd{margin:0}
+.dots{letter-spacing:2px}
+
+/* finestra */
+.desk{position:relative;background:var(--desk);border-radius:12px;padding:18px}
+.win{position:relative;height:360px;border:1px solid var(--border);border-radius:10px;background:var(--surface);display:flex;overflow:hidden}
+.side{width:120px;flex:none;border-right:1px solid var(--border);padding:8px 6px;background:var(--surface2)}
+.side .t{font-size:10.5px;color:var(--fg-muted);padding:2px 6px 6px;text-transform:uppercase;letter-spacing:.06em}
+.file{padding:4px 8px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.file.sel{background:var(--hover)}
+.bp{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
+.bph{height:32px;display:flex;align-items:center;gap:6px;padding:0 8px;border-bottom:1px solid var(--border);flex:none}
+.url{flex:1;height:22px;border-radius:6px;background:var(--track);display:flex;align-items:center;padding:0 8px;color:var(--fg-muted);font-size:11.5px}
+.kebab{width:24px;height:22px;border-radius:6px;display:grid;place-items:center;border:1px solid var(--border);color:var(--fg-muted)}
+.vp{position:relative;flex:1;background:var(--page);color:var(--page-fg);overflow:hidden}
+.pg{padding:14px 16px}
+.pg h3{margin:0 0 8px;font-size:14px}
+.pg .row{height:8px;border-radius:5px;background:#ded7cc;margin:7px 0}
+.pg .row.s{width:60%}
+.live{display:flex;align-items:center;gap:10px;margin:12px 0}
+.spin{width:20px;height:20px;border-radius:50%;border:3px solid #d6cdbf;border-top-color:#5d7e46;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.ticker{height:46px;border-radius:8px;background:linear-gradient(90deg,#e9e2d6,#d9e4cf,#e9e2d6);background-size:200% 100%;animation:tk 2.4s linear infinite}
+@keyframes tk{to{background-position:-200% 0}}
+.vp.frozen .spin,.vp.frozen .ticker{animation-play-state:paused}
+.vp.frozen .pg{filter:saturate(.85) brightness(.97)}
+.badge{position:absolute;right:8px;bottom:8px;font-size:10.5px;padding:2px 8px;border-radius:999px;background:rgba(0,0,0,.6);color:#fff}
+.badge.live-b{background:rgba(55,95,40,.85)}
+
+/* overlay */
+.menu{position:absolute;z-index:5;min-width:150px;background:var(--menu);border:1px solid var(--border);border-radius:9px;padding:4px;display:none;color:var(--fg);backdrop-filter:blur(10px)}
+.menu.open{display:block}
+.menu.shadow{box-shadow:0 10px 28px rgba(0,0,0,.45)}
+.menu .it{padding:5px 10px;border-radius:6px;white-space:nowrap}
+.menu .it:hover{background:var(--hover)}
+.menu .sep{height:1px;background:var(--border);margin:4px 2px}
+.ctx{left:70px;top:112px}
+.dd{right:8px;top:36px}
+/* contorno dello strato trasparente (varianti A/B) */
+.layer{position:absolute;z-index:4;border:1.5px dashed var(--warn);border-radius:11px;pointer-events:none;display:none}
+.layer.on{display:block}
+.layer span{position:absolute;top:-17px;left:0;font-size:10px;color:var(--warn);white-space:nowrap}
+/* variante C: interfaccia trasparente sopra la pagina */
+.under{position:absolute;inset:32px 0 0 120px;border:1.5px dashed var(--accent);pointer-events:none;display:none;z-index:3}
+.under.on{display:block}
+.under span{position:absolute;top:4px;left:6px;font-size:10px;color:#3d5a2a;background:rgba(255,255,255,.7);border-radius:4px;padding:0 4px}
+
+.acts{display:flex;gap:6px;margin:10px 0 0;flex-wrap:wrap}
+.acts button{background:var(--track);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit;font-size:12px}
+.acts button.on{outline:1.5px solid var(--accent)}
+.note{font-size:12px;color:var(--fg-muted);margin-top:6px;min-height:34px}
+.foot{max-width:1240px;margin-top:26px;color:var(--fg-muted)}
+</style>
+</head>
+<body>
+<h1>Browser su macOS e Linux come su Windows</h1>
+<p class="sub">Piano completo in <code>docs/design/browser-parity-plan.md</code>. Le fasi 1, 2 e 4 non hanno alternative di aspetto: sono qui sotto solo come riepilogo. La scelta da fare è la <b>fase 3</b>: come far apparire menu e dropdown sopra la pagina su Linux e macOS, dove oggi la pagina si congela (o, su Linux, il menu finisce sotto). Windows resta com'è in tutte le varianti.</p>
+
+<div class="bar">
+  <button id="theme">Tema chiaro / scuro</button>
+  <span class="lab">Prova con i pulsanti sotto ogni finestra: le animazioni della pagina mostrano se resta viva.</span>
+</div>
+
+<div class="phases">
+  <div class="ph"><b>1 · Agenti senza CDP</b><small>Tutti i 13 strumenti su Mac/Linux via JavaScript (eval con risposta, mondo isolato), click/scrittura/tasti simulati, console e dialog da script iniziale.</small>
+    <div class="os"><span class="pill ok">Windows invariato</span><span class="pill part">Mac/Linux: eventi non "reali"</span></div></div>
+  <div class="ph"><b>2 · macOS: fermo immagine ed errori</b><small>Snapshot JPEG al posto di "Pagina in pausa"; pagine di errore (DNS, offline, certificato) e crash aggiunte al delegato di wry senza sostituirlo.</small>
+    <div class="os"><span class="pill ok">solo Mac</span></div></div>
+  <div class="ph"><b>3 · Menu sopra la pagina</b><small>Varianti A / B / C qui sotto.</small>
+    <div class="os"><span class="pill part">Mac + Linux</span></div></div>
+  <div class="ph"><b>4 · Popup di login (OAuth)</b><small><code>window.open</code> con dimensioni → piccola finestra vera con <code>window.opener</code>: i login "Accedi con GitHub/Google" tornano a funzionare. Vale anche per Windows.</small>
+    <div class="os"><span class="pill ok">tutti gli OS</span></div></div>
+</div>
+
+<div class="grid">
+  <!-- A -->
+  <div class="col" data-v="A">
+    <h2>A · Strato solo per i menu contestuali</h2>
+    <p class="d">Su Linux il menu del tasto destro va in una <b>vista trasparente</b> messa sopra il browser (la stessa tecnica che già posiziona il browser). Dropdown e popover (⋯, download, modello) continuano a congelare la pagina. macOS tiene la finestra popup attuale.</p>
+    <div class="desk"><div class="win">
+      <div class="side"><div class="t">Esplora</div><div class="file">src</div><div class="file sel">index.html</div><div class="file">app.ts</div></div>
+      <div class="bp">
+        <div class="bph"><div class="url">localhost:5173</div><div class="kebab">⋯</div></div>
+        <div class="vp"><div class="pg"><h3>Dev server</h3><div class="row"></div><div class="row s"></div><div class="live"><div class="spin"></div><span>aggiornamento live</span></div><div class="ticker"></div><div class="row"></div></div><div class="badge live-b">pagina viva</div></div>
+      </div>
+      <div class="layer"><span>vista trasparente</span></div>
+      <div class="menu shadow ctx"><div class="it">Apri</div><div class="it">Apri nel browser</div><div class="sep"></div><div class="it">Rinomina</div><div class="it">Copia percorso</div><div class="it">Elimina</div></div>
+      <div class="menu dd"><div class="it">Browser di sistema</div><div class="it">Copia indirizzo</div><div class="it">DevTools</div><div class="it">Ricarica forzata</div></div>
+    </div></div>
+    <div class="acts"><button data-a="ctx">Tasto destro sul file</button><button data-a="dd">Menu ⋯ del browser</button></div>
+    <div class="note"></div>
+    <dl class="meta"><dt>Lavoro</dt><dd class="dots">●○○</dd><dt>Rischio</dt><dd class="dots">●○○</dd><dt>Copertura</dt><dd>solo menu contestuali, solo Linux</dd></dl>
+  </div>
+
+  <!-- B -->
+  <div class="col" data-v="B">
+    <h2>B · Strato menu universale <span class="rec">consigliata</span></h2>
+    <p class="d">La vista trasparente ospita <b>tutti gli overlay piccoli</b>: menu contestuali, ⋯, download, dropdown del modello, popover. Su Linux e macOS. Usa coordinate della finestra, quindi funziona anche su Wayland. Solo dialog e drawer dei tab (grandi) congelano ancora la pagina.</p>
+    <div class="desk"><div class="win">
+      <div class="side"><div class="t">Esplora</div><div class="file">src</div><div class="file sel">index.html</div><div class="file">app.ts</div></div>
+      <div class="bp">
+        <div class="bph"><div class="url">localhost:5173</div><div class="kebab">⋯</div></div>
+        <div class="vp"><div class="pg"><h3>Dev server</h3><div class="row"></div><div class="row s"></div><div class="live"><div class="spin"></div><span>aggiornamento live</span></div><div class="ticker"></div><div class="row"></div></div><div class="badge live-b">pagina viva</div></div>
+      </div>
+      <div class="layer"><span>vista trasparente</span></div>
+      <div class="menu shadow ctx"><div class="it">Apri</div><div class="it">Apri nel browser</div><div class="sep"></div><div class="it">Rinomina</div><div class="it">Copia percorso</div><div class="it">Elimina</div></div>
+      <div class="menu shadow dd"><div class="it">Browser di sistema</div><div class="it">Copia indirizzo</div><div class="it">DevTools</div><div class="it">Ricarica forzata</div></div>
+    </div></div>
+    <div class="acts"><button data-a="ctx">Tasto destro sul file</button><button data-a="dd">Menu ⋯ del browser</button></div>
+    <div class="note"></div>
+    <dl class="meta"><dt>Lavoro</dt><dd class="dots">●●○</dd><dt>Rischio</dt><dd class="dots">●●○ trasparenza Linux (fallback: freeze)</dd><dt>Copertura</dt><dd>tutti gli overlay piccoli, Linux + Mac</dd></dl>
+  </div>
+
+  <!-- C -->
+  <div class="col" data-v="C">
+    <h2>C · Pagina sotto l'interfaccia</h2>
+    <p class="d">Il browser passa <b>sotto</b> l'app: l'interfaccia diventa trasparente sopra il riquadro della pagina e lascia passare i click. Qualsiasi cosa del DOM (menu, ombre, toast, dialog) appare sopra la pagina viva, senza codice per ogni overlay e senza freeze. Il più bello, il più rischioso.</p>
+    <div class="desk"><div class="win">
+      <div class="side"><div class="t">Esplora</div><div class="file">src</div><div class="file sel">index.html</div><div class="file">app.ts</div></div>
+      <div class="bp">
+        <div class="bph"><div class="url">localhost:5173</div><div class="kebab">⋯</div></div>
+        <div class="vp"><div class="pg"><h3>Dev server</h3><div class="row"></div><div class="row s"></div><div class="live"><div class="spin"></div><span>aggiornamento live</span></div><div class="ticker"></div><div class="row"></div></div><div class="badge live-b">pagina viva</div></div>
+      </div>
+      <div class="under"><span>interfaccia trasparente qui, click passano alla pagina</span></div>
+      <div class="menu shadow ctx"><div class="it">Apri</div><div class="it">Apri nel browser</div><div class="sep"></div><div class="it">Rinomina</div><div class="it">Copia percorso</div><div class="it">Elimina</div></div>
+      <div class="menu shadow dd"><div class="it">Browser di sistema</div><div class="it">Copia indirizzo</div><div class="it">DevTools</div><div class="it">Ricarica forzata</div></div>
+    </div></div>
+    <div class="acts"><button data-a="ctx">Tasto destro sul file</button><button data-a="dd">Menu ⋯ del browser</button><button data-a="show">Mostra strati</button></div>
+    <div class="note"></div>
+    <dl class="meta"><dt>Lavoro</dt><dd class="dots">●●●</dd><dt>Rischio</dt><dd class="dots">●●● trasparenza, click, focus/IME, NVIDIA</dd><dt>Copertura</dt><dd>tutto il DOM, Linux + Mac</dd></dl>
+  </div>
+</div>
+
+<p class="foot">In tutte le varianti, se la vista trasparente non riesce a essere trasparente (alcune combinazioni Linux/driver), si torna da soli al fermo immagine di oggi. Windows non cambia: finestra popup per i menu e buchi per i dropdown.</p>
+
+<script>
+document.getElementById("theme").onclick = () => document.body.classList.toggle("light");
+const notes = {
+  A: { ctx: "Menu nella vista trasparente: la pagina resta viva.", dd: "Dropdown: la pagina si congela (fermo immagine), come oggi." },
+  B: { ctx: "Menu nella vista trasparente: la pagina resta viva.", dd: "Anche il dropdown va nella vista trasparente: pagina viva, ombra visibile." },
+  C: { ctx: "Menu del DOM normale, sopra la pagina che sta sotto: pagina viva.", dd: "Idem per il dropdown e per qualsiasi altro elemento.", show: "Contorno verde: dove l'interfaccia è trasparente e lascia passare i click." },
+};
+for (const col of document.querySelectorAll(".col")) {
+  const v = col.dataset.v;
+  const vp = col.querySelector(".vp"), badge = col.querySelector(".badge"), layer = col.querySelector(".layer"), under = col.querySelector(".under");
+  const ctx = col.querySelector(".ctx"), dd = col.querySelector(".dd"), note = col.querySelector(".note");
+  const reset = () => {
+    ctx.classList.remove("open"); dd.classList.remove("open");
+    vp.classList.remove("frozen"); badge.textContent = "pagina viva"; badge.className = "badge live-b";
+    layer && layer.classList.remove("on"); under && under.classList.remove("on");
+    col.querySelectorAll(".acts button").forEach(b => b.classList.remove("on"));
+  };
+  const place = (menu) => {
+    if (!layer) return;
+    const w = col.querySelector(".win").getBoundingClientRect(), r = menu.getBoundingClientRect();
+    Object.assign(layer.style, { left: (r.left - w.left - 4) + "px", top: (r.top - w.top - 4) + "px", width: (r.width + 8) + "px", height: (r.height + 8) + "px" });
+    layer.classList.add("on");
+  };
+  col.querySelectorAll(".acts button").forEach(btn => btn.onclick = () => {
+    const was = btn.classList.contains("on");
+    reset();
+    if (was) { note.textContent = ""; return; }
+    btn.classList.add("on");
+    const a = btn.dataset.a;
+    note.textContent = notes[v][a] || "";
+    if (a === "show") { under.classList.add("on"); return; }
+    const menu = a === "ctx" ? ctx : dd;
+    menu.classList.add("open");
+    if (v === "A" && a === "dd") { vp.classList.add("frozen"); badge.textContent = "fermo immagine"; badge.className = "badge"; return; }
+    if (v !== "C") place(menu);
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { reset(); note.textContent = ""; } });
+}
+</script>
+</body>
+</html>
