@@ -589,3 +589,26 @@ describe("closePages / restorePages", () => {
     expect(getBrowser().pages).toHaveLength(before);
   });
 });
+
+describe("url page updates", () => {
+  beforeEach(() => {
+    for (const p of [...getBrowser().pages]) closePage(p.id);
+  });
+
+  it("keeps the same state when nothing changed (no notification)", () => {
+    const id = openUrlInPreview("http://localhost:7001/a");
+    const before = getBrowser();
+    syncPageUrl(id, "http://localhost:7001/a");
+    navigatePage(id, "http://localhost:7001/a");
+    expect(getBrowser()).toBe(before);
+  });
+
+  it("aligns requestedUrl when the view reports the address it already had", () => {
+    const id = openUrlInPreview("http://localhost:7002/admin");
+    syncPageUrl(id, "http://localhost:7002/dashboard");
+    navigatePage(id, "http://localhost:7002/admin");
+    expect(getBrowser().pages[0]).toMatchObject({ url: "http://localhost:7002/dashboard", requestedUrl: "http://localhost:7002/admin" });
+    syncPageUrl(id, "http://localhost:7002/dashboard");
+    expect(getBrowser().pages[0]).toMatchObject({ url: "http://localhost:7002/dashboard", requestedUrl: "http://localhost:7002/dashboard" });
+  });
+});

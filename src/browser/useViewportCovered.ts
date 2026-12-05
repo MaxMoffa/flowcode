@@ -110,7 +110,8 @@ function sample(el: HTMLElement, seen: WeakSet<Element>): ViewportState {
     const old = sampleCovered(el, r);
     return { visible: true, covered: old, holes: old ? null : [] };
   }
-  return { visible: true, covered: sampleCovered(el, r), holes: null };
+  // Elsewhere there are no holes, but the fine grid still finds menus the 3x3 sample steps over.
+  return { visible: true, covered: scanRoots(el, r).length > 0 || sampleCovered(el, r), holes: null };
 }
 
 function sampleCovered(el: HTMLElement, r: DOMRect): boolean {
@@ -146,7 +147,8 @@ export function useViewportCovered(viewportRef: RefObject<HTMLElement | null>, e
 
     const run = () => {
       raf = 0;
-      if (cancelled) return;
+      // A hidden / minimised window has nothing to look at: resumes on visibilitychange.
+      if (cancelled || document.hidden) return;
       const next = sample(el, seen);
       const key = holesKey(next.holes);
       setState((prev) => (prev.visible === next.visible && prev.covered === next.covered && holesKey(prev.holes) === key ? prev : next));
@@ -189,6 +191,7 @@ export function useViewportCovered(viewportRef: RefObject<HTMLElement | null>, e
     const ro = new ResizeObserver(schedule);
     ro.observe(el);
     window.addEventListener("resize", schedule);
+    document.addEventListener("visibilitychange", schedule);
     document.addEventListener("pointerdown", afterInput, true);
     document.addEventListener("keydown", afterInput, true);
     return () => {
@@ -199,6 +202,7 @@ export function useViewportCovered(viewportRef: RefObject<HTMLElement | null>, e
       mo.disconnect();
       ro.disconnect();
       window.removeEventListener("resize", schedule);
+      document.removeEventListener("visibilitychange", schedule);
       document.removeEventListener("pointerdown", afterInput, true);
       document.removeEventListener("keydown", afterInput, true);
     };

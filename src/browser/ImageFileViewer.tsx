@@ -25,21 +25,40 @@ export default function ImageFileViewer({ path, reloadNonce, onLoading }: { path
   const [dims, setDims] = useState<{ src: string; width: number; height: number } | null>(null);
   const [background, setBackground] = useState(() => readEnum(BACKGROUND_KEY, BACKGROUNDS, "checker"));
   const src = source?.path === path ? source.src : null;
-  const zoom = useZoomPan(src);
+  // Keyed by path, not by blob URL: a reload of the same file keeps zoom and pan.
+  const zoom = useZoomPan(src ? path : null);
   const loadingCallback = useRef(onLoading);
   loadingCallback.current = onLoading;
   const extension = path.split(".").pop()?.toLowerCase() ?? "";
+  const shownUrl = useRef<string | null>(null);
+  const shownPath = useRef<string | null>(null);
+  useEffect(() => () => { if (shownUrl.current) URL.revokeObjectURL(shownUrl.current); }, []);
   useEffect(() => {
     let stale = false;
     let objectUrl: string | null = null;
-    setSource(null);
+    // Same file again (it changed on disk): keep showing the old image and swap once the new one is decoded.
+    const reloading = shownPath.current === path;
+    if (!reloading) {
+      setSource(null);
+      setDims(null);
+    }
     setError(false);
-    setDims(null);
     loadingCallback.current(true);
-    void invoke<ArrayBuffer>("preview_image_bytes", { path }).then((bytes) => {
+    void invoke<ArrayBuffer>("preview_image_bytes", { path }).then(async (bytes) => {
       if (stale) return;
       objectUrl = URL.createObjectURL(new Blob([bytes], { type: MIME[extension] }));
+      if (reloading) {
+        const img = new Image();
+        img.src = objectUrl;
+        await img.decode().catch(() => {});
+        if (stale) return;
+      }
+      const previous = shownUrl.current;
+      shownUrl.current = objectUrl;
+      shownPath.current = path;
       setSource({ src: objectUrl, bytes: bytes.byteLength, path });
+      objectUrl = null;
+      if (previous) URL.revokeObjectURL(previous);
     }, () => {
       if (stale) return;
       setError(true);

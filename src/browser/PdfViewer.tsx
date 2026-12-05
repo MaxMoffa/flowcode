@@ -49,9 +49,14 @@ export default function PdfViewer({ src, reloadNonce, onLoading, onOpenExternal 
   const scale = fit ? clampScale(Math.max(containerWidth - PAD * 2, 50) / baseSize[0]) : manualScale;
   const numPages = doc?.numPages ?? 0;
 
+  // A reload of the same source (the file changed on disk) keeps the reading position.
+  const loadedSrc = useRef<string | null>(null);
+  const savedScroll = useRef<number | null>(null);
   useEffect(() => {
     let stale = false;
     let task: { destroy(): Promise<void> } | null = null;
+    savedScroll.current = loadedSrc.current === src && scrollRef.current ? scrollRef.current.scrollTop : null;
+    loadedSrc.current = src;
     onLoadingRef.current(true);
     // The old document is destroyed by the previous cleanup: never keep showing it.
     setDoc(null);
@@ -87,6 +92,11 @@ export default function PdfViewer({ src, reloadNonce, onLoading, onOpenExternal 
   }, [src, reloadNonce]);
 
   useEffect(() => () => onLoadingRef.current(false), []);
+
+  useLayoutEffect(() => {
+    if (doc && savedScroll.current !== null && scrollRef.current) scrollRef.current.scrollTop = savedScroll.current;
+    if (doc) savedScroll.current = null;
+  }, [doc]);
 
   // Fit width follows the container.
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n";
 import { cliName, type AgentCli } from "../agents/cliInfo";
@@ -30,6 +30,7 @@ import {
   pageLoadFinished,
   pageLoadStarted,
   restorePages,
+  retryFailedPage,
   setBrowserOpen,
   setPageError,
   setPageFavicon,
@@ -73,6 +74,8 @@ const CLOSED_TOAST_MS = 6000;
 const TOAST_INSET = 44;
 /** The freeze frame is dropped this long after the overlay left, whether or not the view reported back. */
 const FREEZE_FALLBACK_MS = 800;
+/** A snapshot taken early (right click outside the viewport) is reused by the cover this long. */
+const SPEC_SNAPSHOT_MS = 1000;
 /** Height of the strip under a page an agent drives (see BrowserControlBar). */
 const CONTROL_BAR_INSET = 44;
 /** The native view leaves this many px around it for the ring. */
@@ -224,7 +227,7 @@ function tabLabel(page: PreviewPage): string {
 
 /** A page's badge: the kind icon for files, a server for local addresses, the favicon of a site
  * (a lettered square until it is known). */
-function TabBadge({ page }: { page: PreviewPage }) {
+const TabBadge = memo(function TabBadge({ page }: { page: PreviewPage }) {
   if (page.kind === "file") return <span className="browser-tabs-badge is-icon">{isImagePath(page.path) ? <ImageIcon /> : <FileIcon />}</span>;
   const url = page.kind === "pdf" ? page.src : page.url;
   if (page.kind === "pdf" && !/^https?:\/\//i.test(url)) return <span className="browser-tabs-badge is-icon"><PdfIcon /></span>;
@@ -249,7 +252,7 @@ function TabBadge({ page }: { page: PreviewPage }) {
       {(host[0] ?? "?").toUpperCase()}
     </span>
   );
-}
+});
 
 /** A popover next to its button closes on a click elsewhere, on Escape, and when a page frame takes focus
  * (a click inside a frame never reaches this document, it only blurs the window). */
@@ -538,7 +541,8 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
     let busy = false;
     let stale = false;
     const timer = setInterval(async () => {
-      if (busy) return;
+      // A minimised / hidden window has nothing to reload for.
+      if (busy || document.hidden) return;
       busy = true;
       try {
         const mtime = await invoke<number | null>("preview_file_mtime", { path: filePath });
@@ -581,7 +585,9 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   const reload = () => {
     if (!page) return;
     if (page.kind === "url") {
-      void nativeView.reload(page.id).catch(() => {});
+      // An error page may have no live view (evicted): retryFailedPage recreates it when the reload fails.
+      if (page.error) retryFailedPage(page.id);
+      else void nativeView.reload(page.id).catch(() => {});
       return;
     }
     // Reload uses the same sequence and timeout lifecycle as navigation.
@@ -658,6 +664,17 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   const urlPage = page?.kind === "url" ? page : null;
   const urlId = urlPage?.id ?? null;
   const requestedUrl = urlPage?.requestedUrl ?? null;
+  const checkedRef = useRef(checked);
+  checkedRef.current = checked;
+  const urlUrlRef = useRef<string | null>(null);
+  urlUrlRef.current = urlPage?.url ?? null;
+  // Forget pages that were closed (the list would only grow).
+  useEffect(() => {
+    setChecked((c) => {
+      const next = c.filter((id) => pages.some((p) => p.id === id));
+      return next.length === c.length ? c : next;
+    });
+  }, [pages]);
 
   // A web page is shown only once its address is known not to be a PDF (the PDF viewer takes those).
   useEffect(() => {
@@ -667,6 +684,8 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
       markChecked();
       return;
     }
+    // The view itself moved here (a SPA pushState, a link followed inside the page): already shown, no site GET.
+    if (checkedRef.current.includes(urlId) && urlUrlRef.current === requestedUrl) return;
     let stale = false;
     invoke<{ blocked: boolean; pdf: boolean }>("preview_frame_check", { url: requestedUrl }).then(
       ({ pdf }) => {
@@ -736,11 +755,42 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
     onRejected: (reason) => {
       if (urlId && nativeUrl && /reserved app host|dev server cannot be opened/i.test(reason)) setPageError(urlId, { kind: "blocked", code: "BLOCKED_LOCAL_ORIGIN", url: nativeUrl });
     },
-    onShown: () =>
-      requestAnimationFrame(() => {
+    onShown: () => {
+      const release = () => {
         if (suspendedFor.current === null) setFreeze(null);
-      }),
+      };
+      // WebKitGTK can paint one blank frame after coming back from the parking spot: keep the freeze a bit longer.
+      if (document.documentElement.dataset.platform === "linux") requestAnimationFrame(() => requestAnimationFrame(() => window.setTimeout(release, 80)));
+      else requestAnimationFrame(release);
+    },
   });
+
+  // A right click outside the viewport usually opens a menu over it: capture the page early so the
+  // snapshot is ready (and decoded) when the overlay shows up.
+  const specSnap = useRef<{ id: string; at: number; p: Promise<string | null> } | null>(null);
+  const takeSnapshot = (id: string) => {
+    const hit = specSnap.current;
+    if (hit && hit.id === id && Date.now() - hit.at < SPEC_SNAPSHOT_MS) return hit.p;
+    const p = nativeView.snapshot(id);
+    specSnap.current = { id, at: Date.now(), p };
+    return p;
+  };
+  const takeSnapshotRef = useRef(takeSnapshot);
+  takeSnapshotRef.current = takeSnapshot;
+  useEffect(() => {
+    if (!nativeLive || !urlId) return;
+    const early = (e: Event) => {
+      if (e.type === "pointerdown" && (e as PointerEvent).button !== 2) return;
+      if (e.target instanceof Node && viewportRef.current?.contains(e.target)) return;
+      takeSnapshotRef.current(urlId).catch(() => {});
+    };
+    document.addEventListener("contextmenu", early, true);
+    document.addEventListener("pointerdown", early, true);
+    return () => {
+      document.removeEventListener("contextmenu", early, true);
+      document.removeEventListener("pointerdown", early, true);
+    };
+  }, [nativeLive, urlId]);
 
   useEffect(() => {
     const mine = ++coverSeq.current;
@@ -753,26 +803,61 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
     if (!nativeLive || !urlId || suspendedFor.current === urlId) return;
     const dragOnly = (dragging || motion === "closing") && !overlayNow;
     // A stale answer (the overlay left, another page came forward) is dropped by its sequence.
-    const stand = (src: string | null) => {
+    const stand = async (src: string | null) => {
       if (coverSeq.current !== mine) return;
       // No capture (not Windows): during a drag a live, lagging page beats a "paused" screen.
       if (!src && dragOnly) return;
+      // The view is hidden in the same render the image mounts: decode it first or a blank frame shows.
+      if (src) {
+        const img = new Image();
+        img.src = src;
+        await img.decode().catch(() => {});
+        if (coverSeq.current !== mine) return;
+      }
       const box = viewportRef.current?.getBoundingClientRect();
       suspendedFor.current = urlId;
       setFreeze({ src, width: box?.width ?? null, height: box ? box.height - insetBottom : null });
       setSuspended(true);
     };
-    nativeView.snapshot(urlId).then(stand, () => stand(null));
+    takeSnapshotRef.current(urlId).then(stand, () => stand(null));
   }, [coverNow, overlayNow, nativeLive, urlId, dragging, motion, insetBottom]);
 
   // Windows holes: the shapes of the overlays are cut out of the native view. Cleared (an empty list)
   // whenever the view is frozen, mid-drag or mid-slide, not live, or the page changes.
   const holesWanted = holeMode && nativeLive && !suspended && !dragging && motion === "open" ? holes : null;
   const holesSent = useRef<{ id: string; key: string } | null>(null);
+  // The viewport rect: holes are cut relative to the view, so they are sent again when it moves or resizes.
+  const [viewRectKey, setViewRectKey] = useState("");
+  const holesActive = !!holesWanted && holesWanted.length > 0;
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!holesActive || !el) return;
+    let raf = 0;
+    const read = () => {
+      raf = 0;
+      const b = el.getBoundingClientRect();
+      const k = `${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.width)},${Math.round(b.height)}`;
+      setViewRectKey((p) => (p === k ? p : k));
+    };
+    const kick = () => {
+      if (!raf) raf = requestAnimationFrame(read);
+    };
+    kick();
+    const ro = new ResizeObserver(kick);
+    ro.observe(el);
+    window.addEventListener("resize", kick);
+    window.addEventListener("scroll", kick, true);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      ro.disconnect();
+      window.removeEventListener("resize", kick);
+      window.removeEventListener("scroll", kick, true);
+    };
+  }, [holesActive]);
   useEffect(() => {
     if (!holeCapable || !urlId) return;
     const list = holesWanted ?? [];
-    const key = holesKey(list);
+    const key = list.length > 0 ? `${holesKey(list)}@${viewRectKey}` : holesKey(list);
     const prev = holesSent.current;
     if (prev?.id === urlId && prev.key === key) return;
     if (!prev && list.length === 0) return;
@@ -783,7 +868,7 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
       holesSent.current = null;
       setHolesBrokenTick((n) => n + 1);
     });
-  }, [holesWanted, urlId, holeCapable]);
+  }, [holesWanted, urlId, holeCapable, viewRectKey]);
   // Leaving the page (or the panel): its view must not keep stale holes.
   useEffect(() => {
     if (!holeCapable || !urlId) return;
@@ -1157,7 +1242,9 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
             )}
             <div className="browser-tabs-drawer-body">
               {pages.length === 0 && <div className="browser-menu-note">{t("browser.tabs.empty")}</div>}
-              {shownPages.map((p) => (
+              {shownPages.map((p) => {
+                const full = describePage(p).full;
+                return (
                 <div key={p.id} className={"browser-tabs-row" + (p.id === activeId ? " is-active" : "")}>
                   <button
                     type="button"
@@ -1166,13 +1253,13 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
                       activatePage(p.id);
                       setTabsOpen(false);
                     }}
-                    title={describePage(p).full}
+                    title={full}
                     aria-current={p.id === activeId ? "page" : undefined}
                   >
                     <TabBadge page={p} />
                     <span className="browser-tabs-row-text">
                       <span className="browser-tabs-row-title">{tabLabel(p)}</span>
-                      <span className="browser-tabs-row-sub">{describePage(p).full}</span>
+                      <span className="browser-tabs-row-sub">{full}</span>
                     </span>
                     {p.kind === "url" && p.control && controlSetting !== "off" && <span className="bctl-who">{controlAgentName(p.control, t("browserControl.anAgent"))}</span>}
                   </button>
@@ -1180,7 +1267,8 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
                     <CloseIcon size={10} />
                   </button>
                 </div>
-              ))}
+                );
+              })}
               {freeServers.length > 0 && (
                 <>
                   {pages.length > 0 && <div className="browser-tabs-sep" />}

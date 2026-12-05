@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { setBrowserFocusTab, useBrowser } from "../browser/browserStore";
+import { setBrowserFocusTab, useBrowserSelector } from "../browser/browserStore";
 import type { PromptAnchor, TerminalHandle, TerminalTransfer } from "../terminal/Terminal";
 import { LOCAL_HOST, remoteCallTabId, useActiveHost, useHosts, useHostState } from "../remoteHosts/remoteHosts";
 import type { EditorHandle } from "../editor/EditorView";
@@ -86,7 +86,7 @@ export function useShellBase() {
     getCurrent: () => layoutLiveRef.current.shown.browser,
     panelRef: browserPanelRef,
   });
-  const { open: browserOpen } = useBrowser();
+  const browserOpen = useBrowserSelector((s) => s.open);
   const [homeDir, setHomeDir] = useState<string>("");
   const [tabs, setTabs] = useState<AppTab[]>([makeTermTab("tab-0", "")]);
   const [activeTabId, setActiveTabId] = useState("tab-0");

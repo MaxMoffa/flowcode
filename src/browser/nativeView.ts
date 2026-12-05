@@ -49,7 +49,7 @@ export const nativeView = {
   /** PNG data URL of what the view shows now (Windows only; null elsewhere or when the capture failed). */
   snapshot: (pageId: string) => invoke<string | null>("browser_view_snapshot", { pageId }),
   /** Windows: cuts DOM overlay shapes (client CSS px) out of the view; an empty list clears them. */
-  setHoles: (pageId: string, holes: HoleRect[]) => invoke<void>("browser_view_set_holes", { pageId, holes }),
+  setHoles: (pageId: string, holes: HoleRect[]) => placed(() => invoke<void>("browser_view_set_holes", { pageId, holes })),
   /** `<origin>/favicon.ico` of a public site as a data URL, or null. */
   favicon: (url: string) => invoke<string | null>("browser_favicon", { url }),
   /** Whether something listens at a loopback address (TCP connect, 700 ms). Rejects for any other host. */
@@ -186,6 +186,8 @@ export function useNativeBrowserView({ viewportRef, pageId, url, active, suspend
   insetRef.current = insetBottom;
   const ringRef = useRef(ring);
   ringRef.current = ring;
+  const urlRef = useRef(url);
+  urlRef.current = url;
   const currentRef = useRef(currentUrl);
   currentRef.current = currentUrl;
   const shownCb = useRef(onShown);
@@ -202,7 +204,8 @@ export function useNativeBrowserView({ viewportRef, pageId, url, active, suspend
   useEffect(() => {
     const el = viewportRef.current;
     if (!wanted || !el || !url) {
-      void nativeView.hide(pageId).catch(() => {});
+      // O14: no page, nothing to hide (an empty id would hide every child).
+      if (pageId) void nativeView.hide(pageId).catch(() => {});
       return;
     }
     let cancelled = false;
@@ -275,6 +278,11 @@ export function useNativeBrowserView({ viewportRef, pageId, url, active, suspend
           }
           // A request made while the view was hidden: re-showing never navigates.
           if (currentRef.current && currentRef.current !== url) void nativeView.navigate(pageId, url).catch((e) => rejectedCb.current?.(String(e)));
+          // The URL changed while the show was on its way: the url effect skipped it (no view yet).
+          else if (urlRef.current && urlRef.current !== url) {
+            shownUrl.current = urlRef.current;
+            if (currentRef.current !== urlRef.current) void nativeView.navigate(pageId, urlRef.current).catch((e) => rejectedCb.current?.(String(e)));
+          }
         })
         .catch((e) => rejectedCb.current?.(String(e)));
     }

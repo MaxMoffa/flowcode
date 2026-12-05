@@ -66,12 +66,10 @@ let readyPromise: Promise<void> | null = null;
 function ensurePopup(): Promise<void> {
   if (readyPromise) return readyPromise;
   const p = (async () => {
-    let off: UnlistenFn | undefined;
-    const ready = new Promise<void>((resolve) => {
-      void getCurrentWebviewWindow()
-        .listen("menu-popup:ready", () => resolve())
-        .then((u) => (off = u));
-    });
+    // Registered before anything can fail, so `off` always runs (no leaked listener).
+    let resolveReady!: () => void;
+    const ready = new Promise<void>((resolve) => (resolveReady = resolve));
+    const off: UnlistenFn = await getCurrentWebviewWindow().listen("menu-popup:ready", () => resolveReady());
     try {
       await invoke("menu_popup_ensure");
       // The popup may have loaded before we listened (or be a reused one): ask again.
@@ -85,7 +83,7 @@ function ensurePopup(): Promise<void> {
         clearInterval(ping);
       }
     } finally {
-      off?.();
+      off();
     }
   })();
   readyPromise = p;

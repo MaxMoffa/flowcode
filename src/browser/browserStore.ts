@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { createStore } from "../lib/externalStore";
 import { readBool, writeBool } from "../lib/storage";
 import { isPdfTarget } from "../../shared/agentOpen";
@@ -99,6 +100,10 @@ export interface BrowserState {
 const store = createStore<BrowserState>({ open: readBool(BROWSER_OPEN_KEY, false), pages: [], activeId: null, servers: [], remoteOpened: null });
 
 export const useBrowser = store.use;
+/** Subscribes to one slice of the store: re-renders only when the selected value changes. */
+export function useBrowserSelector<T>(select: (s: BrowserState) => T): T {
+  return useSyncExternalStore(store.subscribe, () => select(store.get()));
+}
 export const getBrowser = store.get;
 
 /** The native view lives in the backend: tell it, never let a missing one (tests, no Tauri) break the store. */
@@ -554,10 +559,24 @@ export function restorePages(closed: ClosedPages) {
 }
 
 function updateUrlPage(id: string, fn: (page: Extract<PreviewPage, { kind: "url" }>) => PreviewPage) {
-  store.update((s) => ({
-    ...s,
-    pages: s.pages.map((p) => (p.id === id && p.kind === "url" ? fn(p) : p)),
-  }));
+  store.update((s) => {
+    let changed = false;
+    const pages = s.pages.map((p) => {
+      if (p.id !== id || p.kind !== "url") return p;
+      const next = fn(p);
+      if (next === p || shallowEqual(next, p)) return p;
+      changed = true;
+      return next;
+    });
+    // Nothing changed: the same state object, so no listener is notified.
+    return changed ? { ...s, pages } : s;
+  });
+}
+
+function shallowEqual(a: object, b: object): boolean {
+  const ka = Object.keys(a) as (keyof typeof a)[];
+  const kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => Object.is(a[k], b[k as keyof typeof b]));
 }
 
 /** Asks the page to go to `url`. The address bar follows once the view reports it (syncPageUrl). */
@@ -572,7 +591,8 @@ export function navigatePage(id: string, url: string) {
  * and keeps the history stacks: an address equal to the previous / next entry is back / forward. */
 export function syncPageUrl(id: string, url: string) {
   updateUrlPage(id, (p) => {
-    if (p.url === url) return p;
+    // Same address: only align the requested one (a redirect /admin -> /dashboard, then /admin typed again).
+    if (p.url === url) return p.requestedUrl === url ? p : { ...p, requestedUrl: url };
     const base = { ...p, url, requestedUrl: url, title: undefined };
     if (p.back[p.back.length - 1] === url) return { ...base, back: p.back.slice(0, -1), forward: [p.url, ...p.forward] };
     if (p.forward[0] === url) return { ...base, back: [...p.back, p.url], forward: p.forward.slice(1) };

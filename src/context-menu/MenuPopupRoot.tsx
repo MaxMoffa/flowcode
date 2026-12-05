@@ -142,7 +142,7 @@ function renderItem(item: PopupItem, i: number, pick: (index: number) => void) {
   if (item.separator) return <div className="context-menu-separator" key={`sep-${i}`} />;
   return (
     <button
-      key={item.label}
+      key={i}
       type="button"
       role="menuitem"
       className={"context-menu-item" + (item.danger ? " is-danger" : "")}
