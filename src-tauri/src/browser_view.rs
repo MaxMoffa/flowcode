@@ -48,7 +48,11 @@
 //! WebView2 user-data folder / WebKitGTK context, so test logins never mix
 //! with the app's own storage. wry keeps one WebContext per data directory
 //! (tauri-runtime-wry WebContextStore) and WebView2 creates one environment
-//! per folder. macOS ignores `data_directory` (WKWebView data store).
+//! per folder. macOS ignores `data_directory` (WKWebView data store): there the
+//! children get their own store through `data_store_identifier` (macOS 14+).
+//! Without it they would share `defaultDataStore` with the app itself, and
+//! "clear data" would wipe the app's own storage, so `browser_view_clear_data`
+//! refuses on macOS < 14.
 //!
 //! # DevTools
 //!
@@ -64,7 +68,7 @@
 
 use serde::Serialize;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder};
@@ -102,8 +106,14 @@ pub async fn browser_view_theme(color: String) -> Result<(), String> {
     Ok(())
 }
 
+/// WKWebsiteDataStore identifier of the browser children (macOS 14+).
+#[cfg(target_os = "macos")]
+const MAC_STORE_ID: [u8; 16] = *b"flowcode-browser";
+
 /// Live children kept per window; the least recently shown is destroyed past this.
 const MAX_LIVE: usize = 4;
+/// Live children over all windows; the least recently shown goes first.
+const MAX_LIVE_TOTAL: usize = 12;
 
 const RESERVED_HOSTS: [&str; 5] = [
     "tauri.localhost",
@@ -117,6 +127,15 @@ const RESERVED_HOSTS: [&str; 5] = [
 static HIDDEN: std::sync::LazyLock<Mutex<std::collections::HashSet<String>>> = std::sync::LazyLock::new(Default::default);
 
 static TICK: AtomicU64 = AtomicU64::new(1);
+
+/// Label -> generation of the URL poller that owns it (see `build_child`).
+static POLLERS: std::sync::LazyLock<Mutex<HashMap<String, u64>>> = std::sync::LazyLock::new(Default::default);
+static POLL_GEN: AtomicU64 = AtomicU64::new(1);
+
+/// `build_child` progress, shared with the caller that may time out first.
+const BUILD_RUNNING: u8 = 0;
+const BUILD_DONE: u8 = 1;
+const BUILD_CANCELLED: u8 = 2;
 
 struct Entry {
     page_id: String,
@@ -161,12 +180,79 @@ fn validate_url(raw: &str) -> Result<Url, String> {
     }
     if tauri::is_dev() {
         // The dev server is the app's local origin: never let a child load it.
-        let loopback = matches!(host.as_str(), "localhost" | "127.0.0.1" | "[::1]" | "::1");
-        if loopback && url.port_or_known_default() == Some(1420) {
+        let (dev_host, dev_port) = match DEV_ORIGIN.get() {
+            Some(Some((h, p))) => (Some(h.as_str()), *p),
+            _ => (None, 1420),
+        };
+        if is_dev_origin(&host, url.port_or_known_default(), dev_host, dev_port) {
             return Err("the app's own dev server cannot be opened".into());
         }
     }
     Ok(url)
+}
+
+/// `devUrl` of tauri.conf.json as (host, port), read once from the app config.
+static DEV_ORIGIN: std::sync::OnceLock<Option<(String, u16)>> = std::sync::OnceLock::new();
+
+fn init_dev_origin(app: &AppHandle) {
+    DEV_ORIGIN.get_or_init(|| {
+        let u = app.config().build.dev_url.as_ref()?;
+        Some((u.host_str()?.to_ascii_lowercase(), u.port_or_known_default()?))
+    });
+}
+
+/// Whether `host:port` is the dev server: any spelling of loopback / the
+/// unspecified address on its port, or its configured host.
+fn is_dev_origin(host: &str, port: Option<u16>, dev_host: Option<&str>, dev_port: u16) -> bool {
+    if port != Some(dev_port) {
+        return false;
+    }
+    let bare = host.trim_matches(|c| c == '[' || c == ']');
+    let local = is_loopback_host(bare) || bare.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_unspecified());
+    local || dev_host.is_some_and(|d| d.trim_matches(|c| c == '[' || c == ']') == bare)
+}
+
+/// What `on_navigation` does with a URL.
+#[derive(Debug, PartialEq, Eq)]
+enum NavVerdict {
+    /// Let it through and tell the address bar.
+    AllowNote,
+    /// Let it through silently.
+    Allow,
+    /// Refuse silently.
+    Block,
+    /// Refuse and show the "blocked" page.
+    BlockError,
+}
+
+/// Policy of `on_navigation`.
+///
+/// Windows (`main_frame_only`): WebView2's NavigationStarting is main frame
+/// only, so every URL here is the page itself. macOS (wry `navigation_policy`)
+/// and Linux (wry `connect_decide_policy`) call the handler for SUBFRAME loads
+/// too and give no way to tell them apart, so there: an iframe's own URLs
+/// (`about:srcdoc`, `data:`, `blob:`, `javascript:`) pass, a subframe URL must
+/// never reach the address bar (`AllowNote` only on Windows; on_page_load and
+/// the URL poll keep the bar honest), and a blocked local origin shows the
+/// error page only on the very first load (`initial`, nothing loaded yet):
+/// later it might just be an iframe, which then simply stays empty.
+fn nav_verdict(raw: &str, main_frame_only: bool, initial: bool) -> NavVerdict {
+    if raw == "about:blank" {
+        return NavVerdict::Allow;
+    }
+    if !main_frame_only {
+        let l = raw.get(..16).unwrap_or(raw).to_ascii_lowercase();
+        if l.starts_with("about:srcdoc") || l.starts_with("data:") || l.starts_with("blob:") || l.starts_with("javascript:") {
+            return NavVerdict::Allow;
+        }
+    }
+    if validate_url(raw).is_ok() {
+        if main_frame_only { NavVerdict::AllowNote } else { NavVerdict::Allow }
+    } else if main_frame_only || initial {
+        NavVerdict::BlockError
+    } else {
+        NavVerdict::Block
+    }
 }
 
 fn emit<S: Serialize + Clone>(app: &AppHandle, window: &str, event: &str, payload: S) {
@@ -409,11 +495,6 @@ pub(crate) async fn off_runtime_guarded<T: Send + 'static>(
     .await
 }
 
-/// Last scale factor read per window, reused while a read is pending.
-#[cfg(windows)]
-static SCALES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, f64>>> =
-    std::sync::LazyLock::new(Default::default);
-
 /// How long a new page's webview may take to be created (a cold WebView2
 /// environment takes a few seconds).
 const BUILD_TIMEOUT: Duration = Duration::from_secs(20);
@@ -439,6 +520,7 @@ fn build_child(
     page_id: &str,
     url: Url,
     bounds: (f64, f64, f64, f64),
+    state: &AtomicU8,
 ) -> Result<(), String> {
     let win = window.label().to_string();
     let last_url = Arc::new(Mutex::new(String::new()));
@@ -464,20 +546,30 @@ fn build_child(
     if let Ok(dir) = app.path().app_local_data_dir() {
         builder = builder.data_directory(dir.join("browser-profile"));
     }
+    // macOS ignores the directory: a fixed store of their own (macOS 14+, wry
+    // falls back to the app's default store below that - see clear_data).
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.data_store_identifier(MAC_STORE_ID);
+    }
 
     let nav_note = note_url.clone();
     let (nav_app, nav_win, nav_pid) = (app.clone(), win.clone(), page_id.to_string());
+    let nav_last = last_url.clone();
     builder = builder.on_navigation(move |u| {
-        if u.as_str() == "about:blank" {
-            return true;
+        let initial = lock(&nav_last).is_empty();
+        match nav_verdict(u.as_str(), cfg!(windows), initial) {
+            NavVerdict::Allow => true,
+            NavVerdict::AllowNote => {
+                nav_note(u.as_str());
+                true
+            }
+            NavVerdict::Block => false,
+            NavVerdict::BlockError => {
+                emit_error(&nav_app, &nav_win, &nav_pid, "blocked", "BLOCKED_LOCAL_ORIGIN", u.as_str());
+                false
+            }
         }
-        let ok = validate_url(u.as_str()).is_ok();
-        if ok {
-            nav_note(u.as_str());
-        } else {
-            emit_error(&nav_app, &nav_win, &nav_pid, "blocked", "BLOCKED_LOCAL_ORIGIN", u.as_str());
-        }
-        ok
     });
 
     {
@@ -543,17 +635,38 @@ fn build_child(
         .add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(w.max(1.0), h.max(1.0)))
         .map_err(|e| e.to_string())?;
     // Linux: wry packed the child into the window's GtkBox (below the app); lift it out.
-    place(&child, x, y, w, h)?;
+    if let Err(e) = place(&child, x, y, w, h) {
+        let _ = child.close();
+        return Err(e);
+    }
+    // The caller gave up waiting (`BUILD_TIMEOUT`): a child nobody tracks would
+    // sit visible over the UI, so it dies here.
+    if state.compare_exchange(BUILD_RUNNING, BUILD_DONE, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        let _ = child.close();
+        return Err("the page took too long to create".into());
+    }
 
     attach_error_handlers(app, &win, label, page_id);
 
     // on_navigation does not fire for history.pushState (SPA routes), so the
     // address bar is kept honest by polling the webview's current URL.
+    // One poller per build: a rebuild under the same label supersedes the old one.
+    let generation = POLL_GEN.fetch_add(1, Ordering::Relaxed);
+    lock(&POLLERS).insert(label.to_string(), generation);
     let (app, label) = (app.clone(), label.to_string());
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_millis(800)).await;
-            let Some(wv) = app.get_webview(&label) else { break };
+            if lock(&POLLERS).get(&label) != Some(&generation) {
+                break;
+            }
+            let Some(wv) = app.get_webview(&label) else {
+                let mut p = lock(&POLLERS);
+                if p.get(&label) == Some(&generation) {
+                    p.remove(&label);
+                }
+                break;
+            };
             // A hidden child (another tab is shown) is not polled: `url()` is a
             // synchronous round trip to the webview.
             if lock(&HIDDEN).contains(&label) {
@@ -598,7 +711,9 @@ async fn current_url(wv: &tauri::Webview) -> Option<tauri::Url> {
 }
 
 /// Engine-level load failures -> `browser-view-error` (wry only reports
-/// started/finished). macOS: nothing yet, WKWebView's delegate belongs to wry.
+/// started/finished). macOS: nothing yet. WKWebView's navigation delegate
+/// belongs to wry (a second one would replace wry's policy/download hooks), so
+/// `didFail*` and `webViewWebContentProcessDidTerminate` stay unhandled.
 fn attach_error_handlers(app: &AppHandle, window: &str, label: &str, page_id: &str) {
     let Some(wv) = app.get_webview(label) else { return };
     let (app, window, page_id) = (app.clone(), window.to_string(), page_id.to_string());
@@ -658,14 +773,18 @@ unsafe fn attach_webview2_errors(pw: tauri::webview::PlatformWebview, app: AppHa
             let mut src = PWSTR::null();
             let url = if sender.Source(&mut src).is_ok() { take_pwstr(src) } else { String::new() };
             // UNKNOWN covers every net error WebView2 has no status for (ERR_ABORTED by a
-            // superseding load, ERR_BLOCKED_*, an HTTP error with an empty body...): the
-            // response's HTTP status, when there was one, tells them apart in the details.
+            // superseding load, ERR_BLOCKED_*, an HTTP error with an empty body...): when
+            // the response had an HTTP status, it was a real answer, not an error.
             let mut http = 0i32;
             let has_http = args
                 .cast::<ICoreWebView2NavigationCompletedEventArgs2>()
                 .is_ok_and(|a2| a2.HttpStatusCode(&mut http).is_ok() && http > 0);
-            let detail = if has_http { format!("{code} (HTTP {http})") } else { code.to_string() };
-            emit_error(&a, &w, &p, kind, &detail, &url);
+            // A server that answered (a dev server's 4xx/5xx debug page) is not a
+            // load failure: the page itself is what the user wants to see.
+            if has_http {
+                return Ok(());
+            }
+            emit_error(&a, &w, &p, kind, code, &url);
         }
         Ok(())
     }));
@@ -726,6 +845,7 @@ fn attach_webkit_errors(pw: tauri::webview::PlatformWebview, app: AppHandle, win
 
 fn destroy(app: &AppHandle, label: &str) {
     lock(&HIDDEN).remove(label);
+    lock(&POLLERS).remove(label);
     if let Some(wv) = app.get_webview(label) {
         let _ = wv.close();
     }
@@ -744,6 +864,7 @@ pub async fn browser_view_show(
     width: f64,
     height: f64,
 ) -> Result<(), String> {
+    init_dev_origin(&app);
     let url = validate_url(&url)?;
     let win = window.label().to_string();
     let label = view_label(&win, &page_id);
@@ -754,11 +875,21 @@ pub async fn browser_view_show(
         lock(&HIDDEN).remove(&label);
     } else {
         // A child that finishes after the timeout is picked up by the next show (`get_webview` above).
-        let (app, window, label, page_id) = (app.clone(), window.clone(), label.clone(), page_id.clone());
-        off_runtime(BUILD_TIMEOUT, "creating the page", move || {
-            build_child(&app, &window, &label, &page_id, url, (x, y, width, height))
+        let progress = Arc::new(AtomicU8::new(BUILD_RUNNING));
+        let (app, window, label, page_id, p) = (app.clone(), window.clone(), label.clone(), page_id.clone(), progress.clone());
+        let built = off_runtime(BUILD_TIMEOUT, "creating the page", move || {
+            build_child(&app, &window, &label, &page_id, url, (x, y, width, height), &p)
         })
-        .await?;
+        .await;
+        if let Err(e) = built {
+            // Still running: tell it to close the child once it finishes. Already
+            // done in the meantime (lost the race): the page is fine.
+            if progress.compare_exchange(BUILD_RUNNING, BUILD_CANCELLED, Ordering::AcqRel, Ordering::Acquire).is_ok()
+                || progress.load(Ordering::Acquire) == BUILD_CANCELLED
+            {
+                return Err(e);
+            }
+        }
     }
 
     let mut doomed = Vec::new();
@@ -787,6 +918,20 @@ pub async fn browser_view_show(
             match oldest {
                 Some(i) => doomed.push(list.remove(i).label),
                 None => break,
+            }
+        }
+        // And a cap over all windows, so many windows cannot hold many pages.
+        let total: usize = map.values().map(Vec::len).sum();
+        for _ in MAX_LIVE_TOTAL..total {
+            let oldest = map
+                .iter()
+                .flat_map(|(w, l)| l.iter().enumerate().map(move |(i, e)| (w.clone(), i, e)))
+                .filter(|(_, _, e)| e.page_id != page_id)
+                .min_by_key(|(_, _, e)| e.last_used)
+                .map(|(w, i, _)| (w, i));
+            let Some((w, i)) = oldest else { break };
+            if let Some(list) = map.get_mut(&w) {
+                doomed.push(list.remove(i).label);
             }
         }
     }
@@ -858,29 +1003,24 @@ pub(crate) fn eval_in_page(app: &AppHandle, window: &str, page_id: &str, js: &st
     webview_of(app, &label)?.eval(js).map_err(|e| e.to_string())
 }
 
-fn eval_on(app: &AppHandle, state: &BrowserViews, window: &Window, page_id: &str, js: &str) -> Result<(), String> {
-    let label = find_label(state, window.label(), page_id).ok_or("browser view not found")?;
-    webview_of(app, &label)?.eval(js).map_err(|e| e.to_string())
-}
-
 #[tauri::command]
 pub async fn browser_view_back(
     app: AppHandle,
     window: Window,
-    state: State<'_, BrowserViews>,
+    _state: State<'_, BrowserViews>,
     page_id: String,
 ) -> Result<(), String> {
-    eval_on(&app, &state, &window, &page_id, "history.back()")
+    eval_in_page(&app, window.label(), &page_id, "history.back()")
 }
 
 #[tauri::command]
 pub async fn browser_view_forward(
     app: AppHandle,
     window: Window,
-    state: State<'_, BrowserViews>,
+    _state: State<'_, BrowserViews>,
     page_id: String,
 ) -> Result<(), String> {
-    eval_on(&app, &state, &window, &page_id, "history.forward()")
+    eval_in_page(&app, window.label(), &page_id, "history.forward()")
 }
 
 #[tauri::command]
@@ -911,7 +1051,33 @@ pub async fn browser_view_reload(
             .map_err(|e| e.to_string());
     }
     #[cfg(not(windows))]
-    let _ = ignore_cache;
+    if ignore_cache.unwrap_or(false) {
+        return hard_reload(&wv);
+    }
+    wv.reload().map_err(|e| e.to_string())
+}
+
+/// Reload that revalidates against the origin (WebKit: "reload from origin").
+#[cfg(target_os = "linux")]
+fn hard_reload(wv: &tauri::Webview) -> Result<(), String> {
+    use webkit2gtk::WebViewExt;
+    wv.with_webview(|pw| pw.inner().reload_bypass_cache()).map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn hard_reload(wv: &tauri::Webview) -> Result<(), String> {
+    wv.with_webview(|pw| {
+        use objc2_web_kit::WKWebView;
+        // SAFETY: on macOS `inner()` is the live WKWebView, and this runs on the main thread.
+        if let Some(view) = unsafe { (pw.inner() as *const WKWebView).as_ref() } {
+            let _ = unsafe { view.reloadFromOrigin() };
+        }
+    })
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn hard_reload(wv: &tauri::Webview) -> Result<(), String> {
     wv.reload().map_err(|e| e.to_string())
 }
 
@@ -945,6 +1111,22 @@ pub async fn browser_view_devtools(
     Ok(())
 }
 
+/// Whether this macOS has `WKWebsiteDataStore(forIdentifier:)` (14+), i.e. the
+/// children really run on `MAC_STORE_ID` and not on the app's default store.
+#[cfg(target_os = "macos")]
+fn mac_private_store() -> bool {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OK.get_or_init(|| {
+        std::process::Command::new("sw_vers")
+            .arg("-productVersion")
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .and_then(|v| v.trim().split('.').next()?.parse::<u32>().ok())
+            .is_some_and(|major| major >= 14)
+    })
+}
+
 /// Clears cookies/storage of the shared `browser-profile` (all pages' children
 /// use the same data directory), through the given page's child.
 #[tauri::command]
@@ -955,18 +1137,25 @@ pub async fn browser_view_clear_data(
     page_id: String,
 ) -> Result<(), String> {
     let label = find_label(&state, window.label(), &page_id).ok_or("browser view not found")?;
+    // macOS < 14 has no private data store: the children would share the app's
+    // own store, and clearing it would wipe the app's settings.
+    #[cfg(target_os = "macos")]
+    if !mac_private_store() {
+        return Err("clearing browser data needs macOS 14 or newer".into());
+    }
     webview_of(&app, &label)?.clear_all_browsing_data().map_err(|e| e.to_string())
 }
 
-/// PNG data URL of what the page currently shows, for the frontend's freeze
+/// JPEG data URL of what the page currently shows, for the frontend's freeze
 /// frame while a DOM overlay must cover the (always on top) native view.
-/// Windows (WebView2) and Linux (WebKitGTK); elsewhere `None` and the frontend
-/// shows a plain placeholder.
+/// Windows (WebView2) and Linux (WebKitGTK); macOS has no capture yet (WKWebView
+/// `takeSnapshot` needs an AppKit image-to-JPEG path that is not written), so
+/// there `None` and the frontend shows a plain placeholder.
 ///
-/// `CapturePreview` must start on the UI thread (`with_webview` runs there) and
-/// its completion handler fires on that same thread, so the command never
-/// waits there: the handler reads the stream and sends the bytes through a
-/// oneshot channel that this async command awaits (500 ms cap).
+/// The capture starts on the UI thread (`with_webview`) and completes there
+/// too, so the command never waits on that thread: the completion handler sends
+/// its result through a oneshot channel that this async command awaits
+/// (900 ms cap).
 #[tauri::command]
 pub async fn browser_view_snapshot(
     app: AppHandle,
@@ -978,29 +1167,22 @@ pub async fn browser_view_snapshot(
     let wv = webview_of(&app, &label)?;
     #[cfg(windows)]
     {
-        use base64::Engine;
         let (tx, rx) = tokio::sync::oneshot::channel::<Option<Vec<u8>>>();
         if wv.with_webview(move |pw| unsafe { capture_jpeg(pw, tx) }).is_err() {
             return Ok(None);
         }
-        Ok(match tokio::time::timeout(Duration::from_millis(900), rx).await {
-            Ok(Ok(Some(jpeg))) => {
-                Some(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg)))
-            }
-            _ => None,
-        })
+        Ok(snapshot_data_url(recv_snapshot(rx).await))
     }
     #[cfg(target_os = "linux")]
     {
-        use base64::Engine;
-        let (tx, rx) = tokio::sync::oneshot::channel::<Option<Vec<u8>>>();
-        if wv.with_webview(move |pw| capture_png_webkit(pw, tx)).is_err() {
+        let (tx, rx) = tokio::sync::oneshot::channel::<Option<RawShot>>();
+        if wv.with_webview(move |pw| capture_raw_webkit(pw, tx)).is_err() {
             return Ok(None);
         }
-        Ok(match tokio::time::timeout(Duration::from_millis(900), rx).await {
-            Ok(Ok(Some(png))) => Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))),
-            _ => None,
-        })
+        // Only the pixel copy happened on the GTK thread; JPEG encoding is here.
+        let Some(shot) = recv_snapshot(rx).await else { return Ok(None) };
+        let jpeg = tauri::async_runtime::spawn_blocking(move || shot.encode_jpeg()).await.ok().flatten();
+        Ok(snapshot_data_url(jpeg))
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
@@ -1009,21 +1191,102 @@ pub async fn browser_view_snapshot(
     }
 }
 
-/// WebKitGTK: `webkit_web_view_get_snapshot` of the visible region, encoded as
-/// PNG by cairo. Starts on the GTK main thread (`with_webview`); the callback
-/// runs there too and hands the bytes to the awaiting command.
+/// Waits for a capture handler's answer, at most 900 ms.
+#[cfg(any(windows, target_os = "linux"))]
+async fn recv_snapshot<T>(rx: tokio::sync::oneshot::Receiver<Option<T>>) -> Option<T> {
+    match tokio::time::timeout(Duration::from_millis(900), rx).await {
+        Ok(Ok(v)) => v,
+        _ => None,
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn snapshot_data_url(jpeg: Option<Vec<u8>>) -> Option<String> {
+    use base64::Engine;
+    jpeg.map(|b| format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))
+}
+
+/// Raw pixels of a WebKitGTK snapshot: cairo ARGB32, premultiplied, BGRA bytes
+/// on little endian, `stride` bytes per row. `dw`x`dh` is the view's size in
+/// CSS px, the size the freeze frame is shown at.
 #[cfg(target_os = "linux")]
-fn capture_png_webkit(pw: tauri::webview::PlatformWebview, tx: tokio::sync::oneshot::Sender<Option<Vec<u8>>>) {
+struct RawShot {
+    w: usize,
+    h: usize,
+    stride: usize,
+    data: Vec<u8>,
+    dw: usize,
+    dh: usize,
+}
+
+#[cfg(target_os = "linux")]
+impl RawShot {
+    fn encode_jpeg(self) -> Option<Vec<u8>> {
+        let (dw, dh) = (self.dw.clamp(1, self.w), self.dh.clamp(1, self.h));
+        let rgb = bgra_to_rgb_scaled(&self.data, self.w, self.h, self.stride, dw, dh)?;
+        let mut out = Vec::new();
+        jpeg_encoder::Encoder::new(&mut out, 80)
+            .encode(&rgb, u16::try_from(dw).ok()?, u16::try_from(dh).ok()?, jpeg_encoder::ColorType::Rgb)
+            .ok()?;
+        (!out.is_empty() && out.len() <= 16 * 1024 * 1024).then_some(out)
+    }
+}
+
+/// BGRA (`stride` bytes per row) -> tightly packed RGB at `dw`x`dh`, box
+/// filtered when shrinking. `None` when the buffer does not fit the geometry.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn bgra_to_rgb_scaled(src: &[u8], w: usize, h: usize, stride: usize, dw: usize, dh: usize) -> Option<Vec<u8>> {
+    if w == 0 || h == 0 || dw == 0 || dh == 0 || dw > w || dh > h || stride < w * 4 || src.len() < stride * (h - 1) + w * 4 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(dw * dh * 3);
+    for dy in 0..dh {
+        let (y0, y1) = (dy * h / dh, ((dy + 1) * h / dh).max(dy * h / dh + 1));
+        for dx in 0..dw {
+            let (x0, x1) = (dx * w / dw, ((dx + 1) * w / dw).max(dx * w / dw + 1));
+            let (mut r, mut g, mut b, mut n) = (0u32, 0u32, 0u32, 0u32);
+            for y in y0..y1 {
+                let row = &src[y * stride..];
+                for x in x0..x1 {
+                    b += row[x * 4] as u32;
+                    g += row[x * 4 + 1] as u32;
+                    r += row[x * 4 + 2] as u32;
+                    n += 1;
+                }
+            }
+            out.extend_from_slice(&[(r / n) as u8, (g / n) as u8, (b / n) as u8]);
+        }
+    }
+    Some(out)
+}
+
+/// WebKitGTK: `webkit_web_view_get_snapshot` of the visible region. Starts on
+/// the GTK main thread (`with_webview`); the callback runs there too and only
+/// copies the pixels (no PNG/JPEG work on that thread, it froze the UI).
+#[cfg(target_os = "linux")]
+fn capture_raw_webkit(pw: tauri::webview::PlatformWebview, tx: tokio::sync::oneshot::Sender<Option<RawShot>>) {
+    use gtk::prelude::WidgetExt;
     use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt};
 
-    pw.inner().snapshot(SnapshotRegion::Visible, SnapshotOptions::NONE, None::<&gtk::gio::Cancellable>, move |res| {
-        let png = res.ok().and_then(|surface| {
+    let view = pw.inner();
+    let (dw, dh) = (view.allocated_width().max(1) as usize, view.allocated_height().max(1) as usize);
+    view.snapshot(SnapshotRegion::Visible, SnapshotOptions::NONE, None::<&gtk::gio::Cancellable>, move |res| {
+        let shot = res.ok().and_then(|surface| {
             let image = gtk::cairo::ImageSurface::try_from(surface).ok()?;
-            let mut buf = Vec::new();
-            image.write_to_png(&mut buf).ok()?;
-            (!buf.is_empty() && buf.len() <= 16 * 1024 * 1024).then_some(buf)
+            if image.format() != gtk::cairo::Format::ARgb32 {
+                return None;
+            }
+            let (w, h, stride) =
+                (usize::try_from(image.width()).ok()?, usize::try_from(image.height()).ok()?, usize::try_from(image.stride()).ok()?);
+            if w == 0 || h == 0 || stride.checked_mul(h)? > 128 * 1024 * 1024 {
+                return None;
+            }
+            // `with_data` (not `data()`): it needs no exclusive reference to the surface.
+            let mut data = Vec::new();
+            image.with_data(|d| data = d.to_vec()).ok()?;
+            Some(RawShot { w, h, stride, data, dw, dh })
         });
-        let _ = tx.send(png);
+        let _ = tx.send(shot);
     });
 }
 
@@ -1055,28 +1318,9 @@ pub async fn browser_view_set_holes(
     {
         let Some(label) = find_label(&state, window.label(), &page_id) else { return Ok(()) };
         let wv = webview_of(&app, &label)?;
-        let scale = {
-            let window = window.clone();
-            let key = format!("scale:{}", window.label());
-            let read = off_runtime_guarded(key.clone(), GETTER_TIMEOUT, "reading the scale", move || {
-                window.scale_factor().map_err(|e| e.to_string())
-            })
-            .await;
-            match read {
-                Ok(v) => {
-                    lock(&SCALES).insert(key, v);
-                    v
-                }
-                // Read pending or timed out: the last known scale is good enough.
-                Err(e) => match lock(&SCALES).get(&key).copied() {
-                    Some(v) => v,
-                    None => return Err(e),
-                },
-            }
-        };
         let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
         wv.with_webview(move |pw| {
-            let _ = tx.send(unsafe { apply_holes(pw, &holes, scale) });
+            let _ = tx.send(unsafe { apply_holes(pw, &holes) });
         })
         .map_err(|e| e.to_string())?;
         match tokio::time::timeout(GETTER_TIMEOUT, rx).await {
@@ -1091,8 +1335,24 @@ pub async fn browser_view_set_holes(
     }
 }
 
+/// Device-pixel rectangle `(x, y, w, h, corner radius)` of a hole inside its
+/// container, whose top-left sits at `origin` in the parent's client pixels.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn hole_px(h: &Hole, scale: f64, origin: (i32, i32)) -> (i32, i32, i32, i32, i32) {
+    (
+        (h.x * scale).round() as i32 - origin.0,
+        (h.y * scale).round() as i32 - origin.1,
+        (h.w * scale).round() as i32,
+        (h.h * scale).round() as i32,
+        (h.r * scale).round() as i32,
+    )
+}
+
+/// Runs on the UI thread. The scale is the parent window's own DPI
+/// (`GetDpiForWindow` / 96), read here so it is current on multi-monitor setups
+/// and needs no round trip to the main thread.
 #[cfg(windows)]
-unsafe fn apply_holes(pw: tauri::webview::PlatformWebview, holes: &[Hole], scale: f64) -> Result<(), String> {
+unsafe fn apply_holes(pw: tauri::webview::PlatformWebview, holes: &[Hole]) -> Result<(), String> {
     use windows::Win32::Foundation::{HWND, POINT, RECT};
     use windows::Win32::Graphics::Gdi::{
         CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, MapWindowPoints, SetWindowRgn, HGDIOBJ, RGN_DIFF,
@@ -1109,17 +1369,17 @@ unsafe fn apply_holes(pw: tauri::webview::PlatformWebview, holes: &[Hole], scale
         return Ok(());
     }
     let parent = GetParent(container).map_err(|e| e.to_string())?;
+    let scale = match windows::Win32::UI::HiDpi::GetDpiForWindow(parent) {
+        0 => 1.0,
+        dpi => dpi as f64 / 96.0,
+    };
     let mut origin = [POINT { x: 0, y: 0 }];
     MapWindowPoints(Some(container), Some(parent), &mut origin);
     let mut client = RECT::default();
     GetClientRect(container, &mut client).map_err(|e| e.to_string())?;
     let full = CreateRectRgn(0, 0, client.right, client.bottom);
     for h in holes {
-        let px = (h.x * scale).round() as i32 - origin[0].x;
-        let py = (h.y * scale).round() as i32 - origin[0].y;
-        let pw_ = (h.w * scale).round() as i32;
-        let ph = (h.h * scale).round() as i32;
-        let radius = (h.r * scale).round() as i32;
+        let (px, py, pw_, ph, radius) = hole_px(h, scale, (origin[0].x, origin[0].y));
         let hole = if radius > 0 {
             CreateRoundRectRgn(px, py, px + pw_ + 1, py + ph + 1, 2 * radius, 2 * radius)
         } else {
@@ -1175,9 +1435,125 @@ unsafe fn capture_jpeg(pw: tauri::webview::PlatformWebview, tx: tokio::sync::one
 static FAVICONS: Mutex<Option<HashMap<String, (Option<String>, Option<std::time::Instant>)>>> = Mutex::new(None);
 const FAVICON_MAX: u64 = 64 * 1024;
 const FAVICON_RETRY: Duration = Duration::from_secs(300);
+/// How much of a page is read looking for `<link rel="icon">`.
+const FAVICON_HTML_MAX: u64 = 128 * 1024;
 
-/// `<origin>/favicon.ico` of a public site as a data URL (null when absent),
-/// cached per origin. Only open-web hosts: the resolver refuses private ranges.
+/// Origins whose icon is being fetched right now: a second request for the
+/// same origin waits for the first and then reads the cache.
+static FAVICON_GATES: std::sync::LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn cached_favicon(origin: &str) -> Option<Option<String>> {
+    let guard = lock(&FAVICONS);
+    let (icon, retry_at) = guard.as_ref()?.get(origin)?;
+    retry_at.is_none_or(|at| std::time::Instant::now() < at).then(|| icon.clone())
+}
+
+/// (icon, definitive): a 4xx, a non-image answer or a refused address is final,
+/// a transport error or a 5xx may be gone in a minute.
+type IconAnswer = (Option<String>, bool);
+
+fn fetch_icon(agent: &ureq::Agent, target: &str) -> IconAnswer {
+    use base64::Engine;
+    use std::io::Read;
+    let response = match agent.get(target).call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(code, _)) => return (None, code < 500 || code == 501),
+        // The resolver refuses a private/local address for good.
+        Err(ureq::Error::Transport(t)) => return (None, t.to_string().contains("address not allowed")),
+    };
+    let mime = response.content_type().to_ascii_lowercase();
+    if mime.starts_with("text/") || mime.contains("json") {
+        return (None, true);
+    }
+    let mime = if mime.starts_with("image/") { mime } else { "image/x-icon".to_string() };
+    let mut bytes = Vec::new();
+    if response.into_reader().take(FAVICON_MAX + 1).read_to_end(&mut bytes).is_err() {
+        return (None, false);
+    }
+    if bytes.is_empty() || bytes.len() as u64 > FAVICON_MAX {
+        return (None, true);
+    }
+    (Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))), true)
+}
+
+/// `href` of the first `<link rel="icon">` (or `shortcut icon`) of an HTML page.
+fn find_icon_href(html: &str) -> Option<String> {
+    fn attr(tag: &str, name: &str) -> Option<String> {
+        let lower = tag.to_ascii_lowercase();
+        let mut from = 0;
+        while let Some(i) = lower[from..].find(name) {
+            let start = from + i;
+            from = start + name.len();
+            let before_ok = start > 0 && lower.as_bytes()[start - 1].is_ascii_whitespace();
+            let rest = tag[from..].trim_start();
+            let Some(rest) = rest.strip_prefix('=') else { continue };
+            if !before_ok {
+                continue;
+            }
+            let rest = rest.trim_start();
+            let value = match rest.chars().next()? {
+                q @ ('"' | '\'') => rest[1..].split(q).next()?,
+                _ => rest.split(|c: char| c.is_whitespace() || c == '>').next()?,
+            };
+            return Some(value.to_string());
+        }
+        None
+    }
+    let lower = html.to_ascii_lowercase();
+    let mut pos = 0;
+    while let Some(i) = lower[pos..].find("<link") {
+        let start = pos + i;
+        let end = lower[start..].find('>').map_or(lower.len(), |e| start + e);
+        let tag = &html[start..end];
+        pos = end.max(start + 5);
+        let is_icon = attr(tag, "rel").is_some_and(|r| r.to_ascii_lowercase().split_whitespace().any(|t| t == "icon"));
+        if is_icon {
+            if let Some(href) = attr(tag, "href").filter(|h| !h.trim().is_empty()) {
+                return Some(href.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+/// The page's icon: `/favicon.ico`, else the `<link rel="icon">` of its home page.
+fn fetch_site_icon(origin: &str) -> IconAnswer {
+    use std::io::Read;
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(3))
+        .redirects(3)
+        .resolver(crate::link_preview::PublicOnly)
+        .build();
+    let first = fetch_icon(&agent, &format!("{origin}/favicon.ico"));
+    if first.0.is_some() || !first.1 {
+        return first;
+    }
+    let home = format!("{origin}/");
+    let response = match agent.get(&home).call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(code, _)) => return (None, code < 500 || code == 501),
+        Err(_) => return (None, false),
+    };
+    if !response.content_type().to_ascii_lowercase().contains("html") {
+        return (None, true);
+    }
+    let mut body = Vec::new();
+    if response.into_reader().take(FAVICON_HTML_MAX).read_to_end(&mut body).is_err() {
+        return (None, false);
+    }
+    let Some(href) = find_icon_href(&String::from_utf8_lossy(&body)) else { return (None, true) };
+    let Some(target) = Url::parse(&home).ok().and_then(|b| b.join(&href).ok()).filter(|u| matches!(u.scheme(), "http" | "https")) else {
+        return (None, true);
+    };
+    if target.as_str() == format!("{origin}/favicon.ico") {
+        return (None, true);
+    }
+    fetch_icon(&agent, target.as_str())
+}
+
+/// The site's icon of a public site as a data URL (null when absent), cached per
+/// origin. Only open-web hosts: the resolver refuses private ranges.
 #[tauri::command]
 pub async fn browser_favicon(url: String) -> Result<Option<String>, String> {
     let url = validate_url(&url)?;
@@ -1187,52 +1563,37 @@ pub async fn browser_favicon(url: String) -> Result<Option<String>, String> {
         return Ok(None);
     }
     let origin = url.origin().ascii_serialization();
-    if let Some((icon, retry_at)) = lock(&FAVICONS).as_ref().and_then(|m| m.get(&origin)) {
-        if retry_at.is_none_or(|at| std::time::Instant::now() < at) {
-            return Ok(icon.clone());
-        }
+    if let Some(icon) = cached_favicon(&origin) {
+        return Ok(icon);
     }
-    let target = format!("{origin}/favicon.ico");
-    let found = tauri::async_runtime::spawn_blocking(move || {
-        use base64::Engine;
-        use std::io::Read;
-        let agent = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(3))
-            .redirects(3)
-            .resolver(crate::link_preview::PublicOnly)
-            .build();
-        // (icon, definitive): a 4xx or a non-image answer is final, a transport
-        // error or 5xx may be gone in a minute.
-        let response = match agent.get(&target).call() {
-            Ok(r) => r,
-            Err(ureq::Error::Status(code, _)) => return (None, code < 500 || code == 501),
-            Err(_) => return (None, false),
-        };
-        let mime = response.content_type().to_ascii_lowercase();
-        if mime.starts_with("text/") || mime.contains("json") {
-            return (None, true);
+    let gate = lock(&FAVICON_GATES).entry(origin.clone()).or_default().clone();
+    let _turn = gate.lock().await;
+    let icon = match cached_favicon(&origin) {
+        Some(icon) => icon,
+        None => {
+            let target = origin.clone();
+            let (icon, definitive) =
+                tauri::async_runtime::spawn_blocking(move || fetch_site_icon(&target)).await.map_err(|e| e.to_string())?;
+            let retry_at = (!definitive).then(|| std::time::Instant::now() + FAVICON_RETRY);
+            crate::util::insert_bounded(lock(&FAVICONS).get_or_insert_with(HashMap::new), origin.clone(), (icon.clone(), retry_at));
+            icon
         }
-        let mime = if mime.starts_with("image/") { mime } else { "image/x-icon".to_string() };
-        let mut bytes = Vec::new();
-        if response.into_reader().take(FAVICON_MAX + 1).read_to_end(&mut bytes).is_err() {
-            return (None, false);
-        }
-        if bytes.is_empty() || bytes.len() as u64 > FAVICON_MAX {
-            return (None, true);
-        }
-        (Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))), true)
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    let (icon, definitive) = found;
-    let retry_at = (!definitive).then(|| std::time::Instant::now() + FAVICON_RETRY);
-    crate::util::insert_bounded(lock(&FAVICONS).get_or_insert_with(HashMap::new), origin, (icon.clone(), retry_at));
+    };
+    drop(_turn);
+    let mut gates = lock(&FAVICON_GATES);
+    if gates.get(&origin).is_some_and(|g| Arc::strong_count(g) <= 2) {
+        gates.remove(&origin);
+    }
     Ok(icon)
 }
 
 /// The window is gone: its children died with it; drop the bookkeeping.
 pub fn forget_window(app: &AppHandle, window: &str) {
-    lock(&app.state::<BrowserViews>().0).remove(window);
+    let gone = lock(&app.state::<BrowserViews>().0).remove(window).unwrap_or_default();
+    for e in gone {
+        lock(&HIDDEN).remove(&e.label);
+        lock(&POLLERS).remove(&e.label);
+    }
 }
 
 #[cfg(test)]
@@ -1268,6 +1629,101 @@ mod tests {
         assert_eq!(kind_for_message("Could not resolve hostname"), "dns");
         assert_eq!(kind_for_message("Operation timed out"), "timeout");
         assert_eq!(kind_for_message("boom"), "other");
+    }
+
+    #[test]
+    fn validate_url_gate() {
+        assert!(validate_url("https://example.com/a?b=1").is_ok());
+        assert!(validate_url("  http://localhost:3000/x ").is_ok());
+        assert!(validate_url("http://192.168.1.5:8080").is_ok());
+        for bad in ["file:///C:/x", "javascript:alert(1)", "data:text/html,hi", "ftp://a.b", "about:blank", "nope", "http://", "flowcode-preview://x"] {
+            assert!(validate_url(bad).is_err(), "{bad}");
+        }
+        for host in RESERVED_HOSTS {
+            assert!(validate_url(&format!("http://{host}/x")).is_err(), "{host}");
+            assert!(validate_url(&format!("https://{}/", host.to_ascii_uppercase())).is_err(), "{host}");
+        }
+    }
+
+    #[test]
+    fn dev_origin_match() {
+        assert!(is_dev_origin("localhost", Some(1420), None, 1420));
+        assert!(is_dev_origin("127.0.0.1", Some(1420), None, 1420));
+        assert!(is_dev_origin("127.0.0.2", Some(1420), None, 1420));
+        assert!(is_dev_origin("[::1]", Some(1420), None, 1420));
+        assert!(is_dev_origin("0.0.0.0", Some(1420), None, 1420));
+        assert!(is_dev_origin("localhost", Some(5173), None, 5173));
+        assert!(!is_dev_origin("localhost", Some(3000), None, 1420));
+        assert!(!is_dev_origin("example.com", Some(1420), None, 1420));
+        assert!(is_dev_origin("dev.lan", Some(1420), Some("dev.lan"), 1420));
+        assert!(!is_dev_origin("dev.lan", None, Some("dev.lan"), 1420));
+    }
+
+    #[test]
+    fn view_labels() {
+        let a = view_label("main", "page-1");
+        assert!(a.starts_with("fcb-main-page-1-"));
+        assert_eq!(a, view_label("main", "page-1"));
+        assert_ne!(a, view_label("win-2", "page-1"));
+        // Ids that sanitise alike stay apart; the label is webview-safe.
+        let (b, c) = (view_label("main", "a b"), view_label("main", "a_b"));
+        assert_ne!(b, c);
+        assert!(b.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'));
+        assert!(view_label("main", &"x".repeat(500)).len() < 100);
+    }
+
+    #[test]
+    fn navigation_policy() {
+        use NavVerdict::*;
+        // Windows: main frame only, so every url is the page.
+        assert_eq!(nav_verdict("https://a.com/x", true, false), AllowNote);
+        assert_eq!(nav_verdict("about:blank", true, false), Allow);
+        assert_eq!(nav_verdict("http://tauri.localhost/", true, false), BlockError);
+        assert_eq!(nav_verdict("data:text/html,x", true, false), BlockError);
+        // macOS / Linux: subframes pass through the same handler.
+        for sub in ["about:srcdoc", "data:text/html,x", "blob:https://a.com/uuid", "javascript:void(0)", "DATA:text/html,x"] {
+            assert_eq!(nav_verdict(sub, false, false), Allow, "{sub}");
+        }
+        assert_eq!(nav_verdict("https://a.com/x", false, false), Allow);
+        // A blocked origin only shows the error page for the very first load.
+        assert_eq!(nav_verdict("http://ipc.localhost/", false, false), Block);
+        assert_eq!(nav_verdict("http://ipc.localhost/", false, true), BlockError);
+        assert_eq!(nav_verdict("file:///etc/passwd", false, false), Block);
+    }
+
+    #[test]
+    fn hole_math() {
+        let h = Hole { x: 10.4, y: 20.0, w: 100.5, h: 50.0, r: 6.0 };
+        assert_eq!(hole_px(&h, 1.0, (0, 0)), (10, 20, 101, 50, 6));
+        assert_eq!(hole_px(&h, 1.5, (5, 10)), (11, 20, 151, 75, 9));
+        assert_eq!(hole_px(&h, 2.0, (0, 0)), (21, 40, 201, 100, 12));
+    }
+
+    #[test]
+    fn bgra_downscale() {
+        // 2x2, stride 12 (padding): white, red / blue, black.
+        let src = [
+            255, 255, 255, 255, 0, 0, 255, 255, 9, 9, 9, 9, //
+            255, 0, 0, 255, 0, 0, 0, 255, 9, 9, 9, 9,
+        ];
+        assert_eq!(bgra_to_rgb_scaled(&src, 2, 2, 12, 2, 2).unwrap(), vec![255, 255, 255, 255, 0, 0, 0, 0, 255, 0, 0, 0]);
+        // Box average of all four: r=(255+255+0+0)/4, g=(255+0+0+0)/4, b=(255+0+255+0)/4.
+        assert_eq!(bgra_to_rgb_scaled(&src, 2, 2, 12, 1, 1).unwrap(), vec![127, 63, 127]);
+        assert!(bgra_to_rgb_scaled(&src, 2, 2, 12, 3, 1).is_none());
+        assert!(bgra_to_rgb_scaled(&src[..10], 2, 2, 12, 1, 1).is_none());
+        assert!(bgra_to_rgb_scaled(&src, 2, 2, 7, 1, 1).is_none());
+    }
+
+    #[test]
+    fn icon_links() {
+        assert_eq!(find_icon_href(r#"<html><head><link rel="icon" href="/vite.svg" type="image/svg+xml">"#).as_deref(), Some("/vite.svg"));
+        assert_eq!(find_icon_href("<LINK HREF='a.png' REL='Shortcut Icon'>").as_deref(), Some("a.png"));
+        assert_eq!(
+            find_icon_href(r#"<link rel="stylesheet" href="s.css"><link rel="apple-touch-icon" href="t.png"><link rel=icon href=/f.ico>"#).as_deref(),
+            Some("/f.ico")
+        );
+        assert_eq!(find_icon_href(r#"<link rel="apple-touch-icon" href="t.png"><link data-href="x" rel="icon">"#), None);
+        assert_eq!(find_icon_href("<p>no links</p>"), None);
     }
 
     #[test]

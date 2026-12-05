@@ -120,7 +120,11 @@ pub fn run() {
         .on_page_load(|_webview, payload| {
             #[cfg(target_os = "linux")]
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
-                gpu::linux_webview_settings(_webview);
+                // Not the browser children (`fcb-*`): they render untrusted sites,
+                // where CPU-drawn canvases make canvas-heavy pages crawl.
+                if !_webview.label().starts_with("fcb-") {
+                    gpu::linux_webview_settings(_webview);
+                }
                 // Log and recover a dead web process (see webview_health.rs).
                 webview_health::attach(_webview);
             }

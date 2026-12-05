@@ -61,7 +61,18 @@ pub async fn menu_popup_ensure(app: AppHandle, window: Window) -> Result<String,
             builder.owner_raw(windows::Win32::Foundation::HWND(raw as *mut std::ffi::c_void))
         };
         #[cfg(target_os = "macos")]
-        let builder = builder.parent_raw(window.ns_window().map_err(|e| e.to_string())?);
+        let builder = {
+            // ns_window() waits for the main thread without a timeout: bounded, off the runtime.
+            let w = window.clone();
+            let raw = crate::browser_view::off_runtime_guarded(
+                format!("nswindow:{}", window.label()),
+                std::time::Duration::from_secs(3),
+                "reading the window handle",
+                move || w.ns_window().map(|p| p as usize).map_err(|e| e.to_string()),
+            )
+            .await?;
+            builder.parent_raw(raw as *mut std::ffi::c_void)
+        };
         builder.build().map_err(|e| e.to_string())?;
         Ok(label)
     }

@@ -373,6 +373,10 @@ pub fn forget_minimized(label: &str) {
     if let Some(set) = lock(&MINIMIZED).as_mut() {
         set.remove(label);
     }
+    let prefix = format!("fcb-{label}-");
+    if let Some(hidden) = lock(&HIDDEN_CHILDREN).as_mut() {
+        hidden.retain(|l| !l.starts_with(&prefix));
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -396,7 +400,15 @@ pub fn sync_webview_visibility(window: &tauri::Window) {
             let _ = platform.controller().SetIsVisible(!minimized);
         });
     }
-    for child in window.webviews().into_iter().filter(|w| w.label().starts_with("fcb-")) {
+    let children: Vec<_> = window.webviews().into_iter().filter(|w| w.label().starts_with("fcb-")).collect();
+    // A child destroyed while the window was minimized never comes back to be un-hidden.
+    {
+        let prefix = format!("fcb-{label}-");
+        if let Some(hidden) = lock(&HIDDEN_CHILDREN).as_mut() {
+            hidden.retain(|l| !l.starts_with(&prefix) || children.iter().any(|c| c.label() == l));
+        }
+    }
+    for child in children {
         let child_label = child.label().to_string();
         let _ = child.with_webview(move |platform| unsafe {
             let controller = platform.controller();
