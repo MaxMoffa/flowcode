@@ -346,7 +346,7 @@ fn host_allowed(headers: &HeaderMap) -> bool {
     } else {
         host.rsplit_once(':').map_or(host, |(name, _)| name)
     };
-    ["localhost", "127.0.0.1", "[::1]"].iter().any(|ok| name.eq_ignore_ascii_case(ok))
+    flowcode_remote_proto::is_loopback_host(name)
 }
 
 async fn answer(root: Option<Arc<PathBuf>>, req: Request<Incoming>) -> Response<Full<Bytes>> {

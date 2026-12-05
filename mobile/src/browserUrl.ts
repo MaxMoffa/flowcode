@@ -5,6 +5,7 @@
 // a file of a chat, `/b/<pageId>/...` a file of a desktop browser page).
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { pluginFileUrl } from "../../shared/agentViewBridge";
+import { isLoopbackHost, loopbackPort } from "../../shared/loopback";
 import type { BrowserOp, BrowserTabPage } from "../../shared/remote-types";
 
 export type Page =
@@ -13,8 +14,6 @@ export type Page =
   | { kind: "chatFile"; chatId: string; path: string }
   /** A file of a desktop browser tab (`/b/<pageId>/<name>`), served from the file's folder. */
   | { kind: "deskFile"; pageId: string; name: string };
-
-const HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** `host:port` with an optional `/path?query#hash` after it, or a bare port. */
 const HOST_PORT = /^(?:(\[[^\]]*\]|[^/:?#\s]+):)?(\d+)((?:[/?#].*)?)$/;
@@ -40,13 +39,15 @@ export function parseTyped(input: string, ptyId: string | null, chatId: string |
   const m = HOST_PORT.exec(s);
   if (m) {
     const host = m[1]?.toLowerCase();
-    if (host !== undefined && !HOSTS.has(host)) return null;
+    if (host !== undefined && !isLoopbackHost(host)) return null;
     // A bare number is a port only if it is not a file such as "404".
     return portPage(m[2], m[3]);
   }
   if (scheme) {
-    // http://localhost/x (no port) is not served: the tunnel needs a port.
-    return null;
+    // http://localhost/x (no port): the scheme's default port (80 / 443), like on the desktop.
+    const port = loopbackPort(`${scheme[0]}${s}`);
+    const restAt = s.search(/[/?#]/);
+    return port === null ? null : portPage(String(port), restAt < 0 ? "" : s.slice(restAt));
   }
   if (!ptyId && !chatId) return null;
   const path = s.replace(/^\.?\//, "");
@@ -61,7 +62,6 @@ export function localLinkPage(url: string): Page | null {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-    if (parsed.hostname === "0.0.0.0" || parsed.hostname === "[::]") parsed.hostname = "localhost";
     return parseTyped(parsed.toString(), null);
   } catch { return null; }
 }

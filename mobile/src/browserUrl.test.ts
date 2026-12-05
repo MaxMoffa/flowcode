@@ -76,9 +76,12 @@ describe("localLinkPage", () => {
     expect(localLinkPage("http://127.0.0.1:3000")).toEqual(port(3000));
     expect(localLinkPage("http://0.0.0.0:8080/x")).toEqual(port(8080, "/x"));
   });
+  it("a loopback link without a port uses the scheme default", () => {
+    expect(localLinkPage("http://localhost/x")).toEqual(port(80, "/x"));
+    expect(localLinkPage("https://app.localhost/")).toEqual(port(443, "/"));
+  });
   it("leaves everything else to the system browser", () => {
     expect(localLinkPage("https://vite.dev/guide")).toBeNull();
-    expect(localLinkPage("http://localhost/x")).toBeNull();
     expect(localLinkPage("mailto:a@b.c")).toBeNull();
     expect(localLinkPage("not a url")).toBeNull();
   });

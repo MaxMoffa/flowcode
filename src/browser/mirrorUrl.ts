@@ -1,8 +1,8 @@
 // Address mapping for the pages that mirror another PC's browser tabs: the page loads through a local tunnel
 // (`localhost:<tunnel>`), but the address that means something is the other PC's (`localhost:<port>`).
+import { isLoopbackHost } from "../../shared/loopback";
 import type { MirrorTag } from "./browserStore";
 
-const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
 
 function parse(url: string | undefined): URL | null {
   if (!url) return null;
@@ -19,7 +19,7 @@ export function toHostUrl(url: string, tag: Pick<MirrorTag, "local" | "origin">)
   const local = parse(tag.local);
   const origin = parse(tag.origin);
   const u = parse(url);
-  if (!local || !origin || !u || !LOOPBACK.test(u.hostname) || u.port !== local.port) return url;
+  if (!local || !origin || !u || !isLoopbackHost(u.hostname) || u.port !== local.port) return url;
   u.protocol = origin.protocol;
   u.hostname = origin.hostname;
   u.port = origin.port;

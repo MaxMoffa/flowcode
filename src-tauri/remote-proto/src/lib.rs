@@ -66,6 +66,21 @@ pub enum PreviewTarget {
     BrowserPage(String),
 }
 
+/// Whether `host` (a hostname without port, IPv6 with or without brackets,
+/// any case) names the machine itself. One rule set for both apps, mirrored by
+/// `isLoopbackHost` in shared/loopback.ts: `localhost`, `*.localhost`, any
+/// 127.0.0.0/8 address, `::1`, and the unspecified `0.0.0.0` / `::` (a server
+/// that listens on all interfaces; treated as local).
+pub fn is_loopback_host(host: &str) -> bool {
+    let host = host.trim().to_ascii_lowercase();
+    let host = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(&host);
+    let host = host.strip_suffix('.').unwrap_or(host);
+    if host == "localhost" || host.ends_with(".localhost") {
+        return true;
+    }
+    host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified())
+}
+
 /// Status byte answering a `PortProbe`: the desktop connected to the port.
 pub const PROBE_OK: u8 = 1;
 /// Status byte answering a `PortProbe`: the port is blocked or nothing listens.
@@ -142,7 +157,17 @@ pub const MAX_INPUT_BYTES: usize = 64 * 1024;
 
 #[cfg(test)]
 mod tests {
-    use super::{node_fingerprint, parse_preview_header, preview_header, probe_verdict, PreviewTarget, PROBE_OK, PROBE_REFUSED};
+    use super::{is_loopback_host, node_fingerprint, parse_preview_header, preview_header, probe_verdict, PreviewTarget, PROBE_OK, PROBE_REFUSED};
+
+    #[test]
+    fn loopback_hosts() {
+        for ok in ["localhost", "LocalHost", "app.localhost", "127.0.0.1", "127.1.2.3", "[::1]", "::1", "0.0.0.0", "[::]", "localhost."] {
+            assert!(is_loopback_host(ok), "{ok}");
+        }
+        for bad in ["", "example.com", "localhost.evil.com", "128.0.0.1", "192.168.1.5", "notlocalhost", "[::2]"] {
+            assert!(!is_loopback_host(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn preview_headers_round_trip_and_refuse_junk() {

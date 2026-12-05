@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { createStore } from "../lib/externalStore";
 import { readBool, writeBool } from "../lib/storage";
 import { isPdfTarget } from "../../shared/agentOpen";
+import { isLoopbackHost } from "../../shared/loopback";
 import { addCall, removeCallByKey } from "../calls/callStore";
 import { t } from "../i18n";
 import { basename } from "../lib/path";
@@ -723,14 +724,7 @@ function hostOf(url: string): string | null {
 export function isLocalUrl(url: string): boolean {
   const host = hostOf(url);
   if (host === null) return false;
-  return (
-    host === "localhost" ||
-    /^127(?:\.\d{1,3}){3}$/.test(host) ||
-    host === "0.0.0.0" ||
-    host === "[::1]" ||
-    host === "[::]" ||
-    host.endsWith(".localhost")
-  );
+  return isLoopbackHost(host);
 }
 
 /** 0.0.0.0 and [::] mean "every interface" for a server but can't be browsed to: localhost can. */

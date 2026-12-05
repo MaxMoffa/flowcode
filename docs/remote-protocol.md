@@ -312,12 +312,26 @@ HTTP/1.1 in both directions. A stream with a bad line is reset.
 - `port N`: a raw TCP tunnel to port `N` of the desktop's loopback (`127.0.0.1`,
   then `::1`; 3 s connect timeout). The desktop does not parse the bytes, so
   WebSocket upgrades work too.
+- `portprobe N`: asks whether `port N` would connect, without opening a tunnel.
+  The desktop tries the port as `port N` does and answers exactly one status
+  byte, then ends the stream: `PROBE_OK` (1, it connected) or `PROBE_REFUSED`
+  (0, blocked or nothing listens) (`proto::PROBE_OK` / `PROBE_REFUSED`,
+  `probe_verdict`). A desktop that does not know the target resets the stream
+  (unknown header): the phone then falls back to the older probe, opening
+  `port N` and reading the reset or the first bytes.
 - `files <ptyId>`: the desktop answers itself, from the working directory of
   that terminal tab (unknown tab: 404). Only `GET` and `HEAD` (else 405); the
   query string is ignored; a folder or empty path serves its `index.html`;
   files outside the folder (`..`, symlinks) are 404; over 64 MiB is 413.
   Replies carry `Content-Type`, `X-Content-Type-Options: nosniff` and
   `Cache-Control: no-store`.
+  The file servers (`files`, `chatfiles`, `browserpage`) also check the `Host`
+  header of every request and answer only one that names the desktop itself
+  (host part, port ignored): `localhost`, `*.localhost`, 127.0.0.0/8, `[::1]`
+  or `0.0.0.0` (`proto::is_loopback_host`); anything else is refused. This stops a
+  page of the desktop's normal browser from reading the files through a
+  hostname it rebinds to 127.0.0.1 (DNS rebinding). The phone therefore always
+  sends `Host: localhost` upstream.
 - `chatfiles <chatId>` (cap `chatPreview`): the same file server, rooted in the
   chat's working folder, including WSL paths, without needing a terminal.
   Unknown or closed chats return 404. The same traversal, symlink and size

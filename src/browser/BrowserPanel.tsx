@@ -693,7 +693,7 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
     // The view itself moved here (a SPA pushState, a link followed inside the page): already shown, no site GET.
     if (checkedRef.current.includes(urlId) && urlUrlRef.current === requestedUrl) return;
     let stale = false;
-    invoke<{ blocked: boolean; pdf: boolean }>("preview_frame_check", { url: requestedUrl }).then(
+    invoke<{ pdf: boolean }>("preview_frame_check", { url: requestedUrl }).then(
       ({ pdf }) => {
         if (stale) return;
         if (pdf) convertPageToPdf(urlId, requestedUrl);
