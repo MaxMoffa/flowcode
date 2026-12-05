@@ -208,7 +208,7 @@ fn is_dev_origin(host: &str, port: Option<u16>, dev_host: Option<&str>, dev_port
         return false;
     }
     let bare = host.trim_matches(|c| c == '[' || c == ']');
-    let local = is_loopback_host(bare) || bare.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_unspecified());
+    let local = is_local_host(bare, true);
     local || dev_host.is_some_and(|d| d.trim_matches(|c| c == '[' || c == ']') == bare)
 }
 
@@ -327,8 +327,16 @@ fn kind_for_message(msg: &str) -> &'static str {
 
 /// Loopback hosts only: `localhost`, 127.0.0.0/8, `::1`.
 fn is_loopback_host(host: &str) -> bool {
+    is_local_host(host, false)
+}
+
+/// `localhost` or a loopback IP; with `unspecified`, also 0.0.0.0 / `::`.
+/// Single source for the loopback checks (probe: strict; dev origin and
+/// favicon: unspecified counts as local too).
+fn is_local_host(host: &str, unspecified: bool) -> bool {
     let h = host.trim_matches(|c| c == '[' || c == ']');
-    h.eq_ignore_ascii_case("localhost") || h.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    h.eq_ignore_ascii_case("localhost")
+        || h.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || (unspecified && ip.is_unspecified()))
 }
 
 /// True when a TCP connect to the loopback `host:port` of `raw` succeeds within
@@ -647,16 +655,18 @@ fn build_child(
     }
 
     attach_error_handlers(app, &win, label, page_id);
+    attach_url_events(app, label, note_url.clone());
 
-    // on_navigation does not fire for history.pushState (SPA routes), so the
-    // address bar is kept honest by polling the webview's current URL.
+    // on_navigation does not fire for history.pushState (SPA routes). Windows
+    // and Linux get engine events for that (`attach_url_events`), so the poll is
+    // only a slow safety net there; macOS has no such hook and relies on it.
     // One poller per build: a rebuild under the same label supersedes the old one.
     let generation = POLL_GEN.fetch_add(1, Ordering::Relaxed);
     lock(&POLLERS).insert(label.to_string(), generation);
     let (app, label) = (app.clone(), label.to_string());
     tauri::async_runtime::spawn(async move {
         loop {
-            tokio::time::sleep(Duration::from_millis(800)).await;
+            tokio::time::sleep(URL_POLL).await;
             if lock(&POLLERS).get(&label) != Some(&generation) {
                 break;
             }
@@ -680,6 +690,56 @@ fn build_child(
         }
     });
     Ok(())
+}
+
+/// URL poll period: the only source of SPA route changes on macOS, a fallback
+/// next to the engine events elsewhere.
+#[cfg(target_os = "macos")]
+const URL_POLL: Duration = Duration::from_millis(800);
+#[cfg(not(target_os = "macos"))]
+const URL_POLL: Duration = Duration::from_secs(3);
+
+/// Engine URL-change events (fire for pushState/replaceState/fragment too),
+/// feeding the same deduplicating `note` as the poll. Handlers run on the UI
+/// thread (WebView2 / GTK main) and live as long as the view: the tokens are
+/// dropped on purpose, the engine releases them when the view is destroyed.
+/// macOS: nothing, the poll reads WKWebView's URL itself.
+fn attach_url_events<F: Fn(&str) + Send + Sync + 'static>(app: &AppHandle, label: &str, note: Arc<F>) {
+    let Some(wv) = app.get_webview(label) else { return };
+    #[cfg(windows)]
+    let _ = wv.with_webview(move |pw| unsafe {
+        use webview2_com::take_pwstr;
+        use webview2_com::SourceChangedEventHandler;
+        use windows::core::PWSTR;
+
+        let Ok(core) = pw.controller().CoreWebView2() else { return };
+        let handler = SourceChangedEventHandler::create(Box::new(move |sender, _| {
+            let Some(sender) = sender else { return Ok(()) };
+            let mut src = PWSTR::null();
+            if sender.Source(&mut src).is_ok() {
+                let url = take_pwstr(src);
+                if url.starts_with("http://") || url.starts_with("https://") {
+                    note(&url);
+                }
+            }
+            Ok(())
+        }));
+        let mut token = Default::default();
+        let _ = core.add_SourceChanged(&handler, &mut token);
+    });
+    #[cfg(target_os = "linux")]
+    let _ = wv.with_webview(move |pw| {
+        use webkit2gtk::WebViewExt;
+        pw.inner().connect_uri_notify(move |view| {
+            if let Some(u) = view.uri() {
+                if u.starts_with("http://") || u.starts_with("https://") {
+                    note(u.as_str());
+                }
+            }
+        });
+    });
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let _ = (wv, note);
 }
 
 /// The page's current URL, `None` when it has none.
@@ -1558,8 +1618,7 @@ fn fetch_site_icon(origin: &str) -> IconAnswer {
 pub async fn browser_favicon(url: String) -> Result<Option<String>, String> {
     let url = validate_url(&url)?;
     let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
-    let loopback = host.trim_matches(|c| c == '[' || c == ']').parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified());
-    if host == "localhost" || host.ends_with(".localhost") || loopback {
+    if is_local_host(&host, true) || host.ends_with(".localhost") {
         return Ok(None);
     }
     let origin = url.origin().ascii_serialization();
