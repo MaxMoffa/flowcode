@@ -666,6 +666,41 @@ const COVERS = {
     for (const [x, y] of [[48, 40], [140, 34], [56, 28]]) firefly(c, x, y);
     return c;
   },
+  /** 0.45.1 "Thawed pond": the left of the pond is still a frozen sheet with a
+   * cracked edge, chunks of ice drift away, and the frog sits on a lily pad in the
+   * open water by a lit terminal, a key cap floating beside it. */
+  "v0.45.1"() {
+    const c = nightPond(451);
+    wordmark(c, "0.45.1");
+    const ice = "#9fc3cf", iceHi = "#d6eef2", iceDark = "#5f8a98", crack = "#34596a";
+    // the frozen sheet: from the left shore to a jagged melting edge
+    for (let y = HORIZON + 1; y < H; y++) {
+      const edge = 70 - Math.round((y - HORIZON) * 0.6) + Math.round(3 * Math.sin(y * 1.7)) + (y % 5 === 0 ? -3 : 0);
+      for (let x = 0; x <= edge; x++) c.set(x, y, (x + y) % 9 === 0 ? iceHi : ice);
+      c.set(edge, y, iceDark); c.set(edge + 1, y, C.rippleHi);
+    }
+    c.hline(0, 68, HORIZON + 1, iceHi);
+    // cracks running to the melting edge
+    c.dots(curve(8, 62, 26, 70, 46, 66), 1, crack);
+    c.dots(curve(20, 80, 34, 74, 52, 78), 1, crack);
+    c.dots(curve(30, 70, 32, 78, 28, 88), 1, crack);
+    // ice chunks drifting into open water
+    for (const [x, y, w, h] of [[62, 74, 7, 3], [74, 66, 5, 2], [58, 86, 9, 3], [86, 80, 4, 2]]) {
+      c.rect(x, y, w, h, ice); c.hline(x, x + w - 1, y, iceHi); c.hline(x, x + w - 1, y + h, C.ripple);
+    }
+    // the frog, free in the open water
+    reeds(c, 151, 86, 12, -1);
+    lilyPad(c, 112, 80, 22, 5);
+    frog(c, 102, 62, { cols: 20, rows: 16 });
+    // a little terminal on the bank, lit again, and a floating key cap
+    terminal(c, 126, 60, true);
+    c.rect(92, 70, 6, 5, C.screenEdgeDark); c.rect(92, 69, 6, 5, C.screenEdge); c.hline(93, 96, 71, C.ink);
+    c.hline(90, 100, 75, C.rippleHi);
+    // drips of melt water with ripples around the edge
+    c.hline(96, 108, 88, C.ripple); c.hline(124, 146, 89, C.rippleHi);
+    for (const [x, y] of [[90, 40], [116, 30], [60, 36]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
