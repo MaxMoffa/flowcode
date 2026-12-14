@@ -24,7 +24,7 @@ import type { AgentCli } from "../agents/cliInfo";
 export function cliInstallCommand(cli: AgentCli, isWindows: boolean): string {
   if (cli === "codex") return "npm install -g @openai/codex";
   if (cli === "gemini") return "npm install -g @google/gemini-cli";
-  if (cli === "opencode") return "npm i -g opencode-ai";
+  if (cli === "opencode") return "npm i -g @opencode/cli";
   if (cli === "cline") return "npm i -g cline";
   if (cli === "vibe") {
     return isWindows

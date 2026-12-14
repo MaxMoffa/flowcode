@@ -122,7 +122,7 @@ fn package_agent(pkg: &str) -> Option<(&'static str, &'static str)> {
 fn script_agent(script: &str) -> Option<(&'static str, &'static str)> {
     let script = script.trim_matches(['"', '\'']).to_lowercase().replace('\\', "/");
     let parts: Vec<&str> = script.split('/').collect();
-    let stem = |p: &str| p.trim_end_matches(".mjs").trim_end_matches(".cjs").trim_end_matches(".js").trim_end_matches(".py").to_string();
+    let stem = |p: &str| p.trim_end_matches(".exe").trim_end_matches(".mjs").trim_end_matches(".cjs").trim_end_matches(".js").trim_end_matches(".py").to_string();
     parts.last().and_then(|p| agent_binary(&stem(p))).or_else(|| {
         parts.windows(2).find_map(|w| if w[0] == "node_modules" || w[0].starts_with('@') { package_agent(w[1]) } else { None })
     })
@@ -991,6 +991,9 @@ mod tests {
         assert_eq!(agent_of("node", "node /usr/lib/node_modules/opencode-ai/bin/opencode").map(|a| a.0), Some("opencode"));
         assert_eq!(super::classify("node", None, &["node".into(), r"C:\npm\node_modules\opencode-ai\bin\opencode.js".into()]).map(|a| a.0), Some("opencode"));
         assert_eq!(super::classify("node", None, &["node".into(), "/usr/bin/opencode".into()]).map(|a| a.0), Some("opencode"));
+        // OpenCode 2 (npm `@opencode/cli`): a native exe named `opencode.exe` on every OS.
+        assert_eq!(super::classify("opencode.exe", None, &["/usr/lib/node_modules/@opencode/cli/bin/opencode.exe".into()]).map(|a| a.0), Some("opencode"));
+        assert_eq!(super::classify("node", None, &["node".into(), "/usr/lib/node_modules/@opencode/cli/bin/opencode.exe".into()]).map(|a| a.0), Some("opencode"));
         assert_eq!(super::classify("node", None, &["node".into(), "server.js".into()]), None);
         assert_eq!(agent_of("node", "node server.js"), None);
         assert_eq!(agent_of("node", "node /home/user/codex-project/server.js"), None);

@@ -1,4 +1,5 @@
-//! OpenCode (`opencode`, npm `opencode-ai`). Its credentials live inside the
+//! OpenCode (`opencode`, npm `@opencode/cli` = OpenCode 2; the old `opencode-ai` is
+//! OpenCode 1, which lacks `api` and `auth list --format json`). Its credentials live inside the
 //! sqlite `opencode.db`, so there is no readable file: sign-in state, login and
 //! logout go through the CLI's own `auth` commands. A terminal command attaches
 //! to a shared background service that ignores the profile env, so named

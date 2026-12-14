@@ -69,7 +69,7 @@ const SPECS: [Spec; 6] = [
     Spec { id: "claude", npm: Some("@anthropic-ai/claude-code"), brew: "claude-code", repo: "anthropics/claude-code", tag: "v{v}" },
     Spec { id: "codex", npm: Some("@openai/codex"), brew: "codex", repo: "openai/codex", tag: "rust-v{v}" },
     Spec { id: "gemini", npm: Some("@google/gemini-cli"), brew: "gemini-cli", repo: "google-gemini/gemini-cli", tag: "v{v}" },
-    Spec { id: "opencode", npm: Some("opencode-ai"), brew: "opencode", repo: "sst/opencode", tag: "v{v}" },
+    Spec { id: "opencode", npm: Some("@opencode/cli"), brew: "opencode", repo: "anomalyco/opencode", tag: "v{v}" },
     Spec { id: "cline", npm: Some("cline"), brew: "cline", repo: "cline/cline", tag: "" },
     Spec { id: "vibe", npm: None, brew: "mistral-vibe", repo: "mistralai/mistral-vibe", tag: "v{v}" },
 ];
@@ -230,6 +230,18 @@ fn install_command(spec: &Spec, windows_host: bool) -> String {
     }
 }
 
+/// npm package of an older line of the agent that must be removed before the
+/// current package can own the same `opencode` bin (OpenCode 1 -> 2).
+fn legacy_npm_package(spec: &Spec) -> Option<&'static str> {
+    (spec.id == "opencode").then_some("opencode-ai")
+}
+
+/// Whether the resolved binary path lives inside the agent's legacy npm package.
+fn is_legacy_npm_path(spec: &Spec, path: &str) -> bool {
+    let p = path.to_lowercase().replace('\\', "/");
+    legacy_npm_package(spec).is_some_and(|pkg| p.contains(&format!("/node_modules/{pkg}/")))
+}
+
 fn npm_command(spec: &Spec, latest: Option<&str>) -> String {
     let pkg = spec.npm.unwrap_or(spec.id);
     match latest {
@@ -239,10 +251,14 @@ fn npm_command(spec: &Spec, latest: Option<&str>) -> String {
 }
 
 /// The update command for an installed agent and whether Flowcode itself may run it.
-fn update_command(spec: &Spec, source: &str, latest: Option<&str>) -> (Option<String>, bool) {
+/// `legacy` marks an npm install of the old package (see `legacy_npm_package`).
+fn update_command(spec: &Spec, source: &str, latest: Option<&str>, legacy: bool) -> (Option<String>, bool) {
     let bin = spec.id;
     match source {
-        "npm" => (Some(npm_command(spec, latest)), latest.is_some()),
+        "npm" => match legacy_npm_package(spec).filter(|_| legacy) {
+            Some(old) => (Some(format!("npm uninstall -g {old} && {}", npm_command(spec, latest))), latest.is_some()),
+            None => (Some(npm_command(spec, latest)), latest.is_some()),
+        },
         "native" => (Some("claude update".into()), true),
         "script" => (Some("opencode upgrade".into()), true),
         "uv" => (Some(format!("uv tool upgrade {PYPI_PACKAGE}")), true),
@@ -261,6 +277,8 @@ fn update_command(spec: &Spec, source: &str, latest: Option<&str>) -> (Option<St
 struct Found {
     version: Option<String>,
     source: &'static str,
+    /// Installed through the agent's legacy npm package.
+    legacy: bool,
 }
 
 /// The first line of `where` / `command -v`, preferring a real launcher on
@@ -281,18 +299,20 @@ fn detect_host(spec: &Spec) -> Option<Found> {
     let located = locate_host(spec.id)?;
     let path = PathBuf::from(&located);
     // A Windows npm shim is a stub next to the package folder, not inside it.
-    let npm_shim = cfg!(windows)
-        && spec.npm.is_some_and(|pkg| path.parent().is_some_and(|dir| dir.join("node_modules").join(pkg.replace('/', "\\")).exists()));
-    let source = if npm_shim {
-        "npm"
+    let shim_has = |pkg: &str| cfg!(windows) && path.parent().is_some_and(|dir| dir.join("node_modules").join(pkg.replace('/', "\\")).exists());
+    let legacy_shim = legacy_npm_package(spec).is_some_and(shim_has);
+    let npm_shim = legacy_shim || spec.npm.is_some_and(shim_has);
+    let (source, legacy) = if npm_shim {
+        ("npm", legacy_shim && !spec.npm.is_some_and(shim_has))
     } else {
         let resolved = std::fs::canonicalize(&path).unwrap_or(path);
-        classify_source(spec.id, &resolved.to_string_lossy())
+        let resolved = resolved.to_string_lossy();
+        (classify_source(spec.id, &resolved), is_legacy_npm_path(spec, &resolved))
     };
     let version = run_command_blocking_timeout(&format!("{} --version", spec.id), &[], VERSION_TIMEOUT)
         .ok()
         .and_then(|o| parse_version(&flowcode_shared::combined_output(&o)));
-    Some(Found { version, source })
+    Some(Found { version, source, legacy })
 }
 
 /// `wsl.exe [-d distro] --exec bash -lc script`, no console window.
@@ -332,7 +352,7 @@ fn detect_wsl(specs: &[&Spec], distro: Option<&str>) -> Vec<(&'static str, Found
             let mut f = line.splitn(3, '\t');
             let (id, path, ver) = (f.next()?, f.next()?, f.next().unwrap_or(""));
             let spec = spec_of(id)?;
-            Some((spec.id, Found { version: parse_version(ver), source: classify_source(id, path) }))
+            Some((spec.id, Found { version: parse_version(ver), source: classify_source(id, path), legacy: is_legacy_npm_path(spec, path) }))
         })
         .collect()
 }
@@ -388,7 +408,7 @@ fn outdated(found: &Found, latest: Option<&str>) -> bool {
 fn assemble(spec: &Spec, found: Option<&Found>, latest: Option<&str>, notes: Option<&(String, Vec<String>)>, wsl: bool, distro: Option<&str>) -> AgentVersion {
     let (source, installed, command, can_update) = match found {
         Some(f) => {
-            let (command, can_update) = update_command(spec, f.source, latest);
+            let (command, can_update) = update_command(spec, f.source, latest, f.legacy);
             (f.source, f.version.clone(), command, can_update)
         }
         None => ("missing", None, Some(install_command(spec, cfg!(windows) && !wsl)), false),
@@ -733,12 +753,29 @@ mod tests {
     #[test]
     fn builds_update_commands() {
         let codex = spec_of("codex").unwrap();
-        assert_eq!(update_command(codex, "npm", Some("0.169.0")), (Some("npm install -g @openai/codex@0.169.0".into()), true));
-        assert_eq!(update_command(codex, "npm", None).1, false);
-        assert_eq!(update_command(codex, "brew", Some("1.0.0")), (Some("brew upgrade codex".into()), false));
-        assert_eq!(update_command(spec_of("claude").unwrap(), "native", None), (Some("claude update".into()), true));
-        assert_eq!(update_command(spec_of("vibe").unwrap(), "uv", None), (Some("uv tool upgrade mistral-vibe".into()), true));
-        assert_eq!(update_command(codex, "unknown", Some("1.0.0")), (Some("npm install -g @openai/codex@1.0.0".into()), false));
+        assert_eq!(update_command(codex, "npm", Some("0.169.0"), false), (Some("npm install -g @openai/codex@0.169.0".into()), true));
+        assert_eq!(update_command(codex, "npm", None, false).1, false);
+        assert_eq!(update_command(codex, "brew", Some("1.0.0"), false), (Some("brew upgrade codex".into()), false));
+        assert_eq!(update_command(spec_of("claude").unwrap(), "native", None, false), (Some("claude update".into()), true));
+        assert_eq!(update_command(spec_of("vibe").unwrap(), "uv", None, false), (Some("uv tool upgrade mistral-vibe".into()), true));
+        assert_eq!(update_command(codex, "unknown", Some("1.0.0"), false), (Some("npm install -g @openai/codex@1.0.0".into()), false));
+    }
+
+    #[test]
+    fn opencode_uses_the_v2_package() {
+        let oc = spec_of("opencode").unwrap();
+        assert_eq!(install_command(oc, false), "npm install -g @opencode/cli");
+        assert_eq!(oc.repo, "anomalyco/opencode");
+        // Plain install over the current package.
+        assert_eq!(update_command(oc, "npm", Some("2.5.1"), false), (Some("npm install -g @opencode/cli@2.5.1".into()), true));
+        // OpenCode 1 on npm: remove it first, both bins are `opencode`.
+        assert_eq!(
+            update_command(oc, "npm", Some("2.5.1"), true),
+            (Some("npm uninstall -g opencode-ai && npm install -g @opencode/cli@2.5.1".into()), true)
+        );
+        assert!(is_legacy_npm_path(oc, "/usr/lib/node_modules/opencode-ai/bin/opencode"));
+        assert!(is_legacy_npm_path(oc, r"C:\npm\node_modules\opencode-ai\bin\opencode.exe"));
+        assert!(!is_legacy_npm_path(oc, "/usr/lib/node_modules/@opencode/cli/bin/opencode.exe"));
+        assert!(!is_legacy_npm_path(spec_of("codex").unwrap(), "/usr/lib/node_modules/opencode-ai/bin/opencode"));
     }
 }
-
