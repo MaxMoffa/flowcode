@@ -1845,6 +1845,10 @@ summary.chat-step-row {
   margin: 0 -24px;
   padding: 0 24px calc(var(--chat-footer-pb) - var(--chat-column-cut));
 }
+/* The frog pond is see-through: in flow after the messages, not over them. */
+.chat-footer.is-pond {
+  position: static;
+}
 
 .chat-composer-wrap,
 .chat-exited {

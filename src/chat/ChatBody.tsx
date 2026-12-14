@@ -577,6 +577,10 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   }, [hidden]);
   // ...and when the content grows later, with no new event: an expanded
   // step, a link preview or a code block laid out after the render above.
+  // The frog pond (session ended / limit) has no glass of its own: instead of a
+  // sticky see-through card over the messages it sits after them and scrolls
+  // with them, until the composer comes back.
+  const pondFooter = !attached && !sub && phase === "ready" && (status === "exited" || showLimit);
   // The composer sits inside the scroller: its growth pins the view too, and
   // its height (measured here) floats the jump button above it.
   useLayoutEffect(() => {
@@ -588,7 +592,8 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
     const wrap = column.parentElement;
     const measure = () => {
       if (content.offsetHeight > 0) viewState.current.height = content.offsetHeight;
-      if (footer && wrap) wrap.style.setProperty("--chat-footer-h", `${footer.offsetHeight}px`);
+      // An in-flow pond footer floats nothing: the jump button sits at the bottom edge.
+      if (footer && wrap) wrap.style.setProperty("--chat-footer-h", `${pondFooter ? 0 : footer.offsetHeight}px`);
     };
     measure();
     const ro = new ResizeObserver(() => {
@@ -599,7 +604,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
     ro.observe(content);
     if (footer) ro.observe(footer);
     return () => ro.disconnect();
-  }, [hidden, phase]);
+  }, [hidden, phase, pondFooter]);
 
   // Grow the composer with its text, up to the CSS max-height.
   useLayoutEffect(() => {
@@ -1288,7 +1293,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
         </div>
 
       {/* Inside the scroller and sticky, so messages slide behind the composer. */}
-      <div className="chat-footer" ref={footerRef} onKeyDown={onFooterKeyDown}>
+      <div className={"chat-footer" + (pondFooter ? " is-pond" : "")} ref={footerRef} onKeyDown={onFooterKeyDown}>
         {attached ? (
           <div className="chat-composer-wrap">
             {/* Its own permissions and questions are answered here as in any chat; the orchestrator's composer shows the same ones. */}
