@@ -165,4 +165,22 @@ describe("parseClaudeUsage", () => {
     expect(usage.debug).toBeDefined();
     expect(usage.debug).toContain("Current week — 26% used");
   });
+
+  it("reads the logged-out cost summary of Claude Code 2.1.346 as signed out", async () => {
+    mockInvoke.mockImplementation(async (command: string) => {
+      if (command === "cli_billing_mode") return "unknown";
+      if (command === "run_claude_usage_probe") {
+        return [
+          "Estimated cost:        $0.0000",
+          "Total duration (API):  0s",
+          "Total duration (wall): 0s",
+          "Total code changes:    0 lines added, 0 lines removed",
+          "Usage:                 0 input, 0 output, 0 cache read, 0 cache write",
+        ].join("\n");
+      }
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    const usage = await usageFetcherFor("claude-code")!();
+    expect(usage.metrics).toEqual([{ kind: "loggedOut", command: "claude auth login" }]);
+  });
 });

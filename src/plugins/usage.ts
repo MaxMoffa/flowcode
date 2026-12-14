@@ -417,8 +417,9 @@ async function fetchClaudeUsage(profile?: string): Promise<UsageInfo> {
     }
     // Not signed in to a plan as far as `claude auth status` tells (e.g. an
     // account left in .claude.json by the desktop app, without CLI
-    // credentials): `/usage` then prints only the per-session cost summary.
-    if (mode !== "subscription" && /total cost:/i.test(out)) {
+    // credentials): `/usage` then prints only the per-session cost summary
+    // ("Total cost:", "Estimated cost:" since 2.1.346).
+    if (mode !== "subscription" && /(?:total|estimated) cost:/i.test(out)) {
       return {
         fetchedAt: Date.now(),
         ok: false,
