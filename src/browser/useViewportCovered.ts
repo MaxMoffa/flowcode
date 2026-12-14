@@ -6,6 +6,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { decideHoles, holesKey } from "./holesDecision";
 import type { HoleRect } from "./nativeView";
+import { MIN_OPACITY, isAnimating, opacityCounts } from "./overlayOpacity";
 
 const INSET = 6;
 const RECHECK_MS = 250;
@@ -28,9 +29,6 @@ export interface ViewportState {
 
 /** An overlay smaller than this on either side is a handle, a glow or a stroke, not a menu. */
 const MIN_OVERLAY_PX = 12;
-/** Ancestors this transparent (fading out, invisible hit areas) don't count as covering. */
-const MIN_OPACITY = 0.05;
-
 /**
  * Whether the element found over the viewport is a real overlay (a menu, a
  * dialog...) rather than something that only happens to be hit there:
@@ -38,11 +36,12 @@ const MIN_OPACITY = 0.05;
  * out at opacity 0, invisible hit areas. Those used to freeze and re-show the
  * page for nothing, which read as a jump.
  */
-function overlayRoot(top: Element): Element | null {
+function overlayRoot(top: Element, fadingIn = false): Element | null {
   let root: Element | null = null;
   for (let n: Element | null = top; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
     const cs = getComputedStyle(n);
-    if (Number(cs.opacity) < MIN_OPACITY || cs.visibility === "hidden") return null;
+    if (cs.visibility === "hidden") return null;
+    if (Number(cs.opacity) < MIN_OPACITY && !opacityCounts(Number(cs.opacity), fadingIn && isAnimating(n), fadingIn)) return null;
     // The outermost positioned box is the overlay itself (an icon inside a menu item may be positioned too).
     if (cs.position === "fixed" || cs.position === "absolute") root = n;
   }
@@ -56,7 +55,7 @@ const isWindows = () => document.documentElement.dataset.platform === "windows";
 const FINE_INSET = 2;
 
 /** The overlay roots over the viewport, found on a finer grid than `sample` uses. */
-export function scanRoots(el: HTMLElement, r: DOMRect): Element[] {
+export function scanRoots(el: HTMLElement, r: DOMRect, fadingIn = false): Element[] {
   const step = Math.max(28, Math.round(Math.min(r.width, r.height) / 14));
   const axis = (from: number, size: number) => {
     const list: number[] = [];
@@ -69,7 +68,7 @@ export function scanRoots(el: HTMLElement, r: DOMRect): Element[] {
     for (const x of axis(r.left, r.width)) {
       const top = document.elementFromPoint(x, y);
       if (!top || el.contains(top) || top.closest("[data-cover-ignore]")) continue;
-      const root = overlayRoot(top);
+      const root = overlayRoot(top, fadingIn);
       if (root) roots.add(root);
     }
   }

@@ -151,7 +151,19 @@ fn is_on(window: &str) -> bool {
 pub(crate) fn child_built(window: &Window) {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if is_on(window.label()) {
-        let _ = sync(window, true);
+        // A failed arrange used to vanish here: tell the frontend so it falls back to the freeze frame.
+        let w = window.clone();
+        let rx = sync(window, true);
+        tauri::async_runtime::spawn(async move {
+            use tauri::Emitter;
+            let failed = match rx {
+                Ok(rx) => !matches!(tokio::time::timeout(REPLY_TIMEOUT, rx).await, Ok(Ok(Ok(())))),
+                Err(_) => true,
+            };
+            if failed {
+                let _ = w.emit("browser-underlay-broken", ());
+            }
+        });
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let _ = window;

@@ -16,6 +16,8 @@ import { useEffect, useState, type RefObject } from "react";
 import { useBrowserSettings } from "./browserSettings";
 import { nativeView, readRect, type HoleRect } from "./nativeView";
 import { scanRoots } from "./useViewportCovered";
+import { RECHECK_BURST_MS } from "./overlayOpacity";
+import { listen } from "@tauri-apps/api/event";
 import { clipPathFor, colorAlpha, type Box, type Radii } from "./underlayClip";
 
 /** The platforms where the native page can go under the app webview. */
@@ -53,6 +55,12 @@ export function useUnderlayMode(): boolean {
     };
   }, []);
   const on = underlayPlatform() && underlay && !broken;
+  useEffect(() => {
+    if (!on) return;
+    // The backend could not stack the page under the app (browser_underlay.rs child_built).
+    const un = listen("browser-underlay-broken", () => markBroken("arrange failed"));
+    return () => void un.then((off) => off()).catch(() => {});
+  }, [on]);
   useEffect(() => {
     if (!underlayPlatform() || sentMode === on) return;
     sentMode = on;
@@ -115,7 +123,8 @@ function restore(el: HTMLElement, s: Saved) {
 
 /** Overlay roots that are really over the page: not the viewport's own ancestors (clipped, so hit-testing falls through to them). */
 function overlaysOver(el: HTMLElement, view: Box): Element[] {
-  return scanRoots(el, new DOMRect(view.x, view.y, view.w, view.h)).filter((r) => !r.contains(el) && r !== document.body && r !== document.documentElement);
+  // fadingIn: a menu starting its entrance is at opacity 0 on the first frame, still an overlay.
+  return scanRoots(el, new DOMRect(view.x, view.y, view.w, view.h), true).filter((r) => !r.contains(el) && r !== document.body && r !== document.documentElement);
 }
 
 /** Viewport corner radii that apply to the view's rect (only corners the rect shares with the viewport). */
@@ -173,6 +182,13 @@ export function useUnderlay(viewportRef: RefObject<HTMLElement | null>, active: 
         return;
       }
       const view: Box = { x: r.x, y: r.y, w: r.width, h: r.height };
+      // Our own clips hide the overlays inside the clipped ancestors from hit-testing (.app-shell
+      // is always one): lift them for the scan and put the new ones back in this same task, so
+      // nothing paints in between.
+      for (const [a, s] of clipped) {
+        for (const p of CLIP_PROPS) a.style.removeProperty(p);
+        s.path = "";
+      }
       const overlays = overlaysOver(el, view);
       const overlayBoxes = overlays.map((o) => ({ el: o, ...boxOf(o.getBoundingClientRect()), r: radius(o) }));
       const keeps = [...el.querySelectorAll<HTMLElement>("[data-underlay-keep]")]
@@ -219,7 +235,11 @@ export function useUnderlay(viewportRef: RefObject<HTMLElement | null>, active: 
     function schedule() {
       if (!raf) raf = requestAnimationFrame(run);
     }
-    const afterInput = () => requestAnimationFrame(schedule);
+    const burst: number[] = [];
+    const afterInput = () => {
+      requestAnimationFrame(schedule);
+      for (const ms of RECHECK_BURST_MS) if (ms > 0) burst.push(window.setTimeout(schedule, ms));
+    };
     let throttle = 0;
     let trailing = false;
     const onMutations = (records: MutationRecord[]) => {
@@ -255,6 +275,10 @@ export function useUnderlay(viewportRef: RefObject<HTMLElement | null>, active: 
     document.addEventListener("visibilitychange", schedule);
     document.addEventListener("pointerdown", afterInput, true);
     document.addEventListener("keydown", afterInput, true);
+    document.addEventListener("contextmenu", afterInput, true);
+    // Menus fade in and out: their entrance / exit is what shows when to look again.
+    const ANIM_EVENTS = ["animationstart", "animationend", "transitionrun", "transitionend"] as const;
+    for (const t of ANIM_EVENTS) document.addEventListener(t, schedule, { capture: true, passive: true });
     return () => {
       cancelled = true;
       if (raf) cancelAnimationFrame(raf);
@@ -267,6 +291,9 @@ export function useUnderlay(viewportRef: RefObject<HTMLElement | null>, active: 
       document.removeEventListener("visibilitychange", schedule);
       document.removeEventListener("pointerdown", afterInput, true);
       document.removeEventListener("keydown", afterInput, true);
+      document.removeEventListener("contextmenu", afterInput, true);
+      for (const t of ANIM_EVENTS) document.removeEventListener(t, schedule, true);
+      for (const b of burst) window.clearTimeout(b);
       unclipAll();
       if (sentKey !== JSON.stringify([null, []])) void nativeView.setPassthrough(null, []).catch(() => {});
     };
