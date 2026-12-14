@@ -259,7 +259,7 @@ export function UsagePopoverContent({
       </div>
       {loading && !usage && <div className="plugin-usage-popover-loading">{t("common.checking")}</div>}
       {usage?.metrics.map((m, i) => {
-        const warn = m.percent !== undefined && m.percent >= 0.75;
+        const warn = (m.percent !== undefined && m.percent >= 0.75) || m.kind === "unrecognized";
         const { label, detail, value } = metricText(m);
         return (
           <div key={i} className={`plugin-usage-metric${warn && !usage.offline ? " plugin-usage-metric--warn" : ""}${usage.offline ? " is-offline" : ""}`}>

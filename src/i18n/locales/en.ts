@@ -653,6 +653,8 @@ export const en: Record<MessageKey, string> = {
   "usage.billing.api": "Pay-per-use (API key)",
   "usage.billing.estimate": "Estimated at list prices, from the sessions on this computer.",
   "usage.unpriced": "Unknown price, cost not included",
+  "usage.unrecognized": "Usage format changed",
+  "usage.unrecognizedHint": "{count} row(s) not recognized: copy the debug info and report it",
 
   "features.intro":
     "Every feature is a small plugin: the built-in ones are part of the app and can't be deleted, but all of them can be turned on or off in the quick bar. The full standard for creating new ones (commands, popups, dialogs with several buttons, actions with dynamic output) is documented in {file} in the repository - from there you can also hand-write a more advanced plugin than the ones you can create here, and install it with \"Import from file\".",

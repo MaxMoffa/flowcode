@@ -652,6 +652,8 @@ export const it = {
   "usage.billing.api": "A consumo (chiave API)",
   "usage.billing.estimate": "Stima ai prezzi di listino, dalle sessioni su questo computer.",
   "usage.unpriced": "Prezzo non noto, costo escluso",
+  "usage.unrecognized": "Formato utilizzo cambiato",
+  "usage.unrecognizedHint": "{count} righe non riconosciute: copia le info di debug e segnalale",
 
   "features.intro":
     "Ogni funzionalità è un piccolo plugin: quelle di base servono al programma e non si possono eliminare, ma tutte si possono attivare o disattivare nella barra rapida. Lo standard completo per crearne di nuovi (comandi, popup, dialog con più pulsanti, azioni con output dinamico) è documentato in {file} nel repository - da lì si può anche scrivere a mano un plugin più avanzato di quelli creabili qui, e installarlo con \"Importa da file\".",

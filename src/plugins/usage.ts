@@ -16,6 +16,7 @@ import {
   mayProbeCodexStatus,
   parseCodexLimits,
   screenTextOf,
+  unrecognizedCodexLimitLines,
 } from "./codexStatus";
 
 export interface UsageMetric {
@@ -35,8 +36,11 @@ export interface UsageMetric {
     | "billing"
     | "unpriced"
     | "budget"
-    | "offline";
+    | "offline"
+    | "unrecognized";
   label?: string;
+  /** unrecognized: how many limit rows the parser couldn't read. */
+  count?: number;
   /** When the window resets, as the CLI worded it. */
   resets?: string;
   /** loggedOut / reauth / noApiKey: the command that signs in. */
@@ -62,8 +66,9 @@ export interface UsageInfo {
   account?: string;
   /** A web page with the provider's own usage report. */
   usageUrl?: string;
-  /** When `ok` is false: what went wrong, as plain text for the popover's
-   * "copy debug info" button - never rendered in the popover itself. */
+  /** When `ok` is false, or a warning row needs it: what went wrong, as plain
+   * text for the popover's "copy debug info" button - never rendered in the
+   * popover itself. */
   debug?: string;
   /** Result reused while offline; `fetchedAt` stays the time of the last real read. */
   offline?: boolean;
@@ -128,6 +133,8 @@ export function metricText(m: UsageMetric): { label: string; detail?: string; va
       return { label: t("usage.billing.api"), detail: t("usage.billing.estimate") };
     case "unpriced":
       return { label: t("usage.unpriced"), detail: m.label };
+    case "unrecognized":
+      return { label: t("usage.unrecognized"), detail: t("usage.unrecognizedHint", { count: String(m.count ?? 0) }) };
     case "session":
     case "week":
     case "month": {
@@ -317,7 +324,14 @@ async function fetchCodexUsage(profile?: string): Promise<UsageInfo> {
     }
     return unavailable("Codex CLI", sections);
   }
-  return { fetchedAt: Date.now(), ok: true, metrics };
+  const unrecognized = unrecognizedCodexLimitLines(screen);
+  if (unrecognized.length === 0) return { fetchedAt: Date.now(), ok: true, metrics };
+  return {
+    fetchedAt: Date.now(),
+    ok: true,
+    metrics: [...metrics, { kind: "unrecognized", count: unrecognized.length }],
+    debug: debugText("Codex CLI", { Warning: `${unrecognized.length} usage row(s) not recognized.`, Lines: unrecognized.join("\n"), Screen: screen.trim() }),
+  };
 }
 
 /** Matches a line like "Current session: 52% used · resets Sep 19, 12am
@@ -325,12 +339,44 @@ async function fetchCodexUsage(profile?: string): Promise<UsageInfo> {
  * a client-side slash command (no model call, no cost), the same one
  * available inside an interactive session, just run through -p to get its
  * text back instead of rendering it in a TUI. */
-const USAGE_LINE_RE = /^(.+?):\s*(\d+)%\s*used(?:\s*·\s*resets\s+(.+))?\s*$/;
+const USAGE_LINE_RE = /^(.+?):\s*(\d+)%\s*used(?:\s*·\s*(.*?))?\s*$/;
 
 function claudeUsageKind(raw: string): UsageMetric["kind"] {
   if (/session/i.test(raw)) return "session";
   if (/week/i.test(raw)) return "week";
   return "other";
+}
+
+/** The limit rows of `claude -p "/usage"`'s output, "Current session" first
+ * (it's the one that moves while you work). After the percentage come
+ * " · "-separated fields: older CLIs print only "resets ...", 2.1.346+ adds
+ * an elapsed-time one in between ("1h 5m of 5h", "day 7 of 7") - so the
+ * reset time is looked up among them, not expected right after "used". */
+export function parseClaudeUsage(out: string): UsageMetric[] {
+  return out
+    .split("\n")
+    .map((line) => line.match(USAGE_LINE_RE))
+    .filter((m): m is RegExpMatchArray => m !== null)
+    .map(([, rawLabel, pct, rest]): UsageMetric => {
+      const resets = (rest ?? "")
+        .split("·")
+        .map((field) => field.trim().match(/^resets\s+(.+)$/i)?.[1])
+        .find((value) => value !== undefined);
+      return {
+        kind: claudeUsageKind(rawLabel),
+        label: rawLabel.trim(),
+        percent: Number(pct) / 100,
+        resets: resets?.trim(),
+      };
+    })
+    .sort((a, b) => Number(b.kind === "session") - Number(a.kind === "session"));
+}
+
+/** Lines of `claude -p "/usage"` that look like a limit row ("NN% used")
+ * but that `parseClaudeUsage` can't read - a format change in a newer
+ * Claude Code, surfaced instead of silently dropped. */
+export function unrecognizedClaudeLines(out: string): string[] {
+  return out.split("\n").map((l) => l.trim()).filter((l) => /\d{1,3}\s*%\s*used/i.test(l) && !USAGE_LINE_RE.test(l));
 }
 
 async function fetchClaudeUsage(profile?: string): Promise<UsageInfo> {
@@ -354,20 +400,9 @@ async function fetchClaudeUsage(profile?: string): Promise<UsageInfo> {
     return unavailable("Claude Code", { Error: message });
   }
 
-  // "Current session" (the 5-hour rolling window) first: it's the one that
-  // moves while you work, so it leads the popover's list. (The shortcut-bar
-  // mini bar picks by pressure, not by order - see PluginUsageButton.)
-  const metrics: UsageMetric[] = out
-    .split("\n")
-    .map((line) => line.match(USAGE_LINE_RE))
-    .filter((m): m is RegExpMatchArray => m !== null)
-    .map(([, rawLabel, pct, resets]): UsageMetric => ({
-      kind: claudeUsageKind(rawLabel),
-      label: rawLabel.trim(),
-      percent: Number(pct) / 100,
-      resets: resets?.trim(),
-    }))
-    .sort((a, b) => Number(b.kind === "session") - Number(a.kind === "session"));
+  // (The shortcut-bar mini bar picks by pressure, not by order - see
+  // PluginUsageButton.)
+  const metrics = parseClaudeUsage(out);
 
   if (metrics.length === 0) {
     const sections = {
@@ -392,7 +427,14 @@ async function fetchClaudeUsage(profile?: string): Promise<UsageInfo> {
     }
     return unavailable("Claude Code", sections);
   }
-  return { fetchedAt: Date.now(), ok: true, metrics };
+  const unrecognized = unrecognizedClaudeLines(out);
+  if (unrecognized.length === 0) return { fetchedAt: Date.now(), ok: true, metrics };
+  return {
+    fetchedAt: Date.now(),
+    ok: true,
+    metrics: [...metrics, { kind: "unrecognized", count: unrecognized.length }],
+    debug: debugText("Claude Code", { Warning: `${unrecognized.length} usage row(s) not recognized.`, Lines: unrecognized.join("\n"), Output: out }),
+  };
 }
 
 /** How a CLI is paid for - see `cli_billing_mode` in src-tauri/src/plugins.rs.

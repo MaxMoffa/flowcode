@@ -224,3 +224,9 @@ export function parseCodexLimits(screen: string): CodexLimit[] {
     // bar picks by pressure, not by order - see PluginUsageButton.)
     .sort((a, b) => Number(b.kind === "session") - Number(a.kind === "session"));
 }
+
+/** /status lines that look like a limit row ("NN% left (resets ...") but
+ * that CODEX_LIMIT_RE can't read - a format change in a newer Codex. */
+export function unrecognizedCodexLimitLines(screen: string): string[] {
+  return screen.split("\n").map((l) => l.trim()).filter((l) => /\d{1,3}\s*%\s*left/i.test(l) && /resets/i.test(l) && !CODEX_LIMIT_RE.test(l));
+}

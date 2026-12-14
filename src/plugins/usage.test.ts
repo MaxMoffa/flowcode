@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { metricText, usageBarMetric, usageFetcherFor } from "./usage";
+import { metricText, parseClaudeUsage, unrecognizedClaudeLines, usageBarMetric, usageFetcherFor } from "./usage";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -91,5 +91,78 @@ describe("codex usage poll when signed out", () => {
     const usage = await usageFetcherFor("codex-cli")!();
     expect(usage.metrics[0].kind).toBe("loggedOut");
     expect(mockInvoke.mock.calls.every(([cmd]) => cmd === "cli_billing_mode")).toBe(true);
+  });
+});
+
+describe("parseClaudeUsage", () => {
+  const expected = [
+    { kind: "session", label: "Current session", percent: 0.15, resets: "Dec 14, 8:30pm (Europe/Rome)" },
+    { kind: "week", label: "Current week (all models)", percent: 0.26, resets: "Dec 15, 8am (Europe/Rome)" },
+    { kind: "week", label: "Current week (Fable)", percent: 0, resets: "Dec 15, 8am (Europe/Rome)" },
+  ];
+
+  it("reads the rows of Claude Code before 2.1.346", () => {
+    const out = [
+      "Current week (all models): 26% used · resets Dec 15, 8am (Europe/Rome)",
+      "Current session: 15% used · resets Dec 14, 8:30pm (Europe/Rome)",
+      "Current week (Fable): 0% used · resets Dec 15, 8am (Europe/Rome)",
+    ].join("\n");
+    expect(parseClaudeUsage(out)).toEqual(expected);
+  });
+
+  it("reads the rows with an elapsed-time field (2.1.346+)", () => {
+    const out = [
+      "You are currently using your subscription to power your Claude Code usage",
+      "",
+      "Current session: 15% used · 1h 5m of 5h · resets Dec 14, 8:30pm (Europe/Rome)",
+      "Current week (all models): 26% used · day 7 of 7 · resets Dec 15, 8am (Europe/Rome)",
+      "Current week (Fable): 0% used · resets Dec 15, 8am (Europe/Rome)",
+      "",
+      "Last 24h · 67 requests · 3 sessions",
+    ].join("\n");
+    expect(parseClaudeUsage(out)).toEqual(expected);
+  });
+
+  it("keeps a row without a reset time", () => {
+    expect(parseClaudeUsage("Current session: 3% used")).toEqual([
+      { kind: "session", label: "Current session", percent: 0.03, resets: undefined },
+    ]);
+  });
+
+  it("finds no unrecognized rows in the two known formats", () => {
+    const current = [
+      "You are currently using your subscription to power your Claude Code usage",
+      "Current session: 15% used · 1h 5m of 5h · resets Dec 14, 8:30pm (Europe/Rome)",
+      "Current week (all models): 26% used · day 7 of 7 · resets Dec 15, 8am (Europe/Rome)",
+      "Current week (Fable): 0% used · resets Dec 15, 8am (Europe/Rome)",
+      "Last 24h · 67 requests · 3 sessions",
+    ].join("\n");
+    const older = [
+      "Current week (all models): 26% used · resets Dec 15, 8am (Europe/Rome)",
+      "Current session: 15% used · resets Dec 14, 8:30pm (Europe/Rome)",
+    ].join("\n");
+    expect(unrecognizedClaudeLines(current)).toEqual([]);
+    expect(unrecognizedClaudeLines(older)).toEqual([]);
+  });
+
+  it("returns the rows of a hypothetical future format", () => {
+    expect(unrecognizedClaudeLines("Current session: 15% used | resets Dec 14")).toEqual(["Current session: 15% used | resets Dec 14"]);
+    expect(unrecognizedClaudeLines("Current week — 26% used")).toEqual(["Current week — 26% used"]);
+  });
+
+  it("flags an unreadable row in the fetched usage and keeps the good ones", async () => {
+    mockInvoke.mockImplementation(async (command: string) => {
+      if (command === "cli_billing_mode") return "subscription";
+      if (command === "run_claude_usage_probe") return ["Current session: 15% used · resets Dec 14, 8:30pm (Europe/Rome)", "Current week — 26% used"].join("\n");
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    const usage = await usageFetcherFor("claude-code")!();
+    expect(usage.ok).toBe(true);
+    expect(usage.metrics).toEqual([
+      { kind: "session", label: "Current session", percent: 0.15, resets: "Dec 14, 8:30pm (Europe/Rome)" },
+      { kind: "unrecognized", count: 1 },
+    ]);
+    expect(usage.debug).toBeDefined();
+    expect(usage.debug).toContain("Current week — 26% used");
   });
 });
