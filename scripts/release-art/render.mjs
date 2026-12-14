@@ -701,6 +701,51 @@ const COVERS = {
     for (const [x, y] of [[90, 40], [116, 30], [60, 36]]) firefly(c, x, y);
     return c;
   },
+  /** 0.46.0 "Canary watch": a yellow canary keeps watch on a tall reed over the
+   * pond, the frog on its lily pad beside a terminal with fresh package boxes
+   * bobbing in, and a phone on the right bank showing an allow/deny card. */
+  "v0.46.0"() {
+    const c = nightPond(460);
+    wordmark(c, "0.46.0");
+    const yel = "#f2d04e", yelHi = "#fff0a0", yelDark = "#b8902a", beak = "#e8873a";
+    // the watch reed, taller than the rest, and the canary perched on top
+    reeds(c, 18, 86, 30, 1);
+    c.hline(14, 26, 57, C.reedHi);
+    c.ellipse(20, 52, 4, 3, yel);
+    c.ellipse(24, 48, 3, 3, yel);
+    c.hline(18, 22, 50, yelHi); c.hline(21, 25, 46, yelHi);
+    c.rect(15, 52, 3, 2, yelDark);
+    c.set(25, 47, C.shadow);
+    c.set(27, 48, beak); c.set(28, 48, beak);
+    c.set(19, 56, beak); c.set(22, 56, beak);
+    // its gaze: dotted line to the terminal
+    c.dots(curve(30, 48, 52, 40, 70, 52), 3, C.starDim);
+    // the frog and its terminal
+    lilyPad(c, 58, 82, 24, 5);
+    frog(c, 46, 64, { cols: 20, rows: 16 });
+    terminal(c, 72, 58, true);
+    // package boxes floating in (agent updates), each with a little up arrow
+    for (const [x, y] of [[100, 76], [112, 82], [96, 86]]) {
+      c.rect(x, y, 7, 5, C.amber); c.hline(x, x + 6, y, "#f3d28f"); c.rect(x + 3, y, 1, 5, "#a77a32");
+      c.hline(x, x + 6, y + 5, C.ripple);
+    }
+    c.set(103, 72, C.prompt); c.hline(102, 104, 73, C.prompt);
+    // the phone on the right bank with the consent card
+    const pL = 128, pT = 40;
+    c.rect(pL - 1, pT - 1, 22, 38, C.shadow);
+    c.rect(pL, pT, 20, 36, C.screenEdge);
+    c.rect(pL + 2, pT + 3, 16, 30, C.screen);
+    c.hline(pL + 7, pL + 12, pT + 1, C.screenEdgeDark);
+    c.rect(pL + 3, pT + 14, 14, 12, "#e9dfcc");
+    c.hline(pL + 5, pL + 14, pT + 16, "#6d6152");
+    c.hline(pL + 5, pL + 11, pT + 18, "#6d6152");
+    c.rect(pL + 4, pT + 21, 6, 3, C.prompt);
+    c.rect(pL + 11, pT + 21, 5, 3, "#d2705f");
+    reeds(c, 152, 86, 12, -1);
+    c.hline(10, 40, 89, C.ripple); c.hline(64, 110, 88, C.rippleHi); c.hline(120, 150, 89, C.ripple);
+    for (const [x, y] of [[44, 30], [100, 36], [118, 24]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
