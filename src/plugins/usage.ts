@@ -159,7 +159,7 @@ export function usageBarMetric(metrics: UsageMetric[] = []): UsageMetric | undef
 /** The plain-text report behind the popover's "copy debug info" button. */
 function debugText(cli: string, sections: Record<string, string | undefined>): string {
   const lines = [
-    `Flowcode v${pkg.version} · ${navigator.userAgent}`,
+    `Flowcode v${pkg.version} · ${globalThis.navigator?.userAgent ?? "unknown"}`,
     `${cli} · ${new Date().toISOString()}`,
     ...Object.entries(sections)
       .filter(([, text]) => text?.trim())
