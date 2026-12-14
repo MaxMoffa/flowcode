@@ -5,7 +5,7 @@ import { agentCliIcon } from "../plugins/icons";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { delegateAgentColor } from "./delegateStrip";
 import { firstLine, type PeerIn, type PeerOut, type PeerState, type PeerTab } from "./peerMessage";
-import { decidePeer, openPeerTab } from "./peerActions";
+import { openPeerTab, usePeerDecide } from "./peerActions";
 import "./delegates.css";
 import "./peer-message.css";
 
@@ -87,6 +87,7 @@ function PeerBody({ text, full }: { text: string; full?: boolean }) {
 export const PeerMessageCard = memo(function PeerMessageCard({ peer, terminal = false }: { peer: PeerIn; terminal?: boolean }) {
   const { t } = useI18n();
   const pending = peer.state === "pending_consent";
+  const decidePeer = usePeerDecide();
   const agent = agentLabel(peer.from);
   const color = peer.from.agent ? delegateAgentColor(peer.from.agent) : "var(--accent)";
   return (

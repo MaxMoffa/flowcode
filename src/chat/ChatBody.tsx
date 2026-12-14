@@ -1457,7 +1457,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
               </div>
             )}
             {/* An agent asking to use the browser (or run code in a page). */}
-            <BrowserControlCards hostId={chat.chatId ?? null} />
+            <BrowserControlCards hostId={chat.chatId ?? null} remote={chat.remoteBrowserConsent} />
             {/* One glass object: the status line's card (one at a time) + the composer slot + the status strip. */}
             <div className={"chat-dock chat-bleed" + (cardShown ? " has-card" : "") + (stripShown ? " has-strip" : "") + (working ? " is-busy" : "")}>
             <SizeReveal show={cardShown}>

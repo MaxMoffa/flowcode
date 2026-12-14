@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { cliName, type AgentCli } from "../agents/cliInfo";
 import { agentCallOf, createAgentOpenTracker, routeAgentOpen } from "../browser/agentOpen";
 import { registerControlOwner } from "../browser/control";
+import type { RemoteConsents } from "../browser/BrowserControlCard";
 import { basename } from "../lib/path";
 import { addCall } from "../calls/callStore";
 import { t } from "../i18n";
@@ -908,6 +909,10 @@ export type ChatSession = Omit<ReturnType<typeof useChat>, "answerAsk" | "clear"
   loadCacheInfo?: (sessionId: string) => Promise<{ ttlMs: number; lastCallAt: string | null }>;
   /** A chat of another PC whose host offers its agent's MCP connectors (cap "chatConnectors"): the "+" menu lists and switches them there. Absent for local chats. Must be stable. */
   remoteConnectors?: { hostId: string; chatId: string; reopen: () => void };
+  /** A chat of another PC: the consent cards of its agent's browser use (mirrored from the host, answered there). Absent for local chats, whose cards come from the browser module. */
+  remoteBrowserConsent?: RemoteConsents;
+  /** A chat of another PC: answers a message from another tab's agent on the host. Absent for local chats. */
+  decidePeer?: (messageId: string, decision: "accept" | "always" | "decline") => void;
   /** Answer a permission request or question one of the chat's delegates asked (in the child's own chat); absent for a chat running on another PC, whose delegates are not shown. */
   answerDelegatePermission?: (childChatId: string, requestId: string, optionId: string | null) => void;
   answerDelegateAsk?: (childChatId: string, requestId: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>) => void | Promise<unknown>;

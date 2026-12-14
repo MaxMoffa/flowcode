@@ -240,6 +240,81 @@ pub fn browser_control_reply(window: tauri::Window, req_id: String, ok: bool, va
     bridge().reply(&req_id, Reply { ok, value, window: window.label().to_string() })
 }
 
+/// The `ext` event a consent card is mirrored with, to phones and PC clients that watch the chat / terminal.
+pub(crate) const CONSENT_METHOD: &str = "_flowcode/browser_consent";
+
+const MAX_CONSENT_CODE: usize = 2000;
+const MAX_CONSENT_TEXT: usize = 300;
+const MAX_CONSENT_ID: usize = 80;
+
+fn cut(text: &str, max: usize) -> String {
+    text.chars().take(max).collect()
+}
+
+/// Checks a consent the frontend publishes and returns the params of its `ext` event; `None` when it is malformed.
+fn consent_params(consent: &Value) -> Option<Value> {
+    let id = consent.get("id")?.as_str()?;
+    if id.is_empty() || id.len() > MAX_CONSENT_ID {
+        return None;
+    }
+    if consent.get("resolved").and_then(Value::as_bool) == Some(true) {
+        return Some(json!({ "id": id, "resolved": true }));
+    }
+    let card = consent.get("card")?.as_str()?;
+    if !matches!(card, "access" | "interact" | "eval") {
+        return None;
+    }
+    let target = cut(consent.get("target").and_then(Value::as_str).unwrap_or(""), MAX_CONSENT_TEXT);
+    let expires_at = consent.get("expiresAt")?.as_u64()?;
+    let mut params = json!({ "id": id, "card": card, "target": target, "expiresAt": expires_at });
+    if let Some(code) = consent.get("code").and_then(Value::as_str) {
+        params["code"] = json!(cut(code, MAX_CONSENT_CODE));
+    }
+    if let Some(agent) = consent.get("agent").and_then(Value::as_str) {
+        params["agent"] = json!(cut(agent, 40));
+    }
+    Some(params)
+}
+
+/// The frontend opened (or settled) a consent card for the chat / terminal `host_id`: mirror it as an `ext` event so a
+/// phone or another PC showing that chat / terminal can answer it (`browserconsent`, see `remote/dispatch.rs`).
+#[tauri::command]
+pub fn browser_control_consent(app: AppHandle, host_kind: String, host_id: String, consent: Value) -> Result<(), String> {
+    if host_id.is_empty() || host_id.len() > 200 {
+        return Err("invalid host".into());
+    }
+    let params = consent_params(&consent).ok_or("invalid consent")?;
+    let opened = params.get("resolved").is_none();
+    match host_kind.as_str() {
+        "chat" => {
+            if let Some(state) = app.try_state::<crate::chat::ChatState>() {
+                state.peer_emit(&host_id, CONSENT_METHOD, params.clone());
+                if opened {
+                    let agent = params.get("agent").and_then(Value::as_str).unwrap_or("");
+                    let target = params.get("target").and_then(Value::as_str).unwrap_or("");
+                    let who = if agent.is_empty() { flowcode_shared::i18n::tr("Un agente", "An agent").to_string() } else { agent.to_string() };
+                    state.peer_alert(&host_id, format!("{who} · {} {target}", flowcode_shared::i18n::tr("usa il browser", "uses the browser")));
+                }
+            }
+        }
+        "terminal" => {
+            let _ = crate::pty::emit_ext(&app.state::<crate::pty::PtyState>(), &host_id, CONSENT_METHOD, params);
+        }
+        _ => return Err("invalid host".into()),
+    }
+    Ok(())
+}
+
+/// A phone or PC client answered a mirrored consent: every window hears it, the one that holds the card settles it.
+pub(crate) fn answer_consent(app: &AppHandle, id: &str, choice: &str) {
+    if id.is_empty() || id.len() > MAX_CONSENT_ID || !matches!(choice, "full" | "read" | "deny" | "once" | "site") {
+        return;
+    }
+    for label in app.windows().keys().filter(|l| is_main_window(l)) {
+        emit_to_window(app, label, "browser-control-consent-answer", json!({ "id": id, "choice": choice }));
+    }
+}
+
 /// Windows that show the app (`main`, `win-*`), as opposed to the webview-less or auxiliary ones.
 fn is_main_window(label: &str) -> bool {
     crate::menu_popup::is_app_window(label)
@@ -2222,5 +2297,21 @@ mod tests {
         for op in ["synthMove", "synthClick", "synthType", "synthKey"] {
             assert!(SCRIPT.contains(&format!("case \"{op}\"")), "{op}");
         }
+    }
+}
+
+#[cfg(test)]
+mod consent_tests {
+    use super::*;
+
+    #[test]
+    fn a_consent_is_checked_and_cut() {
+        let long = "x".repeat(5000);
+        let p = consent_params(&json!({ "id": "c1", "card": "eval", "target": "a.com", "code": long, "expiresAt": 5u64 })).unwrap();
+        assert_eq!(p["code"].as_str().unwrap().len(), MAX_CONSENT_CODE);
+        assert_eq!(consent_params(&json!({ "id": "c1", "resolved": true })).unwrap(), json!({ "id": "c1", "resolved": true }));
+        assert!(consent_params(&json!({ "id": "c1", "card": "nope", "expiresAt": 1u64 })).is_none());
+        assert!(consent_params(&json!({ "id": "", "resolved": true })).is_none());
+        assert!(consent_params(&json!({ "id": "c1", "card": "access" })).is_none());
     }
 }

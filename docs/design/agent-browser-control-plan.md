@@ -2,7 +2,7 @@
 
 Design: variant **A** of `docs/design/agent-browser-control-variants.html` (amber ring around the page + bottom bar with agent, last action, Interrompi; paused state Restituisci / Togli all'agente; ✦ badge on the tabs counter; owner label in the tabs popover; "Fai controllare all'agente ▸" in the ⋯ menu; consent card in chat/tab; settings section).
 
-User decisions (2026-11-22): scope = only tabs the agent opened or the user handed over; `browser_eval` default local only (localhost + local files), extendable in settings; consent per session; passwords never read; Windows first (WebView2 CDP); macOS/Linux best effort; phone out of scope.
+User decisions (2026-11-22): scope = only tabs the agent opened or the user handed over; `browser_eval` default local only (localhost + local files), extendable in settings; consent per session; passwords never read; Windows first (WebView2 CDP); macOS/Linux best effort; the phone does not drive the browser (it only answers the consent, see below).
 
 ## Architecture
 
@@ -98,3 +98,7 @@ Contract kept as written; these are the details the frontend must match.
 - **Platforms**: Windows = everything (CDP via WebView2). macOS/Linux = only `browser_tabs` and `browser_navigate` (no way to read a script result from a child webview with the current dependencies: Linux would need `javascriptcore` as a direct dependency); the other tools return "not supported on this platform yet" *before* asking the frontend (no consent card). 
 - Password safety: snapshot shows `[password]`; `browser_type` on a password field and `browser_press` of a character key while a password field is focused are refused with a message pointing at `call_user`. `browser_eval` is not masked (frontend policy gates it).
 - Console buffering starts at the first tool call on a page (`Runtime.enable`), up to 200 lines per page; `browser_control_release` clears it.
+
+## Remote consent (phone and PC-to-PC)
+
+The policy and the grants stay in the host's window (`control.ts`); only the question and the answer are mirrored. When a consent card opens, `askConsent` calls `browser_control_consent`, which emits the ext event `_flowcode/browser_consent` (`{id, card, target, code?, agent?, expiresAt}`; `{id, resolved: true}` when it settles) on the owner's chat log or terminal stream, and raises a push alert for chats. Viewers fold the event (`browser/consentRemote.ts`, `chatModel.browserConsents`, phone `termExt`) and show the same card (desktop `BrowserControlCards remote`, phone `ChatBrowserConsent.tsx`). The answer is `ClientMsg browserconsent {consentId, choice}` (cap `browserConsent`); the host validates the choice, emits `browser-control-consent-answer` to its windows, and `control.ts` accepts it only if the card offers that choice. First answer wins (local or remote); ids are random UUIDs. Limit: a terminal's events only reach streams that are open when the question is asked.

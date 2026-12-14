@@ -15,7 +15,8 @@ import { pathAtCell, terminalFile } from "./termPaths";
 import { TermActions } from "./TermActions";
 import { TermAgents } from "./TermAgents";
 import { DelegateStrip } from "./ChatDelegates";
-import { dismissTermPeers, onTermOpen, termOpenPage, useTermDelegates, useTermPeers } from "./termExt";
+import { dismissTermPeers, onTermOpen, termOpenPage, useTermBrowserConsents, useTermDelegates, useTermPeers } from "./termExt";
+import { BrowserConsentBar } from "./ChatBrowserConsent";
 import { ChatPeerCard, ChatPeerOut } from "./ChatPeer";
 import { TERMINAL_READ_HINT } from "../../src/chat/peerMessage";
 import { dismissTerminalPeers, shownTerminalPeers } from "../../src/terminal/terminalPeers";
@@ -67,6 +68,7 @@ export function TerminalScreen({ tab, status, onBack, onSwitch, onChat, embedded
   const { ptyId } = tab;
   const delegates = useTermDelegates(ptyId);
   const peers = shownTerminalPeers(useTermPeers(ptyId));
+  const browserConsents = useTermBrowserConsents(ptyId);
   const settings = useRemoteSelector((s) => s.settings);
   // Counts, not the tabs array: a tabs message that changes neither re-renders nothing here.
   const othersWaiting = useRemoteSelector((s) => (s.tabs ?? []).filter((x) => x.cli && x.status === "waiting" && x.ptyId !== ptyId).length);
@@ -414,6 +416,7 @@ export function TerminalScreen({ tab, status, onBack, onSwitch, onChat, embedded
             </button>
           )}
         </div>
+        <BrowserConsentBar consents={browserConsents} />
         {delegates.length > 0 && (
           <div className="term-dstrip">
             <DelegateStrip items={delegates} onOpen={onOpenChat} />

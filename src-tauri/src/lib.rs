@@ -245,6 +245,7 @@ pub fn run() {
             menu_popup::menu_popup_open,
             menu_popup::menu_popup_hide,
             browser_control::browser_control_reply,
+            browser_control::browser_control_consent,
             browser_control::browser_control_release,
             browser_control::browser_control_watch,
             browser_view::browser_view_show,

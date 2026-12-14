@@ -12,6 +12,7 @@ import { ChatViewIcon, CopyIcon, SessionMenuHead, StopIcon, TerminalViewIcon, Vi
 import { agentView, resolveAcpView } from "../agentViews/registry";
 import { expectNewTab, terminalLike, selectRemoteKey, sendToHost, useHost, useHostState } from "./remoteHosts";
 import { useRemoteChat } from "./useRemoteChat";
+import { PeerDecideContext } from "../chat/peerActions";
 import { RemoteChatImageProvider } from "../chat/chatImages";
 import { RemoteLinks } from "./RemoteLinks";
 import { RemoteContextPill } from "./RemoteContextPill";
@@ -64,6 +65,7 @@ export function RemoteChatView({ hostId, chatId, hidden }: { hostId: string; cha
   }
 
   return (
+    <PeerDecideContext.Provider value={chat.decidePeer ?? null}>
     <RemoteChatImageProvider hostId={hostId} chatId={chatId}>
       <RemoteLinks hostId={hostId} chatId={chatId} cwd={info.cwd}>
       <div className="chat-view" style={hidden ? { display: "none" } : undefined} onKeyDown={onViewKeyDown}>
@@ -140,5 +142,6 @@ export function RemoteChatView({ hostId, chatId, hidden }: { hostId: string; cha
       </div>
       </RemoteLinks>
     </RemoteChatImageProvider>
+    </PeerDecideContext.Provider>
   );
 }

@@ -402,6 +402,8 @@ export type RemoteCap =
   | "chatPaging"
   /** `peerdecide` / `chatqueuehint`, and the `_flowcode/peer_in` / `_flowcode/peer_out` cards: messages between the agents of different tabs. */
   | "agentMessages"
+  /** `browserconsent`, and the `_flowcode/browser_consent` cards: the consent of an agent that wants to control the host's in-app browser, answered from here. */
+  | "browserConsent"
   /** `chatclear`: starting a fresh conversation in a chat tab (`/clear`). */
   | "chatClear"
   /** `updatecheck` / `updateinstall` / `update`: updating the desktop's Flowcode from the phone. */
@@ -542,6 +544,8 @@ export type ClientMsg =
   | { t: "chatpermission"; chatId: string; requestId: unknown; optionId: string | null }
   /** Needs "agentMessages": answers the consent card of a message from another tab's agent (`_flowcode/peer_in`). */
   | { t: "peerdecide"; messageId: string; decision: "accept" | "always" | "decline" }
+  /** Needs "browserConsent": answers the consent card of an agent's browser use (`_flowcode/browser_consent`); `choice` is one of the card's buttons. */
+  | { t: "browserconsent"; consentId: string; choice: "full" | "read" | "deny" | "once" | "site" }
   /** Needs "agentMessages": how many messages the phone queued for the chat (count only), so other agents' messages wait behind them. */
   | { t: "chatqueuehint"; chatId: string; count: number }
   /** Answers an agent's question (`ask` event): `accept` with the form `content`, `decline` (skip) or `cancel`. */

@@ -331,6 +331,9 @@ pub enum ClientMsg {
     /// Answer the consent card of a message from another agent (`_flowcode/peer_in`, state `pending_consent`):
     /// `decision` is `accept`, `always` (this sender, until a restart) or `decline`. Only with `agentMessages`.
     PeerDecide { message_id: String, decision: String },
+    /// Answer the consent card of an agent that wants to control Flowcode's in-app browser (`_flowcode/browser_consent`):
+    /// `choice` is `full`, `read`, `deny`, `once` or `site`, whichever the card offers. Only with `browserConsent`.
+    BrowserConsent { consent_id: String, choice: String },
     /// How many messages the user queued in the chat's composer on the phone (count only): messages from other
     /// agents wait behind them. Only with `agentMessages`.
     ChatQueueHint { chat_id: String, count: u32 },
@@ -1132,6 +1135,8 @@ mod tests {
         assert_eq!(json, serde_json::json!({ "t": "chatolder", "chatId": "c1", "events": [], "hasMore": true, "firstSeq": 40 }));
         let msg: ClientMsg = serde_json::from_str(r#"{"t":"peerdecide","messageId":"m-1","decision":"always"}"#).unwrap();
         assert_eq!(msg, ClientMsg::PeerDecide { message_id: "m-1".into(), decision: "always".into() });
+        let msg: ClientMsg = serde_json::from_str(r#"{"t":"browserconsent","consentId":"k-1","choice":"site"}"#).unwrap();
+        assert_eq!(msg, ClientMsg::BrowserConsent { consent_id: "k-1".into(), choice: "site".into() });
         let json = serde_json::to_value(ClientMsg::ChatQueueHint { chat_id: "c1".into(), count: 2 }).unwrap();
         assert_eq!(json, serde_json::json!({ "t": "chatqueuehint", "chatId": "c1", "count": 2 }));
         let msg: ClientMsg = serde_json::from_str(r#"{"t":"chatpermission","chatId":"c1","requestId":"a1","optionId":null}"#).unwrap();

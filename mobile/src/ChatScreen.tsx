@@ -20,6 +20,7 @@ import { CHAT_VIEW, ChatMenu, TERMINAL_VIEW, type ViewChoice } from "./ChatMenu"
 import { AskPanel } from "./ChatAsk";
 import { ChatPondEnd } from "./ChatPondEnd";
 import { PermissionBar } from "./ChatPermission";
+import { BrowserConsentBar } from "./ChatBrowserConsent";
 import { ChatPluginView } from "./ChatPluginView";
 import { Browser } from "./Browser";
 import { ChatFileLinks } from "./ChatMarkdown";
@@ -719,6 +720,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
           {shelf && !sub && !exited && <ChatActivity terminals={terminals} subs={runningSubs} scrollRef={scrollRef} onOpenSub={openSubFromTray} />}
           {!sub && providerError && <ProviderAuthNotice cli={info.agent} profile={info.profile} error={providerError.message} errorId={providerError.id} />}
           <PermissionBar pending={pending} onAnswer={answerPermission} />
+          <BrowserConsentBar consents={model.browserConsents} />
           {sub ? (
             <div className="chat-sub-foot">
               <span>{t("chatSubReadOnly", { agent: agentName(info.agent) })}</span>
@@ -798,6 +800,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
       ) : (
         <>
           <PermissionBar pending={pending} onAnswer={answerPermission} />
+          <BrowserConsentBar consents={model.browserConsents} />
           <ChatPluginView key={pkg.id} pkg={pkg} info={info} session={session} onSwitchView={pick} />
           {exited && (
             <div className="chat-ended" role="status">

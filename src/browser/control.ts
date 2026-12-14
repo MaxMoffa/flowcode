@@ -26,6 +26,7 @@ import {
   type PageControl,
   type PreviewPage,
 } from "./browserStore";
+import { isOfferedChoice } from "./consentRemote";
 import { applyConsent, consentKey, decideControl, hostOfUrl, noGrants, opensInPlace, ownerKey, parseOwner, sameOwner, type ConsentChoice, type ControlAction, type ControlCard, type ControlGrants } from "./controlPolicy";
 
 export type { ControlOwner } from "./browserStore";
@@ -112,23 +113,39 @@ export const useControlConsents = (hostId: string | null): ControlConsent[] => {
   return hostId ? all.filter((c) => c.hostId === hostId) : [];
 };
 
-let consentSeq = 0;
+/** Tells the devices that watch the owner's chat / terminal (a phone, another PC) about a consent that opens or settles, so they can answer it. Best effort. */
+function publishConsent(info: ControlOwnerInfo, consent: Record<string, unknown>) {
+  void invoke("browser_control_consent", { hostKind: info.owner.kind, hostId: info.hostId, consent }).catch(() => {});
+}
 
-function askConsent(info: ControlOwnerInfo, card: ControlCard, target: string, code?: string, codeDigest?: string): Promise<ConsentChoice | null> {
+/** @internal exported for tests */
+export function askConsent(info: ControlOwnerInfo, card: ControlCard, target: string, code?: string, codeDigest?: string): Promise<ConsentChoice | null> {
   // The same question already on screen (two calls racing): wait for that answer. Other code is another question.
   const key = consentKey(info.owner, card, target, code, codeDigest);
   const open = consentStore.get().find((c) => consentKey(c.owner, c.card, c.target, c.code, c.codeDigest) === key);
   if (open) return open.done;
   let settle!: (choice: ConsentChoice | null) => void;
   const done = new Promise<ConsentChoice | null>((resolve) => (settle = resolve));
-  const consent: ControlConsent = { id: `consent-${++consentSeq}`, owner: info.owner, hostId: info.hostId, agent: info.agent, card, target, code, codeDigest, answer: (c) => settle(c), done };
+  const consent: ControlConsent = { id: crypto.randomUUID(), owner: info.owner, hostId: info.hostId, agent: info.agent, card, target, code, codeDigest, answer: (c) => settle(c), done };
   consentStore.update((l) => [...l, consent]);
   const timer = setTimeout(() => settle(null), CONSENT_TIMEOUT_MS);
+  publishConsent(info, { id: consent.id, card, target, code, agent: info.agent, expiresAt: Date.now() + CONSENT_TIMEOUT_MS });
   void done.then(() => {
     clearTimeout(timer);
     consentStore.update((l) => l.filter((c) => c.id !== consent.id));
+    publishConsent(info, { id: consent.id, resolved: true });
   });
   return done;
+}
+
+/** A device that watches the chat / terminal answered the card `id` (`browser-control-consent-answer`). Unknown ids (answered meanwhile, or another window's) and answers the card does not offer are ignored. */
+/** @internal exported for tests */
+export function answerConsentRemotely(id: unknown, choice: unknown): boolean {
+  if (typeof id !== "string") return false;
+  const consent = consentStore.get().find((c) => c.id === id);
+  if (!consent || !isOfferedChoice(consent.card, choice)) return false;
+  consent.answer(choice);
+  return true;
 }
 
 function dropConsentsOf(owner: ControlOwner) {
@@ -351,6 +368,7 @@ export function useBrowserControlBridge() {
             if (reply) void invoke("browser_control_reply", { reqId, ok: reply.ok, value: reply.value }).catch(() => {});
           });
       }),
+      listen<{ id?: unknown; choice?: unknown }>("browser-control-consent-answer", (e) => void answerConsentRemotely(e.id, e.choice)),
       listen<ActivityEvent>("browser-control-activity", (e) => {
         if (!e.pageId) return;
         const summary = e.summary || e.tool || "";

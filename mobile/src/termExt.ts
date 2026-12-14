@@ -2,6 +2,7 @@
 import { parseDelegate, type DelegateInfo } from "../../src/chat/chatModel";
 import { EMPTY_TERMINAL_DELEGATES, upsertTerminalDelegate, type TerminalDelegates } from "../../src/terminal/terminalDelegates";
 import { applyTerminalPeer, EMPTY_TERMINAL_PEERS, type TerminalPeers } from "../../src/terminal/terminalPeers";
+import { applyBrowserConsent, BROWSER_CONSENT_METHOD, type BrowserConsentInfo } from "../../src/browser/consentRemote";
 import { PEER_IN_METHOD, PEER_OUT_METHOD } from "../../src/chat/peerMessage";
 import { isPreviewableFile } from "../../shared/agentOpen";
 import type { ServerMsg } from "../../shared/remote-types";
@@ -10,7 +11,7 @@ import { localLinkPage, parseTyped, type Page } from "./browserUrl";
 import { onMessage } from "./remote";
 import { createStore } from "./store";
 
-const store = createStore<{ delegations: Record<string, TerminalDelegates>; peers: Record<string, TerminalPeers> }>({ delegations: {}, peers: {} });
+const store = createStore<{ delegations: Record<string, TerminalDelegates>; peers: Record<string, TerminalPeers>; consents: Record<string, BrowserConsentInfo[]> }>({ delegations: {}, peers: {}, consents: {} });
 const NONE: DelegateInfo[] = [];
 
 /** A terminal tab's agent asked to open `target` (a URL or a file); `cwd` is where it asked from. */
@@ -34,6 +35,11 @@ export function applyTermExt(ptyId: string, method: string, params: unknown) {
     const prev = store.get().peers[ptyId] ?? EMPTY_TERMINAL_PEERS;
     const next = applyTerminalPeer(prev, method, params);
     if (next !== prev) store.set({ peers: { ...store.get().peers, [ptyId]: next } });
+  } else if (method === BROWSER_CONSENT_METHOD) {
+    // An agent's browser use waiting for the user's answer on the desktop.
+    const prev = store.get().consents[ptyId] ?? [];
+    const next = applyBrowserConsent(prev, params);
+    if (next !== prev) store.set({ consents: { ...store.get().consents, [ptyId]: next } });
   } else if (method === "_flowcode/open") {
     const { target, cwd } = (params && typeof params === "object" ? params : {}) as { target?: unknown; cwd?: unknown };
     if (typeof target !== "string" || target === "") return;
@@ -50,6 +56,14 @@ export function pruneTermExt(alive: Set<string>) {
   const peers = store.get().peers;
   const keptPeers = Object.fromEntries(Object.entries(peers).filter(([id]) => alive.has(id)));
   if (Object.keys(keptPeers).length !== Object.keys(peers).length) store.set({ peers: keptPeers });
+  const consents = store.get().consents;
+  const keptConsents = Object.fromEntries(Object.entries(consents).filter(([id]) => alive.has(id)));
+  if (Object.keys(keptConsents).length !== Object.keys(consents).length) store.set({ consents: keptConsents });
+}
+
+/** The browser consent cards of the terminal's agent that wait for an answer. */
+export function useTermBrowserConsents(ptyId: string): BrowserConsentInfo[] | undefined {
+  return store.useSelector((s) => s.consents[ptyId]);
 }
 
 /** The messages of the terminal's agent, received and sent. */

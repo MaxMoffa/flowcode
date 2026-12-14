@@ -12,6 +12,8 @@ import { firstLine } from "../chat/peerMessage";
 interface Answers {
   permission: (requestId: string, optionId: string | null) => void;
   ask: (requestId: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>) => void;
+  /** Answers a message from another tab's agent; a chat of another PC sends it to its host (default: this PC). */
+  peer?: (messageId: string, decision: "accept" | "always" | "decline") => void;
 }
 
 const toneOf = (kind: ChatPermissionOption["kind"]): CallOption["tone"] => (kind === "allow_once" ? "primary" : kind.startsWith("reject") ? "danger" : "default");
@@ -69,7 +71,7 @@ export function useChatCalls(agent: AgentCli, tabId: string | undefined, items: 
             { id: "accept", label: t("chat.peer.consent.accept"), tone: "primary" },
             { id: "decline", label: t("chat.peer.consent.decline"), tone: "danger" },
           ],
-          onOption: (id) => decidePeer(msgId, id === "accept" ? "accept" : "decline"),
+          onOption: (id) => (answersRef.current.peer ?? decidePeer)(msgId, id === "accept" ? "accept" : "decline"),
           parked,
           sessionId,
           label,

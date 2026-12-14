@@ -11,6 +11,7 @@
 // dropped link all end with just the missing delta, never a duplicate.
 import { useCallback, useEffect, useRef } from "react";
 import type { ChatEvent } from "../../src/chat/chatTypes";
+import type { RemoteConsentChoice } from "../../src/browser/consentRemote";
 import type { Tab } from "./remote";
 import { isAgentBusy } from "../../src/chat/chatModel";
 import { toolTitleText } from "../../src/chat/mcpToolLabel";
@@ -379,6 +380,8 @@ export function forceChatPrompt(chatId: string, index: number) {
 export const cancelChat = (chatId: string) => send({ t: "chatcancel", chatId });
 /** Answers the consent card of a message from another agent; false when the link refused it. */
 export const decidePeerMessage = (messageId: string, decision: "accept" | "always" | "decline"): Promise<boolean> => sendChecked({ t: "peerdecide", messageId, decision });
+/** Answers the consent card of an agent's browser use on the desktop; false when the link refused it. */
+export const answerBrowserConsent = (consentId: string, choice: RemoteConsentChoice): Promise<boolean> => sendChecked({ t: "browserconsent", consentId, choice });
 /** Edits the message scheduled for the usage limit's reset (`text`), or cancels it (`null`). */
 export const resumeChat = (chatId: string, text: string | null) => send({ t: "chatresume", chatId, text });
 /** Answers a permission request; false when the link refused it, so the caller can offer the buttons again. */

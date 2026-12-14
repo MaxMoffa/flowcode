@@ -333,6 +333,13 @@ impl Conn {
                     self.error(tr("Richiesta non valida", "Invalid request"), None);
                 }
             }
+            ClientMsg::BrowserConsent { consent_id, choice } => {
+                if consent_id.len() <= MAX_ID_BYTES && matches!(choice.as_str(), "full" | "read" | "deny" | "once" | "site") {
+                    crate::browser_control::answer_consent(&self.shared.app, &consent_id, &choice);
+                } else {
+                    self.error(tr("Richiesta non valida", "Invalid request"), None);
+                }
+            }
             ClientMsg::ChatQueueHint { chat_id, count } => {
                 if chat_id.len() <= MAX_ID_BYTES {
                     let app = self.shared.app.clone();

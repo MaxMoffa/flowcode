@@ -13,6 +13,8 @@ import { readTermColors } from "../terminal/termColors";
 import { useTerminalSettings } from "../terminal/TerminalSettingsContext";
 import { useLinkMenu, useOpenLink } from "../terminal/useOpenLink";
 import { defaultOpensChat } from "../agentViews/defaultView";
+import { BrowserControlCards } from "../browser/BrowserControlCard";
+import { applyBrowserConsent, BROWSER_CONSENT_METHOD, type BrowserConsentInfo } from "../browser/consentRemote";
 import { onHostMessages, sendToHost, setFrontRemoteTerminal, useHost, useHostLink, type RemoteTerminalHandle } from "./remoteHosts";
 import "@xterm/xterm/css/xterm.css";
 import "../terminal/terminal.css";
@@ -49,6 +51,14 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
   const syncRef = useRef<() => void>(() => {});
   const claimSizeRef = useRef<() => void>(() => {});
   const [ended, setEnded] = useState(false);
+  // The consent cards of the terminal's agent browser use, mirrored by the host while the stream is open.
+  const [consents, setConsents] = useState<BrowserConsentInfo[]>([]);
+  useEffect(() => {
+    setConsents([]);
+    return onHostMessages(hostId, (msgs) => {
+      for (const m of msgs) if (m.t === "ext" && m.ptyId === ptyId && m.method === BROWSER_CONSENT_METHOD) setConsents((prev) => applyBrowserConsent(prev, m.params));
+    });
+  }, [hostId, ptyId]);
   const { show } = useContextMenu();
   const { theme, paletteId, terminalPaletteId, contrast } = useTheme();
   const terminalPalette = terminalPaletteId ? findPalette(terminalPaletteId) : undefined;
@@ -417,6 +427,14 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
       }}
     >
       <div ref={hostRef} className="terminal-host" />
+      <BrowserControlCards
+        hostId={null}
+        terminal
+        remote={{
+          consents: hostInfo?.caps.includes("browserConsent") ? consents : [],
+          answer: (consentId, choice) => void sendToHost(hostId, { t: "browserconsent", consentId, choice }),
+        }}
+      />
       {ended && <div className="remote-terminal-ended">{t("remoteHosts.terminalClosed")}</div>}
     </div>
   );

@@ -14,6 +14,7 @@ import { createAgentOpenTracker, routeAgentOpen } from "../browser/agentOpen";
 import { agentCallOf } from "../../shared/agentOpen";
 import { addCall } from "../calls/callStore";
 import { useChatCalls } from "../calls/useChatCalls";
+import type { ConsentChoice } from "../browser/controlPolicy";
 import { cliName, type AgentCli } from "../agents/cliInfo";
 import { useConfirmDialog } from "../dialog/ConfirmDialogContext";
 import { loopbackPort, tunnelUrl } from "./remoteTunnel";
@@ -444,6 +445,18 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
     () => (canConnectors ? { hostId, chatId, reopen: () => void sendToHost(hostId, { t: "chatreopen", chatId }).then(warnNotSent) } : undefined),
     [canConnectors, hostId, chatId, warnNotSent],
   );
+  // The consent cards of the agent's browser use are the host's: shown here, answered there.
+  const canBrowserConsent = !!host?.caps.includes("browserConsent");
+  const browserConsents = session.model.browserConsents;
+  const remoteBrowserConsent = useMemo(
+    () => ({
+      consents: canBrowserConsent ? (browserConsents ?? []) : [],
+      answer: (consentId: string, choice: ConsentChoice) => void sendToHost(hostId, { t: "browserconsent", consentId, choice }).then(warnNotSent),
+    }),
+    [canBrowserConsent, browserConsents, hostId, warnNotSent],
+  );
+  // A message from another tab's agent is answered there too (same cap as the messages).
+  const decidePeerOnHost = useCallback((messageId: string, decision: "accept" | "always" | "decline") => void sendToHost(hostId, { t: "peerdecide", messageId, decision }).then(warnNotSent), [hostId, warnNotSent]);
   // Likewise nothing runs here to close: the remote PC owns the agent.
   const close = useCallback(async () => {}, []);
 
@@ -459,7 +472,7 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
   }, [hostId, chatId, update]);
   const older = useMemo(() => (chatPaging ? { has: olderHas, loading: olderLoading, load: loadOlder } : undefined), [chatPaging, olderHas, olderLoading, loadOlder]);
 
-  useChatCalls((info?.agent ?? "claude") as AgentCli, info ? callTab : undefined, session.model.items, { permission: answerPermission, ask: answerAsk }, false, { parked: false, label: info?.label });
+  useChatCalls((info?.agent ?? "claude") as AgentCli, info ? callTab : undefined, session.model.items, { permission: answerPermission, ask: answerAsk, peer: decidePeerOnHost }, false, { parked: false, label: info?.label });
 
   const retryOpen = useCallback(() => {
     setOpenError(null);
@@ -509,6 +522,8 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
     newChat,
     loadCacheInfo,
     remoteConnectors,
+    remoteBrowserConsent,
+    decidePeer: decidePeerOnHost,
     close,
   };
 }

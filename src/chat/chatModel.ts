@@ -15,6 +15,7 @@ import type {
 import { parseAskQuestions, type AskQuestion } from "./askQuestions";
 import { closeCodexSubagents, isCodexSubagentLaunch, updateCodexSubagents } from "./codexSubagents";
 import { PEER_FRAME_PREFIX, PEER_IN_METHOD, PEER_OUT_METHOD, parsePeerFrame, parsePeerIn, parsePeerOut, peerFromUserEvent, type PeerIn, type PeerOut } from "./peerMessage";
+import { applyBrowserConsent, BROWSER_CONSENT_METHOD, type BrowserConsentInfo } from "../browser/consentRemote";
 
 /** How a delegated task stands (the backend's `_flowcode/delegate` status). */
 export type DelegateStatus = "running" | "waiting_for_user" | "done" | "failed" | "cancelled";
@@ -175,6 +176,8 @@ export interface ChatModelState {
   resumeLimitId: string | null;
   /** The agent's background commands as ACP v2 reports them (the last `_flowcode/background`); null until one came (v1 chats never get one). */
   background: BackgroundEntry[] | null;
+  /** Consent cards of the agent's browser use waiting on the host (`_flowcode/browser_consent`); a viewer on another device shows them (drop the expired with `liveConsents`). */
+  browserConsents?: BrowserConsentInfo[];
   /** The backend put the idle agent to sleep (`hibernated`) or is bringing it back (`waking`); absent while it is up (`_flowcode/hibernation`). */
   hibernation?: "hibernated" | "waking";
 }
@@ -916,6 +919,10 @@ function reduce(state: ChatModelState, ev: ChatEvent): ChatModelState {
         const out = parsePeerOut(ev.params);
         return out ? upsertPeerOut(state, out) : state;
       }
+      if (ev.method === BROWSER_CONSENT_METHOD) {
+        const browserConsents = applyBrowserConsent(state.browserConsents ?? [], ev.params);
+        return browserConsents === state.browserConsents || (browserConsents.length === 0 && !state.browserConsents) ? state : { ...state, browserConsents };
+      }
       if (ev.method === TASK_EXT_METHOD) {
         const task = parseTask(ev.params);
         return task ? { ...state, task } : state;
@@ -1002,7 +1009,7 @@ function reduce(state: ChatModelState, ev: ChatEvent): ChatModelState {
                 : i,
           )
         : woken;
-      return { ...state, items, turnActive: false, status: "exited", notice: null, turn: null, delegateRequests: [], resume: null };
+      return { ...state, items, turnActive: false, status: "exited", notice: null, turn: null, delegateRequests: [], resume: null, browserConsents: [] };
     }
     default:
       // A kind added by a newer desktop: an older phone or view plugin must not break on it.
