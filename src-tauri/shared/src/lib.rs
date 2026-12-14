@@ -19,7 +19,7 @@ pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The shell invocation shared by every headless command: `cmd /C` (command
 /// text passed verbatim) on Windows, `$SHELL -lc` elsewhere, no stdin, no
 /// console window.
-fn shell_command(command: &str, envs: &[(String, String)]) -> std::process::Command {
+pub fn shell_command(command: &str, envs: &[(String, String)]) -> std::process::Command {
     #[cfg(target_os = "windows")]
     let mut cmd = {
         // Not `.args(["/C", command])`: Rust escapes each element of `args` as
@@ -197,7 +197,7 @@ pub fn abandoned_readers() -> usize {
     ABANDONED_READERS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-fn kill_tree(child: &mut std::process::Child) {
+pub fn kill_tree(child: &mut std::process::Child) {
     #[cfg(target_os = "windows")]
     {
         // Bounded: a taskkill stuck on a protected process must not hang the caller.

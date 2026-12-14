@@ -34,6 +34,7 @@
 }
 
 .settings-nav-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -187,4 +188,22 @@
   align-items: flex-start;
   gap: 1px;
   min-width: 0;
+}
+
+/* Number of agent updates waiting, on the Agents item. */
+.settings-nav-dot {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  color: var(--ansi-yellow);
+  background: color-mix(in srgb, var(--ansi-yellow) 16%, transparent);
 }

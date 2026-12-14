@@ -39,6 +39,7 @@ import { DEFAULT_ACP_VIEW, useAgentViews } from "../agentViews/registry";
 import { setDefaultAgentView, useDefaultAgentView } from "../agentViews/defaultView";
 import { AgentViewPicker } from "./AgentViewPicker";
 import { DictationSettings } from "./DictationSettings";
+import { AgentUpdatesSection } from "./AgentUpdatesSection";
 import { AgentToolsSettings } from "./AgentToolsSettings";
 import { ConnectorsSettings } from "../connectors/ConnectorsSettings";
 import "../agentViews/builtins";
@@ -674,6 +675,8 @@ export function SettingsPage({
 
         {section === "agents" && (
           <>
+            <AgentUpdatesSection onOff={onOff} />
+
             <SettingsGroup title={t("settings.group.agentView")}>
               <SettingRow id="agentView" label={t("settings.agentView.label")} desc={t("settings.agentView.desc")} stacked>
                 <AgentViewPicker

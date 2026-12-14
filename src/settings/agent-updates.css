@@ -1,0 +1,34 @@
+/* Settings > Agents > Versions. Rows reuse .settings-row; only what the mockup adds lives here. */
+.agent-row { position: relative; }
+.agent-row.is-dim { opacity: 0.6; }
+.agent-label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.agent-label .settings-pill { margin-top: 0; }
+.agent-ico { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; flex: none; background: var(--ctrl-hover-bg); color: var(--fg); }
+.agent-ico svg { width: 16px; height: 16px; }
+.agent-desc { padding-left: 30px; }
+
+.agent-pill-ok { color: var(--ansi-green); background: color-mix(in srgb, var(--ansi-green) 12%, transparent); }
+.agent-pill-run { color: var(--ansi-blue); background: color-mix(in srgb, var(--ansi-blue) 14%, transparent); }
+.agent-pill-err { color: var(--ansi-red); background: color-mix(in srgb, var(--ansi-red) 12%, transparent); }
+.agent-pill-mute { color: var(--fg-muted); background: var(--ctrl-hover-bg); }
+
+.agent-mono,
+.agent-cmd { font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, Consolas, monospace; font-size: 11.5px; }
+.agent-cmd { padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border); background: var(--term-bg); color: var(--fg); user-select: all; }
+
+.agent-news { margin: 6px 0 0; padding: 0; list-style: none; color: var(--fg-muted); }
+.agent-news li { position: relative; padding-left: 12px; margin: 1px 0; }
+.agent-news li::before { content: ""; position: absolute; left: 2px; top: 0.62em; width: 4px; height: 4px; border-radius: 50%; background: var(--fg-muted); opacity: 0.7; }
+
+.agent-link { padding: 0; border: none; background: none; font: inherit; color: var(--fg); cursor: pointer; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 2px; }
+.agent-link:hover { text-decoration-color: currentColor; }
+
+.agent-row-btns { display: flex; gap: 6px; }
+
+.agent-log { margin-top: 8px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--term-bg); white-space: pre-wrap; max-height: 110px; overflow: auto; color: var(--fg); user-select: text; }
+
+/* No percentage to show: a sliver sweeping along the row's bottom edge. */
+.agent-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; overflow: hidden; }
+.agent-progress i { display: block; width: 35%; height: 100%; background: var(--ansi-blue); animation: agent-progress-sweep 1.3s ease-in-out infinite; }
+@keyframes agent-progress-sweep { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) { .agent-progress i { animation: none; width: 100%; opacity: 0.6; } }

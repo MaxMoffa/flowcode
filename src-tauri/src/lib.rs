@@ -18,6 +18,7 @@ mod context;
 mod crash;
 mod dictation;
 pub use dictation::run_gpu_probe_if_requested as run_gpu_probe;
+mod agent_updates;
 mod net;
 mod newtab_background;
 mod notify;
@@ -382,6 +383,8 @@ pub fn run() {
             plugins::run_plugin_command,
             net::network_online,
             plugins::check_cli_status,
+            agent_updates::agent_versions,
+            agent_updates::agent_update,
             provider_auth::provider_auth,
             plugins::codex_needs_no_daemon,
             plugins::open_in_vscode,

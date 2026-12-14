@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Flowcode — aggiornamenti agenti: 3 varianti</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  --bg:#17120d; --surface:#1f1812; --fg:#e7d8c5; --fg-muted:#a08a6f; --border:rgba(232,184,128,.14);
+  --accent:#9db984; --accent-ink:#17210f; --track:rgba(232,184,128,.10); --hover:rgba(232,184,128,.09);
+  --menu:#2a2119; --warn:#e0b25c; --err:#e07a5f; --info:#7fb0d8; --term:#120e0a;
+}
+body.light{
+  --bg:#efe6d6; --surface:#f8f1e3; --fg:#3a2b17; --fg-muted:#8b7457; --border:rgba(120,80,36,.2);
+  --accent:#4f6e3a; --accent-ink:#f6f9f0; --track:rgba(120,80,36,.10); --hover:rgba(140,88,32,.08);
+  --menu:#fbf6ec; --warn:#a8741a; --err:#b5462b; --info:#2f6f9f; --term:#efe6d6;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 "Segoe UI",system-ui,sans-serif;padding:24px}
+h1{font-size:18px;margin:0 0 4px}
+.sub{color:var(--fg-muted);margin:0 0 14px;max-width:1100px}
+.bar{display:flex;gap:8px;margin-bottom:22px;align-items:center;flex-wrap:wrap}
+.bar button{background:transparent;color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:5px 12px;cursor:pointer;font:inherit}
+.bar button.on{background:var(--track)}
+.bar .lbl{color:var(--fg-muted);margin-left:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(600px,1fr));gap:34px 28px;max-width:1300px}
+.var h2{font-size:14px;margin:0 0 2px}
+.var p.d{margin:0 0 10px;color:var(--fg-muted)}
+.rec{display:inline-block;font-size:11px;background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:1px}
+.stage{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:0;min-height:520px;overflow:hidden;position:relative}
+.notes{margin:10px 0 0;padding-left:18px;color:var(--fg-muted)}
+.notes li{margin:2px 0}
+button.b{font:inherit;font-size:12px;border-radius:6px;padding:4px 10px;cursor:pointer;border:1px solid var(--border);background:transparent;color:var(--fg)}
+button.b.pri{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+button.b:disabled{opacity:.45;cursor:default}
+.muted{color:var(--fg-muted)}
+.mono{font-family:"Cascadia Code",Consolas,monospace;font-size:11.5px}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.av{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font-size:11px;font-weight:700;flex:none;color:#17120d}
+.pill{font-size:11px;border-radius:999px;padding:1px 8px;white-space:nowrap}
+.p-ok{background:rgba(157,185,132,.16);color:var(--accent)}
+.p-up{background:rgba(224,178,92,.16);color:var(--warn)}
+.p-err{background:rgba(224,122,95,.16);color:var(--err)}
+.p-ext{background:var(--track);color:var(--fg-muted)}
+.p-run{background:rgba(127,176,216,.16);color:var(--info)}
+.bar-p{height:3px;background:var(--track);border-radius:2px;overflow:hidden;margin-top:5px}
+.bar-p i{display:block;height:100%;background:var(--info);width:0;transition:width .3s}
+.log{background:var(--term);border:1px solid var(--border);border-radius:6px;padding:6px 8px;margin-top:6px;max-height:90px;overflow:auto;white-space:pre-wrap}
+.ch{font-size:12px;margin:6px 0 0;padding-left:16px;color:var(--fg-muted)}
+.ch li{margin:1px 0}
+.ch b{color:var(--fg);font-weight:600}
+
+/* ---------- A: pagina Impostazioni > Agenti ---------- */
+.set{display:flex;height:520px}
+.set nav{width:150px;border-right:1px solid var(--border);padding:12px 8px;flex:none}
+.set nav div{padding:5px 8px;border-radius:6px;color:var(--fg-muted);margin-bottom:1px}
+.set nav div.on{background:var(--hover);color:var(--fg)}
+.set main{flex:1;padding:14px 16px;overflow:auto}
+.set h3{margin:0 0 2px;font-size:14px}
+.row{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:start;padding:9px 0;border-top:1px solid var(--border)}
+.row .nm{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.row .ver{font-size:12px;color:var(--fg-muted)}
+.row .act{display:flex;gap:6px;align-items:center}
+.sect{margin:14px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--fg-muted)}
+.tgl{display:flex;justify-content:space-between;align-items:center;padding:6px 0}
+.sw{width:30px;height:17px;border-radius:999px;background:var(--track);position:relative;cursor:pointer;flex:none}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:var(--fg-muted);transition:.15s}
+.sw.on{background:var(--accent)}
+.sw.on::after{left:15px;background:var(--accent-ink)}
+.link{color:var(--info);cursor:pointer;font-size:12px}
+.copy{display:flex;align-items:center;gap:6px;margin-top:5px}
+.copy code{background:var(--term);border:1px solid var(--border);border-radius:5px;padding:2px 6px}
+
+/* ---------- B: segnale contestuale ---------- */
+.app{height:520px;display:flex;flex-direction:column}
+.tabs{display:flex;gap:2px;padding:6px 8px 0;border-bottom:1px solid var(--border)}
+.tab{padding:5px 12px;border-radius:7px 7px 0 0;color:var(--fg-muted);display:flex;gap:6px;align-items:center}
+.tab.on{background:var(--bg);color:var(--fg)}
+.hdr{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border)}
+.ctx{display:flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:999px;padding:2px 10px 2px 4px;cursor:pointer;position:relative}
+.ctx .badge{position:absolute;top:-2px;right:-2px;width:8px;height:8px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--surface)}
+.chatbody{flex:1;padding:14px 16px;position:relative}
+.bub{background:var(--track);border-radius:10px;padding:8px 10px;max-width:70%;margin-bottom:8px}
+.bub.me{margin-left:auto;background:var(--hover)}
+.pop{position:absolute;top:44px;left:110px;width:330px;background:var(--menu);border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:12px;z-index:3}
+.pop h4{margin:0 0 2px;font-size:13px}
+.strip{margin:0 12px 10px;border:1px solid var(--border);border-radius:10px;padding:8px 10px;display:flex;gap:10px;align-items:center;background:var(--bg)}
+.composer{margin:0 12px 12px;border:1px solid var(--border);border-radius:12px;padding:10px;color:var(--fg-muted)}
+.mstrip{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--warn)}
+
+/* ---------- C: centro aggiornamenti ---------- */
+.ctr{height:520px;display:flex;flex-direction:column}
+.ctr .top{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border)}
+.ctr .top h3{margin:0;font-size:14px;flex:1}
+.ctr .list{flex:1;overflow:auto;padding:4px 14px}
+.card{border:1px solid var(--border);border-radius:10px;padding:9px 11px;margin:8px 0;background:var(--bg)}
+.card .h{display:flex;gap:9px;align-items:center}
+.card .h .t{flex:1}
+.grp{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--fg-muted);margin:12px 0 0}
+.foot{border-top:1px solid var(--border);padding:8px 14px;display:flex;gap:10px;align-items:center;font-size:12px;color:var(--fg-muted)}
+.chev{cursor:pointer;color:var(--fg-muted);font-size:12px;user-select:none}
+
+.states{margin-top:40px;max-width:1300px}
+.states h2{font-size:15px;margin:0 0 4px}
+.stgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-top:12px}
+.stc{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:10px 12px}
+.stc h5{margin:0 0 6px;font-size:12px}
+</style>
+</head>
+<body>
+<h1>Aggiornamenti degli agenti dentro Flowcode</h1>
+<p class="sub">Oggi Flowcode aggiorna se stesso (<code>updater.rs</code>) e fissa gli adattatori ACP per release (<code>acp_adapters.rs</code>: claude-agent-acp 0.101.0, codex-acp 2.7.0), ma le CLI degli agenti (Claude Code, Codex, Gemini, OpenCode, Cline, Vibe) restano a carico dell'utente. Esempio concreto: un modello nuovo come <i>gpt-6.3-sol</i> compare nel menu modelli solo quando Codex lo annuncia, quindi serve un Codex aggiornato. Tre modi di gestirlo. I dati sono finti, i pulsanti funzionano (Aggiorna simula download + log).</p>
+<div class="bar">
+  <button id="dark" class="on">Scuro</button><button id="light">Chiaro</button>
+  <span class="lbl">Scenario:</span>
+  <button class="scn on" data-s="mixed">Misto</button>
+  <button class="scn" data-s="busy">Chat attive</button>
+  <button class="scn" data-s="uptodate">Tutto aggiornato</button>
+</div>
+
+<div class="grid">
+  <section class="var">
+    <h2>A · Impostazioni › Agenti <span class="rec">consigliata</span></h2>
+    <p class="d">Una sezione fissa in Impostazioni con tutti gli agenti: versione installata, ultima disponibile, da dove arriva l'installazione. Controllo in background ogni 12 h (come gli adattatori), nessun popup. Un solo pallino sull'icona Impostazioni quando c'è qualcosa.</p>
+    <div class="stage" id="A"></div>
+    <ul class="notes">
+      <li>Le installazioni gestite da altri (Homebrew, winget, pacchetto di sistema) mostrano il comando da copiare, non un pulsante: Flowcode non le tocca.</li>
+      <li>"Aggiorna automaticamente" è spento di default e vale solo per npm e installer nativi.</li>
+      <li>Gli adattatori ACP restano bloccati sulla release: si vedono in sola lettura.</li>
+    </ul>
+  </section>
+
+  <section class="var">
+    <h2>B · Segnale nel contesto</h2>
+    <p class="d">Niente pagina dedicata: il pallino compare sulla pillola dell'agente nell'header della chat/terminale. Il popover dice cosa cambia per <i>questa</i> sessione (es. modelli nuovi) e aggiorna da lì.</p>
+    <div class="stage" id="B"></div>
+    <ul class="notes">
+      <li>Visibile solo quando usi quell'agente: zero rumore per gli agenti che non apri.</li>
+      <li>Se la chat è attiva, l'aggiornamento parte ma la chat continua sulla versione vecchia fino a /clear o riapertura.</li>
+      <li>Manca una vista d'insieme: per vedere tutti gli agenti serve comunque A o C.</li>
+    </ul>
+  </section>
+
+  <section class="var">
+    <h2>C · Centro aggiornamenti</h2>
+    <p class="d">Un pannello unico (dal menu Funzionalità o dal badge versione) che raccoglie Flowcode, agenti, adattatori ACP e agenti in WSL. Changelog espandibile, "Aggiorna tutto", log per ogni voce.</p>
+    <div class="stage" id="C"></div>
+    <ul class="notes">
+      <li>Unifica con l'updater di Flowcode: un solo posto per "cosa c'è di nuovo".</li>
+      <li>Più lavoro: serve leggere i changelog (GitHub releases / npm) per ogni agente.</li>
+      <li>Gli agenti in WSL compaiono come gruppo a parte: si aggiornano dentro la distro.</li>
+    </ul>
+  </section>
+</div>
+
+<div class="states">
+  <h2>Stati comuni (valgono per tutte le varianti)</h2>
+  <p class="sub">Come si presenta ogni riga nei casi limite. Il rilevamento usa <code>--version</code> + percorso del binario (già noto a <code>agents/mod.rs</code>: npm <code>node_modules</code>, Claude nativo <code>claude/versions/&lt;n&gt;</code>).</p>
+  <div class="stgrid" id="S"></div>
+</div>
+
+<script>
+const AG = {
+  claude:{n:"Claude Code",c:"#d9a57b",l:"C"},
+  codex:{n:"Codex",c:"#c9d1d9",l:"X"},
+  gemini:{n:"Gemini CLI",c:"#8fb3f0",l:"G"},
+  opencode:{n:"OpenCode",c:"#e7d8c5",l:"O"},
+  cline:{n:"Cline",c:"#9db984",l:"L"},
+  vibe:{n:"Mistral Vibe",c:"#f0a35e",l:"V"},
+};
+const BASE = [
+  {id:"codex",cur:"0.168.0",lat:"0.171.0",src:"npm",cmd:"npm i -g @openai/codex@latest",
+   ch:["<b>gpt-6.3-sol</b> nel selettore modelli","Ripresa sessioni più veloce","Fix: approvazioni perse dopo /compact"]},
+  {id:"claude",cur:"2.4.12",lat:"2.4.15",src:"nativo",cmd:"claude update",
+   ch:["Nuovo comando /rewind","Fix: hook PostToolUse su Windows"]},
+  {id:"gemini",cur:"0.31.0",lat:"0.31.0",src:"npm",cmd:"npm i -g @google/gemini-cli@latest"},
+  {id:"opencode",cur:"1.9.2",lat:"1.10.0",src:"brew",ext:true,cmd:"brew upgrade opencode",
+   ch:["Provider OpenRouter: elenco modelli aggiornato"]},
+  {id:"cline",cur:"3.2.0",lat:"3.2.0",src:"npm",cmd:"npm i -g cline@latest"},
+  {id:"vibe",cur:null,lat:"1.4.0",src:"—",cmd:"uv tool install mistral-vibe"},
+];
+let scenario="mixed", data, busy=false;
+const state={}; // id -> {phase:'idle'|'run'|'done'|'err', pct, log}
+
+function reset(){
+  data = BASE.map(a=>({...a}));
+  if(scenario==="uptodate") data.forEach(a=>{ if(a.cur) a.cur=a.lat; });
+  busy = scenario==="busy";
+  for(const k in state) delete state[k];
+  render();
+}
+const hasUp = a => a.cur && a.cur!==a.lat;
+const av = id => `<span class="av" style="background:${AG[id].c}">${AG[id].l}</span>`;
+function status(a){
+  const s=state[a.id];
+  if(s?.phase==="run") return `<span class="pill p-run">aggiorno… ${s.pct}%</span>`;
+  if(s?.phase==="done") return `<span class="pill p-ok">aggiornato a ${a.lat}</span>`;
+  if(!a.cur) return `<span class="pill p-ext">non installato</span>`;
+  if(!hasUp(a)) return `<span class="pill p-ok">aggiornato</span>`;
+  if(a.ext) return `<span class="pill p-ext">${a.lat} via ${a.src}</span>`;
+  return `<span class="pill p-up">${a.lat} disponibile</span>`;
+}
+function action(a, compact){
+  const s=state[a.id];
+  if(s?.phase==="run") return `<button class="b" disabled>In corso</button>`;
+  if(s?.phase==="done") return busy && (a.id==="codex"||a.id==="claude")
+     ? `<span class="muted" style="font-size:12px">2 chat su ${a.cur}</span>` : "";
+  if(!a.cur) return `<button class="b">Installa</button>`;
+  if(!hasUp(a)) return "";
+  if(a.ext) return `<button class="b" onclick="copyCmd(this,'${a.cmd}')">Copia comando</button>`;
+  return `<button class="b pri" onclick="run('${a.id}')">Aggiorna</button>`;
+}
+function extra(a){
+  const s=state[a.id];
+  let h="";
+  if(s?.phase==="run") h+=`<div class="bar-p"><i style="width:${s.pct}%"></i></div><div class="log mono">${s.log.join("\n")}</div>`;
+  if(s?.phase==="done" && busy && (a.id==="codex"||a.id==="claude"))
+    h+=`<div class="muted" style="font-size:12px;margin-top:4px">Le chat aperte restano sulla versione vecchia finché non fai /clear o le riapri.</div>`;
+  return h;
+}
+window.copyCmd=(btn,cmd)=>{navigator.clipboard?.writeText(cmd);btn.textContent="Copiato";setTimeout(()=>btn.textContent="Copia comando",1200)};
+window.run=id=>{
+  const a=data.find(x=>x.id===id); if(!a||!hasUp(a)) return;
+  state[id]={phase:"run",pct:0,log:[`$ ${a.cmd}`]};
+  const steps=[`fetch ${a.id}@${a.lat}`,"extract …","link bin","verifica: "+a.id+" --version → "+a.lat];
+  let i=0; render();
+  const t=setInterval(()=>{
+    const s=state[id]; if(!s){clearInterval(t);return;}
+    s.pct=Math.min(100,s.pct+25); if(steps[i]) s.log.push(steps[i]); i++;
+    if(s.pct>=100){ clearInterval(t); s.phase="done"; if(!busy) a.cur=a.lat; else a._new=a.lat; }
+    render();
+  },450);
+};
+window.runAll=()=>data.filter(a=>hasUp(a)&&!a.ext&&!state[a.id]).forEach(a=>run(a.id));
+
+/* ---- A ---- */
+function renderA(){
+  const ups=data.filter(a=>hasUp(a)&&!a.ext&&!state[a.id]).length;
+  const rows=data.map(a=>`
+    <div class="row">${av(a.id)}
+      <div><div class="nm"><b>${AG[a.id].n}</b>${status(a)}</div>
+        <div class="ver">${a.cur?`${a.cur} · ${a.src}`:"Non trovato nel PATH"}${hasUp(a)&&a.ch&&!state[a.id]?` · <span class="link" onclick="this.parentNode.nextElementSibling.hidden=!this.parentNode.nextElementSibling.hidden">novità</span>`:""}</div>
+        ${a.ch?`<ul class="ch" hidden>${a.ch.map(c=>`<li>${c}</li>`).join("")}</ul>`:""}
+        ${a.ext&&hasUp(a)?`<div class="copy"><code class="mono">${a.cmd}</code><span class="muted" style="font-size:11.5px">installato con ${a.src}</span></div>`:""}
+        ${extra(a)}
+      </div>
+      <div class="act">${action(a)}</div>
+    </div>`).join("");
+  document.getElementById("A").innerHTML=`
+  <div class="set">
+    <nav><div>Generale</div><div>Aspetto</div><div class="on">Agenti</div><div>Browser</div><div>Dettatura</div><div>Diagnostica</div></nav>
+    <main>
+      <div style="display:flex;align-items:center;gap:10px">
+        <div style="flex:1"><h3>Versioni degli agenti</h3><div class="muted" style="font-size:12px">Ultimo controllo 14 min fa · <span class="link">Controlla ora</span></div></div>
+        ${ups?`<button class="b pri" onclick="runAll()">Aggiorna tutti (${ups})</button>`:""}
+      </div>
+      ${rows}
+      <div class="sect">Opzioni</div>
+      <div class="tgl"><span>Aggiorna automaticamente quando nessuna chat è attiva</span><span class="sw" onclick="this.classList.toggle('on')"></span></div>
+      <div class="tgl"><span>Avvisami con un pallino sull'icona Impostazioni</span><span class="sw on" onclick="this.classList.toggle('on')"></span></div>
+      <div class="sect">Adattatori ACP (gestiti da Flowcode)</div>
+      <div class="ver mono" style="padding:4px 0">claude-agent-acp 0.101.0 · codex-acp 2.7.0 <span class="muted" style="font-family:inherit">— fissati per questa release</span></div>
+    </main>
+  </div>`;
+}
+
+/* ---- B ---- */
+let popOpen=true;
+function renderB(){
+  const a=data.find(x=>x.id==="codex"), s=state.codex;
+  const up=hasUp(a)&&s?.phase!=="done";
+  const pop = popOpen ? `<div class="pop">
+      <h4>${up?`Codex ${a.lat} disponibile`:`Codex ${s?.phase==="done"?a.lat:a.cur}`}</h4>
+      <div class="muted" style="font-size:12px">Installato ${a.cur} · npm${busy?" · questa chat è attiva":""}</div>
+      ${up&&a.ch?`<ul class="ch">${a.ch.map(c=>`<li>${c}</li>`).join("")}</ul>`:""}
+      ${extra(a)}
+      <div style="display:flex;gap:6px;margin-top:10px;justify-content:flex-end">
+        ${up&&!s?`<button class="b" onclick="popOpen=false;render()">Più tardi</button><button class="b pri" onclick="run('codex')">Aggiorna</button>`:""}
+        ${s?.phase==="done"&&busy?`<button class="b pri">Riavvia chat (/clear)</button>`:""}
+        ${!up&&!s?`<span class="muted" style="font-size:12px">Nessun aggiornamento</span>`:""}
+      </div>
+      <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:6px;font-size:12px" class="muted">Altri agenti: ${data.filter(x=>x.id!=="codex"&&hasUp(x)).map(x=>AG[x.id].n).join(", ")||"tutti aggiornati"} · <span class="link">Gestisci</span></div>
+    </div>`:"";
+  document.getElementById("B").innerHTML=`
+  <div class="app">
+    <div class="tabs"><div class="tab on">${av("codex")} flowcode</div><div class="tab">${av("claude")} sito</div></div>
+    <div class="hdr">
+      <span class="ctx" onclick="popOpen=!popOpen;render()">${av("codex")} <span>Codex · gpt-6.1-sol</span>${up?'<span class="badge"></span>':""}</span>
+      <span class="muted" style="font-size:12px">flowcode / master</span>
+    </div>
+    <div class="chatbody">
+      <div class="bub me">Usa gpt-6.3-sol per questa sessione</div>
+      <div class="bub">Il modello <code>gpt-6.3-sol</code> non è tra quelli disponibili in questa versione di Codex.</div>
+      ${pop}
+    </div>
+    ${up?`<div class="strip"><span class="mstrip">● gpt-6.3-sol arriva con Codex ${a.lat}</span><span style="flex:1"></span><button class="b" onclick="popOpen=true;render()">Dettagli</button></div>`:""}
+    <div class="composer">Scrivi a Codex…</div>
+  </div>`;
+}
+
+/* ---- C ---- */
+const open={};
+function cardC(a){
+  const exp=open[a.id];
+  return `<div class="card"><div class="h">${av(a.id)}<div class="t"><b>${AG[a.id].n}</b> <span class="muted" style="font-size:12px">${a.cur?(hasUp(a)&&!state[a.id]?`${a.cur} → ${a.lat}`:a.cur):"non installato"} · ${a.src}</span></div>${status(a)}${action(a)}
+   ${a.ch&&hasUp(a)?`<span class="chev" onclick="open['${a.id}']=!open['${a.id}'];render()">${exp?"▴":"▾"}</span>`:""}</div>
+   ${exp&&a.ch?`<ul class="ch">${a.ch.map(c=>`<li>${c}</li>`).join("")}</ul>`:""}
+   ${a.ext&&hasUp(a)?`<div class="copy"><code class="mono">${a.cmd}</code></div>`:""}
+   ${extra(a)}</div>`;
+}
+function renderC(){
+  const ups=data.filter(a=>hasUp(a)&&!a.ext&&!state[a.id]).length;
+  const inst=data.filter(a=>a.cur), not=data.filter(a=>!a.cur);
+  document.getElementById("C").innerHTML=`
+  <div class="ctr">
+    <div class="top"><h3>Aggiornamenti</h3><span class="muted" style="font-size:12px">controllato 14 min fa</span>${ups?`<button class="b pri" onclick="runAll()">Aggiorna tutto (${ups})</button>`:""}</div>
+    <div class="list">
+      <div class="grp">Flowcode</div>
+      <div class="card"><div class="h"><span class="av" style="background:var(--accent)">F</span><div class="t"><b>Flowcode</b> <span class="muted" style="font-size:12px">0.45.1</span></div><span class="pill p-ok">aggiornato</span></div></div>
+      <div class="grp">Agenti su questo PC</div>
+      ${inst.map(cardC).join("")}
+      <div class="grp">Agenti in WSL · Ubuntu</div>
+      <div class="card"><div class="h">${av("claude")}<div class="t"><b>Claude Code</b> <span class="muted" style="font-size:12px">2.4.15 · nativo</span></div><span class="pill p-ok">aggiornato</span></div></div>
+      ${not.length?`<div class="grp">Non installati</div>${not.map(cardC).join("")}`:""}
+    </div>
+    <div class="foot">Adattatori ACP: claude-agent-acp 0.101.0 · codex-acp 2.7.0 (fissati per release)</div>
+  </div>`;
+}
+
+/* ---- stati ---- */
+function renderS(){
+  const S=[
+    ["Disponibile (npm / nativo)",`<span class="pill p-up">0.171.0 disponibile</span> <button class="b pri">Aggiorna</button>`],
+    ["In corso",`<span class="pill p-run">aggiorno… 50%</span><div class="bar-p"><i style="width:50%"></i></div><div class="log mono">$ npm i -g @openai/codex@latest\nfetch codex@0.171.0</div>`],
+    ["Gestito da altri (brew, winget, apt)",`<span class="pill p-ext">1.10.0 via brew</span> <button class="b">Copia comando</button><div class="copy"><code class="mono">brew upgrade opencode</code></div>`],
+    ["Errore permessi (npm globale in cartella protetta)",`<span class="pill p-err">non riuscito</span><div class="log mono">EACCES: permission denied, mkdir '/usr/lib/node_modules/@openai'</div><div class="muted" style="font-size:12px;margin-top:4px">Apri un terminale ed esegui il comando con i permessi giusti. <span class="link">Apri terminale</span></div>`],
+    ["Chat attive sull'agente",`<span class="pill p-ok">aggiornato a 0.171.0</span><div class="muted" style="font-size:12px;margin-top:4px">2 chat restano su 0.168.0 finché non fai /clear o le riapri.</div>`],
+    ["Versione troppo vecchia per la chat",`<span class="pill p-err">serve ≥ 0.166</span><div class="muted" style="font-size:12px;margin-top:4px">La chat ACP di Codex richiede 0.166 o più recente. <button class="b pri">Aggiorna</button></div>`],
+    ["Offline",`<span class="pill p-ext">controllo non riuscito</span><div class="muted" style="font-size:12px;margin-top:4px">Nessuna connessione. Riprovo al prossimo avvio.</div>`],
+  ];
+  document.getElementById("S").innerHTML=S.map(([t,h])=>`<div class="stc"><h5>${t}</h5>${h}</div>`).join("");
+}
+function render(){renderA();renderB();renderC();renderS();}
+
+document.getElementById("dark").onclick=e=>{document.body.classList.remove("light");e.target.classList.add("on");document.getElementById("light").classList.remove("on")};
+document.getElementById("light").onclick=e=>{document.body.classList.add("light");e.target.classList.add("on");document.getElementById("dark").classList.remove("on")};
+document.querySelectorAll(".scn").forEach(b=>b.onclick=()=>{document.querySelectorAll(".scn").forEach(x=>x.classList.remove("on"));b.classList.add("on");scenario=b.dataset.s;popOpen=true;reset()});
+reset();
+</script>
+</body>
+</html>

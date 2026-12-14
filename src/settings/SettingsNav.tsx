@@ -3,6 +3,7 @@ import { useSettingsSection } from "./SettingsSectionContext";
 import { SECTIONS, SECTION_SHORT_KEYS, SECTION_TITLE_KEYS, SETTINGS_INDEX, type SettingEntry } from "./settingsIndex";
 import { SectionIcon } from "./SectionIcons";
 import { useI18n } from "../i18n";
+import { useAgentUpdateBadge } from "../agents/useAgentUpdates";
 import "./settings-nav.css";
 
 /** Lowercase and accent-free, so "funzionalita" finds "Funzionalità". */
@@ -14,6 +15,7 @@ export function SettingsNav() {
   const { t, language } = useI18n();
   const { section, setSection, goToSetting } = useSettingsSection();
   const [query, setQuery] = useState("");
+  const updateCount = useAgentUpdateBadge();
 
   const terms = normalize(query).split(/\s+/).filter(Boolean);
 
@@ -93,6 +95,7 @@ export function SettingsNav() {
                 <span className="settings-nav-item-title">{t(SECTION_TITLE_KEYS[id])}</span>
                 <span className="settings-nav-item-desc">{t(SECTION_SHORT_KEYS[id])}</span>
               </span>
+              {id === "agents" && updateCount > 0 && <span className="settings-nav-dot">{updateCount}</span>}
             </button>
           ))}
         </div>

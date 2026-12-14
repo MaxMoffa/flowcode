@@ -11,6 +11,7 @@ import { tabAgentOf, type AgentSession, type TabAgent } from "../agents/agentSes
 import { activeTabProfile } from "../profiles/activeTabProfile";
 import { useActiveAgentSync } from "./useActiveAgentSync";
 import { useUsageWatch } from "./useUsageWatch";
+import { setAgentActivity, startAgentUpdates } from "../agents/agentUpdates";
 import type { TabAgentsCtx } from "./shellContext";
 
 /** The agent running in each tab, and what follows from it (notifications, auto-resume, the usage popovers' context). */
@@ -90,6 +91,15 @@ export function useTabAgents(S: TabAgentsCtx) {
     for (const c of chats) next.set(c.id, { cli: c.agent, state: c.status === "busy" ? "busy" : c.status === "waiting" ? "waiting" : "idle" });
     return next;
   }, [tabAgents, tabs]);
+  // Agent versions: first check shortly after start, and what is running where (auto-update waits for idle agents).
+  useEffect(() => startAgentUpdates(), []);
+  useEffect(() => {
+    const busy = new Set<string>();
+    for (const a of notifyAgents.values()) if (a.state !== "idle") busy.add(a.cli);
+    const chats: Record<string, number> = {};
+    for (const tab of tabs) if (tab.kind === "chat" && !tab.delegate) chats[tab.agent] = (chats[tab.agent] ?? 0) + 1;
+    setAgentActivity({ busy: [...busy], chats });
+  }, [notifyAgents, tabs]);
   // The active tab's agent, for the usage popovers' context section.
   const activeAgentSession = activeTerminal ? sessionByTab.get(activeTerminal.id) : undefined;
   useActiveAgentSync(

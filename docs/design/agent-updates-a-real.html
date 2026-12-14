@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Flowcode — Impostazioni › Agenti: aggiornamenti (variante A, realistica)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* Variabili copiate da src/themes/themes.css (Adwaita Glass), fallback Windows alpha 0.7 */
+:root,[data-theme="dark"]{
+  --surface: rgb(14 10 7 / .7); --win-base:#1f1a15;
+  --fg:#e7d8c5; --fg-muted:#a08a6f; --border:rgba(232,184,128,.12);
+  --accent:#9db984; --accent-2:#c9975a; --danger:#e2645c;
+  --ctrl-hover-bg:rgba(232,184,128,.12); --radius-ctl:6px;
+  --sidebar-hover:rgba(232,184,128,.07); --sidebar-selected-bg:rgba(139,168,118,.22); --sidebar-selected-fg:#eef2e6;
+  --ansi-yellow:#d1a752; --ansi-blue:#6f9bcf; --ansi-green:#9db984; --ansi-red:#e2645c;
+  --term-bg: var(--surface); --sidebar-bg: var(--surface); --bg-elevated:#2a231c;
+}
+[data-theme="light"]{
+  --surface: rgb(255 253 249 / .7); --win-base:#e6ddcf;
+  --fg:#3a2b17; --fg-muted:#8b7457; --border:rgba(120,80,36,.16);
+  --accent:#4f6e3a; --accent-2:#a8683a; --danger:#b33a3a;
+  --ctrl-hover-bg:rgba(140,88,32,.08);
+  --sidebar-hover:rgba(140,88,32,.055); --sidebar-selected-bg:rgba(79,110,58,.16); --sidebar-selected-fg:#2c3a1e;
+  --ansi-yellow:#8a6a1f; --ansi-blue:#33618f; --ansi-green:#4f6e3a; --ansi-red:#b33a3a;
+  --bg-elevated:#fffdf9;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:#5b6b74 linear-gradient(135deg,#3d4a52,#6f7f86 60%,#8a8f7d);font:13px/1.45 "Segoe UI",system-ui,sans-serif;padding:22px;min-height:100vh}
+.controls{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 auto 14px;max-width:1280px;color:#f2ede4}
+.controls b{font-weight:600;margin-right:6px}
+.controls button{font:inherit;font-size:12px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.18);color:#f2ede4;border-radius:6px;padding:4px 10px;cursor:pointer}
+.controls button.on{background:rgba(255,255,255,.22)}
+.controls .sp{width:14px}
+
+/* finestra (approssimata) */
+.win{max-width:1280px;height:800px;margin:0 auto;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;
+  background:var(--win-base);color:var(--fg);box-shadow:0 30px 80px rgba(0,0,0,.45),0 0 0 1px rgba(0,0,0,.5)}
+.titlebar{height:38px;display:flex;align-items:center;gap:2px;padding:0 0 0 8px;background:var(--surface);border-bottom:1px solid var(--border);flex:none}
+.tb-ico{width:28px;height:28px;display:grid;place-items:center;color:var(--fg-muted);border-radius:6px}
+.tb-ico svg{width:16px;height:16px}
+.tab{height:28px;display:flex;align-items:center;gap:7px;padding:0 10px;border-radius:7px;color:var(--fg-muted);font-size:12.5px;max-width:190px;white-space:nowrap}
+.tab.on{background:var(--ctrl-hover-bg);color:var(--fg)}
+.tab svg{width:14px;height:14px;flex:none}
+.tb-fill{flex:1}
+.wc{width:46px;height:38px;display:grid;place-items:center;color:var(--fg-muted)}
+.body{flex:1;display:flex;min-height:0}
+.side{width:250px;flex:none;border-right:1px solid var(--border)}
+.main{flex:1;min-width:0;display:flex}
+
+/* ---- da settings-nav.css ---- */
+.settings-nav{width:100%;height:100%;display:flex;flex-direction:column;background:var(--sidebar-bg);font-size:12.5px;color:var(--fg)}
+.settings-nav-list{flex:1;overflow-y:auto;padding:6px}
+.settings-nav-item{display:flex;align-items:center;gap:10px;width:100%;padding:6px 8px;margin-bottom:1px;border:none;background:transparent;color:var(--fg);font:inherit;font-size:12.5px;text-align:left;border-radius:var(--radius-ctl);cursor:pointer;position:relative}
+.settings-nav-item:hover{background:var(--sidebar-hover)}
+.settings-nav-item.is-active{background:var(--sidebar-selected-bg);color:var(--sidebar-selected-fg);font-weight:600}
+.settings-nav-search{position:relative;padding:8px 6px 2px}
+.settings-nav-search svg{position:absolute;left:15px;top:50%;margin-top:3px;transform:translateY(-50%);color:var(--fg-muted)}
+.settings-nav-search input{width:100%;height:28px;padding:0 26px 0 28px;border:1px solid var(--border);border-radius:var(--radius-ctl);background:transparent;color:var(--fg);font:inherit;font-size:12.5px}
+.settings-nav-search input::placeholder{color:var(--fg-muted)}
+.settings-nav-item-icon{flex:none;opacity:.8}
+.settings-nav-item-text{display:flex;flex-direction:column;gap:1px;min-width:0}
+.settings-nav-item-desc{color:var(--fg-muted);font-size:11px;font-weight:400;line-height:1.35}
+.settings-nav-item.is-active .settings-nav-item-desc{color:inherit;opacity:.75}
+/* NUOVO: numero aggiornamenti sulla voce */
+.nav-dot{position:absolute;right:10px;top:50%;transform:translateY(-50%);min-width:16px;height:16px;padding:0 5px;border-radius:99px;font-size:10.5px;font-weight:600;line-height:16px;text-align:center;
+  color:var(--ansi-yellow);background:color-mix(in srgb,var(--ansi-yellow) 16%,transparent)}
+
+/* ---- da settings-page.css ---- */
+.settings-page{flex:1;min-width:0;height:100%;overflow-y:auto;background:var(--term-bg);color:var(--fg)}
+.settings-page-inner{max-width:820px;margin:0 auto;padding:36px 40px 56px}
+.settings-title{margin:0 0 6px;font-size:22px;font-weight:700}
+.settings-page-desc{margin:0 0 24px;color:var(--fg-muted);font-size:12.5px;line-height:1.5}
+.settings-group{margin-bottom:26px}
+.settings-group-title{margin:0 0 8px 2px;font-size:13px;font-weight:600}
+.settings-group-desc{margin:-4px 0 8px 2px;color:var(--fg-muted);font-size:12px;line-height:1.5}
+.settings-card{border:1px solid var(--border);border-radius:10px;background:var(--ctrl-hover-bg);overflow:hidden}
+.settings-row{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:14px 16px;position:relative}
+.settings-row + .settings-row{border-top:1px solid var(--border)}
+.settings-row-text{flex:1 1 260px;min-width:0}
+.settings-row-label{font-size:13px;font-weight:600}
+.settings-row-desc{margin:3px 0 0;color:var(--fg-muted);font-size:12px;line-height:1.45;max-width:560px}
+.settings-row-status{display:block;margin-top:4px;color:var(--fg)}
+.settings-row-control{flex:0 1 auto;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.settings-choice{height:30px;padding:0 14px;border:1px solid var(--border);border-radius:var(--radius-ctl);background:transparent;color:var(--fg);font:inherit;font-size:12.5px;cursor:pointer;white-space:nowrap}
+.settings-choice:hover{background:var(--ctrl-hover-bg)}
+.settings-choice.is-primary{background:var(--accent);color:var(--win-base);border-color:transparent;font-weight:600}
+.settings-choice:disabled{opacity:.5;cursor:default}
+.settings-switch{position:relative;display:inline-flex;align-items:center;gap:10px;cursor:pointer}
+.settings-switch-state{color:var(--fg-muted);font-size:12px}
+.settings-switch input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.settings-switch-track{position:relative;width:34px;height:20px;border-radius:999px;background:var(--border);transition:background .15s}
+.settings-switch-track::before{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--bg-elevated);box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .15s}
+.settings-switch input:checked ~ .settings-switch-track{background:var(--accent)}
+.settings-switch input:checked ~ .settings-switch-track::before{transform:translateX(14px)}
+/* da report-problem.css */
+.settings-pill{display:inline-flex;align-items:center;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:500}
+.settings-pill.is-warn{color:var(--ansi-yellow);background:color-mix(in srgb,var(--ansi-yellow) 12%,transparent)}
+
+/* ---- NUOVO: righe agente ---- */
+.pill-ok{color:var(--ansi-green);background:color-mix(in srgb,var(--ansi-green) 12%,transparent)}
+.pill-run{color:var(--ansi-blue);background:color-mix(in srgb,var(--ansi-blue) 14%,transparent)}
+.pill-err{color:var(--ansi-red);background:color-mix(in srgb,var(--ansi-red) 12%,transparent)}
+.pill-mute{color:var(--fg-muted);background:var(--ctrl-hover-bg)}
+.agent-label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.agent-ico{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;background:var(--ctrl-hover-bg);color:var(--fg);flex:none}
+.agent-ico svg{width:16px;height:16px}
+.agent-desc-indent{padding-left:30px}
+.mono{font-family:"JetBrains Mono","Cascadia Code",ui-monospace,Consolas,monospace;font-size:11.5px}
+code.cmd{font-family:"JetBrains Mono","Cascadia Code",ui-monospace,Consolas,monospace;font-size:11.5px;padding:1px 6px;border-radius:5px;border:1px solid var(--border);background:var(--term-bg);color:var(--fg)}
+.news{margin:6px 0 0;padding:0;list-style:none;color:var(--fg-muted)}
+.news li{position:relative;padding-left:12px;margin:1px 0}
+.news li::before{content:"";position:absolute;left:2px;top:.62em;width:4px;height:4px;border-radius:50%;background:var(--fg-muted);opacity:.7}
+.news li b{color:var(--fg);font-weight:600}
+.lnk{color:var(--fg);text-decoration:underline;text-decoration-color:var(--border);text-underline-offset:2px;cursor:pointer;background:none;border:none;padding:0;font:inherit}
+.lnk:hover{text-decoration-color:currentColor}
+.prog{position:absolute;left:0;right:0;bottom:0;height:2px}
+.prog i{display:block;height:100%;background:var(--ansi-blue);transition:width .35s}
+.log{margin-top:8px;padding:7px 9px;border:1px solid var(--border);border-radius:6px;background:var(--term-bg);white-space:pre-wrap;max-height:110px;overflow:auto;color:var(--fg)}
+.row-btns{display:flex;gap:6px}
+.dim{opacity:.6}
+
+/* note */
+.notes{max-width:1280px;margin:18px auto 0;color:#f2ede4;font-size:12.5px}
+.notes h2{font-size:14px;margin:0 0 6px}
+.notes ol{margin:0;padding-left:18px}
+.notes li{margin:3px 0}
+.notes code{background:rgba(0,0,0,.25);padding:0 4px;border-radius:4px}
+</style>
+</head>
+<body>
+<div class="controls">
+  <b>Tema</b><button data-th="dark" class="on">Scuro</button><button data-th="light">Chiaro</button>
+  <span class="sp"></span><b>Scenario</b>
+  <button data-sc="mixed" class="on">Aggiornamenti disponibili</button>
+  <button data-sc="busy">Con chat aperte</button>
+  <button data-sc="error">Errore permessi</button>
+  <button data-sc="clean">Tutto aggiornato</button>
+</div>
+
+<div class="win" id="win" data-theme="dark">
+  <div class="titlebar">
+    <span class="tb-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg></span>
+    <div class="tab" id="tab-codex"></div>
+    <div class="tab" id="tab-claude"></div>
+    <div class="tab on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>Impostazioni</div>
+    <span class="tb-ico">+</span>
+    <span class="tb-fill"></span>
+    <span class="wc">&#x2014;</span><span class="wc">&#x25A1;</span><span class="wc">&#x2715;</span>
+  </div>
+  <div class="body">
+    <div class="side"><div class="settings-nav">
+      <div class="settings-nav-search">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+        <input placeholder="Cerca impostazioni…">
+      </div>
+      <div class="settings-nav-list" id="nav"></div>
+    </div></div>
+    <div class="main"><div class="settings-page"><div class="settings-page-inner" id="page"></div></div></div>
+  </div>
+</div>
+
+<div class="notes">
+  <h2>Cosa c'è di reale e cosa è nuovo</h2>
+  <ol>
+    <li>Barra laterale, gruppi, righe, pulsanti e interruttori usano le classi e i colori veri di <code>settings-nav.css</code>, <code>settings-page.css</code> e <code>themes.css</code>; i loghi vengono da <code>shared/agentLogos.ts</code>. Barra del titolo e tab sono approssimate.</li>
+    <li>Nuovo: il gruppo <b>Versioni</b> in cima alla sezione Agenti (che già contiene vista, notifiche e ripresa, qui sotto in grigio). Descrizione della sezione e della voce laterale si allargano a "versioni". Il numero giallo accanto ad Agenti compare solo se ci sono aggiornamenti.</li>
+    <li>Ogni riga è un <code>SettingRow</code>: logo + nome + stato a sinistra, una sola azione a destra. Una novità visibile, le altre su richiesta; "Note di rilascio" apre la pagina nel browser di Flowcode.</li>
+    <li>Installazioni con winget/Homebrew: niente Aggiorna, solo il comando da copiare. Agenti in WSL: gruppo a parte, aggiornati dentro la distro.</li>
+    <li>Con chat aperte l'aggiornamento non le interrompe: restano sulla versione vecchia fino a /clear. Gli adattatori ACP restano fissati per release, in sola lettura.</li>
+  </ol>
+</div>
+
+<script>
+const LOGOS = {"claude":{"v":"-3.6 -3.6 31.2 31.2","p":"m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"},"codex":{"v":"-0.82 -0.73 21.65 21.45","p":"M11.248 18.25q-.825 0-1.568-.314a4.3 4.3 0 0 1-1.32-.874 4 4 0 0 1-1.304.214 4 4 0 0 1-2.046-.544 4.27 4.27 0 0 1-1.518-1.485 4 4 0 0 1-.56-2.095q0-.48.131-1.04A4.4 4.4 0 0 1 2.04 10.71a4.07 4.07 0 0 1 .017-3.4 4.2 4.2 0 0 1 1.056-1.418 3.8 3.8 0 0 1 1.6-.842 3.9 3.9 0 0 1 .76-1.683q.593-.759 1.451-1.188a4.04 4.04 0 0 1 1.832-.429q.825 0 1.567.313.742.314 1.32.875a4 4 0 0 1 1.304-.215q1.106 0 2.046.545a4.14 4.14 0 0 1 1.501 1.485q.578.941.578 2.095 0 .48-.132 1.04.66.61 1.023 1.419.363.792.363 1.666 0 .892-.38 1.717a4.3 4.3 0 0 1-1.072 1.435 3.8 3.8 0 0 1-1.584.825 3.8 3.8 0 0 1-.775 1.683 4.06 4.06 0 0 1-1.436 1.188 4.04 4.04 0 0 1-1.832.429m-4.076-2.062q.825 0 1.435-.347l3.103-1.782a.36.36 0 0 0 .164-.313v-1.42L7.881 14.62a.67.67 0 0 1-.726 0l-3.118-1.798a.5.5 0 0 1-.017.115v.198q0 .841.396 1.551.413.693 1.139 1.089a3.2 3.2 0 0 0 1.617.412m.165-2.69a.4.4 0 0 0 .181.05q.083 0 .165-.05l1.238-.71-3.977-2.31a.7.7 0 0 1-.363-.643v-3.58q-.825.362-1.32 1.122a2.9 2.9 0 0 0-.495 1.65q0 .809.413 1.55.412.743 1.072 1.123zm3.91 3.663q.875 0 1.585-.396a2.96 2.96 0 0 0 1.534-2.64v-3.564a.32.32 0 0 0-.165-.297l-1.254-.726v4.604a.7.7 0 0 1-.363.643l-3.119 1.799a3 3 0 0 0 1.783.577m.627-6.039V8.878L10.01 7.822 8.129 8.878v2.244l1.881 1.056zM7.057 5.859a.7.7 0 0 1 .363-.644l3.119-1.798a3 3 0 0 0-1.782-.578q-.874 0-1.584.396A2.96 2.96 0 0 0 6.05 4.324a3.07 3.07 0 0 0-.396 1.551v3.547q0 .199.165.314l1.237.726zm8.383 7.887q.825-.364 1.303-1.123.495-.758.495-1.65a3.15 3.15 0 0 0-.412-1.55q-.413-.743-1.073-1.123l-3.086-1.782q-.099-.065-.181-.049a.3.3 0 0 0-.165.05l-1.238.692 3.993 2.327a.6.6 0 0 1 .264.264.64.64 0 0 1 .1.363zm-3.317-8.382a.63.63 0 0 1 .726 0l3.135 1.831v-.297q0-.792-.396-1.501a2.86 2.86 0 0 0-1.105-1.155q-.71-.43-1.65-.43-.825 0-1.436.347L8.294 5.941a.36.36 0 0 0-.165.314v1.418z"},"gemini":{"v":"-3.6 -3.6 31.2 31.2","p":"M12 0C12.7 6.7 17.3 11.3 24 12 17.3 12.7 12.7 17.3 12 24 11.3 17.3 6.7 12.7 0 12 6.7 11.3 11.3 6.7 12 0Z"},"opencode":{"v":"-3.6 -3.6 31.2 31.2","p":"M3 0h18a3 3 0 0 1 3 3v18a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3zm1 4v16h16V4zm4 4h8v8H8z"},"cline":{"v":"-3.6 -3.6 31.2 31.2","p":"M21.19 4.29A12 12 0 1 0 21.19 19.71L17.36 16.5A7 7 0 1 1 17.36 7.5Z"},"vibe":{"v":"-1.6 -1.6 27.2 27.2","p":"M2 2h4v4H2zM18 2h4v4h-4zM2 6h8v4H2zM14 6h8v4h-8zM2 10h20v4H2zM2 14h4v4H2zM10 14h4v4h-4zM18 14h4v4h-4zM2 18h4v4H2zM18 18h4v4h-4z"}};
+const logo = id => { const l = LOGOS[id]; return l ? `<svg viewBox="${l.v}"><path d="${l.p}" fill="currentColor"/></svg>` : ""; };
+document.getElementById("tab-codex").innerHTML = logo("codex") + "flowcode · Codex";
+document.getElementById("tab-claude").innerHTML = logo("claude") + "sito · Claude";
+
+const NAV = [
+  ["appearance","Aspetto","Lingua, tema, trasparenza",'<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>'],
+  ["terminal","Terminale","Testo, shell, link",'<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m7.5 10 3 2.5-3 2.5"/><path d="M13 15h3.5"/>'],
+  ["startup","Avvio","Cartelle e schede all\'avvio",'<circle cx="12" cy="12" r="8.5"/><path d="m10 8.5 5 3.5-5 3.5z"/>'],
+  ["explorer","File explorer","Pannello e apertura cartelle",'<path d="M3.5 7.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2.2h8a1.5 1.5 0 0 1 1.5 1.5v7.8a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/>'],
+  ["agents","Agenti","Versioni, avvisi, ripresa",'<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/>'],
+  ["agentTools","Strumenti agenti","Browser e deleghe tra agenti",'<path d="M14.5 6.5a4 4 0 0 0-5.2 5.1L4 17l3 3 5.4-5.3a4 4 0 0 0 5.1-5.2l-2.6 2.6-2.4-.6-.6-2.4z"/>'],
+  ["connectors","Connettori","Server MCP degli agenti",'<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>'],
+  ["dictation","Dettatura","Modelli, lingue, comandi",'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3"/>'],
+  ["browser","Browser","Link, anteprima, artefatti",'<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5c-2.3-2.4-3.4-5.2-3.4-8.5S9.7 5.9 12 3.5z"/>'],
+  ["remote","Accesso remoto","Telefono collegato",'<rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 17.5h2"/>'],
+  ["shortcuts","Scorciatoie","Tastiera e combinazioni",'<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01"/><path d="M8 14h8"/>'],
+  ["funzionalita","Funzionalità","Plugin e barra rapida",'<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>'],
+  ["profiles","Profili","Account separati per gli agenti",'<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>'],
+  ["info","Informazioni","Versione, aggiornamenti, crediti",'<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.9" r="0.6" fill="currentColor"/>'],
+];
+
+const BASE = [
+  {id:"codex", name:"Codex", cur:"0.168.0", lat:"0.171.0", src:"npm", where:"npm globale", pkg:"@openai/codex",
+   news:["<b>gpt-6.3-sol</b> nel selettore modelli","Ripresa delle sessioni più veloce","Corretto: approvazioni perse dopo /compact"], chats:2},
+  {id:"claude", name:"Claude Code", cur:"2.4.12", lat:"2.4.15", src:"native", where:"installer nativo",
+   news:["Nuovo comando /rewind","Corretto: hook PostToolUse su Windows"], chats:1},
+  {id:"gemini", name:"Gemini CLI", cur:"0.31.0", lat:"0.31.0", src:"npm", where:"npm globale"},
+  {id:"opencode", name:"OpenCode", cur:"1.9.2", lat:"1.10.0", src:"winget", where:"winget", cmd:"winget upgrade SST.opencode",
+   news:["Elenco modelli OpenRouter aggiornato"]},
+  {id:"cline", name:"Cline", cur:"3.2.0", lat:"3.2.0", src:"npm", where:"npm globale"},
+  {id:"vibe", name:"Mistral Vibe", cur:null, lat:"1.4.0", src:null},
+];
+const WSL = [{id:"claude", name:"Claude Code", cur:"2.4.15", lat:"2.4.15", src:"native", where:"installer nativo · Ubuntu", wsl:true}];
+
+let scenario = "mixed", agents, st = {}, open = {}, auto = false, notify = true;
+
+function reset(){
+  agents = BASE.map(a => ({...a}));
+  st = {}; open = {};
+  if (scenario === "clean") agents.forEach(a => { if (a.cur) a.cur = a.lat; });
+  if (scenario === "error") st.codex = {phase:"err", log:["$ npm install -g @openai/codex@0.171.0","npm error code EACCES","npm error syscall mkdir","npm error path C:\\Program Files\\nodejs\\node_modules\\@openai","npm error Error: EACCES: permission denied"]};
+  render();
+}
+const stOf = a => a.wsl ? {} : (st[a.id] || {});
+const hasUp = a => a.cur && a.cur !== a.lat && stOf(a).phase !== "done";
+const managed = a => a.src === "npm" || a.src === "native";
+const pending = () => agents.filter(a => hasUp(a) && managed(a) && !st[a.id]).length;
+const cmdFor = a => a.src === "native" ? "claude update" : `npm install -g ${a.pkg || a.id}@${a.lat}`;
+
+function update(id){
+  const a = agents.find(x => x.id === id); if (!a) return;
+  const steps = [`$ ${cmdFor(a)}`, `scarico ${a.id} ${a.lat}…`, "installo…", `verifico: ${a.id} --version → ${a.lat}`];
+  st[id] = {phase:"run", pct:4, log:[steps[0]]};
+  let i = 1; render();
+  const t = setInterval(() => {
+    const s = st[id]; if (!s || s.phase !== "run") { clearInterval(t); return; }
+    s.pct = Math.min(100, s.pct + 24); if (steps[i]) s.log.push(steps[i]); i++;
+    if (s.pct >= 100) { clearInterval(t); s.phase = "done"; s.from = a.cur; a.cur = a.lat; }
+    render();
+  }, 520);
+}
+window.act = (kind, id) => {
+  if (kind === "update") update(id);
+  if (kind === "all") agents.filter(a => hasUp(a) && managed(a) && !st[a.id]).forEach(a => update(a.id));
+  if (kind === "copy") { const a = agents.find(x => x.id === id); navigator.clipboard?.writeText(a.cmd); st[id] = {phase:"copied"}; render(); setTimeout(() => { delete st[id]; render(); }, 1400); }
+  if (kind === "news") { open[id] = !open[id]; render(); }
+  if (kind === "log") { open["log-"+id] = !open["log-"+id]; render(); }
+  if (kind === "retry") { delete st[id]; update(id); }
+  if (kind === "check") { st._check = true; render(); setTimeout(() => { delete st._check; render(); }, 1100); }
+};
+
+function agentRow(a){
+  const s = stOf(a);
+  let pill = "", desc = "", ctrl = "", extra = "";
+  const label = `<span class="agent-ico">${logo(a.id)}</span>${a.name}`;
+  if (!a.cur) {
+    pill = `<span class="settings-pill pill-mute">Non installato</span>`;
+    desc = `Non trovato su questo computer.`;
+    ctrl = `<button class="settings-choice">Installa…</button>`;
+  } else if (s.phase === "run") {
+    pill = `<span class="settings-pill pill-run">Aggiornamento… ${s.pct}%</span>`;
+    desc = `${a.cur} → ${a.lat} · ${a.where}<span class="settings-row-status mono">${s.log[s.log.length-1]}</span>`;
+    ctrl = `<button class="settings-choice" disabled>Aggiornamento…</button>`;
+    extra = `<div class="prog"><i style="width:${s.pct}%"></i></div>`;
+  } else if (s.phase === "done") {
+    pill = `<span class="settings-pill pill-ok">Aggiornato</span>`;
+    const busy = scenario === "busy" && a.chats;
+    const note = busy ? `<span class="settings-row-status">${a.chats === 1 ? "La chat aperta resta" : `Le ${a.chats} chat aperte restano`} su ${s.from} finché non fai /clear o ${a.chats === 1 ? "la riapri" : "le riapri"}.</span>` : "";
+    desc = `${s.from} → ${a.cur} · ${a.where}${note}`;
+    ctrl = busy ? `<button class="settings-choice">Vai alle chat</button>` : "";
+  } else if (s.phase === "err") {
+    pill = `<span class="settings-pill pill-err">Non riuscito</span>`;
+    desc = `npm non ha i permessi per scrivere nella sua cartella globale. Esegui il comando da un terminale come amministratore.<span class="settings-row-status"><code class="cmd">npm install -g @openai/codex@${a.lat}</code></span>`;
+    if (open["log-"+a.id]) desc += `<div class="log mono">${s.log.join("\n")}</div>`;
+    ctrl = `<div class="row-btns"><button class="settings-choice" onclick="act('log','${a.id}')">${open["log-"+a.id] ? "Nascondi log" : "Log"}</button><button class="settings-choice">Apri terminale</button><button class="settings-choice is-primary" onclick="act('retry','${a.id}')">Riprova</button></div>`;
+  } else if (hasUp(a) && !managed(a)) {
+    pill = `<span class="settings-pill is-warn">${a.lat} disponibile</span>`;
+    desc = `Installato ${a.cur} con ${a.where}: Flowcode non lo aggiorna da solo.<span class="settings-row-status"><code class="cmd">${a.cmd}</code></span>`;
+    ctrl = `<button class="settings-choice" onclick="act('copy','${a.id}')">${s.phase === "copied" ? "Copiato" : "Copia comando"}</button>`;
+  } else if (hasUp(a)) {
+    pill = `<span class="settings-pill is-warn">${a.lat} disponibile</span>`;
+    const busyHint = scenario === "busy" && a.chats ? ` · ${a.chats === 1 ? "1 chat aperta" : a.chats + " chat aperte"}` : "";
+    desc = `Installato ${a.cur} · ${a.where}${busyHint}`;
+    if (a.news) {
+      const items = open[a.id] ? a.news : a.news.slice(0, 1);
+      desc += `<ul class="news">${items.map(n => `<li>${n}</li>`).join("")}</ul>`;
+      desc += `<span class="settings-row-status">${a.news.length > 1 ? `<button class="lnk" onclick="act('news','${a.id}')">${open[a.id] ? "Meno" : `Altre ${a.news.length - 1} novità`}</button> · ` : ""}<button class="lnk">Note di rilascio</button></span>`;
+    }
+    ctrl = `<button class="settings-choice is-primary" onclick="act('update','${a.id}')">Aggiorna a ${a.lat}</button>`;
+  } else {
+    pill = `<span class="settings-pill pill-ok">Aggiornato</span>`;
+    desc = `${a.cur} · ${a.where}`;
+  }
+  return `<div class="settings-row${!a.cur ? " dim" : ""}">
+    <div class="settings-row-text">
+      <div class="settings-row-label agent-label">${label}${pill}</div>
+      <div class="settings-row-desc agent-desc-indent">${desc}</div>
+    </div>
+    ${ctrl ? `<div class="settings-row-control">${ctrl}</div>` : ""}
+    ${extra}
+  </div>`;
+}
+
+function sw(on, fn){ return `<label class="settings-switch"><span class="settings-switch-state">${on ? "Attivo" : "Disattivo"}</span><input type="checkbox" ${on ? "checked" : ""} onchange="${fn}"><span class="settings-switch-track"></span></label>`; }
+window.toggle = k => { if (k === "auto") auto = !auto; else notify = !notify; render(); };
+
+function render(){
+  const n = pending() + agents.filter(a => hasUp(a) && !managed(a)).length;
+  document.getElementById("nav").innerHTML = NAV.map(([id, t, d, p]) => `
+    <button class="settings-nav-item${id === "agents" ? " is-active" : ""}">
+      <svg class="settings-nav-item-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${p}</svg>
+      <span class="settings-nav-item-text"><span class="settings-nav-item-title">${t}</span><span class="settings-nav-item-desc">${d}</span></span>
+      ${id === "agents" && n && notify ? `<span class="nav-dot">${n}</span>` : ""}
+    </button>`).join("");
+
+  const p = pending();
+  const checking = st._check;
+  const summary = checking ? "Controllo in corso…"
+    : (n ? `${n === 1 ? "1 aggiornamento disponibile" : n + " aggiornamenti disponibili"} · ultimo controllo 14 minuti fa`
+         : "Tutti gli agenti sono aggiornati · ultimo controllo 14 minuti fa");
+
+  document.getElementById("page").innerHTML = `
+    <h1 class="settings-title">Agenti</h1>
+    <p class="settings-page-desc">Versioni installate, avvisi del desktop e ripresa automatica per gli agenti nelle tue tab. Cliccando un avviso vai alla sua tab; non ne arrivano per la tab che stai guardando e una singola tab si può silenziare dal menu del tasto destro.</p>
+
+    <section class="settings-group">
+      <h3 class="settings-group-title">Versioni</h3>
+      <p class="settings-group-desc">Le CLI degli agenti installate su questo computer. Modelli e comandi nuovi arrivano quando aggiorni l'agente; Flowcode controlla ogni 12 ore.</p>
+      <div class="settings-card">
+        <div class="settings-row">
+          <div class="settings-row-text">
+            <div class="settings-row-label">Aggiornamenti</div>
+            <p class="settings-row-desc">${summary}</p>
+          </div>
+          <div class="settings-row-control"><div class="row-btns">
+            <button class="settings-choice" onclick="act('check')" ${checking ? "disabled" : ""}>${checking ? "Controllo…" : "Controlla ora"}</button>
+            ${p > 1 ? `<button class="settings-choice is-primary" onclick="act('all')">Aggiorna tutti (${p})</button>` : ""}
+          </div></div>
+        </div>
+        ${agents.filter(a => a.cur).map(agentRow).join("")}
+      </div>
+    </section>
+
+    <section class="settings-group">
+      <h3 class="settings-group-title">Agenti in WSL · Ubuntu</h3>
+      <div class="settings-card">${WSL.map(agentRow).join("")}</div>
+    </section>
+
+    <section class="settings-group">
+      <h3 class="settings-group-title">Non installati</h3>
+      <div class="settings-card">${agents.filter(a => !a.cur).map(agentRow).join("")}</div>
+    </section>
+
+    <section class="settings-group">
+      <h3 class="settings-group-title">Aggiornamento automatico</h3>
+      <div class="settings-card">
+        <div class="settings-row">
+          <div class="settings-row-text"><div class="settings-row-label">Aggiorna da solo</div>
+            <p class="settings-row-desc">Installa le nuove versioni appena escono, quando nessun agente di quel tipo sta lavorando. Solo per gli agenti installati con npm o con l'installer nativo.</p></div>
+          <div class="settings-row-control">${sw(auto, "toggle('auto')")}</div>
+        </div>
+        <div class="settings-row">
+          <div class="settings-row-text"><div class="settings-row-label">Segnala nella barra laterale</div>
+            <p class="settings-row-desc">Il numero accanto ad Agenti nelle impostazioni quando c'è una versione nuova.</p></div>
+          <div class="settings-row-control">${sw(notify, "toggle('notify')")}</div>
+        </div>
+        <div class="settings-row">
+          <div class="settings-row-text"><div class="settings-row-label">Adattatori delle chat</div>
+            <p class="settings-row-desc">Il ponte tra la chat di Flowcode e l'agente. Sono fissati a ogni versione di Flowcode e si aggiornano con lei.<span class="settings-row-status mono">claude-agent-acp 0.101.0 · codex-acp 2.7.0</span></p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-group dim">
+      <h3 class="settings-group-title">Vista degli agenti</h3>
+      <div class="settings-card"><div class="settings-row"><div class="settings-row-text"><div class="settings-row-label">Vista predefinita</div><p class="settings-row-desc">Come partono gli agenti su questo computer, dal pannello Agenti, dalle scorciatoie e dalla nuova scheda.</p></div></div></div>
+    </section>
+    <section class="settings-group dim">
+      <h3 class="settings-group-title">Notifiche</h3>
+      <div class="settings-card">
+        <div class="settings-row"><div class="settings-row-text"><div class="settings-row-label">Lavoro terminato</div><p class="settings-row-desc">Quando un agente completa il compito ed è pronto per la richiesta successiva.</p></div><div class="settings-row-control">${sw(true, "")}</div></div>
+        <div class="settings-row"><div class="settings-row-text"><div class="settings-row-label">Serve il tuo intervento</div><p class="settings-row-desc">Quando un agente fa una domanda o attende un permesso.</p></div><div class="settings-row-control">${sw(true, "")}</div></div>
+      </div>
+    </section>`;
+}
+
+document.querySelectorAll("[data-th]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("[data-th]").forEach(x => x.classList.toggle("on", x === b));
+  document.getElementById("win").dataset.theme = b.dataset.th;
+});
+document.querySelectorAll("[data-sc]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("[data-sc]").forEach(x => x.classList.toggle("on", x === b));
+  scenario = b.dataset.sc; reset();
+});
+reset();
+</script>
+</body>
+</html>
