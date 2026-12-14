@@ -88,7 +88,7 @@ jobs:
             claude) pkg=@anthropic-ai/claude-code ;;
             codex) pkg=@openai/codex ;;
             gemini) pkg=@google/gemini-cli ;;
-            opencode) pkg=opencode-ai ;;
+            opencode) pkg=@opencode/cli ;;
             cline) pkg=cline ;;
           esac
           npm install -g "$pkg@${{ matrix.version }}"

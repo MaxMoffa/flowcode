@@ -7,7 +7,7 @@ export const NPM = {
   claude: "@anthropic-ai/claude-code",
   codex: "@openai/codex",
   gemini: "@google/gemini-cli",
-  opencode: "opencode-ai",
+  opencode: "@opencode/cli",
   cline: "cline",
 };
 

@@ -86,10 +86,18 @@ async function claudeChecks() {
     const j = JSON.parse(r.stdout);
     if (!Array.isArray(j)) throw new Error(`not a JSON array: ${trimDetail(r.stdout)}`);
   });
-  // src/plugins/usage.ts fetchClaudeUsage: logged out, the error must still read as "logged out".
+  // src/plugins/usage.ts fetchClaudeUsage: logged out, `/usage` must still read as "logged out" -
+  // either a failing run whose error says so, or a successful one with no limit row and only the
+  // per-session cost summary (the "(?:total|estimated) cost:" branch there; keep the two in sync).
   await check(results, agent, "claude -p /usage (logged out)", async () => {
     const r = await run("claude", ["-p", "/usage"], { timeoutMs: 90_000 });
-    if (!/not.{0,3}logged.?in|unauthoriz|\/login\b|auth(?:entication)? (?:failed|required|error)/i.test(r.out)) {
+    const errorSaysLoggedOut = r.code !== 0 && /not.{0,3}logged.?in|unauthoriz|\/login\b|auth(?:entication)? (?:failed|required|error)/i.test(r.out);
+    const costSummaryOnly =
+      r.code === 0 &&
+      !/\d+\s*%\s*used/i.test(r.out) &&
+      !/subscription|contributing to your limits/i.test(r.out) &&
+      /(?:total|estimated) cost:/i.test(r.out);
+    if (!errorSaysLoggedOut && !costSummaryOnly) {
       throw new Error(`output does not read as logged out (exit ${r.code}):\n${trimDetail(r.out)}`);
     }
   });
