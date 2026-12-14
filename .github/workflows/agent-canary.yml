@@ -1,0 +1,153 @@
+name: Agent canary
+
+# Nightly check that the LATEST release of each coding-agent CLI the app
+# integrates (claude, codex, gemini, opencode, cline, vibe) still has
+# everything Flowcode relies on: flags, commands, output formats, the ACP
+# `initialize` answer. The CLIs are installed but NOT logged in. It exists
+# because an upstream change (Claude Code 2.1.346's `/usage` format) once
+# broke a parser without anyone noticing.
+#
+# `plan` asks npm/PyPI for the latest versions and skips every agent x OS
+# whose version already passed (an Actions cache entry `canary-ok-...` marks
+# a pass), so a quiet night costs one tiny job. release.yml calls this
+# workflow with force=true: publishing a release waits for a green canary.
+# A failure opens (or comments on) one issue labelled `agent-canary`.
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Test every agent even if its latest version already passed
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      force:
+        description: Test every agent even if its latest version already passed
+        type: boolean
+        default: true
+      open_issue:
+        description: Open or update the agent-canary issue on failure
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write # list and save the cache entries
+  issues: write
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      any: ${{ steps.plan.outputs.any }}
+      open_issue: ${{ steps.flags.outputs.open_issue }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # Scheduled and manual runs report failures as an issue; a release run
+      # (workflow_call) already shows them on the release, unless asked.
+      - id: flags
+        run: echo "open_issue=${{ inputs.open_issue == true || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}" >> "$GITHUB_OUTPUT"
+      - id: plan
+        run: node scripts/canary/plan.mjs
+        env:
+          FORCE: ${{ inputs.force == true }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+
+  check:
+    name: ${{ matrix.agent }} ${{ matrix.version }} (${{ matrix.os }})
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      # Only the codex job on Linux runs vitest (the upstream /status snapshots).
+      - name: Install dependencies (vitest)
+        if: matrix.agent == 'codex' && runner.os == 'Linux'
+        run: npm ci
+      - name: Install the agent (npm)
+        if: matrix.agent != 'vibe'
+        shell: bash
+        run: |
+          case "${{ matrix.agent }}" in
+            claude) pkg=@anthropic-ai/claude-code ;;
+            codex) pkg=@openai/codex ;;
+            gemini) pkg=@google/gemini-cli ;;
+            opencode) pkg=opencode-ai ;;
+            cline) pkg=cline ;;
+          esac
+          npm install -g "$pkg@${{ matrix.version }}"
+      - uses: astral-sh/setup-uv@v6
+        if: matrix.agent == 'vibe'
+      - name: Install the agent (uv)
+        if: matrix.agent == 'vibe'
+        shell: bash
+        run: |
+          uv tool install "mistral-vibe==${{ matrix.version }}"
+          # `uv tool update-shell` would not change PATH inside Actions.
+          echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
+      - name: Canary checks
+        shell: bash
+        run: node scripts/canary/run.mjs "${{ matrix.agent }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: canary-report-${{ matrix.agent }}-${{ matrix.os }}
+          path: canary-report-*.json
+          if-no-files-found: ignore
+      # Reached only when every check passed: remember it, so tomorrow skips this version.
+      - name: Mark as passed
+        shell: bash
+        run: echo "${{ matrix.version }}" > canary-ok.txt
+      - uses: actions/cache/save@v4
+        with:
+          path: canary-ok.txt
+          key: canary-ok-${{ matrix.agent }}-${{ matrix.version }}-${{ matrix.os }}
+
+  report:
+    name: Report
+    needs: [plan, check]
+    if: failure() && needs.plan.outputs.open_issue == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: canary-report-*
+          path: reports
+      - name: Open or update the issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node scripts/canary/report.mjs reports > summary.md
+          printf '\nRun: %s\n' "$RUN_URL" >> summary.md
+          gh label create agent-canary --force --color B60205 --description "Upstream agent CLI change breaks Flowcode"
+          issue=$(gh issue list --label agent-canary --state open --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body-file summary.md
+          else
+            gh issue create --label agent-canary --title "Agent canary: upstream CLI change breaks Flowcode" --body-file summary.md
+          fi

@@ -28,3 +28,7 @@ mobile/src-tauri/gen/schemas/
 # Changelog pages built by scripts/site-releases.mjs (CI generates them before deploying)
 site/releases/
 site/changelog.html
+
+# Agent canary reports (scripts/canary/run.mjs)
+canary-report-*.json
+canary-ok.txt
