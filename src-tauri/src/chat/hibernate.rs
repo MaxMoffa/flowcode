@@ -10,8 +10,46 @@ use super::*;
 
 /// Switch for the whole feature.
 pub(super) const HIBERNATE_ENABLED: bool = true;
-/// No chat event for this long (and nothing else going on) = the agent may be put to sleep.
+/// Default idle time before a chat may be put to sleep (Settings can change it, see `after_minutes`).
 pub(super) const HIBERNATE_AFTER_MS: u64 = 30 * 60 * 1000;
+/// Settings › Agents: minutes of idleness before a chat sleeps (0 = never). `u64::MAX` = not read from disk yet.
+static AFTER_MINUTES: AtomicU64 = AtomicU64::new(u64::MAX);
+/// Longest idle time accepted (a day).
+const MAX_AFTER_MINUTES: u64 = 24 * 60;
+
+fn after_minutes_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("chat-hibernation.json"))
+}
+
+/// The idle time chosen in Settings (minutes, 0 = never), read from disk the first time.
+pub(super) fn after_minutes(app: &AppHandle) -> u64 {
+    let current = AFTER_MINUTES.load(Ordering::Relaxed);
+    if current != u64::MAX {
+        return current;
+    }
+    let read = after_minutes_file(app)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v.get("minutes").and_then(Value::as_u64))
+        .map(|m| m.min(MAX_AFTER_MINUTES))
+        .unwrap_or(HIBERNATE_AFTER_MS / 60_000);
+    // A `set_after_minutes` that ran meanwhile wins over the file.
+    let _ = AFTER_MINUTES.compare_exchange(u64::MAX, read, Ordering::Relaxed, Ordering::Relaxed);
+    AFTER_MINUTES.load(Ordering::Relaxed)
+}
+
+/// Saves the idle time chosen in Settings; the sweeper uses it from its next pass.
+pub(super) fn set_after_minutes(app: &AppHandle, minutes: u64) -> Result<(), String> {
+    let minutes = minutes.min(MAX_AFTER_MINUTES);
+    let path = after_minutes_file(app).ok_or_else(|| "config folder unavailable".to_string())?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, json!({ "minutes": minutes }).to_string()).map_err(|e| e.to_string())?;
+    AFTER_MINUTES.store(minutes, Ordering::Relaxed);
+    Ok(())
+}
+
 /// How often the sweeper looks at the chats.
 const SWEEP_EVERY: Duration = Duration::from_secs(60);
 /// A chat kept awake by what its agent runs (not by recent activity) is looked at again after this.
@@ -466,11 +504,16 @@ impl Chat {
     /// Returns whether it did.
     pub(super) fn try_hibernate(&self) -> bool {
         let now = now_ms();
+        let minutes = after_minutes(&self.app);
+        if minutes == 0 {
+            return false;
+        }
+        let after_ms = minutes * 60_000;
         if self.hib_retry_at.load(Ordering::Relaxed) > now {
             return false;
         }
         let mut tree = Tree::Unknown;
-        let first = eligibility(&self.facts(now), HIBERNATE_AFTER_MS, || {
+        let first = eligibility(&self.facts(now), after_ms, || {
             tree = self.scan_tree();
             tree.clone()
         });
@@ -487,7 +530,7 @@ impl Chat {
             || {
                 // The log lock first, as `emit_when` takes it: no event or prompt turn slips in during the reading.
                 let _log = lock(&self.log);
-                eligibility(&self.facts(now_ms()), HIBERNATE_AFTER_MS, || tree.clone()).is_ok()
+                eligibility(&self.facts(now_ms()), after_ms, || tree.clone()).is_ok()
             },
             || self.freeze(),
         );

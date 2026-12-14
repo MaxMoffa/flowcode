@@ -63,6 +63,9 @@ const CREDITS: { name: string; use: MessageKey }[] = [
   { name: "uuid", use: "credits.uuid" },
 ];
 
+/** Idle times offered for chat hibernation, in minutes (0 = never). */
+const HIBERNATE_CHOICES = [0, 5, 15, 30, 60, 120] as const;
+
 interface SettingsPageProps {
   quickActionIds: string[];
   onToggleQuickAction: (id: string) => void;
@@ -186,6 +189,21 @@ export function SettingsPage({
       setGpuChanged(true);
     } catch (e) {
       window.alert(t("settings.gpu.error", { error: String(e) }));
+    }
+  }
+
+  // Chat hibernation: owned by the backend (chat/hibernate.rs), `null` until read.
+  const [hibernateMinutes, setHibernateMinutes] = useState<number | null>(null);
+  useEffect(() => {
+    invoke<number>("chat_hibernation_get").then(setHibernateMinutes, () => {});
+  }, []);
+
+  async function handleSetHibernateMinutes(minutes: number) {
+    try {
+      await invoke("chat_hibernation_set", { minutes });
+      setHibernateMinutes(minutes);
+    } catch (e) {
+      console.warn("chat_hibernation_set", e);
     }
   }
 
@@ -725,6 +743,27 @@ export function SettingsPage({
                     value={autoResume.message}
                     placeholder={t("autoResume.defaultMessage")}
                     onChange={(e) => setAutoResumeMessage(e.target.value)}
+                  />
+                </SettingRow>
+              )}
+            </SettingsGroup>
+
+            <SettingsGroup title={t("settings.group.chatHibernate")}>
+              {hibernateMinutes !== null && (
+                <SettingRow id="chatHibernate" label={t("settings.chatHibernate.label")} desc={t("settings.chatHibernate.desc")}>
+                  <Segmented
+                    value={String(hibernateMinutes)}
+                    options={HIBERNATE_CHOICES.map((m) => ({
+                      value: String(m),
+                      label:
+                        m === 0
+                          ? t("settings.chatHibernate.never")
+                          : m < 60
+                            ? t("settings.chatHibernate.minutes", { n: m })
+                            : t("settings.chatHibernate.hours", { n: m / 60 }),
+                    }))}
+                    onChange={(v) => void handleSetHibernateMinutes(Number(v))}
+                    ariaLabel={t("settings.chatHibernate.label")}
                   />
                 </SettingRow>
               )}

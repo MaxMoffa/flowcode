@@ -303,6 +303,8 @@ pub fn run() {
             chat::chat_resume_schedule,
             chat::chat_resume_update,
             chat::chat_resume_cancel_all,
+            chat::chat_hibernation_get,
+            chat::chat_hibernation_set,
             chat::chat_permission,
             chat::chat_ask,
             chat::chat_set_mode,

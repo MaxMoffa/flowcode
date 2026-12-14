@@ -146,6 +146,17 @@ pub async fn chat_resume_cancel_all(app: AppHandle) -> Result<(), String> {
     .await
 }
 
+/// Settings › Agents: minutes of idleness before a chat's agent is put to sleep (0 = never).
+#[tauri::command]
+pub async fn chat_hibernation_get(app: AppHandle) -> Result<u64, String> {
+    crate::blocking(move || Ok(after_minutes(&app))).await
+}
+
+#[tauri::command]
+pub async fn chat_hibernation_set(app: AppHandle, minutes: u64) -> Result<(), String> {
+    crate::blocking(move || set_after_minutes(&app, minutes)).await
+}
+
 #[tauri::command]
 pub async fn chat_cancel(app: AppHandle, chat_id: String) -> Result<(), String> {
     crate::blocking(move || app.state::<ChatState>().cancel(&chat_id)).await
