@@ -1426,6 +1426,7 @@ export const en: Record<MessageKey, string> = {
   "shortcuts.action.showShortcuts": "Show shortcuts guide",
   "autoResume.defaultMessage": "The usage limit has reset: continue where you left off.",
   "autoResume.notification": "{agent} resumed after its usage limit reset.",
+  "autoResume.rotated": "Continued with {to}",
   "autoResume.badge.title": "Resumes automatically at {time} - click to cancel",
   "settings.accountRotation.label": "Switch account at the limit",
   "settings.accountRotation.description": "When an account reaches its limit, the chat continues on the next account in the profile's rotation (even of another agent). If none is free, it resumes at the reset.",

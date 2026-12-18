@@ -125,6 +125,8 @@ export function useTabAgents(S: TabAgentsCtx) {
     getTab: (id) => latestRef.current.tabs.find((t): t is TermTab => t.id === id && t.kind === "terminal"),
     getTerm: (id) => termRefs.current.get(id),
     lastSubmitAt: (id) => lastSubmitAt(termRefs.current.get(id)?.getPtyId()),
+    hasSession: (id) => !!sessionByTab.get(id)?.session_id,
+    rotate: S.rotateTerminalAccount,
   });
   return {
     activeAgentSession, doneTabIds, tabAgents, sessionByTab, resumeArmed, cancelResume, hibernatedTabs,

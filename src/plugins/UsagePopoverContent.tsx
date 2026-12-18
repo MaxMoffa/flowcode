@@ -4,7 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { formatTokens, metricText, modelDisplayName, type UsageInfo } from "./usage";
 import { useI18n } from "../i18n";
 import { OfflineIcon } from "../net/OfflineIcon";
-import { ProfileSelect } from "../profiles/ProfileSelect";
+import { AccountSelect } from "../profiles/AccountSelect";
 import { useActiveAgent } from "../agents/activeAgent";
 import { cliOfPlugin } from "../agents/cliInfo";
 import { accountText, useAccount } from "../profiles/profiles";
@@ -249,7 +249,7 @@ export function UsagePopoverContent({
           </div>
           {account && <div className="plugin-usage-popover-account" title={account}>{account}</div>}
         </div>
-        {onProfileChange && <ProfileSelect
+        {onProfileChange && <AccountSelect
             value={profile}
             onChange={onProfileChange}
             cli={cli}

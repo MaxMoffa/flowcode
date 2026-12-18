@@ -5,7 +5,13 @@ import type { TabAgent } from "./agentSessions";
 import type { TermTab } from "../tabs/types";
 import type { TerminalHandle } from "../terminal/Terminal";
 import { t } from "../i18n";
-import { accountBlockedUntil } from "../notifications/limitResetWatcher";
+import { accountBlockedUntil, markAccountLimited } from "../notifications/limitResetWatcher";
+import { baseProfileId, entriesOf, useProfiles, type ProfileEntry } from "../profiles/profiles";
+import { rotationCandidates } from "../profiles/rotation";
+import { getAccountRotationSettings } from "./accountRotationSettings";
+import { useAvailableClis } from "./useAvailableClis";
+import { limitVerdict } from "./terminalRotation";
+import type { AgentCli } from "../../shared/agentRegistry";
 import { detectLimit } from "./limitText";
 import { CLI_INFO, cliName } from "./cliInfo";
 import { hasCap } from "../../shared/agentRegistry";
@@ -38,6 +44,10 @@ interface Deps {
   getTerm: (id: string) => TerminalHandle | undefined;
   /** When the user last pressed Enter in that tab (ms, 0 if never). */
   lastSubmitAt: (id: string) => number;
+  /** The agent session in that tab (its id decides whether rotation can resume it). */
+  hasSession?: (id: string) => boolean;
+  /** Moves the tab's agent to another account of its profile (see `rotateTerminalAccount`): false when it couldn't. */
+  rotate?: (id: string, entry: ProfileEntry, resetAt: number | null) => Promise<boolean>;
 }
 
 interface Armed {
@@ -46,6 +56,9 @@ interface Armed {
   ptyId: string | null | undefined;
   armedAt: number;
 }
+
+/** How long an account that hit a limit with no known reset stays out of rotation. */
+const UNKNOWN_RESET_MS = 60 * 60_000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -63,10 +76,17 @@ export function useAutoResume(
   const lastWokenFor = useRef(new Map<string, number>());
   /** The reset each tab's user cancelled: the limit is still on screen and must not arm again at the next check. */
   const cancelledFor = useRef(new Map<string, number>());
+  /** Terminal limits already seen or acted on, and the tabs observed so far (see `limitVerdict`). */
+  const trackedLimits = useRef(new Set<string>());
+  const seenTabs = useRef(new Set<string>());
+  /** Tabs whose account rotation is in flight: no reset-time arming meanwhile. */
+  const rotating = useRef(new Set<string>());
   const [armed, setArmed] = useState<ReadonlyMap<string, number>>(() => new Map());
   // The interval outlives renders, so it reads the latest of these.
-  const latest = useRef({ agents, deps });
-  latest.current = { agents, deps };
+  const profiles = useProfiles();
+  const installed = useAvailableClis();
+  const latest = useRef({ agents, deps, profiles, installed });
+  latest.current = { agents, deps, profiles, installed };
 
   const publish = useCallback(() => {
     setArmed(new Map([...armedRef.current].map(([id, a]) => [id, a.at])));
@@ -82,10 +102,53 @@ export function useAutoResume(
   );
 
   const check = useCallback(() => {
-    const { agents, deps } = latest.current;
+    const { agents, deps, profiles, installed } = latest.current;
     const enabled = getAutoResumeSettings().enabled;
     let changed = false;
     const now = Date.now();
+
+    // Account rotation: a limit that shows up live in a tab's agent is remembered as the account's (always) and, with the setting
+    // on, moves the agent to the profile's next free account.
+    const alive = new Set<string>();
+    for (const [id, agent] of agents) {
+      if (!hasCap(agent.cli, "usageLimit")) continue;
+      const tab = deps.getTab(id);
+      const term = deps.getTerm(id);
+      const ptyId = term?.getPtyId();
+      if (!tab || !term || !ptyId) continue;
+      const key = `${id}|${ptyId}`;
+      alive.add(key);
+      // A busy agent isn't at a limit: not looked at, but the tab counts as observed (a limit that shows up after is live).
+      if (agent.state === "busy") {
+        seenTabs.current.add(key);
+        continue;
+      }
+      const found = detectLimit(term.screenTail(SCREEN_LINES), new Date(now));
+      if (limitVerdict(trackedLimits.current, seenTabs.current, key, !!found) !== "live" || !found) continue;
+      const cli = agent.cli as AgentCli;
+      const resetAt = found.at;
+      markAccountLimited(CLI_INFO[cli].pluginId ?? `cli:${cli}`, tab.profileId ?? undefined, resetAt ?? now + UNKNOWN_RESET_MS);
+      if (!getAccountRotationSettings().enabled || !deps.rotate || !deps.hasSession?.(id) || rotating.current.has(id)) continue;
+      const candidates = rotationCandidates(
+        entriesOf(profiles, baseProfileId(tab.profileId)),
+        { cli, ref: tab.profileId },
+        (e) => (accountBlockedUntil(CLI_INFO[e.cli].pluginId, e.ref ?? undefined) ?? 0) > now,
+        (c) => installed.includes(c),
+      );
+      if (candidates.length === 0) continue;
+      rotating.current.add(id);
+      void (async () => {
+        try {
+          // In order: the first account that can take the session over.
+          for (const entry of candidates) {
+            if (await deps.rotate!(id, entry, resetAt).catch(() => false)) return;
+          }
+        } finally {
+          rotating.current.delete(id);
+        }
+      })();
+    }
+    for (const set of [trackedLimits.current, seenTabs.current]) for (const key of [...set]) if (!alive.has(key)) set.delete(key);
 
     // Drop what no longer holds: the agent is gone, changed, or the user took over.
     for (const [id, a] of [...armedRef.current]) {
@@ -113,7 +176,7 @@ export function useAutoResume(
 
     if (enabled) {
       for (const [id, agent] of agents) {
-        if (armedRef.current.has(id) || !hasCap(agent.cli, "usageLimit")) continue;
+        if (armedRef.current.has(id) || rotating.current.has(id) || !hasCap(agent.cli, "usageLimit")) continue;
         if (agent.state === "busy") continue;
         const tab = deps.getTab(id);
         const term = deps.getTerm(id);
@@ -172,7 +235,7 @@ export function useAutoResume(
   let agentsKey = "";
   for (const [id, a] of agents) agentsKey += `${id}:${a.cli}:${a.state}|`;
   useEffect(() => {
-    if (!getAutoResumeSettings().enabled && armedRef.current.size === 0) return;
+    if (!getAutoResumeSettings().enabled && !getAccountRotationSettings().enabled && armedRef.current.size === 0) return;
     check();
   }, [agentsKey, check]);
 

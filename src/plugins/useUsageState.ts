@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { usageFetcherFor, type UsageInfo } from "./usage";
-import { profileById, useProfiles, useProfilesLoaded } from "../profiles/profiles";
+import { baseProfileId, profileById, useProfiles, useProfilesLoaded } from "../profiles/profiles";
+import { defaultUsageRef } from "../profiles/usageAccounts";
 import { createStore } from "../lib/externalStore";
 import { cliOfPlugin } from "../agents/cliInfo";
 import { activeTabProfile } from "../profiles/activeTabProfile";
@@ -214,7 +215,7 @@ export function useUsageState(pluginId: string, profile?: string, enabled = true
 const overrides = createStore<Record<string, { id: string | undefined }>>({});
 activeTabProfile.subscribe(() => overrides.set({}));
 
-/** Which account's usage a plugin shows: `undefined` is the default account.
+/** Which account's usage a plugin shows: a profile ref (see `parseProfileRef`), `undefined` is the default profile's main account.
  * Starts on the active terminal tab's profile; a choice made in the popover
  * wins until the active tab changes. An id whose profile was deleted since
  * counts as the default one. */
@@ -225,11 +226,11 @@ export function useUsageProfile(
   const profilesLoaded = useProfilesLoaded();
   const picked = overrides.use()[pluginId];
   const { profileId: tabProfile } = activeTabProfile.use();
-  const wanted = picked ? picked.id : tabProfile;
+  const wanted = picked ? picked.id : defaultUsageRef(tabProfile, cliOfPlugin(pluginId), profiles);
   // Preserve the selected account even when its login is missing or expired.
   // Falling back would display and authenticate an unrelated default account.
-  const profile = profileById(profiles, wanted);
-  const usable = !!profile;
+  // A ref with no base profile is an extra account of the default profile.
+  const usable = !baseProfileId(wanted) || !!profileById(profiles, wanted);
   const set = useCallback(
     (next: string | undefined) => overrides.update((prev) => ({ ...prev, [pluginId]: { id: next } })),
     [pluginId],

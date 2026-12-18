@@ -1432,6 +1432,7 @@ export const it = {
   "shortcuts.action.showShortcuts": "Mostra guida scorciatoie",
   "autoResume.defaultMessage": "Il limite di utilizzo si è resettato: continua da dove eri rimasto.",
   "autoResume.notification": "{agent} ha ripreso il lavoro dopo il reset del limite.",
+  "autoResume.rotated": "Continuato con {to}",
   "autoResume.badge.title": "Riprende in automatico alle {time} - clic per annullare",
   "settings.accountRotation.label": "Cambia account al limite",
   "settings.accountRotation.description": "Quando un account raggiunge il limite, la chat continua sul prossimo account in rotazione del profilo (anche di un altro agente). Se nessuno è libero, riprende al reset.",

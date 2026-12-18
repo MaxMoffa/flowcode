@@ -9,9 +9,11 @@ import { cliInstallCommand } from "../cli/cliInstallCommands";
 import { basename, isWindowsPlatform } from "../lib/path";
 import { withCodexLaunchFlags } from "../plugins/codexLaunch";
 import { atShellPrompt } from "../terminal/shellDialect";
-import { baseProfileId, profileForPath, type ProfileEntry } from "../profiles/profiles";
+import { accountText, baseProfileId, profileForPath, type ProfileEntry } from "../profiles/profiles";
+import type { AgentSession } from "../agents/agentSessions";
 import { historySessionPath } from "../agents/historyDelete";
 import { autoResumeMessage } from "../agents/autoResumeSettings";
+import { handoffPrompt } from "../agents/handoffPrompt";
 import type { SwitchInfo } from "../agentViews/types";
 import { openProviderAuth } from "../profiles/providerAuth";
 import { newTabId } from "../tabs/tabId";
@@ -20,8 +22,11 @@ import { AGENT_CLIS, CLI_INFO, cliOfPlugin, type AgentCli } from "../agents/cliI
 import type { DelegateInfo } from "../chat/chatModel";
 import type { AgentLaunchCtx } from "./shellContext";
 import { insertTabAt, resumeCommand } from "./tabHelpers";
+import { lastSubmitAt } from "../terminal/ptyClient";
 import { recordRecentAgent } from "../newtab/recentTerminals";
 import type { DelegateParent, ChatCallbacks, OpenChatOptions } from "./types";
+
+const ENTER = String.fromCharCode(13);
 
 /** Starting agents: resuming sessions, chat tabs, delegate tabs, chat <-> terminal handoffs, CLI install/login checks. */
 export function useAgentLaunch(S: AgentLaunchCtx) {
@@ -359,10 +364,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
       return false;
     }
     if (!path) return false;
-    const from = CLI_INFO[tab.agent].name;
-    const why = info.reason === "limit" ? `ran with ${from} and stopped at a usage limit` : `ran with ${from}`;
-    const resume = info.reason === "limit" ? autoResumeMessage().trim() : "";
-    const firstPrompt = `The previous session of this task ${why}. Its full transcript is at: ${path}\nRead what you need from it and continue the work from where it stopped.${resume ? `\n\n${resume}` : ""}`;
+    const firstPrompt = handoffPrompt(CLI_INFO[tab.agent].name, info.reason === "limit", path, autoResumeMessage());
     const marker: RotationMarker = {
       at: Date.now(),
       reason: info.reason,
@@ -380,6 +382,106 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
       firstPrompt,
       onCreated: (id) => patchChatTab(id, { rotations: [marker] }),
     });
+  }
+
+  /** The account's name in the "continued with" toast: its sign-in, with the agent first when it is another one. */
+  function entryName(entry: ProfileEntry, fromCli: AgentCli): string {
+    const account = accountText(entry.ident, t("profiles.apiKey"), false);
+    return entry.cli === fromCli ? (account ?? CLI_INFO[entry.cli].name) : [CLI_INFO[entry.cli].name, account].filter(Boolean).join(" · ");
+  }
+
+  /** Account rotation of a terminal tab at a usage limit: its agent continues under `entry`. Same agent: the tab is replaced by a
+   * new terminal under that account (its pty env is fixed at spawn) that resumes the session and gets the auto-resume text once the
+   * agent is up. Another agent: a chat of it takes the tab's place and reads the old transcript. False (nothing changed) when the
+   * tab can't be rotated or the new account doesn't hold the session. */
+  async function rotateTerminalAccount(tabId: string, entry: ProfileEntry, resetAt: number | null): Promise<boolean> {
+    const tab = latestRef.current.tabs.find((x): x is TermTab => x.id === tabId && x.kind === "terminal");
+    const session: AgentSession | undefined = S.sessionByTab.get(tabId);
+    if (!tab || !session?.session_id || session.wsl_distro || !(AGENT_CLIS as readonly string[]).includes(session.cli)) return false;
+    // WSL and ssh shells can't take a profile (the env vars don't reach them).
+    if (tab.nestedShell === "wsl" || tab.nestedShell === "remote" || wslDistroOfShell(tabShell(tab)) !== undefined) return false;
+    const cli = session.cli as AgentCli;
+    const sessionId = session.session_id;
+    if (!isSafeSessionId(sessionId) || switchingChatsRef.current.has(tabId)) return false;
+    switchingChatsRef.current.add(tabId);
+    try {
+      const index = latestRef.current.tabs.findIndex((x) => x.id === tabId);
+      const toast = () => showPluginToast(t("autoResume.rotated", { to: entryName(entry, cli) }));
+      if (entry.cli !== cli) {
+        let path: string;
+        try {
+          path = await historySessionPath({ cli, sessionId, profile: tab.profileId ?? null, wslDistro: null });
+        } catch {
+          return false;
+        }
+        if (!path) return false;
+        const marker: RotationMarker = {
+          at: Date.now(), reason: "limit", fromCli: cli, fromRef: tab.profileId ?? null, toCli: entry.cli, toRef: entry.ref, resetAt,
+          prevSession: { cli, sessionId, profileId: tab.profileId, cwd: tab.cwd, wslDistro: undefined },
+        };
+        const opened = await openChatTab(entry.cli, session.cwd ?? tab.cwd, {
+          profileId: entry.ref ?? undefined,
+          replaceTabId: tabId,
+          shell: "host",
+          firstPrompt: handoffPrompt(CLI_INFO[cli].name, true, path, autoResumeMessage()),
+          onCreated: (id) => patchChatTab(id, { rotations: [marker] }),
+        });
+        if (opened) toast();
+        return opened;
+      }
+      // The new account must hold this session: never a fresh one in its place.
+      const saved = await invoke<boolean>("agent_session_saved", { cli, sessionId, profile: entry.ref }).catch(() => false);
+      if (!saved) return false;
+      if (cli === "vibe") await invoke("vibe_ensure_model", { profile: entry.ref }).catch(() => {});
+      const command = await resumeCommand(cli, sessionId, true, entry.ref ?? undefined);
+      // The stuck agent ends first and is waited for: two processes must never share one session.
+      const oldPty = termRefs.current.get(tabId)?.getPtyId();
+      if (oldPty) await invoke("end_pty_agent", { ptyId: oldPty }).catch(() => {});
+      const id = newTabId("tab");
+      const shell = tabShell(tab);
+      if (shell) S.pendingShellOverrideRef.current.set(id, shell);
+      pendingCommandsRef.current.set(id, command);
+      const wasActive = latestRef.current.activeTabId === tabId;
+      setTabs((prev) => {
+        const at = prev.findIndex((x) => x.id === tabId);
+        const next = insertTabAt(prev, makeTermTab(id, session.cwd ?? tab.cwd, { profileId: entry.ref ?? undefined }), at < 0 ? index : at);
+        return next.filter((x) => x.id !== tabId);
+      });
+      if (wasActive) {
+        setActiveTabId(id);
+        setActiveTerminalId(id);
+      }
+      dropTerminal(tabId);
+      toast();
+      void wakeRotatedAgent(id, cli);
+      return true;
+    } finally {
+      switchingChatsRef.current.delete(tabId);
+    }
+  }
+
+  /** Types the auto-resume text into terminal `tabId` once the agent resumed there is up. The user taking over (typing first) or the tab going away cancels it. */
+  async function wakeRotatedAgent(tabId: string, cli: AgentCli) {
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const typedAt = () => lastSubmitAt(termRefs.current.get(tabId)?.getPtyId());
+    for (let tries = 0; tries < 40; tries++) {
+      await sleep(1500);
+      const term = termRefs.current.get(tabId);
+      if (!term || !latestRef.current.tabs.some((x) => x.id === tabId)) return;
+      const ptyId = term.getPtyId();
+      if (!ptyId) continue;
+      const sessions = await invoke<AgentSession[]>("list_agent_sessions").catch(() => [] as AgentSession[]);
+      const mine = sessions.find((s) => s.pty_id === ptyId && s.cli === cli);
+      if (!mine || mine.status === "busy") continue;
+      // The UI needs a moment after the process shows up before it takes input; Enter pressed meanwhile means the user took over.
+      const base = typedAt();
+      await sleep(2500);
+      if (!termRefs.current.get(tabId) || typedAt() > base) return;
+      term.sendInput(autoResumeMessage());
+      await sleep(250);
+      term.sendInput(ENTER);
+      return;
+    }
   }
 
   /** The folder (and shell) a chat or terminal opened for the browser starts in: the tab the page belongs to (the
@@ -653,7 +755,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
   }
   return {
     resumeAgentSession, checkCliAndMaybeLaunch, loginProfile, launchAgentInNewTab, launchAgentFromNewTab,
-    openChatTab, switchChatAccount, settleChatAccountSwitch, handoffChatAgent, browserHintFolder, openDelegateTab, stableChatCallbacks, switchChatToTerminal,
+    openChatTab, switchChatAccount, settleChatAccountSwitch, handoffChatAgent, rotateTerminalAccount, browserHintFolder, openDelegateTab, stableChatCallbacks, switchChatToTerminal,
     switchTerminalToChat, finishHandoff, failHandoff,
   };
 }
