@@ -44,8 +44,10 @@ export interface AgentViewProps {
   onOpenDelegate?: (delegate: DelegateInfo) => void;
   /** The account switches this chat went through (dividers in its timeline). */
   rotations?: RotationMarker[];
-  /** Moves the chat to another account of the same agent: the tab's profile changes and the agent restarts on the same session. */
-  onSwitchAccount?: (toRef: string | null, info: SwitchInfo) => void;
+  /** Moves the chat to another account of the same agent: the tab's profile changes and the agent restarts on the same session. Resolves false (nothing changed) when that account can't see the session. */
+  onSwitchAccount?: (toRef: string | null, info: SwitchInfo) => Promise<boolean>;
+  /** The restart an account switch caused ended: `ok` once the chat is back, false when it failed or timed out (the tab then returns to its previous account). */
+  onSwitchSettled?: (ok: boolean) => void;
   /** Moves the work to another agent of the profile: a new chat takes this one's place. Resolves false when it couldn't. */
   onHandoffAgent?: (entry: ProfileEntry, info: SwitchInfo) => Promise<boolean>;
   /** Opens the chat a handoff left behind. */

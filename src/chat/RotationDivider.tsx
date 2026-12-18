@@ -17,8 +17,9 @@ export function RotationDivider({ marker, onOpenPrevious }: { marker: RotationMa
   const to = name(marker.toCli, marker.toRef);
   const from = name(marker.fromCli, marker.fromRef);
   const time = marker.resetAt ? new Date(marker.resetAt).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" }) : null;
-  const text =
-    marker.reason === "manual"
+  const text = marker.failed
+    ? t("chat.rotation.failed", { from })
+    : marker.reason === "manual"
       ? t("chat.rotation.manual", { to, from })
       : time
         ? t("chat.rotation.limit", { to, from, time })

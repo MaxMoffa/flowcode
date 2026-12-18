@@ -1440,6 +1440,8 @@ export const it = {
   "chat.rotation.limit": "↻ Continuato con {to} — {from} al limite fino alle {time}",
   "chat.rotation.limitNoTime": "↻ Continuato con {to} — {from} al limite",
   "chat.rotation.manual": "↻ Passato a {to} — era {from}",
+  "chat.rotation.failed": "↻ Cambio account non riuscito — la chat è rimasta su {from}",
+  "chat.rotation.unavailable": "La chat non è visibile con questo account",
   "chat.rotation.openPrevious": "Apri chat precedente",
   "settings.autoResume.label": "Riprendi le sessioni al reset del limite",
   "settings.autoResume.description": "Quando Claude Code o Codex si fermano per il limite di utilizzo, Flowcode invia il messaggio qui sotto appena il limite si resetta: nel terminale e nelle chat.",

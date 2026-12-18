@@ -1434,6 +1434,8 @@ export const en: Record<MessageKey, string> = {
   "chat.rotation.limit": "↻ Continued with {to} — {from} at its limit until {time}",
   "chat.rotation.limitNoTime": "↻ Continued with {to} — {from} at its limit",
   "chat.rotation.manual": "↻ Switched to {to} — was {from}",
+  "chat.rotation.failed": "↻ Account switch failed — the chat stayed on {from}",
+  "chat.rotation.unavailable": "This chat isn't available with that account",
   "chat.rotation.openPrevious": "Open previous chat",
   "settings.autoResume.label": "Resume sessions when the limit resets",
   "settings.autoResume.description": "When Claude Code or Codex stop at their usage limit, Flowcode sends the message below as soon as the limit resets: in the terminal and in chats.",

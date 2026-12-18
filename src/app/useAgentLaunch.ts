@@ -314,11 +314,37 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
   }
 
   /** Moves chat tab `tabId` to another account of its agent: the profile changes, so the chat restarts on the same session. A divider is recorded. */
-  function switchChatAccount(tabId: string, toRef: string | null, info: SwitchInfo) {
+  async function switchChatAccount(tabId: string, toRef: string | null, info: SwitchInfo): Promise<boolean> {
     const tab = latestRef.current.tabs.find((x): x is ChatTab => x.id === tabId && x.kind === "chat");
-    if (!tab) return;
-    const marker: RotationMarker = { at: Date.now(), reason: info.reason, afterUser: info.afterUser, fromCli: tab.agent, fromRef: tab.profileId ?? null, toCli: tab.agent, toRef, resetAt: info.resetAt };
-    patchChatTab(tabId, { profileId: toRef ?? undefined, rotations: [...(tab.rotations ?? []), marker] });
+    if (!tab) return false;
+    // Never restart on a fresh session: the target account must hold this chat's session (WSL sessions can't be probed from here).
+    // A manual pick on a chat that has no session yet has nothing to lose.
+    if (info.sessionId && !info.wslDistro) {
+      const saved = await invoke<boolean>("agent_session_saved", { cli: tab.agent, sessionId: info.sessionId, profile: toRef }).catch(() => true);
+      if (!saved) {
+        if (info.reason === "manual") showPluginToast(t("chat.rotation.unavailable"));
+        return false;
+      }
+    } else if (!info.sessionId && info.reason !== "manual") {
+      return false;
+    }
+    const now = latestRef.current.tabs.find((x): x is ChatTab => x.id === tabId && x.kind === "chat");
+    if (!now) return false;
+    const marker: RotationMarker = { at: Date.now(), reason: info.reason, afterUser: info.afterUser, fromCli: now.agent, fromRef: now.profileId ?? null, toCli: now.agent, toRef, resetAt: info.resetAt };
+    patchChatTab(tabId, { profileId: toRef ?? undefined, rotations: [...(now.rotations ?? []), marker], accountSwitch: info.sessionId ? { fromRef: now.profileId ?? null } : undefined });
+    return true;
+  }
+
+  /** The restart of an account switch ended. Ok: the strict resume is over. Failed: the tab returns to the account it left and its divider says so. */
+  function settleChatAccountSwitch(tabId: string, ok: boolean) {
+    const tab = latestRef.current.tabs.find((x): x is ChatTab => x.id === tabId && x.kind === "chat");
+    if (!tab?.accountSwitch) return;
+    if (ok) {
+      patchChatTab(tabId, { accountSwitch: undefined });
+      return;
+    }
+    const rotations = tab.rotations?.map((m, i, all) => (i === all.length - 1 ? { ...m, failed: true } : m));
+    patchChatTab(tabId, { profileId: tab.accountSwitch.fromRef ?? undefined, accountSwitch: undefined, rotations });
   }
 
   /** Moves chat tab `tabId`'s work to another agent of its profile: a new chat of `entry` takes the tab's place and is told where
@@ -627,7 +653,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
   }
   return {
     resumeAgentSession, checkCliAndMaybeLaunch, loginProfile, launchAgentInNewTab, launchAgentFromNewTab,
-    openChatTab, switchChatAccount, handoffChatAgent, browserHintFolder, openDelegateTab, stableChatCallbacks, switchChatToTerminal,
+    openChatTab, switchChatAccount, settleChatAccountSwitch, handoffChatAgent, browserHintFolder, openDelegateTab, stableChatCallbacks, switchChatToTerminal,
     switchTerminalToChat, finishHandoff, failHandoff,
   };
 }

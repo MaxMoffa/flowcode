@@ -223,7 +223,7 @@ const TranscriptRows = memo(function TranscriptRows({ timeline, nested, liveGrou
 
 /** The built-in "chat" view: the conversation as a timeline (messages, tool
  * activity on a rail, permission requests) and a floating composer under it. */
-export default function ChatBody({ session: chat, agent, hidden, cwd, openSubagent: sub = null, onOpenSubagent, onOpenDelegate, rotations, onSwitchAccount, onHandoffAgent, onOpenPrevious }: AgentViewProps) {
+export default function ChatBody({ session: chat, agent, hidden, cwd, openSubagent: sub = null, onOpenSubagent, onOpenDelegate, rotations, onSwitchAccount, onSwitchSettled, onHandoffAgent, onOpenPrevious }: AgentViewProps) {
   const { t, language } = useI18n();
   const { model, phase, queued } = chat;
   // The connection came back after a drop: a green "back online" strip for a moment.
@@ -540,7 +540,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   const showLimit =
     !!limit && phase === "ready" && status === "idle" && !working && pending.length === 0 && !openAsk && limit.id !== dismissedLimitId && (limitResetAt === null || limitResetAt > limitNow);
   // Account rotation: at the limit the chat moves to the profile's next free account first; the auto-resume below only stands in when it doesn't.
-  const rotation = useAccountRotation({ chat, agent, items: model.items, limit, limitResetAt, skip: !!sub || attached || !!model.task, waiting: pending.length > 0 || !!openAsk, onSwitchAccount, onHandoffAgent });
+  const rotation = useAccountRotation({ chat, agent, items: model.items, limit, limitResetAt, skip: !!sub || attached || !!model.task, waiting: pending.length > 0 || !!openAsk, onSwitchAccount, onSwitchSettled, onHandoffAgent });
   // The limit's reset schedules the "continue" message: the backend sends it by itself once the limit is over (this view only arms it, once per limit).
   const autoResume = useAutoResumeSettings();
   const armedLimit = useRef<string | null>(null);

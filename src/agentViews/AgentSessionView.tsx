@@ -81,6 +81,7 @@ interface AgentSessionViewProps {
   rotations?: AgentViewProps["rotations"];
   onSwitchAccount?: AgentViewProps["onSwitchAccount"];
   onHandoffAgent?: AgentViewProps["onHandoffAgent"];
+  onSwitchSettled?: AgentViewProps["onSwitchSettled"];
   onOpenPrevious?: AgentViewProps["onOpenPrevious"];
 }
 
@@ -118,6 +119,7 @@ function AgentSessionViewInner({
   rotations,
   onSwitchAccount,
   onHandoffAgent,
+  onSwitchSettled,
   onOpenPrevious,
 }: AgentSessionViewProps) {
   const { t, language } = useI18n();
@@ -350,7 +352,7 @@ function AgentSessionViewInner({
             <div style={{ display: showView ? "contents" : "none" }}>
             {View && (
               <Suspense fallback={null}>
-                <View session={chat} agent={agent} hidden={hidden || !showView} cwd={cwd} title={title} onSwitchView={switchView} onOpenFile={onOpenFile} openSubagent={nav.sub} onOpenSubagent={nav.open} onOpenDelegate={onOpenDelegate ? (delegate) => onOpenDelegate(delegate, chat.wslDistro) : undefined} rotations={rotations} onSwitchAccount={onSwitchAccount} onHandoffAgent={onHandoffAgent} onOpenPrevious={onOpenPrevious} />
+                <View session={chat} agent={agent} hidden={hidden || !showView} cwd={cwd} title={title} onSwitchView={switchView} onOpenFile={onOpenFile} openSubagent={nav.sub} onOpenSubagent={nav.open} onOpenDelegate={onOpenDelegate ? (delegate) => onOpenDelegate(delegate, chat.wslDistro) : undefined} rotations={rotations} onSwitchAccount={onSwitchAccount} onHandoffAgent={onHandoffAgent} onSwitchSettled={onSwitchSettled} onOpenPrevious={onOpenPrevious} />
               </Suspense>
             )}
             </div>

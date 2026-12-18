@@ -115,6 +115,8 @@ export interface ChatTab {
   parked?: ChatPane[];
   /** Where the chat moved to another account (or agent) of its profile, in order; drawn as a divider in the timeline. Saved. */
   rotations?: RotationMarker[];
+  /** An account switch of this chat is restarting it: the restart must resume the same session (strict) and, if it fails, the tab returns to `fromRef`. Not saved. */
+  accountSwitch?: { fromRef: string | null };
 }
 
 /** One account switch of a chat: an automatic rotation at a usage limit, or a manual pick from the composer's account pill. */
@@ -130,6 +132,8 @@ export interface RotationMarker {
   toRef?: string | null;
   /** When the account left behind is free again (ms), if known. */
   resetAt?: number | null;
+  /** The restart under the new account failed: the chat stayed on `fromRef`. */
+  failed?: boolean;
   /** A handoff to another agent: the chat before it, reachable from the divider. */
   prevSession?: { cli: AgentCli; sessionId: string; profileId?: string; cwd: string; wslDistro?: string };
 }

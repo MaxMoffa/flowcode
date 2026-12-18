@@ -59,9 +59,32 @@ function writePending(pending: Pending) {
   writeJson(KEY, pending);
 }
 
-/** When this account's blocking limit lifts (ms), if it is blocked. */
+/** Limits a chat ran into, same keys as `Pending`. Unlike the usage-derived pending resets they are never cleared by usage
+ * polling (an agent without a usage reading still gets remembered) and never notify; they only expire. */
+const HITS_KEY = "flowcode.chatLimitHits";
+
+function readHits(): Pending {
+  const hits = readJson(HITS_KEY, (v): v is Pending => !!v && typeof v === "object", {});
+  const now = Date.now();
+  return Object.fromEntries(Object.entries(hits).filter(([, until]) => typeof until === "number" && until > now));
+}
+
+/** Remembers that this account hit a limit lifting at `until` (ms); the later of two values is kept. */
+export function markAccountLimited(pluginId: string, profile: string | undefined, until: number) {
+  const key = pendingKey(pluginId, profile);
+  const hits = readHits();
+  if ((hits[key] ?? 0) >= until) return;
+  hits[key] = until;
+  writeJson(HITS_KEY, hits);
+}
+
+/** When this account's blocking limit lifts (ms), if it is blocked: the later of the usage-derived reset and a limit a chat hit. */
 export function accountBlockedUntil(pluginId: string, profile?: string): number | undefined {
-  return readPending()[pendingKey(pluginId, profile)];
+  const key = pendingKey(pluginId, profile);
+  const pending = readPending()[key];
+  const hit = readHits()[key];
+  if (pending === undefined) return hit;
+  return hit === undefined ? pending : Math.max(pending, hit);
 }
 
 /** A non-default account is named after the agent: "Claude Code (Work)". */
