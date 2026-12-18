@@ -33,6 +33,7 @@ mod stream;
 mod tabs;
 mod transport;
 mod views;
+mod web;
 
 
 use std::collections::{HashMap, VecDeque};
@@ -215,10 +216,27 @@ enum Kick {
     Replaced,
 }
 
+/// What carries a connection: an iroh link, or a browser's WebSocket (see `web`),
+/// which is told to stop through the `Notify`.
+enum Link {
+    Iroh(Connection),
+    Web(Arc<tokio::sync::Notify>),
+}
+
+impl Link {
+    /// Hangs up: closes the QUIC link, or wakes the WebSocket's connection loop.
+    fn close(&self, reason: &[u8]) {
+        match self {
+            Link::Iroh(connection) => connection.close(0u32.into(), reason),
+            Link::Web(stop) => stop.notify_one(),
+        }
+    }
+}
+
 struct ConnEntry {
     device_id: String,
     kick: watch::Sender<Option<Kick>>,
-    connection: Connection,
+    link: Link,
 }
 
 /// Only called after token and node identity authentication. Closing the old
@@ -229,7 +247,7 @@ fn install_connection(conns: &mut HashMap<u64, ConnEntry>, id: u64, entry: ConnE
             return true;
         }
         old.kick.send_replace(Some(Kick::Replaced));
-        old.connection.close(0u32.into(), b"replaced");
+        old.link.close(b"replaced");
         false
     });
     conns.insert(id, entry);
@@ -369,6 +387,7 @@ pub struct SizeInfo {
 
 
 pub use commands::*;
+pub use web::{serve_web_socket, tunnel, upload_slot, web_upload, WebBody, WS_MAX_MESSAGE};
 use accept::*;
 use conn::*;
 use handshake::*;
@@ -408,9 +427,9 @@ mod tests {
             let (old_kick, old_rx) = watch::channel(None);
             let (other_kick, other_rx) = watch::channel(None);
             let (new_kick, new_rx) = watch::channel(None);
-            install_connection(&mut conns, 1, ConnEntry { device_id: "phone".into(), kick: old_kick, connection: connections[0].clone() });
-            install_connection(&mut conns, 2, ConnEntry { device_id: "other".into(), kick: other_kick, connection: connections[1].clone() });
-            install_connection(&mut conns, 3, ConnEntry { device_id: "phone".into(), kick: new_kick, connection: connections[2].clone() });
+            install_connection(&mut conns, 1, ConnEntry { device_id: "phone".into(), kick: old_kick, link: Link::Iroh(connections[0].clone()) });
+            install_connection(&mut conns, 2, ConnEntry { device_id: "other".into(), kick: other_kick, link: Link::Iroh(connections[1].clone()) });
+            install_connection(&mut conns, 3, ConnEntry { device_id: "phone".into(), kick: new_kick, link: Link::Iroh(connections[2].clone()) });
             assert_eq!(conns.len(), 2);
             assert_eq!(*old_rx.borrow(), Some(Kick::Replaced));
             assert_eq!(*other_rx.borrow(), None);

@@ -4,6 +4,7 @@ import "./boot";
 import "./themes/themes.css";
 import { I18nProvider } from "./i18n";
 import { startDiagPing } from "./diagPing";
+import { isWeb } from "./web/isWeb";
 
 // A separate root, not a route inside <App/>: the installer boots before
 // Flowcode itself is set up, so it must never mount the main shell's own
@@ -22,7 +23,9 @@ const Root = isInstaller
     : lazy(() => import("./App"));
 
 // The app windows only: the installer has no such command, the menu popup is not a window to watch.
-if (!isInstaller && !isMenuPopup) startDiagPing();
+if (!isInstaller && !isMenuPopup && !isWeb) startDiagPing();
+// The browser build lives inside the container serving it: adopt it as the active host before anything renders.
+if (isWeb) void import("./web/boot").then((m) => m.bootWeb());
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

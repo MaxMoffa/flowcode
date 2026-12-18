@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "npm run typecheck && vite build && vite build --mode installer",
+    "build:web": "vite build --mode web",
     "typecheck": "tsc && npm run typecheck:mobile",
     "typecheck:mobile": "tsc --project mobile/tsconfig.json",
     "preview": "vite preview",

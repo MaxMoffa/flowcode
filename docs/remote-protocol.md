@@ -361,6 +361,37 @@ src-tauri/src/remote_client and reuses the phone's link code through
 desktop answers it like any phone: a paired desktop shows in its devices
 list and can be revoked the same way.
 
+## WebSocket transport (headless host, web UI)
+
+The headless host (Docker) also serves the desktop UI to a plain browser on
+its HTTP port (default 7777, next to `/mcp`), when `headless.json` has
+`"web": true` (the default) and `FLOWCODE_WEB` is not `0`:
+
+- `GET /` and the build's assets: `dist-web/` (`npm run build:web`), served
+  from `FLOWCODE_WEB_DIR` (default `/usr/share/flowcode/web`), unknown paths
+  without an extension fall back to `index.html`.
+- `GET /ws`: a WebSocket carrying this same protocol. No framing of its own:
+  each Text frame is exactly one `ClientMsg` / `ServerMsg` JSON object (no
+  length prefix, never deflated: a `compress` cap in `hello` is ignored).
+  There is no handshake: the connection is admitted at once as a virtual
+  device "Browser" (one per socket, never stored, never revoked) and gets
+  `ready` and the usual state right away. The client then sends `hello`
+  (caps `resized`) and `list`, and `ping`s like the phone.
+- `POST /upload?chat=<chatId>&name=<name>&mime=<mime>`: the raw file as the
+  body (same `UPLOAD_MAX_BYTES` as a `chatupload` stream); answers the
+  `UploadReply` JSON `{"id": ...}` or `{"error": ...}`.
+- `/t/port/<port>/<path>`, `/t/chat/<chatId>/<path>`, `/t/page/<pageId>/<path>`:
+  the preview targets `port`, `chatfiles` and `browserpage` as same-origin
+  HTTP. A request outside these routes whose `Referer` is under a `/t/...`
+  prefix goes to that tunnel (dev servers emit root-absolute URLs).
+
+No authentication, by design: whoever reaches the port controls the agents
+and a shell in the container. Publish it on loopback or a tailnet address
+only. Browser-side guards: the `Host` must be an IP, `localhost`, a
+single-label name, a `*.ts.net` name or one listed in `FLOWCODE_WEB_HOSTS`
+(DNS rebinding), and `/ws` and `/upload` refuse an `Origin` other than the
+page's own (cross-site WebSocket hijacking).
+
 ## Pairing ticket (the QR code)
 
 The QR encodes a URL string:

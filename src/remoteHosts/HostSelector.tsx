@@ -5,6 +5,7 @@ import { connectAllHosts, LOCAL_HOST, setActiveHost, useActiveHost, useHost, use
 import { PairHostDialog } from "./PairHostDialog";
 import { hostSelectorVisible } from "./hostSelectorVisible";
 import { useTerminalSettings } from "../terminal/TerminalSettingsContext";
+import { isWeb } from "../web/isWeb";
 import "./remote-hosts.css";
 
 export function MonitorIcon({ size = 16 }: { size?: number }) {
@@ -94,13 +95,16 @@ export function HostSelector({ isNarrow, onManage }: HostSelectorProps) {
   function openAt(x: number, y: number) {
     // Live status in the menu: every paired PC starts (or keeps) its connection.
     connectAllHosts();
-    const items: ContextMenuItem[] = [
-      { label: t("remoteHosts.thisPc"), icon: <MonitorIcon size={14} />, checked: activeId === LOCAL_HOST, onSelect: () => setActiveHost(LOCAL_HOST) },
-      ...hosts.map((h) => ({ label: `host:${h.id}`, custom: <HostMenuRow id={h.id} hide={hide} /> })),
-      { label: "host-sep", separator: true },
-      { label: t("remoteHosts.connectAnother"), onSelect: () => setPairing(true) },
-      { label: t("remoteHosts.manage"), onSelect: onManage },
-    ];
+    // The web build has no "this PC" and no pairing: the container is the only entry.
+    const items: ContextMenuItem[] = isWeb
+      ? hosts.map((h) => ({ label: `host:${h.id}`, custom: <HostMenuRow id={h.id} hide={hide} /> }))
+      : [
+          { label: t("remoteHosts.thisPc"), icon: <MonitorIcon size={14} />, checked: activeId === LOCAL_HOST, onSelect: () => setActiveHost(LOCAL_HOST) },
+          ...hosts.map((h) => ({ label: `host:${h.id}`, custom: <HostMenuRow id={h.id} hide={hide} /> })),
+          { label: "host-sep", separator: true },
+          { label: t("remoteHosts.connectAnother"), onSelect: () => setPairing(true) },
+          { label: t("remoteHosts.manage"), onSelect: onManage },
+        ];
     show(x, y, items);
   }
 
@@ -122,7 +126,7 @@ export function HostSelector({ isNarrow, onManage }: HostSelectorProps) {
     return () => window.removeEventListener(OPEN_EVENT, on);
   }, [latest]);
 
-  const visible = hostSelectorVisible(hosts, !!active, hostSelectorAlways);
+  const visible = isWeb ? hosts.length > 0 : hostSelectorVisible(hosts, !!active, hostSelectorAlways);
   const title = active ? t("remoteHosts.selector", { name }) : t("remoteHosts.thisPc");
 
   return (

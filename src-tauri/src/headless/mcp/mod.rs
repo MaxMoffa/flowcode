@@ -17,6 +17,7 @@ use hyper::header::{HeaderValue, ALLOW, AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENT
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use super::web::{self, Web};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
@@ -184,10 +185,16 @@ fn plain(status: StatusCode, text: &'static str) -> Resp {
     resp
 }
 
-async fn route(app: AppHandle, token: Arc<String>, req: Request<Incoming>) -> Result<Resp, Infallible> {
+/// `/mcp` is the MCP endpoint (bearer token); anything else is the web UI (`web.rs`), when it is on.
+async fn route(app: AppHandle, token: Arc<String>, web: Arc<Web>, req: Request<Incoming>) -> Result<Response<web::Body>, Infallible> {
     if req.uri().path() != "/mcp" {
-        return Ok(plain(StatusCode::NOT_FOUND, "not found"));
+        return Ok(web::handle(&web, &app, req).await);
     }
+    let resp = route_mcp(app, token, req).await?;
+    Ok(resp.map(|body| body.map_err(|never| match never {}).boxed_unsync()))
+}
+
+async fn route_mcp(app: AppHandle, token: Arc<String>, req: Request<Incoming>) -> Result<Resp, Infallible> {
     let header = req.headers().get(AUTHORIZATION).and_then(|v| v.to_str().ok());
     if !authorized(header, &token) {
         let mut resp = plain(StatusCode::UNAUTHORIZED, "unauthorized");
@@ -240,6 +247,13 @@ pub async fn serve(app: AppHandle) {
     if let Some(path) = path {
         println!("MCP: the token is kept in {}", path.display());
     }
+    let web = Arc::new(Web::load(&app));
+    if web.enabled {
+        println!("Web UI: http://{addr}/");
+        if !web.dir.is_dir() {
+            eprintln!("Flowcode headless: the web UI build is missing in {} (set FLOWCODE_WEB_DIR)", web.dir.display());
+        }
+    }
     let token = Arc::new(token);
     // Open connections at once: past this, new ones wait in the listener's backlog.
     let slots = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
@@ -249,14 +263,15 @@ pub async fn serve(app: AppHandle) {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             continue;
         };
-        let (app, token) = (app.clone(), Arc::clone(&token));
+        let (app, token, web) = (app.clone(), Arc::clone(&token), Arc::clone(&web));
         tauri::async_runtime::spawn(async move {
             let _permit = permit;
-            let service = service_fn(move |req| route(app.clone(), Arc::clone(&token), req));
+            let service = service_fn(move |req| route(app.clone(), Arc::clone(&token), Arc::clone(&web), req));
             let mut http = hyper::server::conn::http1::Builder::new();
             // A client that opens a socket and never finishes its request headers must not hold a slot.
             http.timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(std::time::Duration::from_secs(10));
-            let _ = http.serve_connection(TokioIo::new(stream), service).await;
+            // Upgrades: the web UI's WebSocket takes the connection over.
+            let _ = http.serve_connection(TokioIo::new(stream), service).with_upgrades().await;
         });
     }
 }

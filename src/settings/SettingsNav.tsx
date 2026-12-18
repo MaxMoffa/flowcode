@@ -24,6 +24,7 @@ export function SettingsNav() {
     if (terms.length === 0) return [];
     const scored: { entry: SettingEntry; score: number }[] = [];
     for (const entry of SETTINGS_INDEX) {
+      if (!SECTIONS.includes(entry.section)) continue;
       const label = normalize(t(entry.label));
       const rest = normalize(
         [entry.desc ? t(entry.desc) : "", t(SECTION_TITLE_KEYS[entry.section]), entry.keywords ?? ""].join(" "),

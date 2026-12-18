@@ -10,6 +10,7 @@ import { openProviderAuth } from "../profiles/providerAuth";
 import { patchTermTab } from "../tabs/tabState";
 import { AGENT_CLIS, type AgentCli } from "../agents/cliInfo";
 import type { ShellCtx } from "./shellContext";
+import { isWeb } from "../web/isWeb";
 
 // Loaded on demand: CodeMirror (every language grammar) is the bulk of the
 // bundle, and plenty of sessions never open a file.
@@ -31,9 +32,11 @@ export function renderTabStack(S: ShellCtx): ReactNode {
     setSidebarMode, setTabs, shellId, sidebarMode, stableChatCallbacks, switchChatToTerminal, switchTerminalToChat,
     tabShell, tabs, termCallbacks, termRefs, toggleQuickAction,
   } = S;
+  // The web build has no local terminals, chats or editors (they live in the container): only the settings-like pages render here.
+  const shown = isWeb ? tabs.filter((tab) => tab.kind === "settings" || tab.kind === "changelog" || tab.kind === "whatsNew") : tabs;
   return (
-    homeDir &&
-    tabs.map((tab) => {
+    (isWeb || homeDir) &&
+    shown.map((tab) => {
       if (tab.kind === "terminal") {
         const showPage = tab.newTab || handoffs.has(tab.id);
         // The startup tab has no cwd until the start folder is

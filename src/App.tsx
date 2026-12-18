@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { pushAgentMessagesConfig } from "./agents/agentToolsSettings";
 import { getVersion } from "@tauri-apps/api/app";
+import { isWeb, WEB_HOST_ID } from "./web/isWeb";
 import { AgentPanelHostContext } from "./agents/agentPanelState";
 import { openFileInPreview, setBrowserOpen } from "./browser/browserStore";
 import { TabStrip } from "./terminal/TabStrip";
@@ -252,7 +253,7 @@ function Shell() {
   // First launch after an update: show what it brought. Main window only,
   // once the restored session is in place so the tab lands after it.
   useEffect(() => {
-    if (!isMainWindow || !sessionChecked) return;
+    if (isWeb || !isMainWindow || !sessionChecked) return;
     getVersion()
       .then((version) => {
         if (consumeUpdatedVersion(version)) openWhatsNew(version);
@@ -273,6 +274,11 @@ function Shell() {
   useReportTabs(reportedTabsKey, ptyVersion, latestRef, termRefs);
   // The backend reads the messages switch and default policy at each message, not at a chat's start.
   useEffect(() => pushAgentMessagesConfig(), []);
+
+  // The web build's "local" side is only the settings-like pages: with none open, the container (its one host) is back in front.
+  useEffect(() => {
+    if (isWeb && activeHost === LOCAL_HOST && stripTabs.length === 0) setActiveHost(WEB_HOST_ID);
+  }, [activeHost, stripTabs.length]);
 
   useRemoteHandlers(S);
   const tabAgentState = useTabAgents(S);
@@ -351,7 +357,9 @@ function Shell() {
           onSelect={selectTab}
           onClose={closeTab}
           onNew={(shellId, profileId) =>
-            profileId !== undefined
+            isWeb
+              ? setActiveHost(WEB_HOST_ID)
+              : profileId !== undefined
               ? addTab(undefined, shellId, false, profileId)
               : shellId
                 ? addTab(undefined, shellId)
@@ -390,7 +398,7 @@ function Shell() {
               openSettings();
             }} />
           )}
-          <div className="window-controls">
+          {!isWeb && <div className="window-controls">
             <button className="icon-button" aria-label={t("window.minimize")} onClick={() => appWindow.minimize()}>
               <svg viewBox="0 0 24 24" strokeWidth="1.8" strokeLinecap="round">
                 <line x1="6" y1="12" x2="18" y2="12" />
@@ -407,7 +415,7 @@ function Shell() {
                 <line x1="17.5" y1="6.5" x2="6.5" y2="17.5" />
               </svg>
             </button>
-          </div>
+          </div>}
         </div>
       </header>
       <div className="app-body" ref={appBodyRef}>
@@ -495,9 +503,9 @@ function Shell() {
         />
       )}
       {pluginToast && <PluginToast message={pluginToast} />}
-      {pairingHost && <PairHostDialog onClose={() => setPairingHost(false)} />}
-      {isMainWindow && <CrashReportDialog />}
-      <ReportProblemDialog />
+      {!isWeb && pairingHost && <PairHostDialog onClose={() => setPairingHost(false)} />}
+      {isMainWindow && !isWeb && <CrashReportDialog />}
+      {!isWeb && <ReportProblemDialog />}
       {pluginDialog && (
         <PluginDialog plugin={pluginDialog} onRunButton={(button) => runPlugin(button)} onClose={() => setPluginDialog(null)} />
       )}
@@ -510,7 +518,7 @@ function Shell() {
 export default function App() {
   return (
     <ThemeProvider>
-      {!hasSeenWelcome() && (
+      {!isWeb && !hasSeenWelcome() && (
         <Suspense fallback={null}>
           <WelcomeFlow />
         </Suspense>
@@ -524,10 +532,14 @@ export default function App() {
                   <ShortcutsProvider>
                     <Shell />
                     <ProviderAuthHost />
-                    <RemoteSettingsBridge />
-                    <RemoteBrowserBridge />
-                    <RemoteUpdateBridge />
-                    <RemotePairConfirm />
+                    {!isWeb && (
+                      <>
+                        <RemoteSettingsBridge />
+                        <RemoteBrowserBridge />
+                        <RemoteUpdateBridge />
+                        <RemotePairConfirm />
+                      </>
+                    )}
                   </ShortcutsProvider>
                 </ContextMenuProvider>
               </UpdateProvider>

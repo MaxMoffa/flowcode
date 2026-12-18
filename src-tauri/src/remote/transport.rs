@@ -42,26 +42,32 @@ pub(super) fn append_frame(buf: &mut Vec<u8>, msg: &ServerMsg, compress: bool) {
     match encode_frame(msg, compress) {
         Ok(bytes) => buf.extend_from_slice(&bytes),
         Err(FrameError::TooLarge(bytes)) => {
-            let message = format!(
-                "{} ({} KB)",
-                tr("Messaggio troppo grande, scartato", "Message too large, dropped"),
-                bytes / 1024
-            );
-            let note = match msg {
-                ServerMsg::Fs { request_id, .. } => ServerMsg::Fs { request_id: request_id.clone(), response: None, error: Some(message) },
-                ServerMsg::Git { request_id, .. } => ServerMsg::Git { request_id: request_id.clone(), result: None, error: Some(message) },
-                ServerMsg::History { request_id, .. } => ServerMsg::History { request_id: request_id.clone(), result: None, error: Some(message) },
-                ServerMsg::HistoryDelete { request_id, .. } => ServerMsg::HistoryDelete { request_id: request_id.clone(), result: None, error: Some(message) },
-                ServerMsg::Shells { request_id, .. } => ServerMsg::Shells { request_id: request_id.clone(), result: None, error: Some(message) },
-                ServerMsg::HostInfo { request_id, .. } => ServerMsg::HostInfo { request_id: request_id.clone(), result: None, error: Some(message) },
-                ServerMsg::Stats { request_id, .. } => ServerMsg::Stats { request_id: request_id.clone(), result: None, error: Some(message) },
-                _ => ServerMsg::Error { message, pty_id: msg_pty_id(msg), chat_id: None, fatal: false },
-            };
+            let note = too_large_note(msg, bytes);
             if let Ok(bytes) = encode_frame(&note, false) {
                 buf.extend_from_slice(&bytes);
             }
         }
         Err(_) => {}
+    }
+}
+
+/// What replaces a message of `bytes` bytes too large to send: an error for the
+/// request it answers (when it was a reply), else a plain error.
+pub(super) fn too_large_note(msg: &ServerMsg, bytes: usize) -> ServerMsg {
+    let message = format!(
+        "{} ({} KB)",
+        tr("Messaggio troppo grande, scartato", "Message too large, dropped"),
+        bytes / 1024
+    );
+    match msg {
+        ServerMsg::Fs { request_id, .. } => ServerMsg::Fs { request_id: request_id.clone(), response: None, error: Some(message) },
+        ServerMsg::Git { request_id, .. } => ServerMsg::Git { request_id: request_id.clone(), result: None, error: Some(message) },
+        ServerMsg::History { request_id, .. } => ServerMsg::History { request_id: request_id.clone(), result: None, error: Some(message) },
+        ServerMsg::HistoryDelete { request_id, .. } => ServerMsg::HistoryDelete { request_id: request_id.clone(), result: None, error: Some(message) },
+        ServerMsg::Shells { request_id, .. } => ServerMsg::Shells { request_id: request_id.clone(), result: None, error: Some(message) },
+        ServerMsg::HostInfo { request_id, .. } => ServerMsg::HostInfo { request_id: request_id.clone(), result: None, error: Some(message) },
+        ServerMsg::Stats { request_id, .. } => ServerMsg::Stats { request_id: request_id.clone(), result: None, error: Some(message) },
+        _ => ServerMsg::Error { message, pty_id: msg_pty_id(msg), chat_id: None, fatal: false },
     }
 }
 

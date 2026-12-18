@@ -4,6 +4,7 @@
 // tagged with where it came from; its content loads through the tunnel, so a
 // dev server of the other PC or a file next to a page opens here. Which page
 // is in front stays this window's own choice.
+import { isWeb } from "../web/isWeb";
 import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { BrowserTabPage, BrowserTabsSnapshot, ServerMsg } from "../../shared/remote-types";
@@ -136,7 +137,8 @@ function startBrowserMirror(hostId: string): { stop: () => void; refresh: () => 
 /** Mounted while a PC is in front: its browser tabs appear in the Browser panel when it has them to share and is online. */
 export function useRemoteBrowserMirror(hostId: string) {
   const host = useHost(hostId);
-  const active = host?.status === "online" && host.caps.includes("browserTabs");
+  // The web build has no native pages to mirror them into: its links open in new browser tabs.
+  const active = !isWeb && host?.status === "online" && host.caps.includes("browserTabs");
   const refreshRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!active) return;

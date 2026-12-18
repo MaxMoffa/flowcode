@@ -17,6 +17,18 @@ auto-accepted (the code is single use, valid 5 minutes, visible only in the logs
 Pairing again: `docker attach flowcode-host`, type `pair` + Enter (detach with
 Ctrl-P Ctrl-Q), or restart with `FLOWCODE_PAIR=1` in the environment.
 
+## Web UI
+Open `http://localhost:7777/` in a browser: the desktop Flowcode UI, already connected to the container
+(its terminals, chats, files, history), with no pairing and no login. Uploads, links to dev servers
+and chat pages work through the same port (`/upload`, `/t/...`); pages that the desktop would show in
+its in-app browser open in a new browser tab. Not available yet from the browser: dictation, plugin views.
+
+**No authentication, by design:** anyone who can reach the port controls the agents and a shell in the
+container. Keep the port on `127.0.0.1` (compose default) or a Tailscale address, never on a public
+interface. Host names other than IPs, `localhost`, single-label names and `*.ts.net` are refused; add
+your own with `FLOWCODE_WEB_HOSTS=nas.lan,other.name`. Disable the UI with `FLOWCODE_WEB=0` or
+`"web": false` in `headless.json` (MCP keeps working).
+
 ## Log the agents in
 ```
 docker compose exec flowcode-host claude          # follow the login prompt

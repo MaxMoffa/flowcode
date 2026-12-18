@@ -18,6 +18,8 @@ pub(crate) struct HeadlessConfig {
     /// What a chat's permission requests get when nobody is there to answer: `"auto"` (the default; the most
     /// permissive allow option) or `"ask"` (left pending for a connected client).
     pub permissions: Option<String>,
+    /// Whether the HTTP server also serves the web UI (`web.rs`); on unless `false` (or `FLOWCODE_WEB=0`).
+    pub web: Option<bool>,
 }
 
 impl HeadlessConfig {
@@ -60,5 +62,8 @@ mod tests {
         assert!(cfg.auto_permissions());
         let cfg: HeadlessConfig = serde_json::from_str(r#"{ "permissions": "ask" }"#).unwrap();
         assert!(!cfg.auto_permissions());
+        assert!(cfg.web.is_none());
+        let cfg: HeadlessConfig = serde_json::from_str(r#"{ "web": false }"#).unwrap();
+        assert_eq!(cfg.web, Some(false));
     }
 }

@@ -251,9 +251,9 @@ impl Shared {
         }
     }
 
-    pub(super) fn register_conn(&self, device_id: &str, kick: watch::Sender<Option<Kick>>, connection: &Connection) -> u64 {
+    pub(super) fn register_conn(&self, device_id: &str, kick: watch::Sender<Option<Kick>>, link: Link) -> u64 {
         let id = self.next_conn.fetch_add(1, Ordering::Relaxed);
-        install_connection(&mut lock(&self.conns), id, ConnEntry { device_id: device_id.to_string(), kick, connection: connection.clone() });
+        install_connection(&mut lock(&self.conns), id, ConnEntry { device_id: device_id.to_string(), kick, link });
         self.devices_changed();
         id
     }

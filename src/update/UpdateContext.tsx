@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readString, writeString } from "../lib/storage";
+import { isWeb } from "../web/isWeb";
 import { useI18n } from "../i18n";
 import { Markdown } from "../changelog/markdown";
 import "./update-dialog.css";
@@ -89,7 +90,8 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (getCurrentWindow().label !== "main") return;
+    // The web build has no desktop app to update: the container image is replaced instead.
+    if (isWeb || getCurrentWindow().label !== "main") return;
     const timer = setTimeout(() => void check(false), STARTUP_CHECK_DELAY_MS);
     return () => clearTimeout(timer);
   }, [check]);

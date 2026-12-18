@@ -16,7 +16,7 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY . .
-RUN npm run build
+RUN npm run build && npm run build:web
 RUN --mount=type=cache,target=/cargo/registry \
     --mount=type=cache,target=/cargo/git \
     --mount=type=cache,target=/src/src-tauri/target \
@@ -49,6 +49,8 @@ RUN set -e; pk=""; for a in $AGENTS; do case "$a" in \
 
 RUN useradd -m -u 1000 -s /bin/bash flowcode && mkdir /work && chown flowcode /work
 COPY --from=build /flowcode /usr/local/bin/flowcode
+# The desktop UI for a plain browser, served on :7777 (see README, "Web UI").
+COPY --from=build /src/dist-web /usr/share/flowcode/web
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 USER flowcode

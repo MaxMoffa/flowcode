@@ -11,6 +11,7 @@ import type { ChatInfo, ClientMsg, MirroredSettings, ProfileAccounts, ProfileCli
 import { remoteEntries, type RemoteEntry } from "../../shared/remoteEntries";
 import { isAgentBusy, isAgentExited } from "../chat/chatModel";
 import { t } from "../i18n";
+import { isWeb } from "../web/isWeb";
 
 type HostStatus = "offline" | "connecting" | "online";
 
@@ -132,7 +133,8 @@ function setHosts(fetched: HostInfo[]) {
   // than this reply (`remote_hosts` reads hosts.json first, slowly): an old status must not overwrite a fresh one.
   const list = fetched.map((h) => snap.hosts[h.id] ?? h);
   const hosts = Object.fromEntries(list.map((h) => [h.id, h]));
-  const activeHost = snap.activeHost !== LOCAL_HOST && !hosts[snap.activeHost] ? LOCAL_HOST : snap.activeHost;
+  // The web build's one host is never "forgotten": a list that lacks it (before its first status) must not drop the page back to this "PC".
+  const activeHost = snap.activeHost !== LOCAL_HOST && !hosts[snap.activeHost] && !isWeb ? LOCAL_HOST : snap.activeHost;
   const state = Object.fromEntries(Object.entries(snap.state).filter(([id]) => hosts[id]));
   // Nothing more will come for an unpaired PC: drop its pending "new tab" wait. Its listeners go only on an explicit forget (`forgetHost`): a list that is momentarily short must not make the open views deaf.
   for (const id of [...pendingNew.keys()]) if (!hosts[id]) pendingNew.delete(id);
@@ -237,7 +239,7 @@ function showHostNotify(hostId: string, m: { title: string; body: string; tabId?
 
 let started = false;
 /** Starts listening to the backend; safe to call from anywhere, any number of times. */
-function ensureRemoteHosts() {
+export function ensureRemoteHosts() {
   if (started) return;
   started = true;
   const refresh = () => invoke<HostInfo[]>("remote_hosts").then(setHosts).catch(() => {});

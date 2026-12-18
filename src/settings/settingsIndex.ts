@@ -1,6 +1,7 @@
 import type { MessageKey } from "../i18n";
 import type { SettingsSection } from "./SettingsSectionContext";
 import { SHORTCUT_ACTIONS } from "../shortcuts/shortcuts";
+import { isWeb } from "../web/isWeb";
 
 export const SECTION_TITLE_KEYS: Record<SettingsSection, MessageKey> = {
   appearance: "settings.section.appearance",
@@ -56,7 +57,10 @@ export const SECTION_SHORT_KEYS: Record<SettingsSection, MessageKey> = {
   info: "settings.section.info.short",
 };
 
-export const SECTIONS = Object.keys(SECTION_TITLE_KEYS) as SettingsSection[];
+/** The web build keeps what lives in the browser's own storage; the rest configures this machine's backend (shells, models, updates, remote access). */
+const WEB_SECTIONS: readonly SettingsSection[] = ["appearance", "terminal", "shortcuts"];
+
+export const SECTIONS = (Object.keys(SECTION_TITLE_KEYS) as SettingsSection[]).filter((s) => !isWeb || WEB_SECTIONS.includes(s));
 
 export interface SettingEntry {
   /** Matches the `id` of the row rendered by SettingsPage. */

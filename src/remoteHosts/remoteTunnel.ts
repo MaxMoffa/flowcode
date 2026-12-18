@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { loopbackPort } from "../../shared/loopback";
+import { isWeb } from "../web/isWeb";
 
 type TunnelArgs = { id: string; port?: number; chatId?: string; pageId?: string };
 
@@ -19,6 +20,8 @@ async function openTunnel(args: TunnelArgs): Promise<number> {
 
 /** Re-asks the tunnels of `hostId` (all hosts when omitted) used within the last hour: after a new link, or to keep them from idling out. Tunnels not used for longer are forgotten. */
 export function refreshTunnels(hostId?: string) {
+  // The web build's tunnels are plain same-origin URLs the host serves on demand: nothing to keep alive.
+  if (isWeb) return;
   const now = Date.now();
   for (const [key, entry] of known) {
     if (now - entry.used > KEEP_MS) known.delete(key);
@@ -36,6 +39,10 @@ export { loopbackPort };
 export async function tunnelUrl(hostId: string, url: string): Promise<string> {
   const port = loopbackPort(url);
   if (port === null) return url;
+  if (isWeb) {
+    const u = new URL(url);
+    return `${location.origin}/t/port/${port}${u.pathname}${u.search}${u.hash}`;
+  }
   const local = await openTunnel({ id: hostId, port });
   const u = new URL(url);
   u.hostname = "localhost";
@@ -45,12 +52,14 @@ export async function tunnelUrl(hostId: string, url: string): Promise<string> {
 
 /** A page of the other PC's chat folder (`relative` to it, forward slashes) as an address that opens here: its files are served over a tunnel by that PC. */
 export async function chatFileUrl(hostId: string, chatId: string, relative: string): Promise<string> {
+  if (isWeb) return `${location.origin}/t/chat/${encodeURIComponent(chatId)}/${relative.split("/").map(encodeURIComponent).join("/")}`;
   const local = await openTunnel({ id: hostId, chatId });
   return `http://localhost:${local}/${relative.split("/").map(encodeURIComponent).join("/")}`;
 }
 
 /** A file of a page of the other PC's browser (`pageId`, the file's `name` in the folder that page is in) as an address that opens here. */
 export async function browserPageFileUrl(hostId: string, pageId: string, name: string): Promise<string> {
+  if (isWeb) return `${location.origin}/t/page/${encodeURIComponent(pageId)}/${encodeURIComponent(name)}`;
   const local = await openTunnel({ id: hostId, pageId });
   return `http://localhost:${local}/${encodeURIComponent(name)}`;
 }

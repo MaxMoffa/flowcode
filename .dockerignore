@@ -2,6 +2,7 @@
 node_modules
 dist
 dist-release
+dist-web
 target
 **/target
 docs

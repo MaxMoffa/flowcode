@@ -173,9 +173,7 @@ async fn receive_upload(shared: &Shared, chat_id: &str, recv: &mut iroh::endpoin
     if meta.size > UPLOAD_MAX_BYTES {
         return Err("File exceeds 32 MiB".into());
     }
-    if meta.name.is_empty() || meta.name.len() > 255 {
-        return Err("Invalid file name".into());
-    }
+    check_upload_name(&meta.name)?;
     let _slot = UPLOAD_SLOTS.acquire().await.map_err(|_| "Upload failed".to_string())?;
     // Grown as data arrives: a phone announcing 32 MiB must actually send it
     // before that memory is committed.
@@ -188,10 +186,82 @@ async fn receive_upload(shared: &Shared, chat_id: &str, recv: &mut iroh::endpoin
     if bytes.len() != expected {
         return Err("Upload interrupted".into());
     }
-    let name = meta.name;
+    stage_bytes(meta.name, bytes).await
+}
+
+fn check_upload_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.len() > 255 {
+        return Err("Invalid file name".into());
+    }
+    Ok(())
+}
+
+async fn stage_bytes(name: String, bytes: Vec<u8>) -> Result<String, String> {
     tokio::task::spawn_blocking(move || crate::chat::stage_upload(&name, &bytes))
         .await
         .map_err(|_| "Upload failed".to_string())?
+}
+
+/// A slot for one upload buffered in memory (shared with the iroh uploads).
+/// The browser's HTTP upload takes it before it reads the body.
+pub(super) async fn upload_slot() -> Option<tokio::sync::SemaphorePermit<'static>> {
+    UPLOAD_SLOTS.acquire().await.ok()
+}
+
+/// An upload that arrived whole (HTTP): checks it and stages it. The caller holds an `upload_slot`.
+pub(super) async fn store_upload(shared: &Shared, chat_id: &str, name: String, bytes: Vec<u8>) -> Result<String, String> {
+    if !shared.app.state::<crate::chat::ChatState>().exists(chat_id) {
+        return Err("Chat not found".into());
+    }
+    if bytes.len() as u64 > UPLOAD_MAX_BYTES {
+        return Err("File exceeds 32 MiB".into());
+    }
+    check_upload_name(&name)?;
+    stage_bytes(name, bytes).await
+}
+
+/// Anything a tunnel can run HTTP over.
+pub(super) trait TunnelIo: AsyncRead + AsyncWrite + Unpin + Send + 'static {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send + 'static> TunnelIo for T {}
+
+/// Opens the I/O an HTTP tunnel request to `target` runs over, and the `Host`
+/// the target accepts. A port is connected to directly; a files target gets an
+/// in-memory pipe to the same file server the iroh streams use. The error is the
+/// status to answer with.
+pub(super) async fn open_http_target(shared: &Shared, target: PreviewTarget) -> Result<(Box<dyn TunnelIo>, String), (StatusCode, &'static str)> {
+    match target {
+        PreviewTarget::Port(port) => {
+            if port_blocked(port) {
+                shared.log.line(&format!("preview: refused the web tunnel to port {port} (not a web port)"));
+                return Err((StatusCode::FORBIDDEN, "this port cannot be tunnelled"));
+            }
+            let Some(tcp) = connect_loopback(port).await else {
+                shared.log.line(&format!("preview: nothing listening on port {port}"));
+                return Err((StatusCode::BAD_GATEWAY, "nothing is listening on that port"));
+            };
+            Ok((Box::new(tcp), format!("localhost:{port}")))
+        }
+        PreviewTarget::ChatFiles(chat_id) => {
+            let root = shared.app.state::<crate::chat::ChatState>().preview_root(&chat_id).ok();
+            Ok((files_pipe(root), "localhost".to_string()))
+        }
+        PreviewTarget::BrowserPage(page_id) => {
+            let root = browser_page_root(&shared.browser_tabs.borrow(), &page_id);
+            Ok((files_pipe(root), "localhost".to_string()))
+        }
+        PreviewTarget::Files(pty_id) => {
+            let root = shared.app.state::<crate::windows::WindowTabs>().cwd_of(&pty_id).map(PathBuf::from);
+            Ok((files_pipe(root), "localhost".to_string()))
+        }
+        _ => Err((StatusCode::BAD_REQUEST, "not a tunnel target")),
+    }
+}
+
+/// The client end of an in-memory pipe whose other end is answered with the files under `root`.
+fn files_pipe(root: Option<PathBuf>) -> Box<dyn TunnelIo> {
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    tokio::spawn(serve_files(server, root));
+    Box::new(client)
 }
 
 /// Reads the first line of a stream, one byte at a time: the bytes after the

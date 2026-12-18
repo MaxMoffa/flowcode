@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { setBrowserFocusTab, useBrowserSelector } from "../browser/browserStore";
 import type { PromptAnchor, TerminalHandle, TerminalTransfer } from "../terminal/Terminal";
+import { isWeb } from "../web/isWeb";
 import { LOCAL_HOST, remoteCallTabId, useActiveHost, useHosts, useHostState } from "../remoteHosts/remoteHosts";
 import type { EditorHandle } from "../editor/EditorView";
 import type { AppTab, ChatTab, TermTab } from "../tabs/types";
@@ -105,7 +106,8 @@ export function useShellBase() {
   // The tab on screen, for pages opened on behalf of another tab (see browserStore).
   useLayoutEffect(() => setBrowserFocusTab(activeTabId), [activeTabId]);
   // The tab strip, the shortcuts and the phone's list leave out the new tab dialog.
-  const stripTabs = useMemo(() => listedTabs(tabs), [tabs]);
+  // The web build has no local terminals, chats or editors: its local strip is only the settings-like pages.
+  const stripTabs = useMemo(() => (isWeb ? listedTabs(tabs).filter((tab) => tab.kind === "settings" || tab.kind === "changelog" || tab.kind === "whatsNew") : listedTabs(tabs)), [tabs]);
   const [{ layout: newTabLayoutId }] = useNewTabSettings();
   const dialogTabId = tabs.find(isDialogTab)?.id;
   const dialogLayout = resolveNewTabLayout(newTabLayoutId).dialog;

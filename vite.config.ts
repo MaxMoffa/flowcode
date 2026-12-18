@@ -6,6 +6,16 @@ import { katexWoff2Only } from "./vite.katex-fonts";
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 
+/** The Tauri modules the web build replaces, and the src/web/shim file standing in for each. */
+const WEB_SHIMS: Record<string, string> = {
+  "@tauri-apps/api/core": "core",
+  "@tauri-apps/api/event": "event",
+  "@tauri-apps/api/window": "window",
+  "@tauri-apps/api/webviewWindow": "webviewWindow",
+  "@tauri-apps/api/app": "app",
+  "@tauri-apps/plugin-opener": "opener",
+};
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
   plugins: [react(), katexWoff2Only()],
@@ -22,8 +32,22 @@ export default defineConfig(({ mode }) => ({
     },
   }),
 
+  // `vite build --mode web` (npm run build:web): the desktop frontend for a plain
+  // browser, served by the Docker headless host. Every @tauri-apps module is
+  // swapped for src/web/shim (see docs/design/docker-web-ui-plan.md).
+  ...(mode === "web" && {
+    build: {
+      outDir: "dist-web",
+      emptyOutDir: true,
+      rolldownOptions: { input: fileURLToPath(new URL("./index.html", import.meta.url)) },
+    },
+  }),
+
   resolve: {
     alias: [
+      ...(mode === "web"
+        ? Object.entries(WEB_SHIMS).map(([find, file]) => ({ find, replacement: fileURLToPath(new URL(`./src/web/shim/${file}.ts`, import.meta.url)) }))
+        : []),
       // @flowkit-io/react's style.css unconditionally @imports this for its
       // "location" step type, which Flowcode's welcome flow doesn't use -
       // maplibre-gl itself is an optional peer dependency we don't install,

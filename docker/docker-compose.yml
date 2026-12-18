@@ -22,7 +22,7 @@ services:
       # container's user cannot write to. Browse it with `docker compose exec flowcode-host ls /work`.
       - flowcode-work:/work
     ports:
-      # MCP for other agents (see README). Host loopback only: reach it from elsewhere with
+      # Web UI (http://localhost:7777/, no login) and MCP for other agents (see README). Host loopback only: reach it from elsewhere with
       # an SSH tunnel or Tailscale, never by publishing it on a public address.
       - "127.0.0.1:7777:7777"
     # iroh (the desktop app's connection) needs no port: it connects outbound.

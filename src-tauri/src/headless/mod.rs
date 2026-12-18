@@ -7,6 +7,7 @@ mod boot;
 mod config;
 mod mcp;
 mod publish;
+mod web;
 pub mod screen;
 
 pub use boot::start;

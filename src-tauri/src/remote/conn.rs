@@ -2,30 +2,62 @@
 
 use super::*;
 
+/// What a connection speaks over: iroh streams (phones and PC clients) or a
+/// browser's WebSocket, already split (see `web`).
+pub(super) enum Wire {
+    Iroh { connection: Connection, send: SendStream, recv: RecvStream },
+    Web { sink: web::BoxSink, stream: web::BoxStream, stop: Arc<tokio::sync::Notify> },
+}
+
 pub(super) async fn run_connection(
     shared: Arc<Shared>,
     connection: &Connection,
-    mut shutdown: watch::Receiver<bool>,
+    shutdown: watch::Receiver<bool>,
     admitted: Admitted,
 ) -> String {
     let Admitted { device, token, send, recv } = admitted;
+    run_link(shared, Wire::Iroh { connection: connection.clone(), send, recv }, shutdown, device, token).await
+}
+
+/// The loop of one admitted connection, whatever carries it.
+pub(super) async fn run_link(
+    shared: Arc<Shared>,
+    wire: Wire,
+    mut shutdown: watch::Receiver<bool>,
+    device: Device,
+    token: Option<String>,
+) -> String {
     shared.touch_device(&device.id);
-    // A new pairing was announced when confirmed.
-    if token.is_none() && shared.is_fresh_connect(&device.id) {
+    // A new pairing was announced when confirmed (a browser has none).
+    if token.is_none() && matches!(wire, Wire::Iroh { .. }) && shared.is_fresh_connect(&device.id) {
         let body = format!("{} {}", device.name, tr("ha aperto l'accesso remoto", "opened remote access"));
         shared.notify(tr("Dispositivo connesso", "Device connected").to_string(), body);
     }
 
     let (kick_tx, mut kick_rx) = watch::channel(None);
-    let conn_id = shared.register_conn(&device.id, kick_tx, connection);
+    let link = match &wire {
+        Wire::Iroh { connection, .. } => Link::Iroh(connection.clone()),
+        Wire::Web { stop, .. } => Link::Web(Arc::clone(stop)),
+    };
+    let conn_id = shared.register_conn(&device.id, kick_tx, link);
 
     let (out_tx, out_rx) = mpsc::channel::<ServerMsg>(OUT_QUEUE);
     let compress = Arc::new(AtomicBool::new(false));
-    let mut writer = tokio::spawn(write_task(send, out_rx, Arc::clone(&compress)));
     let (in_tx, mut in_rx) = mpsc::channel::<ClientMsg>(IN_QUEUE);
-    let mut reader = tokio::spawn(read_task(recv, in_tx, out_tx.clone(), compress));
-    // Every stream after the control one is a preview stream (in-app browser).
-    let previews = preview::spawn_accept_loop(connection.clone(), Arc::clone(&shared), conn_id);
+    let (mut writer, mut reader, previews, iroh, web_stop) = match wire {
+        Wire::Iroh { connection, send, recv } => {
+            let writer = tokio::spawn(write_task(send, out_rx, Arc::clone(&compress)));
+            let reader = tokio::spawn(read_task(recv, in_tx, out_tx.clone(), compress));
+            // Every stream after the control one is a preview stream (in-app browser).
+            let previews = preview::spawn_accept_loop(connection.clone(), Arc::clone(&shared), conn_id);
+            (writer, reader, Some(previews), Some(connection), None)
+        }
+        Wire::Web { sink, stream, stop } => {
+            let writer = tokio::spawn(web::write_task(sink, out_rx));
+            let reader = tokio::spawn(web::read_task(stream, in_tx, out_tx.clone()));
+            (writer, reader, None, None, Some(stop))
+        }
+    };
 
     let mut tabs_rx = shared.tabs.subscribe();
     let mut usage_rx = shared.usage.subscribe();
@@ -190,6 +222,11 @@ pub(super) async fn run_connection(
                 why = "remote access stopped";
                 break;
             }
+            // A newer connection of the same browser device replaced this one (never fires for iroh).
+            _ = async { match &web_stop { Some(stop) => stop.notified().await, None => std::future::pending().await } } => {
+                why = "connection replaced";
+                break;
+            }
             _ = &mut writer, if !writer_done => {
                 writer_done = true;
                 why = "write to the phone failed";
@@ -205,7 +242,9 @@ pub(super) async fn run_connection(
     conn.shutdown();
     shared.release_all_sizes(conn_id);
     reader.abort();
-    previews.abort();
+    if let Some(previews) = previews {
+        previews.abort();
+    }
     shared.unregister_conn(conn_id);
     // Dropping `conn` closes the writer's channel: it flushes what is queued,
     // then finishes the stream. Give it a moment before closing the link.
@@ -215,6 +254,8 @@ pub(super) async fn run_connection(
     }
     // Read before closing ourselves: this is why QUIC itself saw it end (idle
     // timeout, the phone's close code, a reset) when it wasn't us.
+    // A WebSocket's writer already sent the Close frame when its queue closed.
+    let Some(connection) = iroh else { return why.to_string() };
     let quic = connection.close_reason().map_or_else(|| "still open".to_string(), |e| e.to_string());
     connection.close(0u32.into(), b"bye");
     format!("{why}; QUIC: {quic}")

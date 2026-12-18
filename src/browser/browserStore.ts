@@ -8,6 +8,7 @@ import { t } from "../i18n";
 import { basename } from "../lib/path";
 import type { BrowserTabPage, BrowserTabsSnapshot } from "../../shared/remote-types";
 import { nativeView, type NativeErrorKind } from "./nativeView";
+import { isWeb } from "../web/isWeb";
 export { isPdfTarget, isPreviewableFile } from "../../shared/agentOpen";
 
 const BROWSER_OPEN_KEY = "flowcode.browserOpen";
@@ -119,7 +120,14 @@ function native(call: () => Promise<unknown>) {
 let nextId = 0;
 const newId = () => `page-${++nextId}`;
 
+/** The web build has no native pages (they are a Tauri child webview): a link that would open in the Browser panel opens in a new browser tab instead. */
+function openInNewTab(url: string): string {
+  window.open(url, "_blank", "noopener");
+  return "web";
+}
+
 export function setBrowserOpen(open: boolean | ((prev: boolean) => boolean)) {
+  if (isWeb) return;
   const next = typeof open === "function" ? open(store.get().open) : open;
   writeBool(BROWSER_OPEN_KEY, next);
   store.update((s) => ({ ...s, open: next }));
@@ -302,6 +310,7 @@ export function browserTabsSnapshot(state: BrowserState): BrowserTabsSnapshot {
 }
 
 function openPdfInPreview(src: string, fromTabId?: string): string {
+  if (isWeb) return openInNewTab(src);
   const id = addOrFindPage({ kind: "pdf", src });
   showPage(id, fromTabId);
   return id;
@@ -318,6 +327,7 @@ export function convertPageToPdf(id: string, url: string) {
 
 /** `fromTabId`: the tab this is opened for, when not the user's own action on screen. Returns the page's id. */
 export function openUrlInPreview(url: string, fromTabId?: string): string {
+  if (isWeb) return openInNewTab(url);
   if (isPdfTarget(url)) return openPdfInPreview(url, fromTabId);
   const id = addOrFindPage({ kind: "url", url });
   // Opening again a page that failed tries it again: otherwise the old error page came back and nothing
@@ -393,6 +403,8 @@ export function openPopupFromPage(sourcePageId: string, url: string, now = Date.
 }
 
 export function openFileInPreview(path: string, fromTabId?: string) {
+  // Local files are not reachable from a browser.
+  if (isWeb) return;
   if (isPdfTarget(path)) return openPdfInPreview(path, fromTabId);
   showPage(addOrFindPage({ kind: "file", path }), fromTabId);
 }
