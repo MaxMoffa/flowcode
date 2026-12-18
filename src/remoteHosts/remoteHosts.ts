@@ -55,7 +55,21 @@ interface HostState {
   activeKey: string | null;
   /** The `chats` list is from the current link (a new link waits for its first one, or a short while): a chat missing from a stale list must not be reopened. */
   chatsFresh: boolean;
+  /** A placeholder tab shown while a "new tab" request is in flight; `activeKey` is `GHOST_PREFIX + n` while it is in front. */
+  pendingTab: PendingTab | null;
 }
+
+export interface PendingTab {
+  key: string;
+  kind: "chat" | "pty";
+  agent?: string;
+  cwd?: string;
+  /** The tab that was in front before the ghost, restored when the wait ends without a new tab. */
+  prevKey: string | null;
+}
+
+/** Key prefix of the ghost tab. */
+export const GHOST_PREFIX = "pending:";
 
 interface Snapshot {
   hosts: Record<string, HostInfo>;
@@ -64,7 +78,7 @@ interface Snapshot {
   activeHost: ActiveHost;
 }
 
-const EMPTY_STATE: HostState = { tabs: [], chats: [], settings: null, profiles: [], defaultAccounts: null, defaultEntries: null, defaultLoggedIn: null, activeKey: null, chatsFresh: true };
+const EMPTY_STATE: HostState = { tabs: [], chats: [], settings: null, profiles: [], defaultAccounts: null, defaultEntries: null, defaultLoggedIn: null, activeKey: null, chatsFresh: true, pendingTab: null };
 
 /** How long after "new terminal"/"new chat" the first tab to appear is taken as the new one. */
 const NEW_TAB_WAIT_MS = 10_000;
@@ -123,7 +137,11 @@ const vanished = new Map<string, { key: string; at: number; previous: string[]; 
 const closing = new Map<string, number>();
 const closingKey = (hostId: string, key: string) => `${hostId}\u0000${key}`;
 /** Keys before a "new" request, per host, until the new tab shows up (or the wait ends). */
-const pendingNew = new Map<string, { before: Set<string>; until: number; match?: (entry: RemoteEntry) => boolean; owner?: string }>();
+const pendingNew = new Map<string, { before: Set<string>; until: number; match?: EntryMatch; owner?: string; ghost?: string; timer?: ReturnType<typeof setTimeout> }>();
+let ghostSeq = 0;
+
+/** A predicate on entries that may also say what the request will open, so a ghost tab can stand in for it. */
+export type EntryMatch = ((e: RemoteEntry) => boolean) & { ghost?: { kind: "chat" | "pty"; agent?: string; cwd?: string } };
 
 function commit(next: Snapshot) {
   snap = next;
@@ -139,7 +157,11 @@ function setHosts(fetched: HostInfo[]) {
   const activeHost = snap.activeHost !== LOCAL_HOST && !hosts[snap.activeHost] && !isWeb ? LOCAL_HOST : snap.activeHost;
   const state = Object.fromEntries(Object.entries(snap.state).filter(([id]) => hosts[id]));
   // Nothing more will come for an unpaired PC: drop its pending "new tab" wait. Its listeners go only on an explicit forget (`forgetHost`): a list that is momentarily short must not make the open views deaf.
-  for (const id of [...pendingNew.keys()]) if (!hosts[id]) pendingNew.delete(id);
+  for (const id of [...pendingNew.keys()]) {
+    if (hosts[id]) continue;
+    dropGhost(id);
+    clearPending(id);
+  }
   for (const id of [...vanished.keys()]) if (!hosts[id]) clearVanished(id);
   commit({ ...snap, hosts, list, state, activeHost });
 }
@@ -199,7 +221,7 @@ function patchState(hostId: string, fn: (s: HostState) => HostState) {
 }
 
 /** Folds the messages that describe a host (tabs, chats, settings) into the store. */
-function applyMessages(hostId: string, msgs: ServerMsg[], cached = false) {
+export function applyMessages(hostId: string, msgs: ServerMsg[], cached = false) {
   for (const m of msgs) {
     if (m.t === "profiles") {
       patchState(hostId, (s) => ({ ...s, profiles: m.profiles, defaultAccounts: m.defaultLoggedIn?.accounts ?? null, defaultEntries: m.defaultLoggedIn?.entries ?? null, defaultLoggedIn: m.defaultLoggedIn ?? null }));
@@ -213,11 +235,20 @@ function applyMessages(hostId: string, msgs: ServerMsg[], cached = false) {
       const keys = entries.map((e) => e.key);
       const previous = remoteEntries(s.tabs, s.chats).map((e) => e.key);
       const pending = pendingNew.get(hostId);
-      if (pending && Date.now() > pending.until) pendingNew.delete(hostId);
-      const fresh = pending && Date.now() <= pending.until ? firstNewEntry(pending.before, entries, pending.match) : null;
-      if (fresh) pendingNew.delete(hostId);
+      const expired = !!pending && Date.now() > pending.until;
+      if (expired) clearPending(hostId);
+      const fresh = pending && !expired ? firstNewEntry(pending.before, entries, pending.match) : null;
+      if (fresh) clearPending(hostId);
       if (fresh) clearVanished(hostId);
-      return { ...next, activeKey: fresh ?? chooseActive(hostId, next.activeKey, keys, previous) };
+      if (fresh) return { ...next, pendingTab: null, activeKey: fresh };
+      // The ghost stays in front until the real tab shows up (it is not among the keys, so chooseActive would drop it).
+      if (!expired && next.pendingTab && next.activeKey === next.pendingTab.key) return next;
+      if (expired && next.pendingTab) {
+        const prevKey = next.pendingTab.prevKey;
+        const back = next.activeKey === next.pendingTab.key ? (prevKey && keys.includes(prevKey) ? prevKey : pickActiveKey(null, keys)) : next.activeKey;
+        return { ...next, pendingTab: null, activeKey: chooseActive(hostId, back, keys, previous) };
+      }
+      return { ...next, activeKey: chooseActive(hostId, next.activeKey, keys, previous) };
     });
   }
 }
@@ -252,6 +283,7 @@ export function ensureRemoteHosts() {
       refresh();
       return;
     }
+    if (h.status !== "online") dropGhost(h.id);
     const linkChanged = (snap.hosts[h.id].link ?? 0) !== (h.link ?? 0);
     const hosts = { ...snap.hosts, [h.id]: h };
     // A new link: the chats list in hand is the old link's until the host sends its own (or a short wait passes).
@@ -293,6 +325,8 @@ export const useHost = (id: string) => useStore((s) => s.hosts[id]);
 export const useActiveHost = () => useStore((s) => s.activeHost);
 /** The link counter of a PC (see `HostInfo.link`): effects that open streams depend on it, so a replaced link opens them again. */
 export const useHostLink = (id: string): number => useStore((s) => s.hosts[id]?.link ?? 0);
+/** A PC's state outside React (also for tests). */
+export const hostStateOf = (id: string): HostState => snap.state[id] ?? EMPTY_STATE;
 export const useHostState = (id: string) => useStore((s) => s.state[id] ?? EMPTY_STATE);
 
 /** Messages of a host, in batches as the backend delivers them (output, snapshots, chat events...). */
@@ -425,26 +459,60 @@ export function selectRemoteKey(hostId: string, key: string) {
 /** Call right before asking a host for a new tab or chat: the first one to appear next is brought to the front.
  * `match` says what the request should produce (its kind, agent, folder), so a tab someone else opens meanwhile is left alone;
  * `owner` names who asked, to withdraw the wait with `cancelExpectedTab` once their request is known to have made no new tab. */
-export function expectNewTab(hostId: string, match?: (entry: RemoteEntry) => boolean, owner?: string) {
+export function expectNewTab(hostId: string, match?: EntryMatch, owner?: string) {
   const s = snap.state[hostId] ?? EMPTY_STATE;
-  pendingNew.set(hostId, { before: new Set(remoteEntries(s.tabs, s.chats).map((e) => e.key)), until: Date.now() + NEW_TAB_WAIT_MS, match, owner });
+  const entry: NonNullable<ReturnType<typeof pendingNew.get>> = { before: new Set(remoteEntries(s.tabs, s.chats).map((e) => e.key)), until: Date.now() + NEW_TAB_WAIT_MS, match, owner };
+  pendingNew.set(hostId, entry);
+  // Without an owner (a /clear usually keeps its tab) a ghost tab answers at once while the host thinks.
+  if (!owner && match?.ghost) {
+    const key = GHOST_PREFIX + ++ghostSeq;
+    // A ghost already in front keeps the real tab to return to.
+    const prevKey = s.pendingTab ? s.pendingTab.prevKey : s.activeKey;
+    entry.ghost = key;
+    entry.timer = setTimeout(() => dropGhost(hostId, key), NEW_TAB_WAIT_MS);
+    patchState(hostId, (st) => ({ ...st, pendingTab: { key, ...match.ghost!, prevKey }, activeKey: key }));
+  }
+}
+
+/** Forgets a host's wait for a new tab (and its ghost timer); the ghost itself is left to `dropGhost`. */
+function clearPending(hostId: string) {
+  const p = pendingNew.get(hostId);
+  if (!p) return;
+  if (p.timer) clearTimeout(p.timer);
+  pendingNew.delete(hostId);
+}
+
+/** Removes the ghost tab (the one with `key`, when given) and puts the tab that was in front back. */
+export function dropGhost(hostId: string, key?: string) {
+  patchState(hostId, (s) => {
+    const g = s.pendingTab;
+    if (!g || (key && g.key !== key)) return s;
+    if (s.activeKey !== g.key) return { ...s, pendingTab: null };
+    const keys = remoteEntries(s.tabs, s.chats).map((e) => e.key);
+    return { ...s, pendingTab: null, activeKey: g.prevKey && keys.includes(g.prevKey) ? g.prevKey : pickActiveKey(null, keys) };
+  });
 }
 
 /** Withdraws `owner`'s wait for a new tab (its request ended without one, e.g. a `/clear` that kept the tab). */
 export function cancelExpectedTab(hostId: string, owner: string) {
-  if (pendingNew.get(hostId)?.owner === owner) pendingNew.delete(hostId);
+  const p = pendingNew.get(hostId);
+  if (p?.owner !== owner) return;
+  clearPending(hostId);
+  if (p.ghost) dropGhost(hostId, p.ghost);
 }
 
 const folderKey = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
 /** A chat entry of this agent (in this folder, when given), other than `except`: what a new chat, a resume or a /clear that replaces the chat brings. */
-export function chatLike(agent: string, cwd?: string, except?: string): (entry: RemoteEntry) => boolean {
-  return (e) => e.kind === "chat" && e.chat.agent === agent && (!cwd || folderKey(e.chat.cwd) === folderKey(cwd)) && e.chat.chatId !== except;
+export function chatLike(agent: string, cwd?: string, except?: string): EntryMatch {
+  const fn = (e: RemoteEntry) => e.kind === "chat" && e.chat.agent === agent && (!cwd || folderKey(e.chat.cwd) === folderKey(cwd)) && e.chat.chatId !== except;
+  return Object.assign(fn, { ghost: { kind: "chat" as const, agent, cwd } });
 }
 
 /** A terminal entry (of this agent, in this folder, when given): what a new terminal, a resume as terminal or "open as terminal" brings. */
-export function terminalLike(cwd?: string, cli?: string): (entry: RemoteEntry) => boolean {
-  return (e) => e.kind === "pty" && (!cwd || folderKey(e.tab.cwd) === folderKey(cwd)) && (!cli || e.tab.cli === cli);
+export function terminalLike(cwd?: string, cli?: string): EntryMatch {
+  const fn = (e: RemoteEntry) => e.kind === "pty" && (!cwd || folderKey(e.tab.cwd) === folderKey(cwd)) && (!cli || e.tab.cli === cli);
+  return Object.assign(fn, { ghost: { kind: "pty" as const, agent: cli, cwd } });
 }
 
 /** Closes a tab of a PC: a terminal or a chat, when that PC can. The remote refuses the last tab of a window. */
@@ -463,7 +531,9 @@ export const remoteShortcuts = {
   newTab(hostId: string) {
     if (snap.hosts[hostId]?.status !== "online") return;
     expectNewTab(hostId, terminalLike());
-    void sendToHost(hostId, { t: "newtab" });
+    void sendToHost(hostId, { t: "newtab" }).then((ok) => {
+      if (!ok) dropGhost(hostId);
+    });
   },
   closeTab(hostId: string) {
     const s = snap.state[hostId] ?? EMPTY_STATE;

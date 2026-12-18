@@ -995,6 +995,8 @@ export const en: Record<MessageKey, string> = {
   "remoteHosts.attachFailed": "The file could not be sent to the other PC: {error}",
   "remoteHosts.sidebar.unsupported": "This PC does not share its files or history: update Flowcode on it.",
   "remoteHosts.loadingChat": "Loading chat…",
+  "remoteHosts.openingTerminal": "Opening terminal…",
+  "remoteHosts.clearFailed": "Could not start a new session on the other PC.",
   "remoteHosts.chatOpenTimeout": "The other PC did not answer in time.",
   "remoteHosts.chatOpenRetry": "Try again",
   "remoteHosts.chatOffline": "{name} is not connected: reconnecting…",

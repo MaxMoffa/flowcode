@@ -10,7 +10,7 @@ import "../agentViews/builtins";
 import { AgentHeader } from "../agentViews/AgentHeader";
 import { ChatViewIcon, CopyIcon, SessionMenuHead, StopIcon, TerminalViewIcon, ViewSwitch } from "../agentViews/SessionMenu";
 import { agentView, resolveAcpView } from "../agentViews/registry";
-import { expectNewTab, terminalLike, selectRemoteKey, sendToHost, useHost, useHostState } from "./remoteHosts";
+import { dropGhost, expectNewTab, terminalLike, selectRemoteKey, sendToHost, useHost, useHostState } from "./remoteHosts";
 import { useRemoteChat } from "./useRemoteChat";
 import { PeerDecideContext } from "../chat/peerActions";
 import { RemoteChatImageProvider } from "../chat/chatImages";
@@ -43,7 +43,9 @@ export function RemoteChatView({ hostId, chatId, hidden }: { hostId: string; cha
   const toTerminal = () => {
     // The chat turns into a terminal tab over there: bring that one to the front when it appears.
     expectNewTab(hostId, terminalLike(info?.cwd));
-    void sendToHost(hostId, { t: "chatterminal", chatId });
+    void sendToHost(hostId, { t: "chatterminal", chatId }).then((ok) => {
+      if (!ok) dropGhost(hostId);
+    });
   };
 
   /** A delegate's card: its chat is a tab of that PC, brought to the front when it is there. */
@@ -131,10 +133,7 @@ export function RemoteChatView({ hostId, chatId, hidden }: { hostId: string; cha
                   </div>
                 </div>
               ) : (
-                <div className="chat-state">
-                  <span className="chat-spinner" aria-hidden="true" />
-                  <div>{t("remoteHosts.loadingChat")}</div>
-                </div>
+                <RemoteChatLoadingState />
               )}
             </div>
           </div>
@@ -143,5 +142,29 @@ export function RemoteChatView({ hostId, chatId, hidden }: { hostId: string; cha
       </RemoteLinks>
     </RemoteChatImageProvider>
     </PeerDecideContext.Provider>
+  );
+}
+
+/** The spinner and text of a chat that is still loading (also the ghost of a chat being opened). */
+function RemoteChatLoadingState() {
+  const { t } = useI18n();
+  return (
+    <div className="chat-state">
+      <span className="chat-spinner" aria-hidden="true" />
+      <div>{t("remoteHosts.loadingChat")}</div>
+    </div>
+  );
+}
+
+/** The same loading view in its own chat column, for a chat tab that does not exist yet. */
+export function RemoteChatLoading() {
+  return (
+    <div className="chat-view">
+      <div className="chat-column">
+        <div className="chat-content">
+          <RemoteChatLoadingState />
+        </div>
+      </div>
+    </div>
   );
 }

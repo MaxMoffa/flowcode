@@ -994,6 +994,8 @@ export const it = {
   "remoteHosts.attachFailed": "Impossibile inviare il file all'altro PC: {error}",
   "remoteHosts.sidebar.unsupported": "Questo PC non condivide file o cronologia: aggiorna Flowcode su di esso.",
   "remoteHosts.loadingChat": "Caricamento della chat…",
+  "remoteHosts.openingTerminal": "Apertura del terminale…",
+  "remoteHosts.clearFailed": "Impossibile avviare una nuova sessione sull'altro PC.",
   "remoteHosts.chatOpenTimeout": "L'altro PC non ha risposto in tempo.",
   "remoteHosts.chatOpenRetry": "Riprova",
   "remoteHosts.chatOffline": "{name} non è collegato: riconnessione…",

@@ -269,3 +269,29 @@
   display: flex;
   gap: 8px;
 }
+
+/* Ghost tab: stands in for a tab the other PC is still opening. */
+.remote-tab-strip .term-tab.is-ghost .term-tab-label,
+.remote-tab-strip .term-tab.is-ghost .term-tab-agent {
+  animation: remote-ghost-pulse 1.4s ease-in-out infinite;
+}
+@keyframes remote-ghost-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .remote-tab-strip .term-tab.is-ghost .term-tab-label,
+  .remote-tab-strip .term-tab.is-ghost .term-tab-agent {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
+/* Placeholder terminal while the other PC opens one. */
+.remote-ghost-terminal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg-muted);
+  font-size: 13px;
+}

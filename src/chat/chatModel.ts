@@ -73,7 +73,7 @@ export interface ChatTaskInfo {
 /** One thing in the conversation, in the order it happened. */
 export type ChatItem =
   /** `local`: sent from this app (a `user` event), as opposed to history the agent replayed. */
-  | { type: "user"; id: string; text: string; local?: boolean; attachments?: string[]; images?: ChatImageRef[] }
+  | { type: "user"; id: string; text: string; local?: boolean; /** Shown before the remote confirmed it (see remoteHosts/optimisticEcho). */ pending?: boolean;attachments?: string[]; images?: ChatImageRef[] }
   /** `parentToolUseId`: the text is a subagent's (the Agent/Task call it runs under), not the main agent's. */
   | { type: "agent"; id: string; text: string; images?: ChatImageRef[]; parentToolUseId?: string }
   | { type: "thought"; id: string; text: string; parentToolUseId?: string }

@@ -531,6 +531,12 @@
   overflow-wrap: anywhere;
 }
 
+/* A sent message the remote hasn't echoed yet. */
+.chat-user.is-echo {
+  opacity: 0.6;
+  transition: opacity 0.2s ease;
+}
+
 .chat-user.is-pending {
   max-width: 100%;
   margin-top: 0;

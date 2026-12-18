@@ -479,7 +479,7 @@ export const ChatItemView = memo(function ChatItemView({ item }: ChatItemViewPro
         <>
           {item.images && item.images.length > 0 && <ChatImages images={item.images} variant="thumb" rev={item.id} />}
           {(item.text || files.length > 0) && (
-            <div className="chat-user">
+            <div className={item.pending ? "chat-user is-echo" : "chat-user"}>
               <UserText text={item.text} />
               {files.length > 0 && (
                 <div className="chat-user-files">

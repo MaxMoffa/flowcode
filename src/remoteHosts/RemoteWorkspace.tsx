@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { t, useI18n } from "../i18n";
 import { rememberVisit, remoteEntries, useHost, useHostState } from "./remoteHosts";
-import { RemoteChatView } from "./RemoteChatView";
+import { RemoteChatLoading, RemoteChatView } from "./RemoteChatView";
 import { RemoteTerminalView } from "./RemoteTerminalView";
 import { RemoteTerminalAgentHeader } from "./RemoteTerminalAgentHeader";
 import { isAgentCli } from "../../shared/agentRegistry";
@@ -22,7 +22,7 @@ export function RemoteWorkspace({ hostId }: { hostId: string }) {
   useI18n();
   const host = useHost(hostId);
   useRemoteBrowserMirror(hostId);
-  const { tabs, chats, activeKey } = useHostState(hostId);
+  const { tabs, chats, activeKey, pendingTab } = useHostState(hostId);
   const entries = remoteEntries(tabs, chats);
   const editors = useRemoteEditors(hostId);
   const backend = useMemo(() => remoteTextBackend(hostId), [hostId]);
@@ -76,6 +76,12 @@ export function RemoteWorkspace({ hostId }: { hostId: string }) {
           <RemoteChatView key={entry.key} hostId={hostId} chatId={entry.chat.chatId} hidden={entry.key !== activeKey || !!editors.front} />
         ),
       )}
+      {pendingTab && activeKey === pendingTab.key && !editors.front &&
+        (pendingTab.kind === "chat" ? (
+          <RemoteChatLoading />
+        ) : (
+          <div className="terminal-container remote-ghost-terminal">{t("remoteHosts.openingTerminal")}</div>
+        ))}
       <TextFileBackendContext.Provider value={backend}>
         {editors.tabs.map((file) => (
           <Suspense key={file.path} fallback={null}>
@@ -105,7 +111,7 @@ export function RemoteWorkspace({ hostId }: { hostId: string }) {
         ))}
       </TextFileBackendContext.Provider>
       <RemoteDiffViewer hostId={hostId} />
-      {!activeKey && !editors.front && (
+      {!activeKey && !editors.front && !pendingTab && (
         <div className="remote-empty">
           {host?.status === "online" ? t("remoteHosts.noTabs", { name: host.hostName }) : host?.status === "connecting" ? t("remoteHosts.status.connectingDots") : t("remoteHosts.offlineEmpty", { name: host?.hostName ?? "" })}
         </div>

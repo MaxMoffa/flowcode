@@ -7,7 +7,8 @@ import type { HistoryItem } from "../agents/historyDelete";
 import { chatKey, ptyKey } from "../../shared/remoteEntries";
 import { getRemoteHiddenRows, hideRemoteRows, remoteHiddenKey, remoteHistoryDelete, unhideRemoteRows, useRemoteHiddenRows } from "./remoteHistoryDelete";
 import { hostRequest } from "./hostRequest";
-import { chatLike, expectNewTab, terminalLike, selectRemoteKey, sendToHost, useHost, useHostState } from "./remoteHosts";
+import { chatLike, dropGhost, expectNewTab, remoteEntries, terminalLike, selectRemoteKey, sendToHost, useHost, useHostState } from "./remoteHosts";
+import { requestRemoteChatClear } from "./remoteChatHandles";
 
 const POLL_MS = 15_000;
 const EMPTY: HistoryEntries = { claude: [], codex: [], vibe: [], opencode: [], cline: [] };
@@ -29,7 +30,7 @@ export interface RemoteAgentTab {
 export function RemoteHistoryPanel({ hostId, agent, visible }: { hostId: string; agent: RemoteAgentTab; visible: boolean }) {
   const { t } = useI18n();
   const host = useHost(hostId);
-  const { chats, tabs } = useHostState(hostId);
+  const { chats, tabs, activeKey } = useHostState(hostId);
   const { cwd } = agent;
   const canResume = !!host?.caps.includes("resume");
   const canDelete = !!host?.caps.includes("historyDelete");
@@ -99,15 +100,35 @@ export function RemoteHistoryPanel({ hostId, agent, visible }: { hostId: string;
     if (row.tabId) return selectRemoteKey(hostId, row.tabId);
     if (!canResume || !row.sessionId) return;
     expectNewTab(hostId, agent.view === "chat" ? chatLike(row.cli, row.cwd) : terminalLike(row.cwd, row.cli));
-    void sendToHost(hostId, { t: "resume", cwd: row.cwd, sessionId: row.sessionId, cli: row.cli, ...(row.wslDistro ? { wslDistro: row.wslDistro } : {}), ...(row.profile ? { profile: row.profile } : {}), view: agent.view });
+    void sendToHost(hostId, { t: "resume", cwd: row.cwd, sessionId: row.sessionId, cli: row.cli, ...(row.wslDistro ? { wslDistro: row.wslDistro } : {}), ...(row.profile ? { profile: row.profile } : {}), view: agent.view }).then((ok) => {
+      if (!ok) dropGhost(hostId);
+    });
   };
 
   /** Deletes on the PC (chats open in one of its tabs are never deleted); resolves with the session ids that failed. */
   const deleteItems = async (items: HistoryItem[]) => new Set((await remoteHistoryDelete(hostId, items)).failed.map((f) => f.sessionId));
 
   const newSession = (cli: AgentCli) => {
+    const front = remoteEntries(tabs, chats).find((e) => e.key === activeKey);
+    const failed = (ok: boolean) => {
+      if (!ok) dropGhost(hostId);
+    };
+    // Like on this PC: an idle chat of the same agent starts its new conversation in place (a /clear).
+    if (agent.view === "chat" && front?.kind === "chat" && cli === agent.cli && front.chat.agent === cli && front.chat.status !== "busy" && front.chat.status !== "waiting" && host?.caps.includes("chatClear")) {
+      const chatId = front.chat.chatId;
+      if (requestRemoteChatClear(hostId, chatId)) return;
+      expectNewTab(hostId, chatLike(cli, cwd, chatId), chatId);
+      void sendToHost(hostId, { t: "chatclear", chatId });
+      return;
+    }
+    // A terminal in front: the agent starts in a new terminal tab.
+    if (agent.view === "terminal") {
+      expectNewTab(hostId, terminalLike(cwd, cli));
+      void sendToHost(hostId, { t: "newtab", cli, cwd, ...(agent.profile != null && host?.caps.includes("newTabProfile") ? { profile: agent.profile } : {}) }).then(failed);
+      return;
+    }
     expectNewTab(hostId, chatLike(cli, cwd));
-    void sendToHost(hostId, { t: "newchat", cli, cwd, ...(agent.profile != null ? { profile: agent.profile } : {}) });
+    void sendToHost(hostId, { t: "newchat", cli, cwd, ...(agent.profile != null ? { profile: agent.profile } : {}) }).then(failed);
   };
 
   return (

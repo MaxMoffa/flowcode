@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { t, useI18n } from "../i18n";
 import { ChatIcon } from "../app/icons";
 import { agentCliIcon } from "../plugins/icons";
+import { cliName } from "../agents/cliInfo";
 import { FileTypeIcon } from "../sidebar/fileIcons";
 import { basename } from "../lib/path";
 import { useConfirmDialog } from "../dialog/ConfirmDialogContext";
@@ -57,7 +58,7 @@ function entryIcon(entry: RemoteEntry, attention: Attention) {
 export function RemoteTabStrip({ hostId }: { hostId: string }) {
   useI18n();
   const host = useHost(hostId);
-  const { tabs, chats, activeKey } = useHostState(hostId);
+  const { tabs, chats, activeKey, pendingTab } = useHostState(hostId);
   const editors = useRemoteEditors(hostId);
   const confirm = useConfirmDialog();
   const openMenu = useOpenContextMenu();
@@ -285,6 +286,31 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
           data-tauri-drag-region
         >
           {renderRow()}
+          {pendingTab && (
+            <div
+              key={pendingTab.key}
+              className={"term-tab is-ghost" + (pendingTab.key === activeKey && !editors.front ? " is-active" : "")}
+              onClick={() => {
+                selectRemoteKey(hostId, pendingTab.key);
+                showRemoteEditor(hostId, null);
+              }}
+            >
+              {pendingTab.kind === "chat" ? (
+                <span className="term-tab-agent">
+                  <span className="term-tab-agent-logo is-idle">
+                    <ChatIcon size={13} strokeWidth={1.8} />
+                  </span>
+                </span>
+              ) : pendingTab.agent ? (
+                <span className="term-tab-agent">
+                  <span className="term-tab-agent-logo is-idle">{agentCliIcon(pendingTab.agent)}</span>
+                </span>
+              ) : (
+                <span className="term-tab-dot" />
+              )}
+              <span className="term-tab-label">{pendingTab.agent ? cliName(pendingTab.agent) : t("menu.newTerminal")}</span>
+            </div>
+          )}
           {editors.tabs.map((file) => (
             <div
               key={"file:" + file.path}

@@ -4,7 +4,7 @@ import type { SidebarTab } from "../sidebar/Sidebar";
 import { setAgentPanelPinned, useAgentPanelPinned } from "../agents/agentPanelState";
 import { SegmentedSwitch } from "../lib/SegmentedSwitch";
 import { useI18n } from "../i18n";
-import { expectNewTab, remoteEntries, sendToHost, terminalLike, useHost, useHostState } from "./remoteHosts";
+import { dropGhost, expectNewTab, remoteEntries, sendToHost, terminalLike, useHost, useHostState } from "./remoteHosts";
 import { FileTree } from "../sidebar/FileTree";
 import { FsBackendContext } from "../sidebar/fsBackend";
 import { remoteFsBackend } from "./remoteFs";
@@ -13,6 +13,7 @@ import { remoteFavorites } from "../favorites/favoritesStore";
 import { GitDock } from "../sidebar/GitDock";
 import { GitBackendContext, type GitStatus } from "../git/gitStatus";
 import { remoteGitBackend } from "./remoteGit";
+import { buildGitDecor } from "../git/gitDecor";
 import { openRemoteFile } from "./remoteFiles";
 import { openRemoteDiff } from "./RemoteDiffViewer";
 import { RemoteAgentPanel, type RemoteAgentTarget } from "./RemoteAgentPanel";
@@ -27,8 +28,10 @@ const isAgentCli = (v: string | undefined): v is AgentCli => !!v && (AGENT_CLIS 
 export function RemoteSidebar({ hostId, tab, onTabChange }: { hostId: string; tab: SidebarTab; onTabChange: (tab: SidebarTab) => void }) {
   const { t } = useI18n();
   const host = useHost(hostId);
-  const { tabs, chats, activeKey } = useHostState(hostId);
-  const front = remoteEntries(tabs, chats).find((e) => e.key === activeKey);
+  const { tabs, chats, activeKey, pendingTab } = useHostState(hostId);
+  // While a ghost tab is in front the sidebar stays as it was: it follows the tab that was in front before.
+  const frontKey = pendingTab && activeKey === pendingTab.key ? pendingTab.prevKey : activeKey;
+  const front = remoteEntries(tabs, chats).find((e) => e.key === frontKey);
   const cwd = front ? (front.kind === "pty" ? front.tab.cwd : front.chat.cwd) : "";
   const agent: RemoteAgentTab | null = !front
     ? null
@@ -49,12 +52,20 @@ export function RemoteSidebar({ hostId, tab, onTabChange }: { hostId: string; ta
         ? { chatId: front.chat.chatId, cli: agent.cli, profile: agent.profile, busy: front.chat.status === "busy" || front.chat.status === "waiting", label: front.chat.label }
         : { ptyId: front.tab.ptyId, cli: agent.cli, profile: agent.profile, busy: front.tab.status === "busy", label: front.tab.label }
       : null;
+  const [status, setStatus] = useState<{ root: string; status: GitStatus } | null>(null);
+  const summary = useMemo(() => {
+    if (!status) return null;
+    const s = status.status;
+    return { branch: s.branch, ahead: s.ahead, behind: s.behind, count: s.staged.length + s.unstaged.length + s.untracked.length + s.conflicted.length };
+  }, [status]);
+  const changeCount = summary?.count ?? 0;
+  const gitDecor = useMemo(() => (hasGit && status ? buildGitDecor(status.root, status.status) : null), [hasGit, status]);
   // Like this PC's: the agent panel lives in the header pill, and in the sidebar only once pinned there.
   const pinned = useAgentPanelPinned();
   const setTab = onTabChange;
   const options = [
     ...(hasHistory ? [{ id: "history" as const, label: t("sidebar.tab.history") }] : []),
-    ...(hasExplorer ? [{ id: "explorer" as const, label: t("git.tab.explorer") }] : []),
+    ...(hasExplorer ? [{ id: "explorer" as const, label: t("git.tab.explorer"), count: changeCount > 99 ? "99+" : changeCount }] : []),
     ...(insightTarget && pinned ? [{ id: "agent" as const, label: t("sidebar.tab.agent") }] : []),
   ];
   const shown: "history" | "explorer" | "agent" = options.some((o) => o.id === tab) ? (tab as "history" | "explorer" | "agent") : (options[0]?.id ?? "explorer");
@@ -65,12 +76,6 @@ export function RemoteSidebar({ hostId, tab, onTabChange }: { hostId: string; ta
   // The folder the explorer shows: the front tab's, until browsed elsewhere; it follows the tab when that moves.
   const [path, setPath] = useState(cwd);
   useEffect(() => setPath(cwd), [cwd, hostId]);
-  const [status, setStatus] = useState<{ root: string; status: GitStatus } | null>(null);
-  const summary = useMemo(() => {
-    if (!status) return null;
-    const s = status.status;
-    return { branch: s.branch, ahead: s.ahead, behind: s.behind, count: s.staged.length + s.unstaged.length + s.untracked.length + s.conflicted.length };
-  }, [status]);
 
   return (
     <aside className="sidebar">
@@ -94,13 +99,16 @@ export function RemoteSidebar({ hostId, tab, onTabChange }: { hostId: string; ta
                   <FavoritesContext.Provider value={favorites}>
                   <FileTree
                     favorites
+                    gitDecor={gitDecor}
                     cwd={path}
                     onNavigate={setPath}
                     onGoHome={() => setPath(cwd)}
                     onOpenFile={(file) => openRemoteFile({ hostId, path: file })}
                     onOpenTerminal={(dir) => {
                       expectNewTab(hostId, terminalLike(dir));
-                      void sendToHost(hostId, { t: "newtab", cwd: dir });
+                      void sendToHost(hostId, { t: "newtab", cwd: dir }).then((ok) => {
+                        if (!ok) dropGhost(hostId);
+                      });
                     }}
                     visible={shown === "explorer"}
                   />

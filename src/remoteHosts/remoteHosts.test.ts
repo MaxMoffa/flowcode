@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatInfo, Tab } from "../../shared/remote-types";
-import { chatLike, claimBusyRefusal, errorNotice, firstNewEntry, firstNewKey, terminalLike, pickActiveKey, rememberVisit, remoteEntries, remoteCallTabId, parseRemoteCallTab, setPromptInFlight } from "./remoteHosts";
+import { applyMessages, chatLike, dropGhost, expectNewTab, GHOST_PREFIX, hostStateOf, selectRemoteKey, claimBusyRefusal, errorNotice, firstNewEntry, firstNewKey, terminalLike, pickActiveKey, rememberVisit, remoteEntries, remoteCallTabId, parseRemoteCallTab, setPromptInFlight } from "./remoteHosts";
 
 const tab = (ptyId: string, window: string): Tab => ({ ptyId, tabId: "t" + ptyId, window, label: ptyId, cwd: "/", cols: 80, rows: 24 });
 const chat = (chatId: string, window: string): ChatInfo => ({ chatId, tabId: "t" + chatId, window, label: chatId, agent: "claude", cwd: "/" });
@@ -124,5 +124,54 @@ describe("call tab ids of another PC", () => {
     expect(parseRemoteCallTab(remoteCallTabId("h1", "pty:7"))).toEqual({ hostId: "h1", key: "pty:7" });
     expect(parseRemoteCallTab("tab-3")).toBeNull();
     expect(parseRemoteCallTab("remote:h1:other:1")).toBeNull();
+  });
+});
+
+describe("ghost tab while a new tab is opened", () => {
+  let n = 0;
+  let host = "";
+  beforeEach(() => {
+    vi.useFakeTimers();
+    host = "ghost-host-" + ++n;
+    applyMessages(host, [{ t: "tabs", tabs: [tab("a", "w1"), tab("b", "w1")] } as never]);
+    selectRemoteKey(host, "pty:b");
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("is created without an owner and takes the front", () => {
+    expectNewTab(host, terminalLike("/x"));
+    const s = hostStateOf(host);
+    expect(s.activeKey?.startsWith(GHOST_PREFIX)).toBe(true);
+    expect(s.pendingTab).toMatchObject({ kind: "pty", cwd: "/x", prevKey: "pty:b" });
+  });
+  it("is not created when an owner is given", () => {
+    expectNewTab(host, chatLike("claude", "/x", "c1"), "c1");
+    expect(hostStateOf(host).pendingTab).toBeNull();
+    expect(hostStateOf(host).activeKey).toBe("pty:b");
+  });
+  it("stays in front across a tabs message without the new entry", () => {
+    expectNewTab(host, terminalLike());
+    const key = hostStateOf(host).activeKey;
+    applyMessages(host, [{ t: "tabs", tabs: [tab("a", "w1"), tab("b", "w1")] } as never]);
+    expect(hostStateOf(host).activeKey).toBe(key);
+    expect(hostStateOf(host).pendingTab?.key).toBe(key);
+  });
+  it("is replaced by the fresh entry", () => {
+    expectNewTab(host, terminalLike());
+    applyMessages(host, [{ t: "tabs", tabs: [tab("a", "w1"), tab("b", "w1"), tab("c", "w1")] } as never]);
+    expect(hostStateOf(host).activeKey).toBe("pty:c");
+    expect(hostStateOf(host).pendingTab).toBeNull();
+  });
+  it("is dropped by dropGhost, restoring the previous tab", () => {
+    expectNewTab(host, chatLike("claude"));
+    dropGhost(host);
+    expect(hostStateOf(host).pendingTab).toBeNull();
+    expect(hostStateOf(host).activeKey).toBe("pty:b");
+  });
+  it("is dropped when the wait ends", () => {
+    expectNewTab(host, terminalLike());
+    vi.advanceTimersByTime(10_001);
+    expect(hostStateOf(host).pendingTab).toBeNull();
+    expect(hostStateOf(host).activeKey).toBe("pty:b");
   });
 });

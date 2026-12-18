@@ -7,7 +7,7 @@ import type { RecentTerminal } from "../newtab/recentTerminals";
 import { baseProfileId, type Accounts, type LoginState, type ProfileEntry, type ProfileInfo as LocalProfileInfo } from "../profiles/profiles";
 import type { ProfileEntryWire, ProfileInfo } from "../../shared/remote-types";
 import { hostRequest } from "./hostRequest";
-import { chatLike, expectNewTab, sendToHost, terminalLike, useHost, useHostState } from "./remoteHosts";
+import { chatLike, dropGhost, expectNewTab, sendToHost, terminalLike, useHost, useHostState } from "./remoteHosts";
 import { remoteFsBackend, searchRemoteDirs } from "./remoteFs";
 import { remoteFavorites } from "../favorites/favoritesStore";
 
@@ -85,15 +85,19 @@ export function startOnHost(hostId: string, caps: readonly string[], { cwd, agen
   const withShell = caps.includes("newTabShell")
     ? { ...(shell ? { shell } : {}), ...(command && !agent ? { command, ...(typeOnly ? { typeOnly: true } : {}) } : {}) }
     : {};
+  // A request that never left: the ghost tab has nothing to wait for.
+  const failed = (ok: boolean) => {
+    if (!ok) dropGhost(hostId);
+  };
   if (agent && caps.includes("chat")) {
     expectNewTab(hostId, chatLike(agent, cwd));
-    void sendToHost(hostId, { t: "newchat", cli: agent, ...withCwd, ...withProfile });
+    void sendToHost(hostId, { t: "newchat", cli: agent, ...withCwd, ...withProfile }).then(failed);
   } else if (agent) {
     expectNewTab(hostId, terminalLike(cwd, agent));
-    void sendToHost(hostId, { t: "newtab", cli: agent, ...withCwd, ...withProfile, ...withShell });
+    void sendToHost(hostId, { t: "newtab", cli: agent, ...withCwd, ...withProfile, ...withShell }).then(failed);
   } else {
     expectNewTab(hostId, terminalLike(cwd));
-    void sendToHost(hostId, { t: "newtab", ...withCwd, ...withProfile, ...withShell });
+    void sendToHost(hostId, { t: "newtab", ...withCwd, ...withProfile, ...withShell }).then(failed);
   }
   if (cwd) recordRemoteRecent(hostId, cwd);
 }

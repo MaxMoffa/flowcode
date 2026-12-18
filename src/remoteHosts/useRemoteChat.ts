@@ -3,7 +3,9 @@ import { acknowledgePrompt, pauseUnconfirmedPrompt, promptRequestId, foldReplayB
 import { t } from "../i18n";
 import { eventsActivity } from "../chat/cacheWarning";
 import { forgetCacheWarning } from "../chat/useCacheWarning";
-import { applyLocalError, isAgentBusy } from "../chat/chatModel";
+import { applyLocalError, initialChat, isAgentBusy } from "../chat/chatModel";
+import { ECHO_TIMEOUT_MS, echoLanded, withEcho, type Echo } from "./optimisticEcho";
+import { registerRemoteChatClear } from "./remoteChatHandles";
 import type { ChatSession } from "../chat/useChat";
 import { invoke } from "@tauri-apps/api/core";
 import type { ChatAttachment, ChatEvent } from "../chat/chatTypes";
@@ -28,6 +30,9 @@ function queueIdOf(q: object): string {
   if (!id) queueIds.set(q, (id = newQueueId()));
   return id;
 }
+
+/** An optimistic /clear that saw no new session from the remote in this time is undone. */
+const CLEAR_TIMEOUT_MS = 20_000;
 
 /** A chat that was asked for and showed nothing for this long failed to open. */
 const REPLAY_TIMEOUT_MS = 15_000;
@@ -116,14 +121,37 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
   const callInfoRef = useRef({ agent: info?.agent, label: info?.label });
   callInfoRef.current = { agent: info?.agent, label: info?.label };
 
+  // The message just sent shows at once, dimmed, until the remote echoes it (see optimisticEcho).
+  const echoRef = useRef<Echo | null>(null);
+  const [echo, setEchoState] = useState<Echo | null>(null);
+  const setEcho = useCallback((e: Echo | null) => {
+    echoRef.current = e;
+    setEchoState(e);
+  }, []);
+  useEffect(() => {
+    if (!echo) return;
+    const timer = setTimeout(() => setEcho(null), ECHO_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [echo, setEcho]);
+  // /clear empties the view at once; the remote's new session (or a failure) ends it.
+  const clearingRef = useRef(false);
+  const [clearing, setClearingState] = useState(false);
+  const setClearing = useCallback((v: boolean) => {
+    clearingRef.current = v;
+    setClearingState(v);
+  }, []);
+  const emptyModel = useMemo(() => ({ ...initialChat(), status: "idle" as const }), []);
+
   /** Changes the session synchronously (the queue is read right after), then renders it. */
   const update = useCallback(
     (fn: (s: RemoteSession) => RemoteSession) => {
       sessionRef.current = fn(sessionRef.current);
       setPromptInFlight(hostId, sender, sessionRef.current.sentText !== null);
       setSession(sessionRef.current);
+      // The message went back to the queue without landing (refused, not sent, unconfirmed): nothing to echo any more.
+      if (echoRef.current && !echoRef.current.acked && sessionRef.current.sentText === null) setEcho(null);
     },
-    [hostId, sender],
+    [hostId, sender, setEcho],
   );
   useEffect(() => () => setPromptInFlight(hostId, sender, false), [hostId, sender]);
 
@@ -136,6 +164,7 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
     if (!taken) return;
     const sentAt = taken.session.sentAtSeq ?? -1;
     update(() => taken.session);
+    setEcho({ text: taken.text, files: taken.files, afterSeq: sentAt, acked: false });
     void sendToHost(hostId, { t: "chatprompt", chatId, text: taken.text, ...(taken.files.length > 0 ? { attachments: taken.files } : {}), ...(taken.session.sentRequestId ? { requestId: taken.session.sentRequestId } : {}) }).then((ok) => {
       if (!ok) {
         update((cur) => putBack(cur, taken.text, taken.files, sentAt, taken.session.deliveryVersion));
@@ -152,7 +181,7 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
         takeStaged(stagedRef.current, taken.files).forEach(discardAttachment);
       }
     });
-  }, [hostId, chatId, update, promptReceipts]);
+  }, [hostId, chatId, update, promptReceipts, setEcho]);
   pumpRef.current = pump;
 
   useEffect(() => {
@@ -166,6 +195,9 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
     forgetCacheWarning(chatId);
     // The agent replaced its session in place: no new tab is coming for the /clear that did it.
     cancelExpectedTab(hostId, chatId);
+    // The new session is the empty chat the optimistic /clear showed.
+    setEcho(null);
+    setClearing(false);
     // Nothing of the old history applies, but a message still on its way must not vanish: it queues again in the fresh session.
     update((old) => {
       const inFlight = old.sentText !== null ? [{ text: old.sentText, files: old.sentFiles }] : [];
@@ -173,7 +205,7 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
     });
     setClearCount((n) => n + 1);
     setGeneration((g) => g + 1);
-  }, [sessionKey, hostId, chatId, update]);
+  }, [sessionKey, hostId, chatId, update, setEcho, setClearing]);
 
   // Follow the chat while this view is mounted and the link is up; a new link forgot every stream, so ask again from where we are.
   useEffect(() => {
@@ -204,6 +236,8 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
       onHostMessages(hostId, (msgs) => {
         for (const m of msgs) {
           if (m.t === "chatpromptack" && m.chatId === chatId) {
+            // Refused: the echo goes. Taken: it stays (marked, so `update` keeps it) until the `user` event arrives.
+            if (echoRef.current && sessionRef.current.sentRequestId === m.requestId) setEcho(m.message ? null : { ...echoRef.current, acked: true });
             update((s) => acknowledgePrompt(s, m.requestId, m.message));
             continue;
           }
@@ -230,6 +264,7 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
             continue;
           }
           if (m.t !== "chatevents" || m.chatId !== chatId) continue;
+          if (echoRef.current && echoLanded(echoRef.current, m.events)) setEcho(null);
           const status = infoRef.current?.status;
           const busy = status === "busy" || status === "waiting";
           // A replay this view didn't ask for (another window opened the chat, or a resync): only what is new, and the paging stays as it is.
@@ -278,14 +313,15 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
         }
         pump();
       }),
-    [hostId, chatId, sender, update, pump, promptReceipts, callTab],
+    [hostId, chatId, sender, update, pump, promptReceipts, callTab, setEcho],
   );
 
   // The remote's status changed (a turn ended, the link came back): the queue may be able to move.
   useEffect(pump, [pump, info?.status, online, session.queued.length]);
 
   const status = chatStatus(info, session.model);
-  const model = useMemo(() => (status === session.model.status ? session.model : { ...session.model, status }), [session.model, status]);
+  // The echoed message and its started turn are only shown: the session (`pump`, `canDispatch`) keeps the remote's own status.
+  const model = useMemo(() => (clearing ? emptyModel : withEcho(session.model, status, echo)), [clearing, emptyModel, session.model, status, echo]);
   const modes = useMemo(() => chatModes(info, model), [info, model]);
   const models = useMemo(() => (canSetModel ? chatModels(info, model) : null), [canSetModel, info, model]);
   const thought = useMemo(() => chatThought(info, model), [info, model]);
@@ -407,8 +443,25 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
     update((s) => ({ ...s, queued: [] }));
     // Most agents keep the tab and just start a new session; the others get a new chat in its place.
     if (infoAgent && infoCwd) expectNewTab(hostId, chatLike(infoAgent, infoCwd, chatId), chatId);
-    void sendToHost(hostId, { t: "chatclear", chatId });
-  }, [hostId, chatId, update, infoAgent, infoCwd]);
+    setClearing(true);
+    void sendToHost(hostId, { t: "chatclear", chatId }).then((ok) => {
+      if (ok) return;
+      setClearing(false);
+      warnNotSent(false);
+    });
+  }, [hostId, chatId, update, infoAgent, infoCwd, setClearing, warnNotSent]);
+  // The remote never started a new session: the old chat comes back, with a notice (unless the chat is gone or ended there).
+  useEffect(() => {
+    if (!clearing) return;
+    const timer = setTimeout(() => {
+      setClearing(false);
+      const cur = infoRef.current;
+      if (cur && cur.status !== "exited") showRemoteNotice(t("remoteHosts.clearFailed"));
+    }, CLEAR_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [clearing, setClearing]);
+  // The sidebar's "new session" reaches this chat's clear through the registry.
+  useEffect(() => (canClear ? registerRemoteChatClear(hostId, chatId, clear) : undefined), [canClear, hostId, chatId, clear]);
   const newChat = useCallback(() => {
     if (!infoAgent || !infoCwd) return;
     expectNewTab(hostId, chatLike(infoAgent, infoCwd, chatId));
@@ -495,7 +548,7 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
     wslDistro: null,
     profileId: null,
     // The files are on the other PC once queued; the staged copies stay here so a message pulled back keeps them as attachments.
-    queued: useMemo(() => session.queued.map((q) => ({ id: queueIdOf(q), text: q.text, attachments: queuedAttachments(q.files, stagedRef.current) })), [session.queued]),
+    queued: useMemo(() => (clearing ? [] : session.queued).map((q) => ({ id: queueIdOf(q), text: q.text, attachments: queuedAttachments(q.files, stagedRef.current) })), [session.queued, clearing]),
     canAttach,
     resumed: true,
     loaded: true,
