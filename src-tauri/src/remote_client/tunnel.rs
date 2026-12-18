@@ -95,7 +95,7 @@ pub async fn remote_host_tunnel(clients: State<'_, Arc<RemoteClients>>, id: Stri
             async move {
                 // Read at each connection: a redialed link has a new one.
                 let Some(conn) = connection_of(&clients, &host) else { return };
-                let Ok((mut send, recv)) = conn.open_bi().await else { return };
+                let Ok((send, recv)) = conn.open_bi().await else { return };
                 let mut send = pipe(tcp, &header, recv, send).await;
                 let _ = send.finish();
             }

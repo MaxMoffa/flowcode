@@ -2,6 +2,8 @@
 //! (`/usr/bin:/bin:/usr/sbin:/sbin`), not the one of the user's shell, so agent
 //! CLIs installed by npm, Homebrew or nvm (`cline`, `opencode`, `npx`...) are
 //! not found by the chats and sign-in dialogs that spawn them directly.
+// The helpers below only run on macOS; tests exercise them everywhere.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 const START: &str = "__FLOWCODE_PATH_START__";
 const END: &str = "__FLOWCODE_PATH_END__";

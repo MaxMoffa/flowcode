@@ -148,6 +148,7 @@ fn search(path: &str, query: &str, dirs_only: bool, max_depth: Option<u32>, show
     Ok(FsResponse::Search { entries })
 }
 
+#[cfg(test)]
 pub(super) fn run(request: FsRequest, config: Option<&Path>) -> Result<FsResponse, String> {
     run_for(request, config, None)
 }
