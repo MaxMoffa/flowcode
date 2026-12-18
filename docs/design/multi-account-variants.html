@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Più account per agente · varianti</title>
+<style>
+  :root { --bg: #15110e; --surface: #1f1a16; --menu: #241e19; --fg: #ece4da; --fg-muted: #a39887; --border: rgba(236,228,218,.1); --accent: #d9a35b; --on-accent: #1a140f; --blue: #8fb3c9; --red: #d9776b; --green: #8fb98a; }
+  body.carta { --bg: #f3ece1; --surface: #fdf8f0; --menu: #fffaf2; --fg: #2b241d; --fg-muted: #7a6d5d; --border: rgba(43,36,29,.12); --accent: #b07a2f; --on-accent: #fff; --blue: #4f7f9c; --red: #b9473a; --green: #4f8a49; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); padding: 28px 32px 60px; }
+  header h1 { margin: 0 0 6px; font-size: 22px; }
+  header p { margin: 0 0 6px; color: var(--fg-muted); max-width: 980px; }
+  .ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 14px 0 22px; }
+  .ctl .lab { font-size: 12px; color: var(--fg-muted); margin: 0 4px 0 0; }
+  .ctl button { font: inherit; font-size: 12.5px; padding: 5px 11px; border-radius: 8px; border: 0; cursor: pointer; color: var(--fg-muted); background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .ctl button.on { color: var(--on-accent); background: var(--accent); }
+  .base { max-width: 1100px; padding: 14px 16px; margin-bottom: 26px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); font-size: 13px; }
+  .base b { color: var(--fg); }
+  .base ul { margin: 6px 0 0; padding-left: 18px; color: var(--fg-muted); }
+  section.v { margin-bottom: 48px; }
+  section.v > h2 { margin: 0 0 4px; font-size: 17px; }
+  h3.vh { margin: 0 0 4px; font-size: 14px; }
+  .rec { font-size: 11px; font-weight: 700; color: var(--accent); margin-left: 8px; vertical-align: 2px; }
+  section.v > p, .vd { margin: 0 0 12px; color: var(--fg-muted); max-width: 980px; font-size: 13px; }
+  .row { display: flex; gap: 22px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 26px; }
+  .cap { font-size: 11.5px; color: var(--fg-muted); margin: 0 0 6px; }
+  code { font: 11.5px ui-monospace, Consolas, monospace; }
+
+  /* window */
+  .win { position: relative; width: 720px; height: 440px; border-radius: 14px; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--border), 0 20px 50px -20px rgba(0,0,0,.6); }
+  .win.tall { height: 520px; }
+  .tabs { display: flex; gap: 2px; height: 36px; align-items: flex-end; padding: 0 10px; background: color-mix(in srgb, var(--fg) 4%, transparent); border-bottom: 1px solid var(--border); }
+  .tab { height: 28px; padding: 0 14px; display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--fg-muted); border-radius: 8px 8px 0 0; }
+  .tab.on { background: var(--surface); color: var(--fg); }
+  .tab .d { width: 8px; height: 8px; border-radius: 2px; }
+
+  /* agent badge */
+  .ag { flex: none; width: 18px; height: 18px; border-radius: 5px; display: inline-grid; place-items: center; font-size: 10.5px; font-weight: 800; color: #fff; background: #777; }
+  .ag.cl { background: #d97757; } .ag.cx { background: #5b5750; } .ag.ge { background: #4a7fd1; } .ag.vi { background: #c0762f; } .ag.oc { background: #3f8a74; } .ag.cn { background: #8a62c0; }
+  body.carta .ag.cx { background: #6d675d; }
+  .ag.lg { width: 24px; height: 24px; border-radius: 7px; font-size: 13px; }
+  .ag.sm { width: 15px; height: 15px; border-radius: 4px; font-size: 9px; }
+
+  /* generic bits */
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; display: inline-block; }
+  .mut { color: var(--fg-muted); }
+  .bar { flex: none; width: 54px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--fg) 14%, transparent); overflow: hidden; display: inline-block; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+  .bar.hi i { background: var(--red); }
+  .lim { font-size: 10px; font-weight: 700; color: var(--red); padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--red) 14%, transparent); white-space: nowrap; }
+  .star { color: var(--fg-muted); opacity: .6; cursor: pointer; font-size: 14px; line-height: 1; }
+  .star.on { color: var(--accent); opacity: 1; }
+  .kb { color: var(--fg-muted); letter-spacing: 1px; padding: 0 4px; cursor: pointer; font-weight: 700; }
+  .btn { height: 28px; padding: 0 11px; border-radius: 8px; display: inline-flex; align-items: center; font-size: 12px; font-weight: 600; cursor: pointer; color: var(--fg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 16%, transparent); white-space: nowrap; }
+  .btn.pri { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+  .btn.sm { height: 24px; padding: 0 9px; font-size: 11.5px; }
+  .lnk { font-size: 11.5px; color: var(--accent); cursor: pointer; white-space: nowrap; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 7%, transparent); box-shadow: inset 0 0 0 1px var(--border); white-space: nowrap; }
+  .pill .pd { width: 8px; height: 8px; border-radius: 50%; }
+  .pill.act { background: var(--accent); color: var(--on-accent); font-weight: 700; box-shadow: none; padding: 1px 8px; font-size: 10.5px; }
+
+  /* new tab */
+  .nt { padding: 24px 34px; position: relative; height: calc(100% - 36px); }
+  .prompt { height: 44px; border-radius: 12px; display: flex; align-items: center; gap: 10px; padding: 0 14px; font: 14px ui-monospace, Consolas, monospace; color: var(--fg-muted); background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 0 0 0 1px var(--border); }
+  .prompt .p { color: var(--accent); }
+  .gh { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--fg-muted); margin: 20px 0 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 10px; font-size: 12.5px; background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 0 0 0 1px var(--border); cursor: pointer; white-space: nowrap; }
+  .chip:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+  .chip small { font-size: 11px; color: var(--fg-muted); }
+  .chip.off { opacity: .55; }
+  .chip.split { padding: 0 0 0 12px; gap: 8px; }
+  .chip.split .cr { align-self: stretch; display: grid; place-items: center; width: 26px; border-left: 1px solid var(--border); color: var(--fg-muted); font-size: 10px; border-radius: 0 10px 10px 0; }
+  .chip.split .cr.on { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+  .chip2 { display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px; border-radius: 11px; background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 0 0 0 1px var(--border); cursor: pointer; }
+  .chip2 .t { line-height: 1.2; font-size: 12.5px; font-weight: 600; }
+  .chip2 .t small { display: block; font-weight: 400; font-size: 10.5px; color: var(--fg-muted); }
+  .grp { display: inline-flex; align-items: stretch; height: 46px; border-radius: 11px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); overflow: hidden; }
+  .grp .gl { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; font-size: 12.5px; font-weight: 700; }
+  .grp .seg { display: flex; flex-direction: column; justify-content: center; padding: 0 12px; border-left: 1px solid var(--border); font-size: 11px; cursor: pointer; line-height: 1.25; }
+  .grp .seg.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .grp .seg small { font-size: 10px; color: var(--fg-muted); }
+  .grp .seg.off { opacity: .55; }
+  .foot { position: absolute; left: 34px; right: 34px; bottom: 16px; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--fg-muted); }
+  .foot .sp { margin-left: auto; }
+
+  /* popover / menus */
+  .pop { position: absolute; z-index: 5; width: 300px; padding: 6px; border-radius: 13px; background: var(--menu); box-shadow: 0 0 0 1px var(--border), 0 16px 40px rgba(0,0,0,.45); font-size: 12.5px; }
+  .pop .ph { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--fg-muted); padding: 6px 9px 4px; }
+  .pi { display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 9px; cursor: pointer; }
+  .pi:hover, .pi.hov { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+  .pi .tx { flex: 1; min-width: 0; line-height: 1.25; }
+  .pi .tx small { display: block; font-size: 10.5px; color: var(--fg-muted); }
+  .pi.off { opacity: .6; }
+  .pi.add { color: var(--accent); font-weight: 600; border-top: 1px solid var(--border); border-radius: 0 0 9px 9px; margin-top: 4px; }
+  .u { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--fg-muted); white-space: nowrap; }
+
+  /* settings window */
+  .sx { display: grid; grid-template-columns: 150px 1fr; height: calc(100% - 0px); }
+  .sn { padding: 16px 10px; border-right: 1px solid var(--border); font-size: 12.5px; color: var(--fg-muted); }
+  .sn div { padding: 6px 10px; border-radius: 8px; }
+  .sn .on { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+  .sc { padding: 18px 22px; overflow: hidden; }
+  .sc h4 { margin: 0 0 12px; font-size: 14px; }
+  .card { border-radius: 12px; padding: 12px 14px; background: color-mix(in srgb, var(--fg) 4%, transparent); box-shadow: inset 0 0 0 1px var(--border); margin-bottom: 12px; }
+  .card .ch { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+  .card .ch .pd { width: 10px; height: 10px; border-radius: 50%; }
+  .card .ch .btn { margin-left: auto; }
+  .ar { display: flex; align-items: center; gap: 9px; padding: 6px 0; font-size: 12.5px; }
+  .ar .tx { flex: 1; min-width: 0; line-height: 1.25; }
+  .ar .tx small { display: block; font-size: 11px; color: var(--fg-muted); }
+  .ar.sub { padding-left: 27px; position: relative; }
+  .ar.sub::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 50%; width: 11px; border-left: 1.5px solid var(--border); border-bottom: 1.5px solid var(--border); border-radius: 0 0 0 6px; }
+  .ar.sub.last::before { bottom: 50%; }
+  .ar.sub:not(.last)::after { content: ""; position: absolute; left: 8px; top: 50%; bottom: -1px; border-left: 1.5px solid var(--border); }
+  .ar.sub .pl { font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg-muted); }
+  .ar.off { opacity: .6; }
+  .ar .grab { color: var(--fg-muted); cursor: grab; letter-spacing: -2px; font-size: 13px; width: 14px; }
+  .ar .ord { flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg-muted); }
+  .ah { display: flex; align-items: center; gap: 7px; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--fg-muted); margin: 8px 0 2px; }
+  .ah .lnk { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 600; }
+  .kmenu { position: absolute; z-index: 5; width: 170px; right: 26px; padding: 5px; border-radius: 11px; background: var(--menu); box-shadow: 0 0 0 1px var(--border), 0 14px 34px rgba(0,0,0,.45); font-size: 12.5px; }
+  .kmenu div { padding: 6px 9px; border-radius: 7px; }
+  .kmenu div:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+  .kmenu .dng { color: var(--red); }
+
+  /* chat */
+  .chat { padding: 18px 34px 0; height: calc(100% - 36px); position: relative; }
+  .bub { max-width: 460px; padding: 10px 13px; border-radius: 12px; font-size: 13px; background: color-mix(in srgb, var(--fg) 7%, transparent); margin-bottom: 10px; }
+  .bub.me { margin-left: auto; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .div { display: flex; align-items: center; gap: 10px; margin: 14px 0; font-size: 11.5px; color: var(--fg-muted); }
+  .div::before, .div::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+  .div .m { text-align: center; max-width: 470px; }
+  .div .m b { color: var(--fg); font-weight: 600; }
+  .comp { position: absolute; left: 34px; right: 34px; bottom: 16px; border-radius: 20px; background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 0 0 0 1px var(--border); padding: 12px 16px 10px; font-size: 13px; color: var(--fg-muted); }
+  .comp .cb { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+  .comp .cb .sp { margin-left: auto; }
+  .sw2 { position: absolute; left: 34px; right: 34px; bottom: 112px; padding: 11px 13px; border-radius: 13px; background: var(--menu); box-shadow: 0 0 0 1px var(--border), 0 12px 30px rgba(0,0,0,.35); }
+  .sw2 .sh { display: flex; align-items: center; gap: 9px; font-size: 12.5px; }
+  .sw2 .arrow { color: var(--accent); font-size: 15px; }
+  .sw2 .acc { display: flex; align-items: center; gap: 7px; line-height: 1.2; }
+  .sw2 .acc small { display: block; font-size: 10.5px; color: var(--fg-muted); }
+  .sw2 .x { margin-left: auto; color: var(--fg-muted); cursor: pointer; padding: 0 4px; }
+  .sw2 .acts { display: flex; align-items: center; gap: 8px; margin-top: 9px; font-size: 11.5px; color: var(--fg-muted); }
+  .sw2 .acts .sp { margin-left: auto; }
+
+  /* settings snippet */
+  .set { width: 440px; padding: 14px 16px; border-radius: 13px; background: var(--surface); box-shadow: 0 0 0 1px var(--border); font-size: 12.5px; }
+  .set h4 { margin: 0 0 10px; font-size: 13px; }
+  .opt { display: flex; gap: 12px; align-items: flex-start; padding: 9px 0; }
+  .opt + .opt { border-top: 1px solid var(--border); }
+  .opt .tx { flex: 1; }
+  .opt small { display: block; color: var(--fg-muted); font-size: 11.5px; margin-top: 2px; }
+  .sw { flex: none; width: 30px; height: 18px; margin-top: 2px; border-radius: 9px; background: color-mix(in srgb, var(--fg) 18%, transparent); position: relative; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--fg); }
+  .sw.on { background: var(--accent); }
+  .sw.on::after { transform: translateX(12px); background: var(--on-accent); }
+  .opt.dep .tx { padding-left: 0; }
+
+  /* phone */
+  .phone { position: relative; width: 360px; height: 720px; border-radius: 34px; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 7px color-mix(in srgb, var(--fg) 10%, transparent), 0 24px 50px -20px rgba(0,0,0,.6); }
+  .ph-top { padding: 14px 20px 6px; display: flex; justify-content: space-between; font-size: 11.5px; color: var(--fg-muted); }
+  .ph-h { padding: 8px 18px 10px; font-size: 18px; font-weight: 700; }
+  .ph-body { padding: 0 14px; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 16px 24px; border-radius: 26px 26px 0 0; background: var(--menu); box-shadow: 0 -10px 40px rgba(0,0,0,.45); }
+  .sheet .grip { width: 38px; height: 4px; border-radius: 2px; margin: 0 auto 12px; background: color-mix(in srgb, var(--fg) 25%, transparent); }
+  .sheet h5 { margin: 0 0 4px; font-size: 15px; }
+  .sheet .sub { font-size: 12px; color: var(--fg-muted); margin-bottom: 10px; }
+  .prow { display: flex; align-items: center; gap: 11px; padding: 11px 12px; border-radius: 14px; font-size: 13px; }
+  .prow + .prow { margin-top: 2px; }
+  .prow.sel { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .prow .tx { flex: 1; line-height: 1.25; min-width: 0; }
+  .prow .tx small { display: block; font-size: 11px; color: var(--fg-muted); }
+  .prow .ck { color: var(--accent); font-weight: 800; }
+  .prow.off { opacity: .55; }
+  .pcard { margin: 0 0 12px; padding: 12px 13px; border-radius: 16px; background: color-mix(in srgb, var(--fg) 5%, transparent); box-shadow: inset 0 0 0 1px var(--border); }
+  .pcard .ch { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+  .pcard .ch .pd { width: 10px; height: 10px; border-radius: 50%; }
+  .pcard .ar { font-size: 13px; padding: 8px 0; }
+  .pcard .ar.sub { padding-left: 29px; }
+  .fab { position: absolute; left: 14px; right: 14px; bottom: 18px; height: 44px; border-radius: 22px; display: grid; place-items: center; font-weight: 700; font-size: 13px; background: var(--accent); color: var(--on-accent); }
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.45); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Più account per agente, dentro lo stesso profilo</h1>
+  <p>Un profilo come "Lavoro" può avere più account dello stesso agente: Claude con l'email di lavoro e Claude con quella personale, più un Codex. Quattro punti da disegnare: scelta in Nuova scheda, gestione in Impostazioni, cambio automatico al limite e versione telefono.</p>
+</header>
+<div class="ctl">
+  <span class="lab">Tema</span>
+  <button data-t="dark" class="on">Scuro</button>
+  <button data-t="carta">Carta</button>
+</div>
+
+<div class="base"><b>Decisioni già prese, valide in tutte le varianti</b>
+  <ul>
+    <li>Un <b>profilo</b> può avere <b>più account dello stesso agente</b> (es. Claude · mario@azienda.it e Claude · mario.rossi@gmail.com).</li>
+    <li>Ogni agente ha <b>un solo account attivo</b>: è quello usato di default per le nuove chat. Gli altri restano disponibili da scegliere a mano.</li>
+    <li>Opzione <b>a scelta dell'utente, spenta di default</b>: quando un account arriva al limite, la chat prosegue sul <b>prossimo account libero dello stesso agente</b>, stessa cronologia e stessa sessione.</li>
+    <li>Se nessun account è libero vale "Riprendi al reset", già presente. Ogni cambio automatico lascia un <b>segno visibile in chat</b> e si può annullare.</li>
+    <li>Gli agenti con un solo account restano come oggi: nessun elemento in più, nessuna email in vista.</li>
+  </ul>
+</div>
+
+<!-- ============ 1 ============ -->
+<section class="v"><h2>1 · Nuova scheda — scelta account</h2>
+  <p>Oggi sotto il prompt c'è una riga di chip, uno per agente: un clic avvia quell'agente nel profilo scelto nel piè di pagina. Con più account il chip deve dire anche <b>quale</b> account parte.</p>
+
+  <div class="row"><div style="flex:1">
+    <h3 class="vh">A · Chip piatti, uno per account</h3>
+    <p class="vd">Ogni account è un chip. Per agente il primo è quello attivo (puntino). Un account al limite è sbiadito con l'orario. Contro: con 3-4 account la riga si allunga e va a capo.</p>
+    <div class="win">
+      <div class="tabs"><span class="tab"><span class="d" style="background:#d97757"></span> flowcode</span><span class="tab on">+ Nuova scheda</span></div>
+      <div class="nt"><div class="prompt"><span class="p">›</span>cosa vuoi eseguire?</div>
+        <div class="gh">Avvia un agente</div>
+        <div class="chips">
+          <span class="chip"><span class="ag cl">C</span>Claude · mario@azienda.it <span class="dot" title="attivo"></span></span>
+          <span class="chip off"><span class="ag cl">C</span>Claude · mario.rossi@gmail.com <small>limite fino 18:00</small></span>
+          <span class="chip"><span class="ag cx">X</span>Codex</span>
+          <span class="chip"><span class="ag ge">G</span>Gemini</span>
+          <span class="chip"><span class="ag vi">V</span>Vibe</span>
+          <span class="chip"><span class="ag oc">O</span>OpenCode</span>
+          <span class="chip"><span class="ag cn">L</span>Cline</span>
+        </div>
+        <div class="foot"><span class="pill"><span class="pd" style="background:var(--blue)"></span>Lavoro ▾</span><span>Cartella: ~/Progetti/flowcode</span><span class="sp">Il puntino marca l'account attivo di ogni agente</span></div>
+      </div>
+    </div>
+  </div></div>
+
+  <div class="row"><div>
+    <h3 class="vh">B · Chip con freccia divisa <span class="rec">CONSIGLIATA</span></h3>
+    <p class="vd">Il chip resta uno per agente: nome + email corta dell'account attivo. Il clic sul corpo avvia, la freccia a destra apre l'elenco degli account di quell'agente. Riga corta, scelta rara ma a portata di mano.</p>
+    <div class="win">
+      <div class="tabs"><span class="tab"><span class="d" style="background:#d97757"></span> flowcode</span><span class="tab on">+ Nuova scheda</span></div>
+      <div class="nt"><div class="prompt"><span class="p">›</span>cosa vuoi eseguire?</div>
+        <div class="gh">Avvia un agente</div>
+        <div class="chips">
+          <span class="chip split"><span class="ag cl">C</span>Claude <small>mario@azienda</small><span class="cr on">▾</span></span>
+          <span class="chip"><span class="ag cx">X</span>Codex</span>
+          <span class="chip"><span class="ag ge">G</span>Gemini</span>
+          <span class="chip"><span class="ag vi">V</span>Vibe</span>
+          <span class="chip"><span class="ag oc">O</span>OpenCode</span>
+          <span class="chip"><span class="ag cn">L</span>Cline</span>
+        </div>
+        <div class="pop" style="left:34px; top:152px">
+          <div class="ph">Account Claude · Lavoro</div>
+          <div class="pi"><span class="star on">★</span><span class="tx">mario@azienda.it<small>Max · attivo</small></span><span class="u"><span class="bar"><i style="width:62%"></i></span>62% · reset 18:00</span></div>
+          <div class="pi off"><span class="star">☆</span><span class="tx">mario.rossi@gmail.com<small>Pro</small></span><span class="lim">al limite</span><span class="u">fino 18:00</span></div>
+          <div class="pi add">+ Aggiungi account Claude</div>
+        </div>
+        <div class="foot"><span class="pill"><span class="pd" style="background:var(--blue)"></span>Lavoro ▾</span><span>Cartella: ~/Progetti/flowcode</span><span class="sp">★ imposta l'account attivo senza avviare nulla</span></div>
+      </div>
+    </div>
+  </div></div>
+
+  <div class="row"><div>
+    <h3 class="vh">C · Chip a due righe, raggruppati per agente</h3>
+    <p class="vd">Nome agente sopra, email sotto. Un agente con 2+ account diventa una pillola con un segmento per account; l'attivo è evidenziato. Tutto visibile subito, ma la riga occupa più spazio e più altezza.</p>
+    <div class="win">
+      <div class="tabs"><span class="tab"><span class="d" style="background:#d97757"></span> flowcode</span><span class="tab on">+ Nuova scheda</span></div>
+      <div class="nt"><div class="prompt"><span class="p">›</span>cosa vuoi eseguire?</div>
+        <div class="gh">Avvia un agente</div>
+        <div class="chips">
+          <span class="grp"><span class="gl"><span class="ag cl">C</span>Claude</span>
+            <span class="seg on"><span>mario@azienda.it</span><small>Max · 62%</small></span>
+            <span class="seg off"><span>mario.rossi@gmail.com</span><small>Pro · <span style="color:var(--red)">limite 18:00</span></small></span></span>
+          <span class="chip2"><span class="ag cx">X</span><span class="t">Codex<small>mario@azienda.it</small></span></span>
+          <span class="chip2"><span class="ag ge">G</span><span class="t">Gemini<small>mario@azienda.it</small></span></span>
+          <span class="chip2"><span class="ag vi">V</span><span class="t">Vibe<small>chiave API</small></span></span>
+          <span class="chip2"><span class="ag oc">O</span><span class="t">OpenCode<small>locale</small></span></span>
+          <span class="chip2"><span class="ag cn">L</span><span class="t">Cline<small>mario@azienda.it</small></span></span>
+        </div>
+        <div class="foot"><span class="pill"><span class="pd" style="background:var(--blue)"></span>Lavoro ▾</span><span>Cartella: ~/Progetti/flowcode</span></div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- ============ 2 ============ -->
+<section class="v"><h2>2 · Impostazioni › Profili — account per agente</h2>
+  <p>Oggi ogni profilo è una scheda con una riga per agente collegato: icona, nome, email in grigio sotto, "Riaccedi" ed "Esci", e "+ Aggiungi agente".</p>
+
+  <div class="row"><div>
+    <h3 class="vh">A · Righe annidate dentro la scheda del profilo <span class="rec">CONSIGLIATA</span></h3>
+    <p class="vd">La riga dell'agente si apre in righe account rientrate: stella (attivo), email, piano, mini barra di utilizzo, menu ⋮. Sotto l'elenco il link "+ Aggiungi account Claude". L'ordine di rotazione qui è quello delle righe; la variante B lo rende esplicito.</p>
+    <div class="win tall"><div class="sx">
+      <div class="sn"><div>Generale</div><div>Agenti</div><div class="on">Profili</div><div>Connettori</div><div>Plugin</div></div>
+      <div class="sc"><h4>Profili</h4>
+        <div class="card">
+          <div class="ch"><span class="pd" style="background:var(--blue)"></span>Lavoro<span class="btn sm">+ Aggiungi agente</span></div>
+          <div class="ar"><span class="ag lg cl">C</span><span class="tx"><b>Claude</b><small>2 account · attivo mario@azienda.it</small></span><span class="mut">▾</span></div>
+          <div class="ar sub"><span class="star on">★</span><span class="tx">mario@azienda.it</span><span class="pl">Max</span><span class="u"><span class="bar"><i style="width:62%"></i></span>62%</span><span class="kb">⋮</span></div>
+          <div class="ar sub last off"><span class="star">☆</span><span class="tx">mario.rossi@gmail.com</span><span class="pl">Pro</span><span class="lim">al limite</span><span class="u"><span class="bar hi"><i style="width:100%"></i></span>18:00</span><span class="kb">⋮</span></div>
+          <div class="ar sub last" style="padding-top:2px"><span class="lnk">+ Aggiungi account Claude</span></div>
+          <div class="ar"><span class="ag lg cx">X</span><span class="tx"><b>Codex</b><small>mario@azienda.it · Plus</small></span><span class="u"><span class="bar"><i style="width:21%"></i></span>21%</span><span class="btn sm">Riaccedi</span><span class="btn sm">Esci</span></div>
+        </div>
+        <div class="card">
+          <div class="ch"><span class="pd" style="background:var(--accent)"></span>Personale<span class="btn sm">+ Aggiungi agente</span></div>
+          <div class="ar"><span class="ag lg cl">C</span><span class="tx"><b>Claude</b><small>massimo@casa.it · Pro</small></span><span class="btn sm">Riaccedi</span><span class="btn sm">Esci</span></div>
+        </div>
+        <div class="kmenu" style="top:178px"><div>Riaccedi</div><div>Rinomina</div><div>Imposta come attivo</div><div class="dng">Rimuovi</div></div>
+      </div>
+    </div></div>
+  </div></div>
+
+  <div class="row"><div>
+    <h3 class="vh">B · Righe piatte sotto intestazioni agente, con ordine di rotazione</h3>
+    <p class="vd">Gli account sono righe piatte raggruppate sotto una piccola intestazione per agente. L'attivo ha la pillola piena "attivo"; la maniglia ⠿ e il numero permettono di trascinare l'<b>ordine di rotazione</b> (chi subentra al limite). Più chiara sulla rotazione, meno compatta con tanti agenti.</p>
+    <div class="win tall"><div class="sx">
+      <div class="sn"><div>Generale</div><div>Agenti</div><div class="on">Profili</div><div>Connettori</div><div>Plugin</div></div>
+      <div class="sc"><h4>Profili</h4>
+        <div class="card">
+          <div class="ch"><span class="pd" style="background:var(--blue)"></span>Lavoro<span class="btn sm">+ Aggiungi agente</span></div>
+          <div class="ah"><span class="ag sm cl">C</span>Claude · ordine di rotazione<span class="lnk">+ Aggiungi account</span></div>
+          <div class="ar"><span class="grab">⠿</span><span class="ord">1</span><span class="tx">mario@azienda.it<small>Max</small></span><span class="pill act">attivo</span><span class="u"><span class="bar"><i style="width:62%"></i></span>62% · 18:00</span><span class="kb">⋮</span></div>
+          <div class="ar off"><span class="grab">⠿</span><span class="ord">2</span><span class="tx">mario.rossi@gmail.com<small>Pro</small></span><span class="lim">al limite</span><span class="u"><span class="bar hi"><i style="width:100%"></i></span>18:00</span><span class="kb">⋮</span></div>
+          <div class="ah"><span class="ag sm cx">X</span>Codex</div>
+          <div class="ar"><span class="grab" style="opacity:.3">⠿</span><span class="ord">1</span><span class="tx">mario@azienda.it<small>Plus</small></span><span class="pill act">attivo</span><span class="u"><span class="bar"><i style="width:21%"></i></span>21%</span><span class="kb">⋮</span></div>
+        </div>
+        <div class="card">
+          <div class="ch"><span class="pd" style="background:var(--accent)"></span>Personale<span class="btn sm">+ Aggiungi agente</span></div>
+          <div class="ah"><span class="ag sm cl">C</span>Claude</div>
+          <div class="ar"><span class="grab" style="opacity:.3">⠿</span><span class="ord">1</span><span class="tx">massimo@casa.it<small>Pro</small></span><span class="pill act">attivo</span><span class="kb">⋮</span></div>
+        </div>
+        <div class="mut" style="font-size:11.5px">Trascina le righe per cambiare chi subentra quando un account arriva al limite. Conta solo se l'opzione è attiva.</div>
+      </div>
+    </div></div>
+  </div></div>
+</section>
+
+<!-- ============ 3 ============ -->
+<section class="v"><h2>3 · Rotazione al limite — in chat</h2>
+  <p>Quando l'opzione è attiva e l'account corrente arriva al limite, la chat riparte da sola sul successivo. Il segno in chat dice cosa è successo e permette di tornare indietro. In entrambe le varianti il compositore mostra l'account in uso accanto al modello.</p>
+
+  <div class="row"><div>
+    <h3 class="vh">A · Linea sottile nella cronologia</h3>
+    <p class="vd">Divisore centrato che resta nella timeline, come gli altri segni di sistema. Discreto e permanente; il "Torna indietro" riporta all'account precedente (se di nuovo libero). Menu di cambio account aperto dalla pillola.</p>
+    <div class="win tall">
+      <div class="tabs"><span class="tab on"><span class="d" style="background:#d97757"></span> flowcode</span><span class="tab">+</span></div>
+      <div class="chat">
+        <div class="bub me">Finisci la migrazione dei test e lancia la suite</div>
+        <div class="bub">Ho convertito 14 file, lancio la suite completa…</div>
+        <div class="div"><span class="m">↻ Continuato con <b>mario.rossi@gmail.com</b> — mario@azienda.it al limite fino alle 18:00 · <span class="lnk">Torna indietro</span></span></div>
+        <div class="bub">Riprendo da dove ero: 212 test passati, 2 da sistemare in <code>auth.spec.ts</code>.</div>
+        <div class="pop" style="right:40px; bottom:104px; width:300px">
+          <div class="ph">Account Claude · Lavoro</div>
+          <div class="pi"><span class="star">☆</span><span class="tx">mario@azienda.it<small>Max</small></span><span class="lim">al limite</span><span class="u">18:00</span></div>
+          <div class="pi hov"><span class="star on">★</span><span class="tx">mario.rossi@gmail.com<small>Pro · in uso</small></span><span class="u"><span class="bar"><i style="width:8%"></i></span>8%</span></div>
+          <div class="pi add">Gestisci account…</div>
+        </div>
+        <div class="comp">Scrivi a Claude…
+          <div class="cb"><span class="pill"><span class="ag sm cl">C</span>Claude · mario.rossi@gmail.com ▾</span><span class="pill">Opus 4 ▾</span><span class="sp">↑</span></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+
+  <div class="row"><div>
+    <h3 class="vh">B · Scheda sopra il compositore, resta finché la chiudi</h3>
+    <p class="vd">Come un avviso che non sparisce da solo: mostra i due account con una freccia in mezzo e "Annulla cambio". Più visibile (non lo perdi se la chat scorre), ma occupa spazio sopra il compositore fino alla chiusura.</p>
+    <div class="win tall">
+      <div class="tabs"><span class="tab on"><span class="d" style="background:#d97757"></span> flowcode</span><span class="tab">+</span></div>
+      <div class="chat">
+        <div class="bub me">Finisci la migrazione dei test e lancia la suite</div>
+        <div class="bub">Ho convertito 14 file, lancio la suite completa…</div>
+        <div class="bub">Riprendo da dove ero: 212 test passati, 2 da sistemare in <code>auth.spec.ts</code>.</div>
+        <div class="sw2">
+          <div class="sh"><b>Account cambiato al limite</b><span class="x">✕</span></div>
+          <div class="sh" style="margin-top:8px">
+            <span class="acc"><span class="ag cl">C</span><span>mario@azienda.it<small>Max · <span style="color:var(--red)">al limite fino 18:00</span></small></span></span>
+            <span class="arrow">→</span>
+            <span class="acc"><span class="ag cl">C</span><span>mario.rossi@gmail.com<small>Pro · 8% usato</small></span></span>
+          </div>
+          <div class="acts"><span class="btn sm">Annulla cambio</span><span>Stessa chat e stessa cronologia</span><span class="sp lnk">Impostazioni</span></div>
+        </div>
+        <div class="comp">Scrivi a Claude…
+          <div class="cb"><span class="pill"><span class="ag sm cl">C</span>Claude · mario.rossi@gmail.com ▾</span><span class="pill">Opus 4 ▾</span><span class="sp">↑</span></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- ============ 4 ============ -->
+<section class="v"><h2>4 · Impostazioni › Agenti — opzione</h2>
+  <p>Un solo disegno: il nuovo interruttore sta sopra "Riprendi al reset", perché è il primo passo della catena (prima prova un altro account, poi aspetta il reset). Spento di default.</p>
+  <div class="row"><div>
+    <div class="set">
+      <h4>Limiti di utilizzo</h4>
+      <div class="opt"><span class="tx"><b>Cambia account al limite</b><small>Quando un account raggiunge il limite, la chat continua sul prossimo account libero dello stesso agente nel profilo. Se nessuno è libero, riprende al reset.</small></span><span class="sw on"></span></div>
+      <div class="opt"><span class="tx"><b>Riprendi al reset</b><small>La chat ferma per limite riparte da sola quando il limite si azzera.</small></span><span class="sw on"></span></div>
+    </div>
+  </div></div>
+</section>
+
+<!-- ============ 5 ============ -->
+<section class="v"><h2>5 · Telefono</h2>
+  <p>Stessa logica del desktop: nel foglio "Nuova chat" l'elenco account sostituisce i chip, nella pagina Profili gli account sono annidati come in 2A.</p>
+  <div class="row">
+    <div><div class="cap">Nuova chat — scelta account</div>
+      <div class="phone">
+        <div class="ph-top"><span>9:41</span><span>● ● ●</span></div>
+        <div class="ph-h">Home</div>
+        <div class="ph-body"><div class="pcard"><div class="mut" style="font-size:12px">Ultime chat</div><div style="margin-top:6px">flowcode · migrazione test</div></div></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grip"></div>
+          <h5>Nuova chat</h5>
+          <div class="sub"><span class="pill"><span class="pd" style="background:var(--blue);width:8px;height:8px;border-radius:50%"></span>Lavoro</span> · scegli agente e account</div>
+          <div class="prow sel"><span class="ag lg cl">C</span><span class="tx">Claude<small>mario@azienda.it · Max · 62%</small></span><span class="ck">✓</span></div>
+          <div class="prow off"><span class="ag lg cl">C</span><span class="tx">Claude<small>mario.rossi@gmail.com</small></span><span class="lim">limite 18:00</span></div>
+          <div class="prow"><span class="ag lg cx">X</span><span class="tx">Codex<small>mario@azienda.it · Plus</small></span></div>
+          <div class="prow"><span class="ag lg ge">G</span><span class="tx">Gemini<small>mario@azienda.it</small></span></div>
+          <div class="prow"><span class="ag lg oc">O</span><span class="tx">OpenCode<small>locale</small></span></div>
+          <div class="prow" style="color:var(--accent);font-weight:600">+ Aggiungi account</div>
+          <div class="btn pri" style="width:100%;justify-content:center;height:42px;border-radius:21px;margin-top:12px;font-size:13px">Avvia con Claude · mario@azienda.it</div>
+        </div>
+      </div>
+    </div>
+    <div><div class="cap">Profili — account annidati</div>
+      <div class="phone">
+        <div class="ph-top"><span>9:41</span><span>● ● ●</span></div>
+        <div class="ph-h">Profili</div>
+        <div class="ph-body">
+          <div class="pcard">
+            <div class="ch"><span class="pd" style="background:var(--blue)"></span>Lavoro<span class="mut" style="margin-left:auto;font-weight:400;font-size:12px">3 account</span></div>
+            <div class="ar"><span class="ag lg cl">C</span><span class="tx"><b>Claude</b><small>2 account</small></span><span class="mut">▾</span></div>
+            <div class="ar sub"><span class="star on">★</span><span class="tx">mario@azienda.it<small>Max</small></span><span class="u"><span class="bar"><i style="width:62%"></i></span>62%</span><span class="kb">⋮</span></div>
+            <div class="ar sub last off"><span class="star">☆</span><span class="tx">mario.rossi@gmail.com<small>Pro</small></span><span class="lim">al limite</span><span class="kb">⋮</span></div>
+            <div class="ar sub last" style="padding-top:0"><span class="lnk" style="font-size:12.5px">+ Aggiungi account Claude</span></div>
+            <div class="ar"><span class="ag lg cx">X</span><span class="tx"><b>Codex</b><small>mario@azienda.it · Plus</small></span><span class="u"><span class="bar"><i style="width:21%"></i></span>21%</span><span class="kb">⋮</span></div>
+            <div class="ar" style="color:var(--accent);font-weight:600">+ Aggiungi agente</div>
+          </div>
+          <div class="pcard">
+            <div class="ch"><span class="pd" style="background:var(--accent)"></span>Personale<span class="mut" style="margin-left:auto;font-weight:400;font-size:12px">1 account</span></div>
+            <div class="ar"><span class="ag lg cl">C</span><span class="tx"><b>Claude</b><small>massimo@casa.it · Pro</small></span><span class="kb">⋮</span></div>
+          </div>
+          <div class="pcard" style="padding:0 13px">
+            <div class="opt" style="padding:11px 0"><span class="tx" style="font-size:13px"><b>Cambia account al limite</b><small>Continua sul prossimo account libero.</small></span><span class="sw on"></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  document.querySelectorAll('.ctl button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.ctl button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      document.body.classList.toggle('carta', b.dataset.t === 'carta');
+    });
+  });
+</script>
+</body>
+</html>

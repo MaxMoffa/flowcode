@@ -21,11 +21,64 @@ pub struct Profile {
     pub id: String,
     pub name: String,
     pub color: String,
+    /// Ordered accounts (agent + account) of this profile; see `Entry`. Empty =
+    /// derived from the signed-in CLIs, as before multi-account existed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<Entry>,
+}
+
+/// The CLIs a profile can hold accounts for, in the order auto-derived entries
+/// are listed.
+const CLIS: [&str; 6] = ["claude", "codex", "gemini", "vibe", "opencode", "cline"];
+
+fn default_true() -> bool {
+    true
+}
+
+/// One account of one agent inside a profile. `account` is `"main"` (the
+/// profile's own folder for that CLI, so no path ever changed) or `aN` (an
+/// extra account living under `accounts/<cli>/<aN>/`). The list order is the
+/// rotation order.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub cli: String,
+    pub account: String,
+    /// Whether rotation at a usage limit may switch to this account.
+    #[serde(default = "default_true")]
+    pub rotate: bool,
+}
+
+/// Profile ref: the string every backend API takes as `profile`. A plain id (or
+/// `None`) is the profile's main account, exactly as before. An extra account
+/// is `"<base>@<cli>.<acc>"`, with an empty base for the default profile
+/// (`"@claude.a2"`). Profile ids never contain `@`, so there is no collision.
+/// A suffix that doesn't parse leaves the whole string as a plain id, which then
+/// fails the usual "unknown profile" checks.
+pub(crate) fn parse_ref(profile: Option<&str>) -> (Option<&str>, Option<(&str, &str)>) {
+    let Some(p) = profile else { return (None, None) };
+    if let Some((base, suffix)) = p.rsplit_once('@') {
+        if let Some((cli, acc)) = suffix.split_once('.') {
+            if CLIS.contains(&cli) && valid_account_id(acc) {
+                return (Some(base).filter(|b| !b.is_empty()), Some((cli, acc)));
+            }
+        }
+    }
+    (Some(p), None)
+}
+
+pub(crate) fn make_ref(base: Option<&str>, cli: &str, acc: &str) -> String {
+    format!("{}@{cli}.{acc}", base.unwrap_or(""))
+}
+
+/// `a` + 1-3 digits (`"main"` is not an extra account id).
+fn valid_account_id(acc: &str) -> bool {
+    acc.len() >= 2 && acc.len() <= 4 && acc.starts_with('a') && acc[1..].bytes().all(|b| b.is_ascii_digit())
 }
 
 /// The three folders a profile's CLIs use. For the default profile they are the
 /// CLIs' own defaults, honouring CLAUDE_CONFIG_DIR / CODEX_HOME / VIBE_HOME if
 /// Flowcode's own process env has them (same lookups as spend.rs / vibe.rs).
+#[derive(Clone)]
 pub struct ProfileDirs {
     pub claude: PathBuf,
     pub codex: PathBuf,
@@ -48,6 +101,9 @@ struct Store {
     /// Normalized project path (see `norm_key`) -> profile id.
     #[serde(default)]
     project_defaults: HashMap<String, String>,
+    /// The default profile's entries (it has no `Profile` record).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    default_entries: Vec<Entry>,
 }
 
 #[derive(serde::Serialize)]
@@ -69,6 +125,21 @@ pub struct ProfileInfo {
     pub dir: String,
     pub logged_in: LoginState,
     pub accounts: Accounts,
+    pub entries: Vec<EntryInfo>,
+}
+
+/// An `Entry` with what the UI needs to show it.
+#[derive(serde::Serialize)]
+pub struct EntryInfo {
+    pub cli: String,
+    pub account: String,
+    /// The profile ref to launch it with: the base id for a main account
+    /// (`None` = main of the default profile), `make_ref` for an extra one.
+    #[serde(rename = "ref")]
+    pub ref_id: Option<String>,
+    pub rotate: bool,
+    pub logged_in: bool,
+    pub ident: Option<AccountIdent>,
 }
 
 /// Who a CLI is signed in as, read off its files: the email of an account
@@ -100,6 +171,7 @@ pub struct ProfilesState {
     pub default_logged_in: Option<LoginState>,
     /// Who the default profile's CLIs are signed in as.
     pub default_accounts: Option<Accounts>,
+    pub default_entries: Vec<EntryInfo>,
 }
 
 fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -188,43 +260,110 @@ fn profile_dirs(root: &Path, id: &str) -> ProfileDirs {
     }
 }
 
-/// The folders of `profile` (`None` = default). `None` back when the home
-/// folder can't be found or the id is unknown.
-pub fn dirs(app: &AppHandle, profile: Option<&str>) -> Option<ProfileDirs> {
-    match profile {
-        None => default_dirs(),
-        Some(id) => {
-            if !load(app).profiles.iter().any(|p| p.id == id) {
-                return None;
-            }
-            Some(profile_dirs(&profiles_root(app).ok()?, id))
+/// Folder of an extra account: `<profiles>/<base or "_default">/accounts/<cli>/<acc>`.
+fn account_root(root: &Path, base: Option<&str>, cli: &str, acc: &str) -> PathBuf {
+    root.join(base.unwrap_or("_default")).join("accounts").join(cli).join(acc)
+}
+
+/// `main` with only `cli`'s folder(s) swapped for the account folder `r`.
+fn account_dirs(r: &Path, cli: &str, mut main: ProfileDirs) -> ProfileDirs {
+    match cli {
+        "claude" => main.claude = r.to_path_buf(),
+        "codex" => main.codex = r.to_path_buf(),
+        "vibe" => main.vibe = r.to_path_buf(),
+        "gemini" => main.gemini = r.to_path_buf(),
+        "cline" => main.cline = r.to_path_buf(),
+        "opencode" => {
+            main.opencode_config = r.join("config");
+            main.opencode_db = r.join("opencode.db");
         }
+        _ => {}
+    }
+    main
+}
+
+fn store_entries<'a>(store: &'a Store, base: Option<&str>) -> Option<&'a Vec<Entry>> {
+    match base {
+        None => Some(&store.default_entries),
+        Some(id) => store.profiles.iter().find(|p| p.id == id).map(|p| &p.entries),
     }
 }
 
-/// Env vars to set on a process launched under `profile`: none for the default
-/// profile (the CLIs then use their own folders), else one per CLI.
-pub fn env_for(app: &AppHandle, profile: Option<&str>) -> Vec<(String, String)> {
-    let mut env = Vec::new();
-    if let Some(id) = profile {
-    let Some(d) = dirs(app, Some(id)) else { return Vec::new() };
+fn store_entries_mut<'a>(store: &'a mut Store, base: Option<&str>) -> Result<&'a mut Vec<Entry>, String> {
+    match base {
+        None => Ok(&mut store.default_entries),
+        Some(id) => store.profiles.iter_mut().find(|p| p.id == id).map(|p| &mut p.entries).ok_or_else(|| "Unknown profile".to_string()),
+    }
+}
+
+/// The folders of `profile` (a profile ref, `None` = default). `None` back when
+/// the home folder can't be found, the id is unknown, or the ref names an
+/// account that has no entry in the store.
+pub fn dirs(app: &AppHandle, profile: Option<&str>) -> Option<ProfileDirs> {
+    let (base, acc) = parse_ref(profile);
+    let store = load(app);
+    let root = profiles_root(app).ok();
+    let main = match base {
+        None => default_dirs()?,
+        Some(id) => {
+            if !store.profiles.iter().any(|p| p.id == id) {
+                return None;
+            }
+            profile_dirs(root.as_deref()?, id)
+        }
+    };
+    let Some((cli, acc)) = acc else { return Some(main) };
+    if !store_entries(&store, base)?.iter().any(|e| e.cli == cli && e.account == acc) {
+        return None;
+    }
+    Some(account_dirs(&account_root(root.as_deref()?, base, cli, acc), cli, main))
+}
+
+/// The env vars that point `cli` at the folders in `d`.
+fn cli_env(d: &ProfileDirs, cli: &str) -> Vec<(String, String)> {
     let s = |p: &Path| p.to_string_lossy().into_owned();
-    env.extend([
-        ("CLAUDE_CONFIG_DIR".to_string(), s(&d.claude)),
-        ("CODEX_HOME".to_string(), s(&d.codex)),
-        ("VIBE_HOME".to_string(), s(&d.vibe)),
-        ("GEMINI_CLI_HOME".to_string(), s(&d.gemini)),
-        ("OPENCODE_CONFIG_DIR".to_string(), s(&d.opencode_config)),
-        ("OPENCODE_DB".to_string(), s(&d.opencode_db)),
-        ("CLINE_DIR".to_string(), s(&d.cline)),
+    match cli {
+        "claude" => vec![("CLAUDE_CONFIG_DIR".to_string(), s(&d.claude))],
+        "codex" => vec![("CODEX_HOME".to_string(), s(&d.codex))],
         // Vibe stores its API key in the OS keyring, which is shared by the
         // whole OS user and would make every profile (and the default one)
         // use the same key. With the keyring off it falls back to
         // `<VIBE_HOME>/.env`, which is per profile.
-        ("VIBE_TEST_DISABLE_KEYRING".to_string(), "1".to_string()),
-    ]);
+        "vibe" => vec![
+            ("VIBE_HOME".to_string(), s(&d.vibe)),
+            ("VIBE_TEST_DISABLE_KEYRING".to_string(), "1".to_string()),
+        ],
+        "gemini" => vec![("GEMINI_CLI_HOME".to_string(), s(&d.gemini))],
+        "opencode" => vec![
+            ("OPENCODE_CONFIG_DIR".to_string(), s(&d.opencode_config)),
+            ("OPENCODE_DB".to_string(), s(&d.opencode_db)),
+        ],
+        "cline" => vec![("CLINE_DIR".to_string(), s(&d.cline))],
+        _ => Vec::new(),
     }
-    env
+}
+
+/// Env vars to set on a process launched under `profile` (a profile ref): none
+/// for the default profile's main accounts (the CLIs then use their own
+/// folders), one set per CLI for a named profile, and only the account's own
+/// CLI for an extra account of the default profile.
+pub fn env_for(app: &AppHandle, profile: Option<&str>) -> Vec<(String, String)> {
+    let (base, acc) = parse_ref(profile);
+    if base.is_none() && acc.is_none() {
+        return Vec::new();
+    }
+    let Some(d) = dirs(app, profile) else { return Vec::new() };
+    if let Some((cli, _)) = acc {
+        // Cheap and idempotent: keeps links right after a reinstall or when a
+        // CLI replaced a linked folder with a real one.
+        if let Some(main) = dirs(app, base) {
+            ensure_account_links(&main, &d, cli);
+        }
+    }
+    match (base, acc) {
+        (None, Some((cli, _))) => cli_env(&d, cli),
+        _ => CLIS.iter().flat_map(|cli| cli_env(&d, cli)).collect(),
+    }
 }
 
 /// Credentials belong to this provider's process, never a general terminal.
@@ -249,38 +388,51 @@ pub fn all_dirs(app: &AppHandle) -> Vec<(Option<String>, ProfileDirs)> {
     out
 }
 
-/// Cheap, file-only login check. Claude keeps OAuth in `.credentials.json` on
-/// Windows/Linux (the keychain on macOS, where the account shows up in
-/// `.claude.json` instead), or an API key in `.claude.json`.
+/// Cheap, file-only login check of one CLI under the folders `d`. Claude keeps
+/// OAuth in `.credentials.json` on Windows/Linux (the keychain on macOS, where
+/// the account shows up in `.claude.json` instead), or an API key in
+/// `.claude.json`. `profile` is the profile ref (for the saved-key lookup);
+/// the OS keyring only counts when `use_keyring` (the default profile's main
+/// account; everything else runs with it off, see `cli_env`).
+fn cli_logged_in(app: &AppHandle, d: &ProfileDirs, profile: Option<&str>, cli: &str, use_keyring: bool) -> bool {
+    let saved = |cli: &str| crate::provider_auth_keys::has_key(app, cli, profile);
+    match cli {
+        "claude" => {
+            d.claude.join(".credentials.json").exists()
+                || std::fs::read_to_string(d.claude.join(".claude.json"))
+                    .ok()
+                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                    .is_some_and(|v| {
+                        let account = v.get("oauthAccount").is_some_and(|a| match a {
+                            serde_json::Value::Null => false,
+                            serde_json::Value::Object(o) => !o.is_empty(),
+                            serde_json::Value::String(s) => !s.is_empty(),
+                            _ => true,
+                        });
+                        account || v.get("primaryApiKey").is_some_and(|k| !k.is_null())
+                    })
+                || saved("claude")
+        }
+        "codex" => d.codex.join("auth.json").exists() || saved("codex"),
+        "vibe" => crate::vibe::has_api_key(Some(&d.vibe), use_keyring) || saved("vibe"),
+        "gemini" => crate::gemini::has_login(&d.gemini) || saved("gemini"),
+        // OpenCode keeps its credentials inside the sqlite database, unreadable
+        // here: a database that has content is the best file-only hint.
+        "opencode" => std::fs::metadata(&d.opencode_db).is_ok_and(|m| m.len() > 0),
+        "cline" => crate::cline::has_login(&d.cline),
+        _ => false,
+    }
+}
+
 fn login_state(app: &AppHandle, d: &ProfileDirs, profile: Option<&str>, use_keyring: bool) -> LoginState {
-    let claude = d.claude.join(".credentials.json").exists()
-        || std::fs::read_to_string(d.claude.join(".claude.json"))
-            .ok()
-            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-            .is_some_and(|v| {
-                let account = v.get("oauthAccount").is_some_and(|a| match a {
-                    serde_json::Value::Null => false,
-                    serde_json::Value::Object(o) => !o.is_empty(),
-                    serde_json::Value::String(s) => !s.is_empty(),
-                    _ => true,
-                });
-                account || v.get("primaryApiKey").is_some_and(|k| !k.is_null())
-            });
-    let codex = d.codex.join("auth.json").exists();
-    // The OS keyring only counts for the default profile (named ones run
-    // with it off, see `env_for`).
-    let vibe = crate::vibe::has_api_key(Some(&d.vibe), use_keyring);
-    let gemini = crate::gemini::has_login(&d.gemini);
-    // OpenCode keeps its credentials inside the sqlite database, unreadable
-    // here: a database that has content is the best file-only hint.
-    let opencode = std::fs::metadata(&d.opencode_db).is_ok_and(|m| m.len() > 0);
+    let on = |cli: &str| cli_logged_in(app, d, profile, cli, use_keyring);
     LoginState {
-        claude: claude || crate::provider_auth_keys::has_key(app, "claude", profile),
-        codex: codex || crate::provider_auth_keys::has_key(app, "codex", profile),
-        vibe: vibe || crate::provider_auth_keys::has_key(app, "vibe", profile),
-        gemini: gemini || crate::provider_auth_keys::has_key(app, "gemini", profile),
-        opencode,
-        cline: crate::cline::has_login(&d.cline),
+        claude: on("claude"),
+        codex: on("codex"),
+        vibe: on("vibe"),
+        gemini: on("gemini"),
+        opencode: on("opencode"),
+        cline: on("cline"),
     }
 }
 
@@ -397,58 +549,59 @@ fn read_json(path: &Path) -> Option<serde_json::Value> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
-/// Who each CLI is signed in as. File-only and cheap, like `login_state`.
-/// OpenCode is left out: its credentials can only be listed by running the CLI.
-fn accounts(app: &AppHandle, d: &ProfileDirs, profile: Option<&str>, use_keyring: bool) -> Accounts {
-    let vibe_plan = read_json(&d.vibe.join("whoami_cache.json")).as_ref().and_then(vibe_plan);
+/// Who `cli` is signed in as under the folders `d`. File-only and cheap, like
+/// `cli_logged_in`. OpenCode is left out: its credentials can only be listed by
+/// running the CLI.
+fn cli_ident(app: &AppHandle, d: &ProfileDirs, profile: Option<&str>, cli: &str, use_keyring: bool) -> Option<AccountIdent> {
     let saved_key = |cli: &str| crate::provider_auth_keys::method(app, cli, profile).as_deref() == Some("apiKey");
     let saved = |cli: &str, detail: Option<String>| AccountIdent {
         kind: "apiKey",
         label: crate::provider_auth_keys::key_hint(app, cli, profile),
         detail,
     };
+    match cli {
+        "claude" if saved_key("claude") => Some(saved("claude", None)),
+        "claude" => read_json(&claude_global_json(d, profile)).as_ref().and_then(claude_ident),
+        "codex" if saved_key("codex") => Some(saved("codex", None)),
+        "codex" => read_json(&d.codex.join("auth.json")).as_ref().and_then(codex_ident),
+        "gemini" if saved_key("gemini") => Some(saved("gemini", None)),
+        "gemini" => {
+            let gdir = d.gemini.join(".gemini");
+            let active = read_json(&gdir.join("google_accounts.json"))
+                .and_then(|v| non_empty_str(&v, "active").map(str::to_string));
+            if let Some(email) = active {
+                Some(AccountIdent { kind: "account", label: Some(email), detail: None })
+            } else {
+                std::fs::read_to_string(gdir.join(".env")).ok().and_then(|env| {
+                    let key = env_value(&env, "GEMINI_API_KEY").or_else(|| env_value(&env, "GOOGLE_API_KEY"))?;
+                    Some(AccountIdent { kind: "apiKey", label: key_hint(&key), detail: None })
+                })
+            }
+        }
+        "vibe" => {
+            let vibe_plan = read_json(&d.vibe.join("whoami_cache.json")).as_ref().and_then(vibe_plan);
+            if saved_key("vibe") {
+                return Some(saved("vibe", vibe_plan));
+            }
+            let hint = std::fs::read_to_string(d.vibe.join(".env"))
+                .ok()
+                .and_then(|env| env_value(&env, "MISTRAL_API_KEY"))
+                .or_else(|| std::env::var("MISTRAL_API_KEY").ok().filter(|k| !k.is_empty()))
+                .and_then(|k| key_hint(&k));
+            if hint.is_some() || crate::vibe::has_api_key(Some(&d.vibe), use_keyring) {
+                Some(AccountIdent { kind: "apiKey", label: hint, detail: vibe_plan })
+            } else {
+                None
+            }
+        }
+        "cline" => read_json(&d.cline.join("data").join("settings").join("providers.json")).as_ref().and_then(cline_ident),
+        _ => None,
+    }
+}
 
-    let claude = if saved_key("claude") {
-        Some(saved("claude", None))
-    } else {
-        read_json(&claude_global_json(d, profile)).as_ref().and_then(claude_ident)
-    };
-    let codex = if saved_key("codex") {
-        Some(saved("codex", None))
-    } else {
-        read_json(&d.codex.join("auth.json")).as_ref().and_then(codex_ident)
-    };
-    let gemini = if saved_key("gemini") {
-        Some(saved("gemini", None))
-    } else {
-        let gdir = d.gemini.join(".gemini");
-        let active = read_json(&gdir.join("google_accounts.json"))
-            .and_then(|v| non_empty_str(&v, "active").map(str::to_string));
-        if let Some(email) = active {
-            Some(AccountIdent { kind: "account", label: Some(email), detail: None })
-        } else {
-            std::fs::read_to_string(gdir.join(".env")).ok().and_then(|env| {
-                let key = env_value(&env, "GEMINI_API_KEY").or_else(|| env_value(&env, "GOOGLE_API_KEY"))?;
-                Some(AccountIdent { kind: "apiKey", label: key_hint(&key), detail: None })
-            })
-        }
-    };
-    let vibe = if saved_key("vibe") {
-        Some(saved("vibe", vibe_plan))
-    } else {
-        let hint = std::fs::read_to_string(d.vibe.join(".env"))
-            .ok()
-            .and_then(|env| env_value(&env, "MISTRAL_API_KEY"))
-            .or_else(|| std::env::var("MISTRAL_API_KEY").ok().filter(|k| !k.is_empty()))
-            .and_then(|k| key_hint(&k));
-        if hint.is_some() || crate::vibe::has_api_key(Some(&d.vibe), use_keyring) {
-            Some(AccountIdent { kind: "apiKey", label: hint, detail: vibe_plan })
-        } else {
-            None
-        }
-    };
-    let cline = read_json(&d.cline.join("data").join("settings").join("providers.json")).as_ref().and_then(cline_ident);
-    Accounts { claude, codex, vibe, gemini, cline }
+fn accounts(app: &AppHandle, d: &ProfileDirs, profile: Option<&str>, use_keyring: bool) -> Accounts {
+    let id = |cli: &str| cli_ident(app, d, profile, cli, use_keyring);
+    Accounts { claude: id("claude"), codex: id("codex"), vibe: id("vibe"), gemini: id("gemini"), cline: id("cline") }
 }
 
 /// Folder-name-safe id stem: lowercase ascii alphanumerics and single dashes,
@@ -640,6 +793,237 @@ fn copy_settings_from_default(new: &ProfileDirs) {
     );
 }
 
+/// Root of `cli`'s own state inside `d` (where its settings and history live).
+fn cli_root(d: &ProfileDirs, cli: &str) -> PathBuf {
+    match cli {
+        "claude" => d.claude.clone(),
+        "codex" => d.codex.clone(),
+        "vibe" => d.vibe.clone(),
+        "gemini" => d.gemini.join(".gemini"),
+        "cline" => d.cline.clone(),
+        _ => d.opencode_config.clone(),
+    }
+}
+
+/// What an extra account shares with the main one, relative to `cli_root`:
+/// folders (linked) and single files (hard-linked). Credentials and identity
+/// files are deliberately absent: they stay per account.
+fn link_spec(cli: &str) -> (&'static [&'static str], &'static [&'static str]) {
+    match cli {
+        "claude" => (
+            &["projects", "file-history", "todos", "sessions", "plans", "commands", "agents", "skills", "output-styles"],
+            &["settings.json", "CLAUDE.md"],
+        ),
+        // `goals_*.sqlite` are added by `ensure_account_links`.
+        "codex" => (&["sessions", "archived_sessions", "prompts", "skills"], &["session_index.jsonl", "config.toml", "AGENTS.md"]),
+        "gemini" => (&["tmp", "commands", "history"], &["GEMINI.md"]),
+        "vibe" => (&["logs", "prompts", "agents"], &["config.toml"]),
+        "cline" => (
+            &["data/db", "data/sessions", "rules", "skills", "agents", "hooks", "plugins"],
+            &["data/settings/global-settings.json", "data/settings/cline_mcp_settings.json"],
+        ),
+        _ => (&[], &[]),
+    }
+}
+
+fn rel(root: &Path, rel: &str) -> PathBuf {
+    rel.split('/').fold(root.to_path_buf(), |p, part| p.join(part))
+}
+
+/// Folder link: a junction on Windows (no admin needed), a symlink elsewhere.
+fn make_dir_link(target: &Path, link: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        junction::create(target, link)
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link)
+    }
+}
+
+/// Whether `meta` describes a link (symlink, or a Windows junction / any reparse point).
+fn is_link(meta: &std::fs::Metadata) -> bool {
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        return meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0;
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+/// Makes `link` a folder link to `target`. An existing link or non-empty
+/// folder is left alone; an empty real folder (a CLI created it before the
+/// link existed) is replaced so history is not split.
+fn link_dir(target: &Path, link: &Path) {
+    if let Ok(meta) = std::fs::symlink_metadata(link) {
+        if is_link(&meta) || !meta.is_dir() || std::fs::remove_dir(link).is_err() {
+            return;
+        }
+    }
+    // The target must exist for the link to be valid.
+    if std::fs::create_dir_all(target).is_err() {
+        return;
+    }
+    if let Some(parent) = link.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = make_dir_link(target, link);
+}
+
+/// Hard link, falling back to a copy (other volume, FS without hard links).
+fn link_file(main: &Path, acc: &Path) {
+    if !main.is_file() || std::fs::symlink_metadata(acc).is_ok() {
+        return;
+    }
+    if let Some(parent) = acc.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if std::fs::hard_link(main, acc).is_err() {
+        let _ = std::fs::copy(main, acc);
+    }
+}
+
+/// Points the shared parts of an extra account's `cli` folder at the main
+/// account's (see `link_spec`), so history and settings are common while the
+/// credentials stay separate. Idempotent and cheap: also run on every launch.
+fn ensure_account_links(main: &ProfileDirs, acc: &ProfileDirs, cli: &str) {
+    if cli == "opencode" {
+        // Only the config folder; the database holds credentials and sessions together.
+        link_dir(&main.opencode_config, &acc.opencode_config);
+        return;
+    }
+    let (main_root, acc_root) = (cli_root(main, cli), cli_root(acc, cli));
+    let (dirs, files) = link_spec(cli);
+    for d in dirs {
+        link_dir(&rel(&main_root, d), &rel(&acc_root, d));
+    }
+    for f in files {
+        link_file(&rel(&main_root, f), &rel(&acc_root, f));
+    }
+    if cli == "codex" {
+        if let Ok(read) = std::fs::read_dir(&main_root) {
+            for e in read.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with("goals_") && name.ends_with(".sqlite") {
+                    link_file(&e.path(), &acc_root.join(&name));
+                }
+            }
+        }
+    }
+}
+
+/// One-off copies when an extra account is created: Claude's `mcpServers` (the
+/// rest of `.claude.json` is identity) and Gemini's `settings.json` (it mixes
+/// the auth type with settings, so it cannot be shared).
+fn seed_account(main: &ProfileDirs, acc: &ProfileDirs, cli: &str, base: Option<&str>) {
+    match cli {
+        "claude" => {
+            let servers = read_json(&claude_global_json(main, base)).and_then(|v| v.get("mcpServers").filter(|s| s.is_object()).cloned());
+            if let Some(servers) = servers {
+                if let Ok(json) = serde_json::to_string_pretty(&serde_json::json!({ "mcpServers": servers })) {
+                    let _ = std::fs::write(acc.claude.join(".claude.json"), json);
+                }
+            }
+        }
+        "gemini" => {
+            let dst = acc.gemini.join(".gemini").join("settings.json");
+            if !dst.exists() {
+                let _ = std::fs::copy(main.gemini.join(".gemini").join("settings.json"), dst);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Removes every link inside `dir` (never what they point at), recursing into
+/// real folders only. Needed before `remove_dir_all`: an account folder holds
+/// links into the main account's history, which must survive.
+fn strip_links(dir: &Path) {
+    let Ok(read) = std::fs::read_dir(dir) else { return };
+    for e in read.flatten() {
+        let path = e.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        if is_link(&meta) {
+            // A folder link goes with remove_dir, a file symlink with remove_file.
+            if std::fs::remove_dir(&path).is_err() {
+                let _ = std::fs::remove_file(&path);
+            }
+        } else if meta.is_dir() {
+            strip_links(&path);
+        }
+    }
+}
+
+/// Deletes an account folder: links first, then the folder, and only when it
+/// really sits inside `root` (the ids come from the frontend).
+fn remove_account_folder(root: &Path, folder: &Path) -> Result<(), String> {
+    let (Ok(root), Ok(target)) = (root.canonicalize(), folder.canonicalize()) else { return Ok(()) };
+    if target == root || !target.starts_with(&root) {
+        return Err("Account folder is outside the profiles folder".to_string());
+    }
+    strip_links(&target);
+    std::fs::remove_dir_all(&target).map_err(|e| e.to_string())
+}
+
+/// The first `aN` (N from 2) that is neither an entry of `cli` nor an existing folder.
+fn next_account_id(entries: &[Entry], cli: &str, folder_exists: impl Fn(&str) -> bool) -> String {
+    (2u32..)
+        .map(|n| format!("a{n}"))
+        .find(|id| !entries.iter().any(|e| e.cli == cli && e.account == *id) && !folder_exists(id))
+        .unwrap_or_else(|| "a2".to_string())
+}
+
+/// The stored entries minus extra accounts whose folder is gone, then a "main"
+/// entry (rotation on) appended for every CLI whose main account is signed in
+/// but has none yet. An empty store thus yields the pre-multi-account list.
+fn merge_entries(stored: &[Entry], folder_exists: impl Fn(&Entry) -> bool, main_signed_in: impl Fn(&str) -> bool) -> Vec<Entry> {
+    let mut out: Vec<Entry> = stored.iter().filter(|e| e.account == "main" || folder_exists(e)).cloned().collect();
+    for cli in CLIS {
+        if !out.iter().any(|e| e.cli == cli && e.account == "main") && main_signed_in(cli) {
+            out.push(Entry { cli: cli.to_string(), account: "main".to_string(), rotate: true });
+        }
+    }
+    out
+}
+
+fn effective_entries(app: &AppHandle, base: Option<&str>, stored: &[Entry], main: &ProfileDirs) -> Vec<Entry> {
+    let Ok(root) = profiles_root(app) else { return stored.to_vec() };
+    merge_entries(
+        stored,
+        |e| account_root(&root, base, &e.cli, &e.account).is_dir(),
+        |cli| cli_logged_in(app, main, base, cli, base.is_none()),
+    )
+}
+
+/// `entries` of one profile with login state and identity, for the UI.
+fn entry_infos(app: &AppHandle, root: &Path, base: Option<&str>, main: &ProfileDirs, stored: &[Entry]) -> Vec<EntryInfo> {
+    effective_entries(app, base, stored, main)
+        .into_iter()
+        .map(|e| {
+            let (d, profile, keyring, ref_id) = if e.account == "main" {
+                (main.clone(), base.map(str::to_string), base.is_none(), base.map(str::to_string))
+            } else {
+                let r = make_ref(base, &e.cli, &e.account);
+                (account_dirs(&account_root(root, base, &e.cli, &e.account), &e.cli, main.clone()), Some(r.clone()), false, Some(r))
+            };
+            EntryInfo {
+                logged_in: cli_logged_in(app, &d, profile.as_deref(), &e.cli, keyring),
+                ident: cli_ident(app, &d, profile.as_deref(), &e.cli, keyring),
+                cli: e.cli,
+                account: e.account,
+                ref_id,
+                rotate: e.rotate,
+            }
+        })
+        .collect()
+}
+
 #[tauri::command]
 pub async fn profiles_list(app: AppHandle) -> Result<ProfilesState, String> {
     crate::blocking(move || {
@@ -652,15 +1036,21 @@ pub async fn profiles_list(app: AppHandle) -> Result<ProfilesState, String> {
                 let dirs = profile_dirs(&root, &p.id);
                 let logged_in = login_state(&app, &dirs, Some(&p.id), false);
                 let accounts = accounts(&app, &dirs, Some(&p.id), false);
+                let entries = entry_infos(&app, &root, Some(&p.id), &dirs, &p.entries);
                 let dir = root.join(&p.id).to_string_lossy().into_owned();
-                ProfileInfo { id: p.id, name: p.name, color: p.color, dir, logged_in, accounts }
+                ProfileInfo { id: p.id, name: p.name, color: p.color, dir, logged_in, accounts, entries }
             })
             .collect();
+        let default = default_dirs();
         Ok(ProfilesState {
             profiles,
             project_defaults: store.project_defaults,
-            default_logged_in: default_dirs().map(|d| login_state(&app, &d, None, true)),
-            default_accounts: default_dirs().map(|d| accounts(&app, &d, None, true)),
+            default_logged_in: default.as_ref().map(|d| login_state(&app, d, None, true)),
+            default_accounts: default.as_ref().map(|d| accounts(&app, d, None, true)),
+            default_entries: default
+                .as_ref()
+                .map(|d| entry_infos(&app, &root, None, d, &store.default_entries))
+                .unwrap_or_default(),
         })
     })
     .await
@@ -686,7 +1076,7 @@ pub async fn profile_create(
         if copy_settings {
             copy_settings_from_default(&d);
         }
-        let profile = Profile { id, name, color };
+        let profile = Profile { id, name, color, entries: Vec::new() };
         store.profiles.push(profile.clone());
         save(&app, &store)?;
         Ok(profile)
@@ -723,11 +1113,137 @@ pub async fn profile_delete(app: AppHandle, id: String, delete_files: bool) -> R
             // really sits inside the profiles folder (`..` and symlinks included).
             if let (Ok(root), Ok(target)) = (root.canonicalize(), target.canonicalize()) {
                 if target != root && target.starts_with(&root) {
+                    // Extra accounts hold links into the main account's history.
+                    strip_links(&target);
                     std::fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
                 }
             }
         }
         Ok(())
+    })
+    .await
+}
+
+/// `None` / empty = the default profile. An unknown profile, or a ref (these
+/// commands take the base id), is rejected.
+fn base_of(app: &AppHandle, profile: Option<&str>) -> Result<Option<String>, String> {
+    let base = profile.filter(|b| !b.is_empty());
+    if let Some(id) = base {
+        if parse_ref(Some(id)).1.is_some() || !load(app).profiles.iter().any(|p| p.id == id) {
+            return Err("Unknown profile".to_string());
+        }
+    }
+    Ok(base.map(str::to_string))
+}
+
+fn check_cli(cli: &str) -> Result<(), String> {
+    if CLIS.contains(&cli) {
+        Ok(())
+    } else {
+        Err(format!("unknown CLI: {cli}"))
+    }
+}
+
+/// Adds an account of `cli` to a profile. With no entry for that CLI yet this
+/// adds the main account (returns the base id); otherwise a new extra account
+/// folder is created, linked to the main one, and its ref returned.
+#[tauri::command]
+pub async fn profile_account_add(app: AppHandle, profile: Option<String>, cli: String) -> Result<Option<String>, String> {
+    crate::blocking(move || {
+        check_cli(&cli)?;
+        let _guard = lock(&STORE_LOCK);
+        let base = base_of(&app, profile.as_deref())?;
+        let base = base.as_deref();
+        let main = dirs(&app, base).ok_or_else(|| "profile not found".to_string())?;
+        let mut store = load(&app);
+        let stored = store_entries(&store, base).cloned().unwrap_or_default();
+        let mut list = effective_entries(&app, base, &stored, &main);
+        if !list.iter().any(|e| e.cli == cli) {
+            list.push(Entry { cli, account: "main".to_string(), rotate: true });
+            *store_entries_mut(&mut store, base)? = list;
+            save(&app, &store)?;
+            return Ok(base.map(str::to_string));
+        }
+        let root = profiles_root(&app)?;
+        let acc = next_account_id(&list, &cli, |id| account_root(&root, base, &cli, id).exists());
+        let folder = account_root(&root, base, &cli, &acc);
+        let acc_dirs = account_dirs(&folder, &cli, main.clone());
+        let created = (|| {
+            std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+            match cli.as_str() {
+                "gemini" => std::fs::create_dir_all(folder.join(".gemini")),
+                "cline" => std::fs::create_dir_all(folder.join("data").join("settings")),
+                _ => Ok(()),
+            }
+            .map_err(|e| e.to_string())?;
+            ensure_account_links(&main, &acc_dirs, &cli);
+            seed_account(&main, &acc_dirs, &cli, base);
+            list.push(Entry { cli: cli.clone(), account: acc.clone(), rotate: true });
+            *store_entries_mut(&mut store, base)? = list;
+            save(&app, &store)
+        })();
+        if let Err(e) = created {
+            let _ = remove_account_folder(&root, &folder);
+            return Err(e);
+        }
+        Ok(Some(make_ref(base, &cli, &acc)))
+    })
+    .await
+}
+
+/// Removes an account from its profile's list. A main account is only hidden
+/// (its folder is the profile's own); `cli` says which one, since a main ref is
+/// just the base id. An extra account's folder is deleted too when
+/// `delete_files`, links first so nothing in the main folders is touched.
+#[tauri::command]
+pub async fn profile_account_remove(app: AppHandle, profile_ref: String, cli: Option<String>, delete_files: bool) -> Result<(), String> {
+    crate::blocking(move || {
+        let _guard = lock(&STORE_LOCK);
+        let (base, acc) = parse_ref(Some(&profile_ref));
+        let (cli, account) = match acc {
+            Some((c, a)) => (c.to_string(), a.to_string()),
+            None => (cli.ok_or_else(|| "cli is required for a main account".to_string())?, "main".to_string()),
+        };
+        check_cli(&cli)?;
+        // An unparsable ref has the whole string as `base`, which `base_of` rejects.
+        let base = base_of(&app, base)?;
+        let base = base.as_deref();
+        let main = dirs(&app, base).ok_or_else(|| "profile not found".to_string())?;
+        let mut store = load(&app);
+        let stored = store_entries(&store, base).cloned().unwrap_or_default();
+        let mut list = effective_entries(&app, base, &stored, &main);
+        list.retain(|e| !(e.cli == cli && e.account == account));
+        *store_entries_mut(&mut store, base)? = list;
+        save(&app, &store)?;
+        if account != "main" && delete_files {
+            let root = profiles_root(&app)?;
+            remove_account_folder(&root, &account_root(&root, base, &cli, &account))?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Replaces a profile's entry list (order, rotation flags, hidden accounts).
+#[tauri::command]
+pub async fn profile_entries_set(app: AppHandle, profile: Option<String>, entries: Vec<Entry>) -> Result<(), String> {
+    crate::blocking(move || {
+        let _guard = lock(&STORE_LOCK);
+        let base = base_of(&app, profile.as_deref())?;
+        let base = base.as_deref();
+        let root = profiles_root(&app)?;
+        for (i, e) in entries.iter().enumerate() {
+            check_cli(&e.cli)?;
+            if e.account != "main" && (!valid_account_id(&e.account) || !account_root(&root, base, &e.cli, &e.account).is_dir()) {
+                return Err(format!("unknown account: {}", e.account));
+            }
+            if entries[..i].iter().any(|o| o.cli == e.cli && o.account == e.account) {
+                return Err("duplicate account".to_string());
+            }
+        }
+        let mut store = load(&app);
+        *store_entries_mut(&mut store, base)? = entries;
+        save(&app, &store)
     })
     .await
 }
@@ -747,7 +1263,9 @@ pub async fn profile_for_path(app: AppHandle, path: String) -> Result<Option<Str
 /// How long a CLI's logout command may run.
 const LOGOUT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// Signs `cli` out of profile `id` (`None` = the default one). Claude Code and
+/// Signs `cli` out of profile `id` (a profile ref; `None` = the default one's
+/// main account). Only that true default main account may touch the OS keyring
+/// (`id.is_none()`): extra accounts of it run with the keyring off. Claude Code and
 /// Codex have a logout command, run under the profile's folders; Vibe has
 /// none, so its API key is removed from where `has_api_key` finds it.
 #[tauri::command]
@@ -884,5 +1402,143 @@ mod tests {
         assert_eq!(best_match(&d, "/a/repository", '/', alive), None);
         assert_eq!(best_match(&d, "/a/gone/x", '/', alive), None);
         assert_eq!(best_match(&d, "/b", '/', alive), None);
+    }
+
+    #[test]
+    fn ref_round_trip() {
+        assert_eq!(parse_ref(None), (None, None));
+        assert_eq!(parse_ref(Some("work-1a2b3c")), (Some("work-1a2b3c"), None));
+        let r = make_ref(Some("work-1a2b3c"), "codex", "a12");
+        assert_eq!(r, "work-1a2b3c@codex.a12");
+        assert_eq!(parse_ref(Some(&r)), (Some("work-1a2b3c"), Some(("codex", "a12"))));
+        let r = make_ref(None, "claude", "a2");
+        assert_eq!(r, "@claude.a2");
+        assert_eq!(parse_ref(Some(&r)), (None, Some(("claude", "a2"))));
+        // Bad suffixes stay a plain (then unknown) id.
+        for bad in ["x@claude", "x@nope.a2", "x@claude.main", "x@claude.a", "x@claude.a1234", "x@claude.a2x"] {
+            assert_eq!(parse_ref(Some(bad)), (Some(bad), None), "{bad}");
+        }
+    }
+
+    #[test]
+    fn next_account_id_skips_taken() {
+        let e = |cli: &str, a: &str| Entry { cli: cli.into(), account: a.into(), rotate: true };
+        let entries = vec![e("claude", "main"), e("claude", "a2"), e("codex", "a2"), e("claude", "a4")];
+        assert_eq!(next_account_id(&entries, "claude", |_| false), "a3");
+        assert_eq!(next_account_id(&entries, "codex", |_| false), "a3");
+        assert_eq!(next_account_id(&entries, "gemini", |_| false), "a2");
+        // An orphan folder also blocks an id.
+        assert_eq!(next_account_id(&entries, "gemini", |id| id == "a2"), "a3");
+    }
+
+    #[test]
+    fn merge_entries_rules() {
+        let e = |cli: &str, a: &str, rotate: bool| Entry { cli: cli.into(), account: a.into(), rotate };
+        // Empty store: signed-in CLIs in the fixed order.
+        let out = merge_entries(&[], |_| true, |c| c == "cline" || c == "claude" || c == "gemini");
+        let names: Vec<_> = out.iter().map(|x| x.cli.as_str()).collect();
+        assert_eq!(names, ["claude", "gemini", "cline"]);
+        assert!(out.iter().all(|x| x.account == "main" && x.rotate));
+        // Stored order kept, missing extra folder dropped, signed-in main appended.
+        let stored = vec![e("codex", "a2", false), e("claude", "main", true), e("claude", "a3", true), e("codex", "main", true)];
+        let out = merge_entries(&stored, |x| x.account != "a3", |c| c == "claude" || c == "vibe");
+        let got: Vec<_> = out.iter().map(|x| (x.cli.as_str(), x.account.as_str(), x.rotate)).collect();
+        assert_eq!(got, [("codex", "a2", false), ("claude", "main", true), ("codex", "main", true), ("vibe", "main", true)]);
+    }
+
+    #[test]
+    fn entry_serde_defaults() {
+        let e: Entry = serde_json::from_str(r#"{"cli":"claude","account":"main"}"#).unwrap();
+        assert!(e.rotate);
+        let old: Profile = serde_json::from_str(r##"{"id":"a-1","name":"A","color":"#000000"}"##).unwrap();
+        assert!(old.entries.is_empty());
+        let json = serde_json::to_string(&old).unwrap();
+        assert!(!json.contains("entries"));
+    }
+
+    struct Tmp(PathBuf);
+    impl Tmp {
+        fn new() -> Self {
+            let p = std::env::temp_dir().join(format!("flowcode-profiles-test-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+    }
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            if let Ok(read) = std::fs::read_dir(&self.0) {
+                drop(read);
+            }
+            strip_links(&self.0);
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn account_links_share_history_and_removal_spares_main() {
+        let tmp = Tmp::new();
+        let root = tmp.0.join("profiles");
+        let main = profile_dirs(&root, "work-1a2b3c");
+        std::fs::create_dir_all(main.claude.join("projects").join("p1")).unwrap();
+        std::fs::write(main.claude.join("projects").join("p1").join("s.jsonl"), "history").unwrap();
+        std::fs::write(main.claude.join("settings.json"), "{\"a\":1}").unwrap();
+        std::fs::write(main.claude.join(".credentials.json"), "main-secret").unwrap();
+        std::fs::write(main.claude.join(".claude.json"), "{}").unwrap();
+
+        let folder = account_root(&root, Some("work-1a2b3c"), "claude", "a2");
+        let acc = account_dirs(&folder, "claude", main.clone());
+        std::fs::create_dir_all(&folder).unwrap();
+        ensure_account_links(&main, &acc, "claude");
+        // Second run is a no-op.
+        ensure_account_links(&main, &acc, "claude");
+
+        // Reads and writes through the link land in main.
+        assert_eq!(std::fs::read_to_string(acc.claude.join("projects").join("p1").join("s.jsonl")).unwrap(), "history");
+        std::fs::write(acc.claude.join("projects").join("new.jsonl"), "from-account").unwrap();
+        assert_eq!(std::fs::read_to_string(main.claude.join("projects").join("new.jsonl")).unwrap(), "from-account");
+        // Settings shared, credentials and identity not.
+        assert_eq!(std::fs::read_to_string(acc.claude.join("settings.json")).unwrap(), "{\"a\":1}");
+        assert!(!acc.claude.join(".credentials.json").exists());
+        assert!(!acc.claude.join(".claude.json").exists());
+        // The account's own login does not leak into main.
+        std::fs::write(acc.claude.join(".credentials.json"), "acc-secret").unwrap();
+        assert_eq!(std::fs::read_to_string(main.claude.join(".credentials.json")).unwrap(), "main-secret");
+
+        remove_account_folder(&root, &folder).unwrap();
+        assert!(!folder.exists());
+        assert_eq!(std::fs::read_to_string(main.claude.join("projects").join("p1").join("s.jsonl")).unwrap(), "history");
+        assert_eq!(std::fs::read_to_string(main.claude.join("projects").join("new.jsonl")).unwrap(), "from-account");
+        assert_eq!(std::fs::read_to_string(main.claude.join("settings.json")).unwrap(), "{\"a\":1}");
+        assert_eq!(std::fs::read_to_string(main.claude.join(".credentials.json")).unwrap(), "main-secret");
+    }
+
+    #[test]
+    fn opencode_config_link_and_own_db() {
+        let tmp = Tmp::new();
+        let root = tmp.0.join("profiles");
+        let main = profile_dirs(&root, "w-1");
+        std::fs::create_dir_all(&main.opencode_config).unwrap();
+        std::fs::write(main.opencode_config.join("opencode.json"), "{}").unwrap();
+        let folder = account_root(&root, Some("w-1"), "opencode", "a2");
+        std::fs::create_dir_all(&folder).unwrap();
+        let acc = account_dirs(&folder, "opencode", main.clone());
+        assert_eq!(acc.opencode_db, folder.join("opencode.db"));
+        ensure_account_links(&main, &acc, "opencode");
+        assert!(acc.opencode_config.join("opencode.json").exists());
+        remove_account_folder(&root, &folder).unwrap();
+        assert!(main.opencode_config.join("opencode.json").exists());
+    }
+
+    #[test]
+    fn remove_refuses_folders_outside_root() {
+        let tmp = Tmp::new();
+        let root = tmp.0.join("profiles");
+        let outside = tmp.0.join("outside");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("keep"), "x").unwrap();
+        assert!(remove_account_folder(&root, &outside).is_err());
+        assert!(remove_account_folder(&root, &root).is_err());
+        assert!(outside.join("keep").exists());
     }
 }

@@ -93,6 +93,8 @@ whisper-rs = "0.16"
 cpal = "0.18"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+# Folder links for extra-account folders (profiles.rs): junctions need no admin rights.
+junction = "1"
 tauri-winrt-notification = "0.8.1"
 # Same versions tauri/wry already resolve to: freeze-frame capture and hard reload (browser_view.rs).
 webview2-com = "0.39.1"
