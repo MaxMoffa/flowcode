@@ -9,7 +9,7 @@ import { cliInstallCommand } from "../cli/cliInstallCommands";
 import { basename, isWindowsPlatform } from "../lib/path";
 import { withCodexLaunchFlags } from "../plugins/codexLaunch";
 import { atShellPrompt } from "../terminal/shellDialect";
-import { profileForPath } from "../profiles/profiles";
+import { baseProfileId, profileForPath } from "../profiles/profiles";
 import { openProviderAuth } from "../profiles/providerAuth";
 import { newTabId } from "../tabs/tabId";
 import { makeTermTab, patchTermTab } from "../tabs/tabState";
@@ -183,7 +183,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
     // A WSL tab can't take a profile (the env vars don't reach the distro).
     // Only a project that *has* a default redirects: with none, the tab's own
     // profile (picked from the "+" menu, or a duplicated tab's) is respected.
-    if (tab && wanted && tab.nestedShell !== "wsl" && wslDistroOfShell(tabShell(tab)) === undefined && wanted !== tab.profileId) {
+    if (tab && wanted && tab.nestedShell !== "wsl" && wslDistroOfShell(tabShell(tab)) === undefined && wanted !== baseProfileId(tab.profileId)) {
       void launchAgentInNewTab(cliBin, tab.cwd, tabShell(tab), wanted);
       return;
     }
@@ -193,7 +193,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
     if (tab && defaultOpensChat() && tab.nestedShell !== "wsl" && tab.nestedShell !== "remote" && wslDistroOfShell(tabShell(tab)) === undefined) {
       // A plain idle host shell hands its place to the chat; anything else keeps its tab.
       const idle = !tab.busy && !tab.nestedShell;
-      void openChatTab(cliBin, tab.cwd, { profileId: (wanted ?? tab.profileId) ?? undefined, replaceTabId: idle ? tabId : undefined });
+      void openChatTab(cliBin, tab.cwd, { profileId: (wanted && wanted !== baseProfileId(tab.profileId) ? wanted : tab.profileId) ?? undefined, replaceTabId: idle ? tabId : undefined });
       return;
     }
     if (await ensureCliReady(cliBin, tab?.profileId)) await launchInTab(cliBin, launchCommand, term, tabId);
@@ -259,8 +259,8 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
 
   /** An agent picked on the new tab page: it starts in a new tab (see
    * `launchAgentInNewTab`) that takes the page's place, in its folder and
-   * under its account profile (the folder's own project default, when the pick points elsewhere). The page stays if the agent can't start. */
-  async function launchAgentFromNewTab(tabId: string, cli: AgentCli, cwd?: string, shell?: string) {
+   * under its account profile (the folder's own project default, when the pick points elsewhere). A chip's `profileRef` (an account of the profile; null = the default profile's) overrides it. The page stays if the agent can't start. */
+  async function launchAgentFromNewTab(tabId: string, cli: AgentCli, cwd?: string, shell?: string, profileRef?: string | null) {
     const tab = latestRef.current.tabs.find((t): t is TermTab => t.id === tabId && t.kind === "terminal");
     if (!tab?.newTab) return;
     const startDir = cwd || tab.cwd || homeDir;
@@ -269,7 +269,12 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
     // unless the profile was picked on purpose (as `launchFromNewTab` does).
     const wsl = !!wslDistroOfPath(startDir) || wslDistroOfShell(shell) !== undefined;
     const lookup = !wsl && !!cwd && cwd !== tab.cwd && !explicitProfileRef.current.has(tabId);
-    const profile = lookup ? ((await automaticProfile(tabId, startDir, false)) ?? tab.profileId) : tab.profileId;
+    const profile =
+      profileRef !== undefined && !wsl
+        ? (profileRef ?? undefined)
+        : lookup
+          ? ((await automaticProfile(tabId, startDir, false)) ?? tab.profileId)
+          : tab.profileId;
     if (!(await launchAgentInNewTab(cli, startDir, shell, profile))) return;
     setTabs((prev) => prev.filter((t) => t.id !== tabId));
     forgetTab(tabId);

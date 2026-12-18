@@ -4,7 +4,7 @@ import type { AgentCli } from "../agents/cliInfo";
 import { useAvailableClis } from "../agents/useAvailableClis";
 import { listFavorites, removeFavorite, subscribeFavorites, type FavoriteFolder } from "../favorites/favoritesStore";
 import { isWindowsPlatform } from "../lib/path";
-import { useProfiles, type Accounts, type ProfileInfo } from "../profiles/profiles";
+import { baseProfileId, entriesOf, useProfiles, type Accounts, type ProfileEntry, type ProfileInfo } from "../profiles/profiles";
 import { rememberBannerInfo, type BannerSystemInfo } from "../terminal/asciiBanner";
 import { listShellOptions, type ShellOption } from "../terminal/shellOptions";
 import { listRecentTerminals, subscribeRecentTerminals, type RecentTerminal } from "./recentTerminals";
@@ -22,6 +22,8 @@ export interface NewTabSourceLists {
   profiles: ProfileInfo[];
   defaultAccounts?: Accounts | null;
   agents: AgentCli[];
+  /** The profile's accounts in order (absent: this PC can't list them, chips are per agent). */
+  agentAccounts?: ProfileEntry[];
 }
 
 /** Where the new tab page gets its data: this PC by default, another PC's when the page is shown for that one. A missing optional member hides its feature. */
@@ -54,10 +56,11 @@ export interface NewTabSource {
 function useLocalLists(profileId?: string): NewTabSourceLists {
   const favorites = useSyncExternalStore(subscribeFavorites, listFavorites, listFavorites);
   const recents = useSyncExternalStore(subscribeRecentTerminals, listRecentTerminals, listRecentTerminals);
-  const { profiles, default_accounts } = useProfiles();
+  const state = useProfiles();
+  const { profiles, default_accounts } = state;
   // The agents this tab's account is signed in to - as the Agents panel's "+" menu offers them.
-  const agents = useAvailableClis(profiles.find((p) => p.id === profileId));
-  return { favorites, recents, profiles, defaultAccounts: default_accounts, agents };
+  const agents = useAvailableClis(profiles.find((p) => p.id === baseProfileId(profileId)));
+  return { favorites, recents, profiles, defaultAccounts: default_accounts, agents, agentAccounts: entriesOf(state, baseProfileId(profileId)) };
 }
 
 export const localNewTabSource: NewTabSource = {

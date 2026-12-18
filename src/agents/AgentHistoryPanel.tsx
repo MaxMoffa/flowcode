@@ -7,7 +7,7 @@ import { cachedRepo, refreshClaude, refreshGlobalAgent, resolveRepo, useHistoryS
 import { buildHistoryRows, type HistoryRow, type OpenSession } from "./historyRows";
 import { AGENT_CLIS, type AgentCli } from "./cliInfo";
 import { useAvailableClis } from "./useAvailableClis";
-import { useProfiles } from "../profiles/profiles";
+import { profileById, useProfiles } from "../profiles/profiles";
 import { childKeys, forgetDelegates, useDelegateHistory, type DelegateChild } from "./delegateHistory";
 import { useAllTabDelegations } from "../chat/delegateStore";
 import type { DelegateInfo } from "../chat/chatModel";
@@ -85,9 +85,9 @@ export function AgentHistoryPanel({
   onNewSession,
   currentProfileId,
 }: AgentHistoryPanelProps) {
-  const { profiles } = useProfiles();
+  const profilesState = useProfiles();
   const [profileId, setProfileId] = useState<string | undefined>(currentProfileId);
-  const availableClis = useAvailableClis(profiles.find((p) => p.id === profileId));
+  const availableClis = useAvailableClis(profileById(profilesState, profileId));
   // Following the active tab: another agent tab brings its own profile.
   useEffect(() => setProfileId(currentProfileId), [currentProfileId]);
   const delegateHistory = useDelegateHistory();

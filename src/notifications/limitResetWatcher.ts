@@ -8,6 +8,7 @@ import type { UsageInfo } from "../plugins/usage";
 import { onUsageFetched } from "../plugins/useUsageState";
 import { getNotificationSettings } from "./notificationSettings";
 import { parseResetTimeGuarded } from "../agents/limitText";
+import { baseProfileId } from "../profiles/profiles";
 
 export { parseResetTimeGuarded };
 
@@ -38,7 +39,7 @@ function splitKey(key: string): [string, string | undefined] {
 async function profileName(profile: string): Promise<string> {
   try {
     const state = await invoke<{ profiles: { id: string; name: string }[] }>("profiles_list");
-    return state.profiles.find((p) => p.id === profile)?.name ?? profile;
+    return state.profiles.find((p) => p.id === baseProfileId(profile))?.name ?? profile;
   } catch {
     return profile;
   }

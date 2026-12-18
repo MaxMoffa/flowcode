@@ -720,3 +720,23 @@
   border-color: var(--accent);
   background: var(--glass-selected);
 }
+
+/* An agent chip with an account line under its name. */
+.glass-agent-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  line-height: 1.15;
+}
+
+.glass-agent-account {
+  max-width: 150px;
+  overflow: hidden;
+  color: var(--fg-muted, var(--fg));
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.65;
+  text-overflow: ellipsis;
+}

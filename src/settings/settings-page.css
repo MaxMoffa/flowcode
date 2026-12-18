@@ -781,3 +781,46 @@
   color: var(--danger);
   font-size: 11.5px;
 }
+
+/* Accounts list: drag handle, rotation switch, muted signed-out rows. */
+.profiles-cli.is-off .profiles-cli-icon,
+.profiles-cli.is-off .profiles-cli-text {
+  opacity: 0.55;
+}
+
+.profiles-cli.is-dragging {
+  opacity: 0.4;
+}
+
+.profiles-cli.is-over {
+  box-shadow: 0 -2px 0 0 var(--accent);
+}
+
+.profiles-cli-grip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: 4px 2px;
+  color: var(--fg-muted);
+  cursor: grab;
+}
+
+.profiles-cli-rotate {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+
+.profiles-cli-remove {
+  padding-inline: 8px;
+}
+
+.profiles-order-hint {
+  margin: 0;
+  padding: 6px 0 2px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}

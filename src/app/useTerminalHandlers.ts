@@ -7,7 +7,7 @@ import type { FavoriteFolder } from "../favorites/favoritesStore";
 import { cdCommand } from "../terminal/shellDialect";
 import { recordRecentAgent, recordRecentTerminal } from "../newtab/recentTerminals";
 import { recordCommand } from "../newtab/commandHistory";
-import { profileForPath } from "../profiles/profiles";
+import { baseProfileId, profileForPath } from "../profiles/profiles";
 import { resolveTitle } from "../terminal/titleResolver";
 import { patchTermTab } from "../tabs/tabState";
 import { AGENT_CLIS, type AgentCli } from "../agents/cliInfo";
@@ -96,7 +96,7 @@ export function useTerminalHandlers(S: TerminalHandlersCtx) {
     const tab = latestRef.current.tabs.find((t): t is TermTab => t.id === tabId && t.kind === "terminal");
     if (!tab || tab.busy || tab.nestedShell || wslDistroOfShell(tabShell(tab)) !== undefined) return false;
     const cli = match[1].toLowerCase() as AgentCli;
-    void profileForPath(tab.cwd).then((wanted) => S.openChatTab(cli, tab.cwd, { profileId: (wanted ?? tab.profileId) ?? undefined, replaceTabId: tabId }));
+    void profileForPath(tab.cwd).then((wanted) => S.openChatTab(cli, tab.cwd, { profileId: (wanted && wanted !== baseProfileId(tab.profileId) ? wanted : tab.profileId) ?? undefined, replaceTabId: tabId }));
     return true;
   }
 

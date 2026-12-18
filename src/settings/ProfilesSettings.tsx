@@ -5,20 +5,23 @@ import { useI18n } from "../i18n";
 import { useConfirmDialog } from "../dialog/ConfirmDialogContext";
 import { useContextMenu } from "../context-menu/ContextMenuContext";
 import "../dialog/modal.css";
-import { AGENT_CLIS, CLI_INFO, defaultCliStatus, type AgentCli } from "../agents/cliInfo";
+import { CLI_INFO, defaultCliStatus, type AgentCli } from "../agents/cliInfo";
 import { agentCliIcon } from "../plugins/icons";
 import {
   accountText,
   createProfile,
   deleteProfile,
+  addProfileAccount,
   logoutProfile,
+  removeProfileAccount,
+  setProfileEntries,
   updateProfile,
   useProfiles,
-  type Accounts,
-  type LoginState,
+  type ProfileEntry,
   type ProfileInfo,
 } from "../profiles/profiles";
-import { settingDomId } from "./SettingsControls";
+import { useAvailableClis } from "../agents/useAvailableClis";
+import { settingDomId, Switch } from "./SettingsControls";
 
 /** Preset colours offered for a profile's badge; the first is the default. */
 const PROFILE_COLORS = ["#4f8cff", "#22c55e", "#f59e0b", "#ef4444", "#a855f7", "#14b8a6", "#ec4899", "#64748b"];
@@ -45,47 +48,111 @@ function ColorPicker({ value, onChange, label }: { value: string; onChange: (col
 /** `cardError` key of the default profile's card. */
 const DEFAULT_CARD = "";
 
-/** The agents signed in under one profile (sign in again, sign out) and a
- * "+" opening a menu of the others to sign in to. */
-function ProfileClis({
-  loggedIn,
-  accounts,
-  onLogin,
-  onLogout,
-}: {
-  loggedIn: LoginState | null;
-  accounts?: Accounts;
-  onLogin?: (cli: AgentCli) => void;
-  onLogout: (cli: AgentCli) => void;
-}) {
+/** What `ProfileClis` asks of its page. `ref` is an entry's profile ref (null = the default profile's main account). */
+interface ProfileCliActions {
+  onLogin?: (ref: string | null, cli: AgentCli) => void;
+  onLogout: (entry: ProfileEntry) => void;
+  onRemove: (entry: ProfileEntry) => void;
+  onReorder: (entries: ProfileEntry[]) => void;
+  onRotate: (entry: ProfileEntry, rotate: boolean) => void;
+  onAdd: (cli: AgentCli) => void;
+}
+
+const entryKey = (e: ProfileEntry) => `${e.cli}:${e.account}`;
+
+/** One profile's accounts as a flat ordered list (the order rotation follows
+ * at a usage limit): drag to reorder, a rotation switch, sign in/out, remove;
+ * and a "+" menu to add an account of any installed agent. */
+function ProfileClis({ entries, onLogin, onLogout, onRemove, onReorder, onRotate, onAdd }: { entries: ProfileEntry[] } & ProfileCliActions) {
   const { t } = useI18n();
   const { show } = useContextMenu();
-  const on = AGENT_CLIS.filter((cli) => loggedIn?.[cli]);
-  const off = AGENT_CLIS.filter((cli) => !loggedIn?.[cli]);
+  const installed = useAvailableClis();
+  const [dragKey, setDragKey] = useState<string | null>(null);
+  const [overKey, setOverKey] = useState<string | null>(null);
+
+  function drop(targetKey: string) {
+    const from = entries.findIndex((e) => entryKey(e) === dragKey);
+    const to = entries.findIndex((e) => entryKey(e) === targetKey);
+    setDragKey(null);
+    setOverKey(null);
+    if (from < 0 || to < 0 || from === to) return;
+    const next = entries.slice();
+    next.splice(to, 0, next.splice(from, 1)[0]);
+    onReorder(next);
+  }
+
   return (
     <div className="profiles-clis">
-      {on.length === 0 && <p className="profiles-clis-empty">{t("settings.profiles.noAgents")}</p>}
-      {on.map((cli) => {
-        const account = accountText(accounts?.[cli], t("profiles.apiKey"), true);
+      {entries.length === 0 && <p className="profiles-clis-empty">{t("settings.profiles.noAgents")}</p>}
+      {entries.map((entry) => {
+        const key = entryKey(entry);
+        const account = accountText(entry.ident, t("profiles.apiKey"), true);
         return (
-        <div key={cli} className="profiles-cli">
-          <span className="profiles-cli-icon">{agentCliIcon(cli)}</span>
-          <span className="profiles-cli-text">
-            <span className="profiles-cli-name">{CLI_INFO[cli].label}</span>
-            {account && <span className="profiles-cli-account" title={account}>{account}</span>}
-          </span>
-          {onLogin && (
-            <button type="button" className="settings-choice" onClick={() => onLogin(cli)}>
-              {t("settings.profiles.relogin")}
+          <div
+            key={key}
+            className={"profiles-cli" + (entry.logged_in ? "" : " is-off") + (dragKey === key ? " is-dragging" : "") + (overKey === key && dragKey !== key ? " is-over" : "")}
+            onDragOver={(e) => {
+              if (!dragKey) return;
+              e.preventDefault();
+              setOverKey(key);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              drop(key);
+            }}
+          >
+            <span
+              className="profiles-cli-grip"
+              draggable
+              title={t("settings.profiles.drag")}
+              aria-label={t("settings.profiles.drag")}
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", key);
+                setDragKey(key);
+              }}
+              onDragEnd={() => {
+                setDragKey(null);
+                setOverKey(null);
+              }}
+            >
+              <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor" aria-hidden="true">
+                {[2, 7, 12].flatMap((y) => [2, 8].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.2" />))}
+              </svg>
+            </span>
+            <span className="profiles-cli-icon">{agentCliIcon(entry.cli)}</span>
+            <span className="profiles-cli-text">
+              <span className="profiles-cli-name">{CLI_INFO[entry.cli].label}</span>
+              {account && <span className="profiles-cli-account" title={account}>{account}</span>}
+            </span>
+            <label className="profiles-cli-rotate" title={t("settings.profiles.rotateHint")}>
+              <span>{t("settings.profiles.rotate")}</span>
+              <Switch checked={entry.rotate} label={t("settings.profiles.rotate")} onChange={(on) => onRotate(entry, on)} />
+            </label>
+            {onLogin && (
+              <button type="button" className="settings-choice" onClick={() => onLogin(entry.ref, entry.cli)}>
+                {entry.logged_in ? t("settings.profiles.relogin") : t("settings.profiles.signIn")}
+              </button>
+            )}
+            {entry.logged_in && (
+              <button type="button" className="settings-choice is-danger" onClick={() => onLogout(entry)}>
+                {t("settings.profiles.logout")}
+              </button>
+            )}
+            <button
+              type="button"
+              className="settings-choice profiles-cli-remove"
+              title={t("settings.profiles.removeAccount")}
+              aria-label={t("settings.profiles.removeAccount")}
+              onClick={() => onRemove(entry)}
+            >
+              ×
             </button>
-          )}
-          <button type="button" className="settings-choice is-danger" onClick={() => onLogout(cli)}>
-            {t("settings.profiles.logout")}
-          </button>
-        </div>
+          </div>
         );
       })}
-      {onLogin && off.length > 0 && (
+      {entries.length > 1 && <p className="profiles-order-hint">{t("settings.profiles.orderHint")}</p>}
+      {onLogin && installed.length > 0 && (
         <div className="profiles-add">
           <button
             type="button"
@@ -96,15 +163,15 @@ function ProfileClis({
               show(
                 rect.left,
                 rect.bottom + 4,
-                off.map((cli) => ({
+                installed.map((cli) => ({
                   label: CLI_INFO[cli].label,
                   icon: agentCliIcon(cli),
-                  onSelect: () => onLogin(cli),
+                  onSelect: () => onAdd(cli),
                 })),
               );
             }}
           >
-            + {t("settings.profiles.addAgent")}
+            + {t("settings.profiles.addAccount")}
           </button>
         </div>
       )}
@@ -203,7 +270,7 @@ function NewProfileDialog({ onClose }: { onClose: () => void }) {
 export function ProfilesSettings({ onLogin }: { onLogin?: (profileId: string | null, cli: AgentCli) => void }) {
   const { t } = useI18n();
   const confirm = useConfirmDialog();
-  const { profiles, default_logged_in, default_accounts } = useProfiles();
+  const { profiles, default_entries } = useProfiles();
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
@@ -253,13 +320,18 @@ export function ProfilesSettings({ onLogin }: { onLogin?: (profileId: string | n
     }
   }
 
-  /** Opens the shared provider dialog; the host refreshes status after verification. */
-  function handleLogin(profileId: string | null, cli: AgentCli) {
-    onLogin?.(profileId, cli);
+  /** Runs a profile change; a failure shows on the card of `base` (null = default). */
+  async function guarded(base: string | null, run: () => Promise<unknown>) {
+    try {
+      await run();
+      setCardError(null);
+    } catch (e) {
+      setCardError({ id: base ?? DEFAULT_CARD, message: String(e) });
+    }
   }
 
-  async function handleLogout(profileId: string | null, profileName: string, cli: AgentCli) {
-    const name = CLI_INFO[cli].label;
+  async function handleLogout(base: string | null, profileName: string, entry: ProfileEntry) {
+    const name = CLI_INFO[entry.cli].label;
     const ok = await confirm({
       title: t("settings.profiles.logoutConfirm.title", { name }),
       message: t("settings.profiles.logoutConfirm.message", { name, profile: profileName }),
@@ -267,15 +339,50 @@ export function ProfilesSettings({ onLogin }: { onLogin?: (profileId: string | n
       danger: true,
     });
     if (!ok) return;
-    try {
-      await logoutProfile(profileId, cli);
-      setCardError(null);
-    } catch (e) {
-      setCardError({ id: profileId ?? DEFAULT_CARD, message: String(e) });
-    }
-    // The shortcuts' cached sign-in check is the default profile's.
-    if (profileId === null) void defaultCliStatus(cli, true);
+    // An extra account is signed out by its ref.
+    await guarded(base, () => logoutProfile(entry.ref, entry.cli));
+    // The shortcuts' cached sign-in check is the default profile's main account.
+    if (base === null && entry.ref === null) void defaultCliStatus(entry.cli, true);
   }
+
+  /** An extra account is deleted for good (folder included) after a confirm; a main one is only taken off the list. */
+  async function handleRemove(base: string | null, profileName: string, entry: ProfileEntry) {
+    if (entry.account !== "main") {
+      const ok = await confirm({
+        title: t("settings.profiles.removeConfirm.title"),
+        message: t("settings.profiles.removeConfirm.message", { name: CLI_INFO[entry.cli].label, account: accountText(entry.ident, t("profiles.apiKey"), false) ?? entry.account, profile: profileName }),
+        confirmLabel: t("settings.profiles.remove"),
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    await guarded(base, () => removeProfileAccount(entry.ref, entry.cli, entry.account !== "main"));
+  }
+
+  /** Adds an account of `cli` (a first one, or another of an agent already listed), then asks to sign in to it. */
+  async function handleAdd(base: string | null, cli: AgentCli) {
+    try {
+      const ref = await addProfileAccount(base, cli);
+      setCardError(null);
+      onLogin?.(ref, cli);
+    } catch (e) {
+      setCardError({ id: base ?? DEFAULT_CARD, message: String(e) });
+    }
+  }
+
+  const toPayload = (list: ProfileEntry[]) => list.map((e) => ({ cli: e.cli, account: e.account, rotate: e.rotate }));
+
+  /** The list and its actions for one card (`base` null = the default profile). */
+  const cliProps = (base: string | null, profileName: string, entries: ProfileEntry[] | undefined) => ({
+    entries: entries ?? [],
+    onLogin,
+    onLogout: (entry: ProfileEntry) => void handleLogout(base, profileName, entry),
+    onRemove: (entry: ProfileEntry) => void handleRemove(base, profileName, entry),
+    onReorder: (next: ProfileEntry[]) => void guarded(base, () => setProfileEntries(base, toPayload(next))),
+    onRotate: (entry: ProfileEntry, rotate: boolean) =>
+      void guarded(base, () => setProfileEntries(base, toPayload((entries ?? []).map((e) => (e === entry ? { ...e, rotate } : e))))),
+    onAdd: (cli: AgentCli) => void handleAdd(base, cli),
+  });
 
   return (
     <div id={settingDomId("profiles")}>
@@ -295,12 +402,7 @@ export function ProfilesSettings({ onLogin }: { onLogin?: (profileId: string | n
               <p className="settings-row-desc">{t("settings.profiles.defaultHint")}</p>
             </div>
           </div>
-          <ProfileClis
-            loggedIn={default_logged_in}
-            accounts={default_accounts ?? undefined}
-            onLogin={onLogin && ((cli) => handleLogin(null, cli))}
-            onLogout={(cli) => void handleLogout(null, t("settings.profiles.default"), cli)}
-          />
+          <ProfileClis {...cliProps(null, t("settings.profiles.default"), default_entries)} />
           {cardError?.id === DEFAULT_CARD && <span className="settings-field-hint is-error profiles-error">{cardError.message}</span>}
         </div>
 
@@ -362,12 +464,7 @@ export function ProfilesSettings({ onLogin }: { onLogin?: (profileId: string | n
                 )}
               </div>
 
-              <ProfileClis
-                loggedIn={profile.logged_in}
-                accounts={profile.accounts}
-                onLogin={onLogin && ((cli) => handleLogin(profile.id, cli))}
-                onLogout={(cli) => void handleLogout(profile.id, profile.name, cli)}
-              />
+              <ProfileClis {...cliProps(profile.id, profile.name, profile.entries)} />
               {cardError?.id === profile.id && (
                 <span className="settings-field-hint is-error profiles-error">{cardError.message}</span>
               )}

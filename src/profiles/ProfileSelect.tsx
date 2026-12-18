@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../i18n";
-import { accountText, useProfiles, type Accounts, type ProfileInfo } from "./profiles";
+import { accountText, baseProfileId, useProfiles, type Accounts, type ProfileInfo } from "./profiles";
 import type { AgentCli } from "../../shared/agentRegistry";
 import { useOutsideClose } from "../hooks/useOutsideClose";
 import "./profile-select.css";
@@ -90,9 +90,10 @@ export function ProfileSelect({ value, onChange, allowAuto, cli, isStarred, foot
     { key: "default", id: defaultId, name: t("agents.profile.default") },
     ...profiles.map((p) => ({ key: `profile:${p.id}`, id: p.id, name: p.name, color: p.color })),
   ];
-  const current = profiles.find((p) => p.id === value);
+  // `value` may be an account ref: the profile row is its base profile.
+  const current = profiles.find((p) => p.id === baseProfileId(value));
   // The row shown as chosen: the profile, else the default one (or "Automatic" when listed and nothing was picked).
-  const selectedId = current ? value : allowAuto && value === null ? null : undefined;
+  const selectedId = current ? current.id : allowAuto && value === null ? null : undefined;
   const selectedName = current?.name ?? (allowAuto && value === undefined ? t("agents.profile.auto") : t("agents.profile.default"));
 
   useOutsideClose(open, [rootRef, menuRef], () => setOpen(false));

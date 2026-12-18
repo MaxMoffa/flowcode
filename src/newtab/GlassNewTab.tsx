@@ -8,6 +8,7 @@ import { recentDetail } from "./recentDetail";
 import { CLI_INFO, type AgentCli } from "../agents/cliInfo";
 import { agentCliIcon } from "../plugins/icons";
 import { ProfileSelect } from "../profiles/ProfileSelect";
+import { accountText, type ProfileEntry } from "../profiles/profiles";
 import { useI18n } from "../i18n";
 import { CheckIcon, CloseIcon, FolderIcon, HistoryIcon, PencilIcon, SearchIcon, WarningIcon } from "./icons";
 import { useOpenContextMenu } from "../context-menu/ContextMenuContext";
@@ -69,6 +70,10 @@ interface Entry {
   icon: ReactNode;
   /** A favorite whose folder is gone from this PC: shown marked, never launched. */
   missing?: boolean;
+  /** An agent chip: what to start. `ref` undefined = under the tab's profile, null = the default profile's main account. */
+  pick?: { cli: AgentCli; ref: string | null | undefined };
+  /** An agent chip's account reference (email / key hint), shown under its name. */
+  account?: string;
   run: () => void;
 }
 
@@ -131,7 +136,7 @@ function AgentStrip({ count, children }: { count: number; children: ReactNode })
 export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunchAgent, onShellChange, profileId, onProfileChange, onDone, dialog, onDismiss, onCustomize, customizing }: NewTabLayoutProps) {
   const { t } = useI18n();
   const source = useNewTabSource();
-  const { favorites, recents: allRecents, profiles, defaultAccounts, agents: clis } = source.useLists(profileId);
+  const { favorites, recents: allRecents, profiles, defaultAccounts, agents: clis, agentAccounts } = source.useLists(profileId);
   const openMenu = useOpenContextMenu();
   const missingFolders = useMissingFolders(favorites.map((f) => f.path), !!source.checksMissing);
   const [{ sections, background, grain, blur }] = useNewTabSettings();
@@ -144,7 +149,7 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
   const [selected, setSelected] = useState(-1);
   const [leaving, setLeaving] = useState(false);
   /** The agent ticked: the next folder picked starts it there, instead of a plain terminal. */
-  const [agent, setAgent] = useState<AgentCli | null>(null);
+  const [agent, setAgent] = useState<{ id: string; cli: AgentCli; ref: string | null | undefined } | null>(null);
   /** The pill picked under the search field (while a query is typed). */
   const [filter, setFilter] = useState<SearchFilter>("all");
   const [home, setHome] = useState<string | null>(null);
@@ -194,7 +199,7 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
     if (leaving) return;
     // An agent is ticked and no command was typed: the agent starts where the pick points.
     if (agent && !next.command) {
-      onLaunchAgent(agent, next.cwd, next.shell);
+      onLaunchAgent(agent.cli, next.cwd, next.shell, agent.ref);
       return;
     }
     setLeaving(true);
@@ -236,15 +241,23 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
     icon: <HistoryIcon size={16} />,
     run: () => launch({ shell: r.shell, cwd: r.cwd, command: r.command, typeOnly: true }),
   });
-  const agentEntry = (cli: AgentCli): Entry => ({
-    id: `agent:${cli}`,
-    kind: "agent",
-    label: CLI_INFO[cli].label,
-    detail: CLI_INFO[cli].name,
-    texts: [CLI_INFO[cli].label, CLI_INFO[cli].name, cli],
-    icon: agentCliIcon(cli),
-    run: () => setAgent((current) => (current === cli ? null : cli)),
-  });
+  /** An agent chip: with `account` it starts that signed-in account, without it the tab's profile as before. */
+  const agentEntry = (cli: AgentCli, account?: ProfileEntry): Entry => {
+    const id = account ? `agent:${cli}:${account.account}` : `agent:${cli}`;
+    const ref = account ? account.ref : undefined;
+    const who = account ? accountText(account.ident, t("profiles.apiKey"), true) : null;
+    return {
+      id,
+      kind: "agent",
+      label: CLI_INFO[cli].label,
+      detail: who ?? CLI_INFO[cli].name,
+      texts: [CLI_INFO[cli].label, CLI_INFO[cli].name, cli, ...(who ? [who] : [])],
+      icon: agentCliIcon(cli),
+      pick: { cli, ref },
+      account: who ?? undefined,
+      run: () => setAgent((current) => (current?.id === id ? null : { id, cli, ref })),
+    };
+  };
   const shellEntry = (opt: ShellOption): Entry => ({
     id: `shell:${opt.id}`,
     kind: "shell",
@@ -269,7 +282,9 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
   const showFavorites = sections.favorites && source.hasFavorites;
   const favoriteEntries = showFavorites ? favorites.map(favoriteEntry) : [];
   const recentEntries = sections.recents ? recents.map(recentEntry) : [];
-  const agentEntries = sections.agents ? clis.map(agentEntry) : [];
+  // One chip per signed-in account in the profile's order; an installed agent with none keeps its plain chip.
+  const signedIn = (agentAccounts ?? []).filter((e) => e.logged_in && clis.includes(e.cli));
+  const agentEntries = sections.agents ? [...signedIn.map((e) => agentEntry(e.cli, e)), ...clis.filter((cli) => !signedIn.some((e) => e.cli === cli)).map((cli) => agentEntry(cli))] : [];
   const searching = query.trim() !== "";
   const q = query.trim();
   const kinds = kindsShown(filter);
@@ -436,8 +451,8 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
       type="button"
       role="option"
       aria-selected={entry === active}
-      aria-pressed={entry.kind === "agent" ? agent === entry.id.slice("agent:".length) : undefined}
-      className={className + (entry === active ? " is-selected" : "") + (entry.kind === "agent" && agent === entry.id.slice("agent:".length) ? " is-picked" : "")}
+      aria-pressed={entry.kind === "agent" ? agent?.id === entry.id : undefined}
+      className={className + (entry === active ? " is-selected" : "") + (entry.kind === "agent" && agent?.id === entry.id ? " is-picked" : "")}
       tabIndex={-1}
       title={entry.missing ? t("favorites.missingTitle", { path: entry.path ?? "" }) : undefined}
       onClick={entry.run}
@@ -663,7 +678,14 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
                             "glass-agent",
                             <>
                               <span className="glass-icon">{entry.icon}</span>
-                              {entry.label}
+                              {entry.account ? (
+                                <span className="glass-agent-text">
+                                  {entry.label}
+                                  <span className="glass-agent-account" title={entry.account}>{entry.account}</span>
+                                </span>
+                              ) : (
+                                entry.label
+                              )}
                               <span className="glass-agent-check" aria-hidden="true">
                                 <CheckIcon size={14} />
                               </span>

@@ -3,6 +3,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { useI18n } from "../i18n";
 import { useTheme } from "../themes/ThemeContext";
 import { CLI_INFO } from "../agents/cliInfo";
+import { baseProfileId } from "../profiles/profiles";
 import { shellOptionLabel, type ShellOption } from "../terminal/shellOptions";
 import { readTheme } from "../agentViews/readTheme";
 import { pluginFileUrl, type ViewTheme } from "../../shared/agentViewBridge";
@@ -50,7 +51,7 @@ export function PluginNewTab(props: PluginNewTabProps) {
   }, [source]);
 
   const lists = useMemo<NewTabLists>(() => {
-    const profile = profiles.find((p) => p.id === profileId);
+    const profile = profiles.find((p) => p.id === baseProfileId(profileId));
     const { chips, chipShell } = shellChips(options, defaultShell);
     return {
       recents,

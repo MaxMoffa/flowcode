@@ -118,7 +118,7 @@ export function renderTabStack(S: ShellCtx): ReactNode {
                   if (!tab.dialog) setHandoffs((prev) => new Map(prev).set(tab.id, {}));
                   launchFromNewTab(tab.id, launch);
                 }}
-                onLaunchAgent={(cli, cwd, shell) => void launchAgentFromNewTab(tab.id, cli, cwd, shell)}
+                onLaunchAgent={(cli, cwd, shell, profileRef) => void launchAgentFromNewTab(tab.id, cli, cwd, shell, profileRef)}
                 onShellChange={(shell) => previewNewTabShell(tab.id, shell)}
                 profileId={tab.profileId}
                 onProfileChange={(id) => {

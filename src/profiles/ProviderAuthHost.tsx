@@ -9,7 +9,7 @@ import { useI18n } from "../i18n";
 import { getConfiguredShell } from "../terminal/TerminalSettingsContext";
 import { AGENT_CLIS, CLI_INFO, invalidateCliStatus } from "../agents/cliInfo";
 import { refreshProviderUsage } from "../plugins/useUsageState";
-import { refreshProfiles, useProfiles } from "./profiles";
+import { baseProfileId, refreshProfiles, useProfiles } from "./profiles";
 import { completeProviderAuthentication, PROVIDER_AUTH_OPEN, type ProviderAuthenticated, type ProviderAuthOpen } from "./providerAuth";
 
 const transport: ProviderAuthTransport = (request) => invoke<ProviderAuthState>("provider_auth", { request: { ...request, shell: getConfiguredShell() } });
@@ -57,7 +57,7 @@ export function ProviderAuthHost() {
     setRequest(null);
   };
   if (!request) return null;
-  const target = { cli: request.cli, profile: request.profile, profileName: profiles.find((profile) => profile.id === request.profile)?.name ?? t("agents.profile.default") };
+  const target = { cli: request.cli, profile: request.profile, profileName: profiles.find((profile) => profile.id === baseProfileId(request.profile))?.name ?? t("agents.profile.default") };
   return createPortal(<ProviderAuthDialog key={`${request.cli}:${request.profile ?? ""}:${revisionRef.current}`} target={target} transport={transport} language={language} onClose={close} onOpenUrl={openUrl} onSuccess={(state: ProviderAuthState) => {
     if (activeRef.current !== request || finishedRef.current || !state.authenticated || state.cli !== request.cli || state.profile !== request.profile) return;
     finishedRef.current = true;

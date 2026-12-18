@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useI18n } from "../i18n";
 import { basename } from "../lib/path";
+import { baseProfileId } from "../profiles/profiles";
 import { AddConnectorDialog } from "./AddConnectorDialog";
 import {
   CONN_AGENTS,
@@ -38,8 +39,10 @@ export interface ChatConnectorsMenuProps {
  * loads (read from the agent's own files), switches, and the actions. Self-contained: the
  * host only places it inside its (opaque) submenu panel.
  */
-export function ChatConnectorsMenu({ agent, cwd, profileId, wslDistro = null, onReopen, onOpenSettings }: ChatConnectorsMenuProps) {
+export function ChatConnectorsMenu({ agent, cwd, profileId: profileRef, wslDistro = null, onReopen, onOpenSettings }: ChatConnectorsMenuProps) {
   const { t } = useI18n();
+  // Connector files belong to the profile, not to one of its accounts.
+  const profileId = baseProfileId(profileRef) ?? null;
   const profiles = useProfileOptions();
   const extra = useMemo(() => (cwd ? [cwd] : []), [cwd]);
   const { overview, error } = useConnectors(extra, wslDistro);

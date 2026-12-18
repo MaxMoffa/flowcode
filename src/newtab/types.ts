@@ -30,8 +30,10 @@ export interface NewTabHostProps {
    * until it has faded out and calls `onDone`. */
   onLaunch: (launch: NewTabLaunch) => void;
   /** Starts `cli` in place of this page, under the tab's account profile, in
-   * `cwd` (`undefined` = the tab's folder) on `shell`. */
-  onLaunchAgent: (cli: AgentCli, cwd?: string, shell?: string) => void;
+   * `cwd` (`undefined` = the tab's folder) on `shell`. `profileRef` picks the
+   * account to run: a profile ref (`null` = the default profile's main
+   * account); `undefined` keeps the tab's profile. */
+  onLaunchAgent: (cli: AgentCli, cwd?: string, shell?: string, profileRef?: string | null) => void;
   /** Where the terminal underneath will draw its first prompt, once its
    * banner (if any) is on screen. */
   anchor?: PromptAnchor;

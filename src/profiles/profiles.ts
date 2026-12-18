@@ -21,6 +21,18 @@ export interface AccountIdent {
 }
 export type Accounts = Partial<Record<AgentCli, AccountIdent | null>>;
 
+/** One account of an agent in a profile's ordered list (see `EntryInfo` in profiles.rs).
+ * `ref` is the profile ref to launch it with: null = the default profile's main
+ * account, a base id for a main account, `<base>@<cli>.aN` for an extra one. */
+export interface ProfileEntry {
+  cli: AgentCli;
+  account: string;
+  ref: string | null;
+  rotate: boolean;
+  logged_in: boolean;
+  ident: AccountIdent | null;
+}
+
 /** An account profile: its own CLAUDE_CONFIG_DIR / CODEX_HOME / VIBE_HOME / GEMINI_CLI_HOME / OPENCODE_CONFIG_DIR
  * under `dir`. The default profile (the CLIs' usual folders) is never in this
  * list - everywhere it's an absent / `null` / `undefined` profile id. */
@@ -31,6 +43,7 @@ export interface ProfileInfo {
   dir: string;
   logged_in: LoginState;
   accounts?: Accounts;
+  entries?: ProfileEntry[];
 }
 
 interface ProfilesState {
@@ -41,6 +54,7 @@ interface ProfilesState {
   default_logged_in: LoginState | null;
   /** The default profile's accounts (null when its folders can't be found). */
   default_accounts?: Accounts | null;
+  default_entries?: ProfileEntry[];
 }
 
 const EMPTY: ProfilesState = { profiles: [], project_defaults: {}, default_logged_in: null, default_accounts: null };
@@ -134,15 +148,19 @@ export function accountText(a: AccountIdent | null | undefined, apiKeyLabel: str
 
 /** The account a CLI is signed in with under a profile (`null`/`undefined`: the default one). */
 export function useAccount(profile: string | null | undefined, cli: AgentCli | undefined): AccountIdent | null {
-  const { profiles, default_accounts } = useProfiles();
+  const { profiles, default_accounts, default_entries } = useProfiles();
   if (!cli) return null;
-  const accounts = profile ? profiles.find((p) => p.id === profile)?.accounts : default_accounts;
+  const { base, cli: refCli } = parseProfileRef(profile);
+  // An extra account's ref names its own entry, not the profile's main account.
+  if (refCli === cli) return entryForRef({ profiles, project_defaults: {}, default_logged_in: null, default_entries }, profile, cli)?.ident ?? null;
+  const accounts = base ? profiles.find((p) => p.id === base)?.accounts : default_accounts;
   return accounts?.[cli] ?? null;
 }
 
-/** The profile with `id`, if it still exists. */
+/** The profile behind `id` (a profile ref is fine: its base id is used), if it still exists. */
 export function profileById(profiles: ProfilesState, id: string | null | undefined): ProfileInfo | undefined {
-  return id ? profiles.profiles.find((p) => p.id === id) : undefined;
+  const base = baseProfileId(id);
+  return base ? profiles.profiles.find((p) => p.id === base) : undefined;
 }
 
 export async function createProfile(name: string, color: string, copySettings: boolean): Promise<string> {
@@ -173,4 +191,73 @@ export async function logoutProfile(id: string | null, cli: keyof LoginState): P
 /** The profile a project folder (or a parent of it) is set to use, if any. */
 export function profileForPath(path: string): Promise<string | null> {
   return invoke<string | null>("profile_for_path", { path }).catch(() => null);
+}
+
+const REF_CLIS: readonly string[] = ["claude", "codex", "vibe", "gemini", "opencode", "cline"];
+
+/** Splits a profile ref like Rust `parse_ref`: `<base>` or `<base>@<cli>.aN` (empty base = default profile). */
+export function parseProfileRef(ref?: string | null): { base: string | undefined; cli?: AgentCli; account?: string } {
+  if (!ref) return { base: undefined };
+  const at = ref.lastIndexOf("@");
+  if (at >= 0) {
+    const suffix = ref.slice(at + 1);
+    const dot = suffix.indexOf(".");
+    if (dot >= 0) {
+      const cli = suffix.slice(0, dot);
+      const account = suffix.slice(dot + 1);
+      if (REF_CLIS.includes(cli) && /^a\d{1,3}$/.test(account)) {
+        return { base: ref.slice(0, at) || undefined, cli: cli as AgentCli, account };
+      }
+    }
+  }
+  return { base: ref };
+}
+
+/** The profile id behind a ref (undefined = the default profile): what to look a profile record up by. */
+export function baseProfileId(ref?: string | null): string | undefined {
+  return parseProfileRef(ref).base;
+}
+
+/** The ordered entries of a profile (`undefined`/`null` = default); empty before the backend sent any. */
+export function entriesOf(state: ProfilesState, profileId: string | null | undefined): ProfileEntry[] {
+  const list = profileId ? state.profiles.find((p) => p.id === profileId)?.entries : state.default_entries;
+  return list ?? [];
+}
+
+/** The entry a ref launches for `cli` (a main account's ref is the base id, so `cli` tells the entries apart). */
+export function entryForRef(state: ProfilesState, ref: string | null | undefined, cli: AgentCli): ProfileEntry | undefined {
+  const parsed = parseProfileRef(ref);
+  const account = parsed.cli === cli ? parsed.account : "main";
+  if (parsed.cli && parsed.cli !== cli) return undefined;
+  return entriesOf(state, parsed.base).find((e) => e.cli === cli && e.account === account);
+}
+
+/** Adds an extra account of `cli` to profile `profile` (null = default). Returns the new account's profile ref. */
+export async function addProfileAccount(profile: string | null, cli: AgentCli): Promise<string | null> {
+  try {
+    return await invoke<string | null>("profile_account_add", { profile, cli });
+  } finally {
+    await refreshProfiles();
+  }
+}
+
+/** Removes an account: the main one is only hidden from the list, an extra one is dropped (`deleteFiles` also erases its folder). */
+export async function removeProfileAccount(ref: string | null, cli: AgentCli, deleteFiles: boolean): Promise<void> {
+  try {
+    await invoke("profile_account_remove", { profileRef: ref ?? "", cli, deleteFiles });
+  } finally {
+    await refreshProfiles();
+  }
+}
+
+/** Saves the profile's entry order and rotation flags. */
+export async function setProfileEntries(
+  profile: string | null,
+  entries: { cli: AgentCli; account: string; rotate: boolean }[],
+): Promise<void> {
+  try {
+    await invoke("profile_entries_set", { profile, entries });
+  } finally {
+    await refreshProfiles();
+  }
 }
