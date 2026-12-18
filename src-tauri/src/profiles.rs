@@ -46,9 +46,13 @@ pub struct Entry {
     /// Whether rotation at a usage limit may switch to this account.
     #[serde(default = "default_true")]
     pub rotate: bool,
+    /// A main account the user removed from the list: kept in the store so it
+    /// isn't re-added while its CLI is still signed in. Never shown nor rotated to.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
-/// Profile ref: the string every backend API takes as `profile`. A plain id (or
+/// Profile ref:the string every backend API takes as `profile`. A plain id (or
 /// `None`) is the profile's main account, exactly as before. An extra account
 /// is `"<base>@<cli>.<acc>"`, with an empty base for the default profile
 /// (`"@claude.a2"`). Profile ids never contain `@`, so there is no collision.
@@ -384,6 +388,27 @@ pub fn all_dirs(app: &AppHandle) -> Vec<(Option<String>, ProfileDirs)> {
             let d = profile_dirs(&root, &p.id);
             out.push((Some(p.id), d));
         }
+    }
+    out
+}
+
+/// The databases of every extra OpenCode account (their own `opencode.db`),
+/// each with its profile ref (`make_ref`), for the History scan.
+pub fn extra_opencode_dbs(app: &AppHandle) -> Vec<(String, PathBuf)> {
+    let Ok(root) = profiles_root(app) else { return Vec::new() };
+    let store = load(app);
+    let mut out = Vec::new();
+    let mut scan = |base: Option<&str>, entries: &[Entry]| {
+        for e in entries.iter().filter(|e| e.cli == "opencode" && e.account != "main" && valid_account_id(&e.account)) {
+            let folder = account_root(&root, base, "opencode", &e.account);
+            if folder.is_dir() {
+                out.push((make_ref(base, "opencode", &e.account), folder.join("opencode.db")));
+            }
+        }
+    };
+    scan(None, &store.default_entries);
+    for p in &store.profiles {
+        scan(Some(&p.id), &p.entries);
     }
     out
 }
@@ -981,12 +1006,14 @@ fn next_account_id(entries: &[Entry], cli: &str, folder_exists: impl Fn(&str) ->
 
 /// The stored entries minus extra accounts whose folder is gone, then a "main"
 /// entry (rotation on) appended for every CLI whose main account is signed in
-/// but has none yet. An empty store thus yields the pre-multi-account list.
+/// but has none yet (a hidden main counts as present and is kept, so stores
+/// round-trip; consumers skip `hidden`). An empty store thus yields the
+/// pre-multi-account list.
 fn merge_entries(stored: &[Entry], folder_exists: impl Fn(&Entry) -> bool, main_signed_in: impl Fn(&str) -> bool) -> Vec<Entry> {
     let mut out: Vec<Entry> = stored.iter().filter(|e| e.account == "main" || folder_exists(e)).cloned().collect();
     for cli in CLIS {
         if !out.iter().any(|e| e.cli == cli && e.account == "main") && main_signed_in(cli) {
-            out.push(Entry { cli: cli.to_string(), account: "main".to_string(), rotate: true });
+            out.push(Entry { cli: cli.to_string(), account: "main".to_string(), rotate: true, hidden: false });
         }
     }
     out
@@ -1005,6 +1032,7 @@ fn effective_entries(app: &AppHandle, base: Option<&str>, stored: &[Entry], main
 fn entry_infos(app: &AppHandle, root: &Path, base: Option<&str>, main: &ProfileDirs, stored: &[Entry]) -> Vec<EntryInfo> {
     effective_entries(app, base, stored, main)
         .into_iter()
+        .filter(|e| !e.hidden)
         .map(|e| {
             let (d, profile, keyring, ref_id) = if e.account == "main" {
                 (main.clone(), base.map(str::to_string), base.is_none(), base.map(str::to_string))
@@ -1158,8 +1186,13 @@ pub async fn profile_account_add(app: AppHandle, profile: Option<String>, cli: S
         let mut store = load(&app);
         let stored = store_entries(&store, base).cloned().unwrap_or_default();
         let mut list = effective_entries(&app, base, &stored, &main);
-        if !list.iter().any(|e| e.cli == cli) {
-            list.push(Entry { cli, account: "main".to_string(), rotate: true });
+        if !list.iter().any(|e| e.cli == cli && !e.hidden) {
+            if let Some(m) = list.iter_mut().find(|e| e.cli == cli && e.account == "main") {
+                m.hidden = false;
+                m.rotate = true;
+            } else {
+                list.push(Entry { cli, account: "main".to_string(), rotate: true, hidden: false });
+            }
             *store_entries_mut(&mut store, base)? = list;
             save(&app, &store)?;
             return Ok(base.map(str::to_string));
@@ -1178,7 +1211,7 @@ pub async fn profile_account_add(app: AppHandle, profile: Option<String>, cli: S
             .map_err(|e| e.to_string())?;
             ensure_account_links(&main, &acc_dirs, &cli);
             seed_account(&main, &acc_dirs, &cli, base);
-            list.push(Entry { cli: cli.clone(), account: acc.clone(), rotate: true });
+            list.push(Entry { cli: cli.clone(), account: acc.clone(), rotate: true, hidden: false });
             *store_entries_mut(&mut store, base)? = list;
             save(&app, &store)
         })();
@@ -1212,7 +1245,14 @@ pub async fn profile_account_remove(app: AppHandle, profile_ref: String, cli: Op
         let mut store = load(&app);
         let stored = store_entries(&store, base).cloned().unwrap_or_default();
         let mut list = effective_entries(&app, base, &stored, &main);
-        list.retain(|e| !(e.cli == cli && e.account == account));
+        if account == "main" {
+            // Hide, don't drop: `merge_entries` would re-add a signed-in main.
+            for e in list.iter_mut().filter(|e| e.cli == cli && e.account == "main") {
+                e.hidden = true;
+            }
+        } else {
+            list.retain(|e| !(e.cli == cli && e.account == account));
+        }
         *store_entries_mut(&mut store, base)? = list;
         save(&app, &store)?;
         if account != "main" && delete_files {
@@ -1242,6 +1282,16 @@ pub async fn profile_entries_set(app: AppHandle, profile: Option<String>, entrie
             }
         }
         let mut store = load(&app);
+        let mut entries: Vec<Entry> = entries.into_iter().map(|e| Entry { hidden: false, ..e }).collect();
+        // Clients never send hidden mains: keep the stored ones the list omits.
+        if let Some(old) = store_entries(&store, base) {
+            let keep: Vec<Entry> = old
+                .iter()
+                .filter(|o| o.hidden && o.account == "main" && !entries.iter().any(|e| e.cli == o.cli && e.account == o.account))
+                .cloned()
+                .collect();
+            entries.extend(keep);
+        }
         *store_entries_mut(&mut store, base)? = entries;
         save(&app, &store)
     })
@@ -1422,7 +1472,7 @@ mod tests {
 
     #[test]
     fn next_account_id_skips_taken() {
-        let e = |cli: &str, a: &str| Entry { cli: cli.into(), account: a.into(), rotate: true };
+        let e = |cli: &str, a: &str| Entry { cli: cli.into(), account: a.into(), rotate: true, hidden: false };
         let entries = vec![e("claude", "main"), e("claude", "a2"), e("codex", "a2"), e("claude", "a4")];
         assert_eq!(next_account_id(&entries, "claude", |_| false), "a3");
         assert_eq!(next_account_id(&entries, "codex", |_| false), "a3");
@@ -1433,7 +1483,7 @@ mod tests {
 
     #[test]
     fn merge_entries_rules() {
-        let e = |cli: &str, a: &str, rotate: bool| Entry { cli: cli.into(), account: a.into(), rotate };
+        let e = |cli: &str, a: &str, rotate: bool| Entry { cli: cli.into(), account: a.into(), rotate, hidden: false };
         // Empty store: signed-in CLIs in the fixed order.
         let out = merge_entries(&[], |_| true, |c| c == "cline" || c == "claude" || c == "gemini");
         let names: Vec<_> = out.iter().map(|x| x.cli.as_str()).collect();
@@ -1444,12 +1494,20 @@ mod tests {
         let out = merge_entries(&stored, |x| x.account != "a3", |c| c == "claude" || c == "vibe");
         let got: Vec<_> = out.iter().map(|x| (x.cli.as_str(), x.account.as_str(), x.rotate)).collect();
         assert_eq!(got, [("codex", "a2", false), ("claude", "main", true), ("codex", "main", true), ("vibe", "main", true)]);
+        // A hidden main counts as present: not re-appended, but kept.
+        let hidden = Entry { hidden: true, ..e("claude", "main", true) };
+        let out = merge_entries(&[hidden.clone()], |_| true, |c| c == "claude");
+        assert_eq!(out, [hidden]);
     }
 
     #[test]
     fn entry_serde_defaults() {
         let e: Entry = serde_json::from_str(r#"{"cli":"claude","account":"main"}"#).unwrap();
         assert!(e.rotate);
+        assert!(!e.hidden);
+        assert!(!serde_json::to_string(&e).unwrap().contains("hidden"));
+        let h: Entry = serde_json::from_str(r#"{"cli":"claude","account":"main","hidden":true}"#).unwrap();
+        assert!(h.hidden);
         let old: Profile = serde_json::from_str(r##"{"id":"a-1","name":"A","color":"#000000"}"##).unwrap();
         assert!(old.entries.is_empty());
         let json = serde_json::to_string(&old).unwrap();

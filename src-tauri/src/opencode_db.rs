@@ -184,9 +184,15 @@ fn saved_sessions(db: &Path, profile: Option<&str>) -> Vec<OpencodeSessionEntry>
 pub async fn list_opencode_sessions(app: tauri::AppHandle, fresh: Option<bool>) -> Result<Vec<OpencodeSessionEntry>, String> {
     let _ = fresh;
     crate::blocking(move || {
-        let mut sessions: Vec<OpencodeSessionEntry> = crate::profiles::all_dirs(&app)
+        let mut sources: Vec<(Option<String>, PathBuf)> =
+            crate::profiles::all_dirs(&app).into_iter().map(|(profile, dirs)| (profile, dirs.opencode_db)).collect();
+        sources.extend(crate::profiles::extra_opencode_dbs(&app).into_iter().map(|(r, db)| (Some(r), db)));
+        // An account whose database resolves to one already read adds nothing.
+        let mut seen = HashSet::new();
+        let mut sessions: Vec<OpencodeSessionEntry> = sources
             .into_iter()
-            .flat_map(|(profile, dirs)| saved_sessions(&dirs.opencode_db, profile.as_deref()))
+            .filter(|(_, db)| seen.insert(db.canonicalize().unwrap_or_else(|_| db.clone())))
+            .flat_map(|(profile, db)| saved_sessions(&db, profile.as_deref()))
             .collect();
         sessions.sort_by_key(|s| std::cmp::Reverse(s.started_at));
         sessions.truncate(MAX_SESSIONS);
