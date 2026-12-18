@@ -30,6 +30,7 @@ const COPY = {
     disconnected: "Collegamento con il PC interrotto. Riconnettiti e riprova.", session: "La sessione di accesso non è più disponibile. Riprova.",
     chooseProvider: "Scegli il provider (OpenRouter, Ollama, Anthropic, OpenAI…) nel terminale qui sotto e completa l’accesso.",
     copy: "Copia link", copied: "Link copiato", noAuto: "Conversazione e bozza restano disponibili.", keyUnsupported: "Metodo non disponibile per questa configurazione.",
+    geminiNotice: "Dal 18 giugno 2026 Google non accetta più Gemini CLI con account personali (gratuito, AI Pro, AI Ultra). Usa una chiave API a pagamento; l’account nel browser funziona solo con licenze Gemini Code Assist Standard o Enterprise.",
   },
   en: {
     title: "Provider sign-in", profile: "Profile", close: "Close", cancel: "Cancel", loading: "Checking sign-in methods…",
@@ -51,6 +52,7 @@ const COPY = {
     disconnected: "The connection to the PC was lost. Reconnect and try again.", session: "This sign-in session is no longer available. Try again.",
     chooseProvider: "Choose the provider (OpenRouter, Ollama, Anthropic, OpenAI…) in the terminal below and finish signing in.",
     copy: "Copy link", copied: "Link copied", noAuto: "Your conversation and draft remain available.", keyUnsupported: "This method is unavailable for this configuration.",
+    geminiNotice: "Since June 18, 2026 Google no longer serves Gemini CLI for personal accounts (free, AI Pro, AI Ultra). Use a paid API key; browser sign-in only works with Gemini Code Assist Standard or Enterprise licenses.",
   },
 };
 
@@ -137,7 +139,8 @@ export function ProviderAuthDialog({ target, transport, remote = false, language
     void latest.current.transport({ ...base, op: "status" }).then(next => {
       if (!live || revision !== generation.current) return;
       accept(next, revision);
-      setMethod(next.method || (next.canBrowser ? "browser" : "apiKey"));
+      // Google ended Gemini CLI for personal accounts: suggest a key unless the profile already chose a method.
+      setMethod(next.method || (next.canBrowser && !(target.cli === "gemini" && next.canApiKey) ? "browser" : "apiKey"));
     }).catch(error => { if (live) setFailure(String(error)); });
     return () => {
       live = false;
@@ -243,6 +246,7 @@ export function ProviderAuthDialog({ target, transport, remote = false, language
             {AGENT_CAPS[target.cli].authNativeTerminal && <><button type="button" className="provider-auth-link" aria-expanded={details} onClick={() => setDetails(value => !value)}>{text.details} {details ? '−' : '+'}</button>{details && <div className="provider-auth-native"><p>{target.cli === "opencode" || target.cli === "cline" ? text.chooseProvider : text.nativeHint}</p><div className="provider-auth-terminal" ref={terminalRef} /><div className="provider-auth-native-buttons"><button type="button" onClick={() => inputRef.current("\u001b[A")}>{text.up}</button><button type="button" onClick={() => inputRef.current("\u001b[B")}>{text.down}</button><button type="button" onClick={() => inputRef.current("\r")}>{text.enter}</button></div></div>}</>}
           </> : snapshot && snapshot.installed ? <>
             <div className="provider-auth-methods" role="radiogroup" aria-label={text.title}>{(["browser", "apiKey"] as const).map(value => <button type="button" role="radio" aria-checked={method === value} disabled={busy || (value === "browser" ? !snapshot.canBrowser : !snapshot.canApiKey)} className={"provider-auth-method" + (method === value ? " is-selected" : "")} key={value} onClick={() => { setMethod(value); setFailure(""); setKey(""); }}><span className="provider-auth-radio" /><span><strong>{value === "browser" ? text.browser : text.key}</strong><small>{value === "browser" ? text.browserHint : text.keyHint}</small></span></button>)}</div>
+            {target.cli === "gemini" && <p className="provider-auth-notice" role="note">{text.geminiNotice}</p>}
             <form onSubmit={event => { event.preventDefault(); if (busy) return; if (method === "apiKey") { const apiKey = key.trim(); if (!apiKey) return; setKey(""); void request({ ...base, op: "key", method, apiKey }); } else void request({ ...base, op: "start", method }); }}>
               {method === "apiKey" && <label className="provider-auth-key-label">{text.apiLabel}<input type="password" value={key} placeholder={text.apiPlaceholder} onChange={event => setKey(event.target.value)} autoComplete="off" spellCheck={false} disabled={busy} /></label>}
               <button type="submit" className="provider-auth-button is-primary" disabled={busy || (method === "apiKey" && !key.trim())}>{method === "apiKey" ? text.save : text.continue}</button>

@@ -35,11 +35,11 @@ Legenda: ✅ completo · 🟡 parziale/approssimato · ❌ assente · — non ap
 | **Stato login da file** (`profiles.rs::login_state`) | ✅ `.credentials.json` / `.claude.json` | ✅ `auth.json` | ✅ `.env`/keyring | ✅ `oauth_creds.json` / `.env` | — | ✅ `data/settings/providers.json` |
 | **Stato login via comando** (`plugins.rs`) | ✅ `claude auth status` | ✅ `codex login status` | 🟡 "api" | 🟡 file / "unknown" | 🟡 `opencode auth list` | — (da file) |
 | **Logout** (`profiles.rs:499`) | ✅ `claude auth logout` | ✅ `codex logout` | ✅ rimuove API key | ✅ rimuove oauth file | ✅ | ✅ rimuove credenziali da `providers.json` |
-| **Dialog login browser** (`provider_auth.rs`, `shared/ProviderAuthDialog.tsx`) | ✅ `claude auth login` + codice manuale | ✅ `codex login` / `--device-auth` da remoto (device code) | ✅ via ACP `vibe-acp` (`read_vibe`, `signInUrl`) | ✅ `gemini` + codice manuale | ✅ terminale nativo, multi-provider | ✅ terminale nativo `cline auth`, multi-provider |
+| **Dialog login browser** (`provider_auth.rs`, `shared/ProviderAuthDialog.tsx`) | ✅ `claude auth login` + codice manuale | ✅ `codex login` / `--device-auth` da remoto (device code) | ✅ via ACP `vibe-acp` (`read_vibe`, `signInUrl`) | 🟡 `gemini` + codice manuale; account Google personali chiusi da Google il 2026-06-18 (solo licenze Code Assist Standard/Enterprise), il dialog mostra un avviso e propone la chiave API | ✅ terminale nativo, multi-provider | ✅ terminale nativo `cline auth`, multi-provider |
 | **Login con API key** (`provider_auth_keys.rs`) | ✅ `ANTHROPIC_API_KEY` | ✅ `OPENAI_API_KEY` (+ `auth.json`) | ✅ `MISTRAL_API_KEY` | ✅ `GEMINI_API_KEY`/`GOOGLE_API_KEY` (+ `settings.json`) | — (gestita da OpenCode) | — (gestita da Cline) |
 | **Validazione key** (endpoint `/models`) | ✅ | ✅ | ✅ | ✅ | — | — |
 | **Shim credenziali nel terminale** (`provider_launcher.rs`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Chat mode: avvio ACP** (`chat.rs::launch_command`) | ✅ `claude-agent-acp@0.101.0` | ✅ `codex-acp@2.7.0` | ✅ `vibe-acp` nativo | 🟡 `gemini --experimental-acp` | ✅ `opencode acp` | ✅ `cline --acp` |
+| **Chat mode: avvio ACP** (`chat.rs::launch_command`) | ✅ `claude-agent-acp@0.101.0` | ✅ `codex-acp@2.7.0` | ✅ `vibe-acp` nativo | 🟡 `gemini --acp` (da Gemini CLI 0.40; `--experimental-acp` deprecato) | ✅ `opencode acp` | ✅ `cline --acp` |
 | **Normalizzazione tool call** (`chat/cline.rs`) | — | — | — | — | — | ✅ titoli, output, ordine invertito |
 | **Adapter ACP installato e pinnato** (`acp_adapters.rs`, avvio in `lib.rs`) | ✅ | ✅ | — (binario proprio) | — (binario proprio) | — (nativo) | — (nativo) |
 | **Chat in WSL** (`chat.rs::wsl_target`) | ✅ | ✅ | ✅ | ✅ (generico) | ✅ generico | ✅ generico |
@@ -64,7 +64,7 @@ Legenda: ✅ completo · 🟡 parziale/approssimato · ❌ assente · — non ap
 2. **Codex**: quasi alla pari. Ha in più la gestione dei problemi propri di Codex (sqlite, `--no-daemon`, device-auth da remoto, `/goal resume`), ma la sessione live è approssimata (accoppiamento per cwd e orario) e manca l'avviso cache.
 3. **OpenCode**: supporto alto, vicino a Codex: sessioni live (approssimate) e salvate da `opencode.db`, resume, contesto, insight, spesa propria, subagenti via `opencode/child-session`, dettatura, login multi-provider e chat ACP nativa; mancano limiti/auto-resume, avviso cache e terminali in background.
 4. **Vibe**: supporto medio. Ci sono sessioni live/salvate, spesa, login completo e chat ACP nativa; mancano contesto, insight, limiti, auto-resume, subagenti e dettatura.
-5. **Gemini**: supporto base. Ci sono lancio, profili, login/key e chat ACP sperimentale; non si leggono le sessioni (né live né salvate), quindi niente history, insight, usage, spesa né handoff affidabile.
+5. **Gemini**: supporto base. Ci sono lancio, profili, login/key e chat ACP; dal 2026-06-18 Google serve Gemini CLI solo con chiave API a pagamento o licenza Code Assist Standard/Enterprise (sostituto per i privati: Antigravity CLI `agy`, candidato nuovo agente); non si leggono le sessioni (né live né salvate), quindi niente history, insight, usage, spesa né handoff affidabile.
 6. **Cline**: supporto alto, vicino a OpenCode (Fasi 1 e 2). Lancio, profili, login, chat ACP nativa con tool call normalizzate e subagenti `spawn_agent`, resume, History e sessione live da `sessions.db`, spesa, contesto (finestra stimata), insight e quote ClinePass; mancano auto-resume, notifica di reset, avviso cache e pulizia della dettatura.
 
 ## 3. Checklist per aggiungere un nuovo agente `X`

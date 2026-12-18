@@ -5,7 +5,7 @@
 pub(super) fn launch_command(agent: &str) -> Option<(&'static str, &'static [&'static str])> {
     Some(match agent {
         "vibe" => ("vibe-acp", &[]),
-        "gemini" => ("gemini", &["--experimental-acp"]),
+        "gemini" => ("gemini", &["--acp"]),
         "opencode" => ("opencode", &["acp"]),
         "cline" => ("cline", &["--acp"]),
         "claude" => ("npx", &["-y", "--ignore-scripts", "@agentclientprotocol/claude-agent-acp@0.101.0"]),
@@ -111,7 +111,7 @@ mod tests {
         assert_eq!(launch_command("vibe"), Some(("vibe-acp", &[][..])));
         assert_eq!(launch_command("opencode"), Some(("opencode", &["acp"][..])));
         assert_eq!(launch_command("cline"), Some(("cline", &["--acp"][..])));
-        assert_eq!(launch_command("gemini"), Some(("gemini", &["--experimental-acp"][..])));
+        assert_eq!(launch_command("gemini"), Some(("gemini", &["--acp"][..])));
         assert_eq!(launch_command("claude").map(|c| c.0), Some("npx"));
         assert_eq!(launch_command("codex").map(|c| c.0), Some("npx"));
         assert!(launch_command("nope").is_none());
