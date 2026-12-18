@@ -746,6 +746,56 @@ const COVERS = {
     for (const [x, y] of [[44, 30], [100, 36], [118, 24]]) firefly(c, x, y);
     return c;
   },
+  /** 0.47.0 "Relay pond": two frogs on neighbouring lily pads pass a glowing
+   * baton (one account handing the chat to the next at its limit), a string of
+   * coloured tab flags hangs between two reeds over them (tab colours and
+   * groups), and a small server on the right bank glows with a browser window
+   * (the Docker host's web UI). */
+  "v0.47.0"() {
+    const c = nightPond(470);
+    wordmark(c, "0.47.0");
+    // the bunting: coloured tab flags on a sagging string between two reeds
+    reeds(c, 10, 86, 34, 1);
+    reeds(c, 100, 86, 34, -1);
+    const flags = ["#d2705f", "#e0b45f", "#9fe07a", "#6fb3d9", "#b48ad6", "#e0b45f", "#d2705f"];
+    const sag = (x) => 52 + Math.round(6 * Math.sin(((x - 14) / 88) * Math.PI));
+    for (let x = 14; x <= 102; x++) c.set(x, sag(x), C.inkDim);
+    flags.forEach((col, i) => {
+      const fx = 22 + i * 11, fy = sag(fx) + 1;
+      // a tab shape: flat top, rounded bottom corners; groups share a colour
+      c.rect(fx, fy, 6, 4, col);
+      c.hline(fx + 1, fx + 4, fy + 4, col);
+      c.hline(fx, fx + 5, fy, "#fff6e3");
+    });
+    // the tired frog hands over (left), the fresh one takes the baton (right)
+    lilyPad(c, 36, 82, 20, 5);
+    lilyPad(c, 80, 84, 20, 5);
+    frog(c, 26, 64, { cols: 20, rows: 16 });
+    frog(c, 70, 66, { cols: 20, rows: 16, flip: true });
+    // the baton between them, glowing amber, with a little spark trail
+    c.rect(52, 70, 8, 2, C.amber);
+    c.hline(52, 59, 69, "#f3d28f");
+    c.set(51, 70, C.fly); c.set(60, 71, C.fly);
+    // the server on the right bank with a lit browser window
+    const sL = 126, sT = 44;
+    c.rect(sL - 1, sT - 1, 26, 32, C.shadow);
+    c.rect(sL, sT, 24, 30, C.screenEdge);
+    for (let i = 0; i < 3; i++) {
+      c.rect(sL + 2, sT + 18 + i * 4, 20, 3, C.screenEdgeDark);
+      c.set(sL + 19, sT + 19 + i * 4, C.prompt);
+    }
+    c.rect(sL + 2, sT + 2, 20, 14, C.screen);
+    c.hline(sL + 2, sL + 21, sT + 2, "#e9dfcc");
+    for (const [x, col] of [[3, "#d2705f"], [5, C.amber], [7, C.prompt]]) c.set(sL + x, sT + 2, col);
+    c.hline(sL + 4, sL + 12, sT + 6, C.ink);
+    c.hline(sL + 4, sL + 16, sT + 9, C.inkDim);
+    c.rect(sL + 4, sT + 12, 6, 2, C.prompt);
+    c.dots(curve(104, 70, 114, 62, sL - 2, sT + 10), 3, C.starDim);
+    reeds(c, 152, 86, 12, -1);
+    c.hline(8, 40, 89, C.ripple); c.hline(58, 104, 88, C.rippleHi); c.hline(116, 150, 89, C.ripple);
+    for (const [x, y] of [[60, 34], [112, 28], [34, 40]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
