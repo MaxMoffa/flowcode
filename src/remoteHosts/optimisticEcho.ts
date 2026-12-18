@@ -9,11 +9,13 @@ export type Echo = { text: string; files: ChatAttachmentRef[]; afterSeq: number;
 /** How long an echo may wait for the remote before it is dropped. */
 export const ECHO_TIMEOUT_MS = 30_000;
 
-/** The batch holds the message's own `user` event (newer than when it was sent) or the agent's end: the echo is over. */
+/** The batch holds the message's own `user` event (newer than when it was sent, same text) or the agent's end: the echo is over. */
 export function echoLanded(echo: Echo, raw: unknown[]): boolean {
   return raw.some((e) => {
-    const ev = e as { kind?: unknown; seq?: unknown };
-    return ev.kind === "exit" || (ev.kind === "user" && typeof ev.seq === "number" && ev.seq > echo.afterSeq);
+    const ev = e as { kind?: unknown; seq?: unknown; text?: unknown };
+    if (ev.kind === "exit") return true;
+    // Another client's message (or an earlier queued one) is not ours: the text must match too.
+    return ev.kind === "user" && typeof ev.seq === "number" && ev.seq > echo.afterSeq && typeof ev.text === "string" && ev.text.trim() === echo.text.trim();
   });
 }
 

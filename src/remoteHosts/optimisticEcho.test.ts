@@ -6,8 +6,10 @@ const echo: Echo = { text: "hi", files: [{ id: "1", name: "a.png", mime: "image/
 
 describe("optimisticEcho", () => {
   it("lands on a newer user event or an exit", () => {
-    expect(echoLanded(echo, [{ kind: "user", seq: 5 }])).toBe(false);
-    expect(echoLanded(echo, [{ kind: "user", seq: 6 }])).toBe(true);
+    expect(echoLanded(echo, [{ kind: "user", seq: 5, text: "hi" }])).toBe(false);
+    expect(echoLanded(echo, [{ kind: "user", seq: 6, text: "hi" }])).toBe(true);
+    expect(echoLanded(echo, [{ kind: "user", seq: 6, text: " hi " }])).toBe(true);
+    expect(echoLanded(echo, [{ kind: "user", seq: 6, text: "other" }])).toBe(false);
     expect(echoLanded(echo, [{ kind: "agent", seq: 9 }])).toBe(false);
     expect(echoLanded(echo, [{ kind: "exit", seq: 1 }])).toBe(true);
   });

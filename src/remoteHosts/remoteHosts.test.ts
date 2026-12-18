@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatInfo, Tab } from "../../shared/remote-types";
-import { applyMessages, chatLike, dropGhost, expectNewTab, GHOST_PREFIX, hostStateOf, selectRemoteKey, claimBusyRefusal, errorNotice, firstNewEntry, firstNewKey, terminalLike, pickActiveKey, rememberVisit, remoteEntries, remoteCallTabId, parseRemoteCallTab, setPromptInFlight } from "./remoteHosts";
+import { abortExpectedTab, applyMessages, chatLike, dropGhost, expectNewTab, GHOST_PREFIX, hostStateOf, selectRemoteKey, claimBusyRefusal, errorNotice, firstNewEntry, firstNewKey, terminalLike, pickActiveKey, rememberVisit, remoteEntries, remoteCallTabId, parseRemoteCallTab, setPromptInFlight } from "./remoteHosts";
 
 const tab = (ptyId: string, window: string): Tab => ({ ptyId, tabId: "t" + ptyId, window, label: ptyId, cwd: "/", cols: 80, rows: 24 });
 const chat = (chatId: string, window: string): ChatInfo => ({ chatId, tabId: "t" + chatId, window, label: chatId, agent: "claude", cwd: "/" });
@@ -146,6 +146,17 @@ describe("ghost tab while a new tab is opened", () => {
   });
   it("is not created when an owner is given", () => {
     expectNewTab(host, chatLike("claude", "/x", "c1"), "c1");
+    expect(hostStateOf(host).pendingTab).toBeNull();
+    expect(hostStateOf(host).activeKey).toBe("pty:b");
+  });
+  it("an abort of a replaced request leaves the newer one alone", () => {
+    const first = expectNewTab(host, terminalLike());
+    const second = expectNewTab(host, terminalLike("/y"));
+    const key = hostStateOf(host).activeKey;
+    abortExpectedTab(host, first);
+    expect(hostStateOf(host).activeKey).toBe(key);
+    expect(hostStateOf(host).pendingTab).not.toBeNull();
+    abortExpectedTab(host, second);
     expect(hostStateOf(host).pendingTab).toBeNull();
     expect(hostStateOf(host).activeKey).toBe("pty:b");
   });

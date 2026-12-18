@@ -137,7 +137,7 @@ const vanished = new Map<string, { key: string; at: number; previous: string[]; 
 const closing = new Map<string, number>();
 const closingKey = (hostId: string, key: string) => `${hostId}\u0000${key}`;
 /** Keys before a "new" request, per host, until the new tab shows up (or the wait ends). */
-const pendingNew = new Map<string, { before: Set<string>; until: number; match?: EntryMatch; owner?: string; ghost?: string; timer?: ReturnType<typeof setTimeout> }>();
+const pendingNew = new Map<string, { before: Set<string>; until: number; match?: EntryMatch; owner?: string; ghost?: string; token?: number; timer?: ReturnType<typeof setTimeout> }>();
 let ghostSeq = 0;
 
 /** A predicate on entries that may also say what the request will open, so a ghost tab can stand in for it. */
@@ -456,12 +456,18 @@ export function selectRemoteKey(hostId: string, key: string) {
   patchState(hostId, (s) => (s.activeKey === key ? s : { ...s, activeKey: key }));
 }
 
+let expectSeq = 0;
+
 /** Call right before asking a host for a new tab or chat: the first one to appear next is brought to the front.
  * `match` says what the request should produce (its kind, agent, folder), so a tab someone else opens meanwhile is left alone;
  * `owner` names who asked, to withdraw the wait with `cancelExpectedTab` once their request is known to have made no new tab. */
-export function expectNewTab(hostId: string, match?: EntryMatch, owner?: string) {
+export function expectNewTab(hostId: string, match?: EntryMatch, owner?: string): number {
+  // A request still waiting is replaced; its ghost goes unless this one makes a ghost of its own (that one keeps the real tab to return to).
+  const prev = pendingNew.get(hostId);
+  clearPending(hostId);
+  if (prev?.ghost && !(!owner && match?.ghost)) dropGhost(hostId, prev.ghost);
   const s = snap.state[hostId] ?? EMPTY_STATE;
-  const entry: NonNullable<ReturnType<typeof pendingNew.get>> = { before: new Set(remoteEntries(s.tabs, s.chats).map((e) => e.key)), until: Date.now() + NEW_TAB_WAIT_MS, match, owner };
+  const entry: NonNullable<ReturnType<typeof pendingNew.get>> = { before: new Set(remoteEntries(s.tabs, s.chats).map((e) => e.key)), until: Date.now() + NEW_TAB_WAIT_MS, match, owner, token: ++expectSeq };
   pendingNew.set(hostId, entry);
   // Without an owner (a /clear usually keeps its tab) a ghost tab answers at once while the host thinks.
   if (!owner && match?.ghost) {
@@ -472,6 +478,7 @@ export function expectNewTab(hostId: string, match?: EntryMatch, owner?: string)
     entry.timer = setTimeout(() => dropGhost(hostId, key), NEW_TAB_WAIT_MS);
     patchState(hostId, (st) => ({ ...st, pendingTab: { key, ...match.ghost!, prevKey }, activeKey: key }));
   }
+  return entry.token!;
 }
 
 /** Forgets a host's wait for a new tab (and its ghost timer); the ghost itself is left to `dropGhost`. */
@@ -480,6 +487,15 @@ function clearPending(hostId: string) {
   if (!p) return;
   if (p.timer) clearTimeout(p.timer);
   pendingNew.delete(hostId);
+}
+
+/** A request for a new tab never left: ends the wait too, so a tab someone else opens meanwhile isn't brought to the front. */
+export function abortExpectedTab(hostId: string, token: number) {
+  const p = pendingNew.get(hostId);
+  // A newer request replaced this one: its wait and ghost are not ours to undo.
+  if (!p || p.token !== token) return;
+  clearPending(hostId);
+  if (p.ghost) dropGhost(hostId, p.ghost);
 }
 
 /** Removes the ghost tab (the one with `key`, when given) and puts the tab that was in front back. */
@@ -530,9 +546,9 @@ export function closeRemoteEntry(hostId: string, entry: RemoteEntry) {
 export const remoteShortcuts = {
   newTab(hostId: string) {
     if (snap.hosts[hostId]?.status !== "online") return;
-    expectNewTab(hostId, terminalLike());
+    const token = expectNewTab(hostId, terminalLike());
     void sendToHost(hostId, { t: "newtab" }).then((ok) => {
-      if (!ok) dropGhost(hostId);
+      if (!ok) abortExpectedTab(hostId, token);
     });
   },
   closeTab(hostId: string) {

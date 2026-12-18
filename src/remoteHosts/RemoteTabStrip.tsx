@@ -153,7 +153,13 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
 
   // The other PC's report caught up: its word wins again.
   const reportedCollapsed = entries.map((e) => { const g = entryDeco(e).group; return g ? `${g.id}:${g.collapsed}` : ""; }).join("|");
-  useEffect(() => setCollapsedOverride(new Map()), [reportedCollapsed]);
+  useEffect(() => setCollapsedOverride(new Map()), [reportedCollapsed, activeKey]);
+  // The desktop ignores a collapse of the group holding its active tab, so no report comes: the guess expires.
+  useEffect(() => {
+    if (collapsedOverride.size === 0) return;
+    const id = setTimeout(() => setCollapsedOverride(new Map()), 2000);
+    return () => clearTimeout(id);
+  }, [collapsedOverride]);
 
   function toggleGroup(first: RemoteEntry, group: TabGroupInfo, collapsed: boolean) {
     if (!caps.includes("tabOps")) return;

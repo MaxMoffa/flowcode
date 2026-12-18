@@ -128,11 +128,13 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
     echoRef.current = e;
     setEchoState(e);
   }, []);
+  // Keyed by value: an ack re-setting the same echo (acked flag) must not re-arm the timeout.
+  const echoKey = echo ? `${echo.afterSeq}:${echo.text}` : null;
   useEffect(() => {
-    if (!echo) return;
+    if (echoKey === null) return;
     const timer = setTimeout(() => setEcho(null), ECHO_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [echo, setEcho]);
+  }, [echoKey, setEcho]);
   // /clear empties the view at once; the remote's new session (or a failure) ends it.
   const clearingRef = useRef(false);
   const [clearing, setClearingState] = useState(false);
@@ -158,6 +160,8 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
   /** Hands the next queued message to the agent when it can take one; a send that never left goes back in the queue. */
   const pump = useCallback(() => {
     const s = sessionRef.current;
+    // After an optimistic /clear the old session is going away: wait for the new one (or the timeout), see the effect below.
+    if (clearingRef.current) return;
     if (!onlineRef.current || !canDispatch(s, chatStatus(infoRef.current, s.model))) return;
     if (Date.now() < blockedUntil.current) return;
     const taken = takeQueued(s, promptReceipts ? promptRequestId() : null);
@@ -317,7 +321,7 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
   );
 
   // The remote's status changed (a turn ended, the link came back): the queue may be able to move.
-  useEffect(pump, [pump, info?.status, online, session.queued.length]);
+  useEffect(pump, [pump, info?.status, online, session.queued.length, clearing]);
 
   const status = chatStatus(info, session.model);
   // The echoed message and its started turn are only shown: the session (`pump`, `canDispatch`) keeps the remote's own status.

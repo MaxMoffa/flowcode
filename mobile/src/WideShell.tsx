@@ -137,7 +137,13 @@ export function WideShell({ hostName, tabs, settings, status, activePty, onSelec
   }, [optimistic]);
   /** Groups the phone just collapsed or expanded, until the desktop's next report. */
   const [flipped, setFlipped] = useState<Record<string, boolean>>({});
-  useEffect(() => setFlipped({}), [all, chats]);
+  useEffect(() => setFlipped({}), [all, chats, activePty, activeChat]);
+  // The desktop ignores a collapse of the group holding its active tab, so no report comes: the guess expires.
+  useEffect(() => {
+    if (Object.keys(flipped).length === 0) return;
+    const id = window.setTimeout(() => setFlipped({}), 2000);
+    return () => window.clearTimeout(id);
+  }, [flipped]);
   const toggleGroup = (first: RemoteEntry, id: string, collapsed: boolean) => {
     if (!canTabOps) return;
     setFlipped((f) => ({ ...f, [id]: !collapsed }));
