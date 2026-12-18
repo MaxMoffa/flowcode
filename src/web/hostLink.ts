@@ -20,6 +20,10 @@ const WATCHDOG_MS = 5_000;
 const BACKOFF_MIN_MS = 1_000;
 const BACKOFF_MAX_MS = 30_000;
 const MAX_QUEUED = 256;
+/** A socket that has not delivered `ready` this long is given up and redialled. */
+export const CONNECT_TIMEOUT_MS = 15_000;
+/** A message queued while connecting; `done` settles the caller's promise once it is written (or dropped). */
+type Queued = { msg: WireMsg; done?: { ok: () => void; err: (reason: string) => void } };
 /** On resume (tab visible again, network back) a link silent this long is assumed dead. */
 const STALE_ON_RESUME_MS = 25_000;
 /** Only the "resized" cap: the web link is uncompressed. */
@@ -85,7 +89,8 @@ export class HostLink {
   private lastRx = 0;
   private inbound: ServerMsg[] = [];
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
-  private queue: WireMsg[] = [];
+  private queue: Queued[] = [];
+  private connectTimer: ReturnType<typeof setTimeout> | null = null;
   private cache = new Map<string, ServerMsg>();
   private now: () => number;
 
@@ -123,7 +128,7 @@ export class HostLink {
     }
   }
 
-  /** Resolves when the message is sent or queued; rejects "not connected" / "busy" / a refusal, like `remote_host_send`. */
+  /** Resolves when the message is sent (one queued while connecting: when the link is up and it left); rejects "not connected" / "busy" / a refusal, like `remote_host_send`. */
   send(msg: WireMsg): Promise<void> {
     if ((msg.t as string) === "pair" || (msg.t as string) === "auth") return Promise.reject(new Error("handshake messages cannot be sent"));
     if (this.info.status === "online" && this.socket?.readyState === OPEN) {
@@ -133,8 +138,10 @@ export class HostLink {
     if (this.info.status === "connecting") {
       const parts = splitInput(msg);
       if (this.queue.length + parts.length > MAX_QUEUED) return Promise.reject("busy");
-      this.queue.push(...parts);
-      return Promise.resolve();
+      return new Promise<void>((ok, err) => {
+        // Only the last part carries the promise: they leave together, or are dropped together.
+        this.queue.push(...parts.map((m, i): Queued => (i === parts.length - 1 ? { msg: m, done: { ok, err } } : { msg: m })));
+      });
     }
     return Promise.reject("not connected");
   }
@@ -160,6 +167,11 @@ export class HostLink {
     }
     this.socket = socket;
     this.lastRx = this.now();
+    if (this.connectTimer) clearTimeout(this.connectTimer);
+    this.connectTimer = setTimeout(() => {
+      this.connectTimer = null;
+      if (this.socket === socket && this.info.status === "connecting") this.lose("connect timed out");
+    }, CONNECT_TIMEOUT_MS);
     socket.onmessage = (ev) => {
       if (this.socket !== socket) return;
       this.onFrame(ev.data);
@@ -200,6 +212,8 @@ export class HostLink {
 
   private onReady(msg: Extract<ServerMsg, { t: "ready" }>) {
     this.backoff = BACKOFF_MIN_MS;
+    if (this.connectTimer) clearTimeout(this.connectTimer);
+    this.connectTimer = null;
     this.info = {
       ...this.info,
       hostName: msg.hostName || this.info.hostName,
@@ -216,7 +230,10 @@ export class HostLink {
     this.write({ t: "list" });
     const queued = this.queue;
     this.queue = [];
-    for (const m of queued) this.write(m);
+    for (const q of queued) {
+      this.write(q.msg);
+      q.done?.ok();
+    }
     this.publish();
   }
 
@@ -271,7 +288,12 @@ export class HostLink {
   }
 
   private fail(reason: string) {
+    if (this.connectTimer) clearTimeout(this.connectTimer);
+    this.connectTimer = null;
+    // What waited for the link is dropped, and its senders are told (not "sent").
+    const dropped = this.queue;
     this.queue = [];
+    for (const q of dropped) q.done?.err("not connected");
     this.setStatus("offline", reason);
     const wait = this.backoff;
     this.backoff = Math.min(this.backoff * 2, BACKOFF_MAX_MS);

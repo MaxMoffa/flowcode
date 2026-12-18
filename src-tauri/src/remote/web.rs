@@ -25,6 +25,8 @@ use super::*;
 
 /// Largest message the browser may send (a pasted `input` is split below this by the client).
 pub const WS_MAX_MESSAGE: usize = 4 * 1024 * 1024;
+/// A socket that sends nothing (not even the page's 20 s ping) for this long is dropped.
+const READ_IDLE: Duration = Duration::from_secs(75);
 /// A reply bigger than this is replaced by a note, like an oversized iroh frame.
 const WS_MAX_SEND: usize = 16 * 1024 * 1024;
 /// Time for a tunnelled server to answer with its response head.
@@ -91,8 +93,14 @@ where
 {
     const INPUT_FULL: &str = "input queue full (browser sends faster than the host handles)";
     const STREAM_ENDED: &str = "browser closed the socket or the link broke";
+    const IDLE: &str = "no message or ping from the browser for too long";
     loop {
-        match stream.next().await {
+        // The page pings every 20 s: silence for longer is a half-open socket.
+        let next = match tokio::time::timeout(READ_IDLE, stream.next()).await {
+            Ok(next) => next,
+            Err(_) => return IDLE,
+        };
+        match next {
             Some(Ok(Message::Text(text))) => match serde_json::from_str::<ClientMsg>(text.as_str()) {
                 // A `hello` is forwarded as it is: it never turns compression on (there is none here).
                 Ok(msg) => {
@@ -165,13 +173,13 @@ pub async fn upload_slot() -> Option<tokio::sync::SemaphorePermit<'static>> {
 
 /// Stages one attachment that came over HTTP (`POST /upload`), as the `chatupload` stream does; the id
 /// is what a chat `send` names it by. The caller holds an `upload_slot` and has bounded `body`.
-pub async fn web_upload(app: &AppHandle, chat_id: &str, name: &str, _mime: &str, body: Bytes) -> Result<String, String> {
+pub async fn web_upload(app: &AppHandle, chat_id: &str, name: &str, body: Bytes) -> Result<String, String> {
     let Some(state) = app.try_state::<RemoteState>() else { return Err("Remote access is off".into()) };
     let shared = Arc::clone(&state.0);
     if lock(&shared.runtime).running.is_none() {
         return Err("Remote access is off".into());
     }
-    preview::store_upload(&shared, chat_id, name.to_string(), body.to_vec()).await.inspect_err(|e| {
+    preview::store_upload(&shared, chat_id, name.to_string(), body).await.inspect_err(|e| {
         shared.log.line(&format!("web: chat upload failed: {e}"));
     })
 }

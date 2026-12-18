@@ -10,19 +10,21 @@
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use flowcode_remote_proto::{PreviewTarget, UPLOAD_MAX_BYTES};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
 use hyper::header::{
-    HeaderMap, HeaderValue, ALLOW, CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, HOST, LOCATION, ORIGIN, REFERER, UPGRADE,
-    X_CONTENT_TYPE_OPTIONS,
+    HeaderMap, HeaderValue, ALLOW, CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HOST, LOCATION, ORIGIN,
+    REFERER, UPGRADE, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_tungstenite::WebSocketStream;
@@ -33,6 +35,28 @@ use crate::remote::{WebBody, WS_MAX_MESSAGE};
 pub(super) type Body = WebBody;
 
 const DEFAULT_DIR: &str = "/usr/share/flowcode/web";
+/// Web sockets open at once (each is a terminal/chat session of its own); more get 503.
+const MAX_WEB_SOCKETS: usize = 16;
+static WEB_SOCKETS: AtomicUsize = AtomicUsize::new(0);
+
+/// Holds one of the `MAX_WEB_SOCKETS` places until dropped.
+struct SocketSlot;
+
+impl SocketSlot {
+    fn take() -> Option<SocketSlot> {
+        WEB_SOCKETS.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < MAX_WEB_SOCKETS).then_some(n + 1)).ok().map(|_| SocketSlot)
+    }
+}
+
+impl Drop for SocketSlot {
+    fn drop(&mut self) {
+        WEB_SOCKETS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Without `allow-same-origin`: a script in a tunnelled file is an opaque origin, so it cannot open `/ws`.
+const FILES_CSP: &str = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads";
+
 /// The whole body of an upload has to arrive within this.
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -176,6 +200,47 @@ pub(super) fn referer_tunnel(referer: Option<&str>, host: &str) -> Option<Tunnel
     parse_tunnel_path(&path).filter(|route| route.rest.is_some())
 }
 
+/// Root-relative paths served through a tunnel (`/assets/index.js` -> `/t/chat/c1`), so what such a file
+/// imports in turn (Referer `/assets/index.js`) finds its tunnel even where no cookie is sent (a sandboxed
+/// page). Bounded, and entries expire.
+struct Chain(HashMap<String, (String, Instant)>);
+
+const CHAIN_MAX: usize = 1024;
+const CHAIN_TTL: Duration = Duration::from_secs(30 * 60);
+
+static CHAIN: LazyLock<Mutex<Chain>> = LazyLock::new(|| Mutex::new(Chain(HashMap::new())));
+
+impl Chain {
+    fn get(&self, path: &str, now: Instant) -> Option<String> {
+        let (prefix, at) = self.0.get(path)?;
+        (now.duration_since(*at) < CHAIN_TTL).then(|| prefix.clone())
+    }
+
+    fn insert(&mut self, path: &str, prefix: &str, now: Instant) {
+        if self.0.len() >= CHAIN_MAX && !self.0.contains_key(path) {
+            self.0.retain(|_, (_, at)| now.duration_since(*at) < CHAIN_TTL);
+            if self.0.len() >= CHAIN_MAX {
+                // Still full: drop the oldest.
+                if let Some(oldest) = self.0.iter().min_by_key(|(_, (_, at))| *at).map(|(k, _)| k.clone()) {
+                    self.0.remove(&oldest);
+                }
+            }
+        }
+        self.0.insert(path.to_string(), (prefix.to_string(), now));
+    }
+}
+
+/// The path (no query) of a `Referer` on this very server.
+fn referer_path(referer: Option<&str>, host: &str) -> Option<String> {
+    let rest = referer?.trim().strip_prefix("http://").or_else(|| referer?.trim().strip_prefix("https://"))?;
+    let (authority, path) = rest.split_once('/').map_or((rest, ""), |(a, p)| (a, p));
+    authority.eq_ignore_ascii_case(host.trim()).then(|| format!("/{}", path.split(['?', '#']).next().unwrap_or_default()))
+}
+
+fn route_of_prefix(prefix: &str) -> Option<TunnelRoute> {
+    parse_tunnel_path(&format!("{prefix}/")).filter(|route| route.rest.is_some())
+}
+
 /// Cookie naming the tunnel (`/t/port/5173`) of the last HTML page loaded through one.
 const TUNNEL_COOKIE: &str = "fc_tunnel";
 
@@ -186,6 +251,26 @@ pub(super) fn cookie_tunnel(headers: &hyper::HeaderMap) -> Option<TunnelRoute> {
         (name == TUNNEL_COOKIE).then(|| value.trim().to_string())
     })?;
     parse_tunnel_path(&format!("{value}/")).filter(|route| route.rest.is_some())
+}
+
+/// Passes a request through a tunnel. The files of a chat or a browser page are sandboxed (see `FILES_CSP`):
+/// they are served on the UI's own origin and may hold a hostile script. A dev server's port (`/t/port`)
+/// is NOT: its root-relative module URLs need the page to keep its origin (the `fc_tunnel` cookie), so a
+/// malicious page of a dev server the user opens keeps same-origin access to `/ws`. That is the accepted
+/// residual risk of previewing a dev server through this origin; the host is meant for a trusted network.
+async fn tunnelled(app: &AppHandle, target: PreviewTarget, req: Request<Incoming>, path_and_query: &str) -> Response<Body> {
+    let files = !matches!(target, PreviewTarget::Port(_));
+    // The sandboxed page asks with `Origin: null`, and module scripts / fetches are CORS requests:
+    // without this a built app (`<script type="module" crossorigin>`) would not load.
+    let opaque = files && header(req.headers(), ORIGIN) == Some("null");
+    let mut res = crate::remote::tunnel(app, target, req, path_and_query).await;
+    if files {
+        res.headers_mut().insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static(FILES_CSP));
+    }
+    if opaque {
+        res.headers_mut().insert(hyper::header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("null"));
+    }
+    res
 }
 
 // ---- routing -----------------------------------------------------------------------------------------------
@@ -235,7 +320,7 @@ pub(super) async fn handle(web: &Web, app: &AppHandle, req: Request<Incoming>) -
             }
             return res;
         };
-        let mut res = crate::remote::tunnel(app, route.target, req, &with_query(rest)).await;
+        let mut res = tunnelled(app, route.target, req, &with_query(rest)).await;
         // A page remembers its tunnel: modules it imports name root-absolute URLs whose `Referer` is
         // another module (`/src/main.ts`), not the page under `/t/`.
         let html = res.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/html"));
@@ -246,12 +331,18 @@ pub(super) async fn handle(web: &Web, app: &AppHandle, req: Request<Incoming>) -
         }
         return res;
     }
-    // A root-absolute URL of a tunnelled page goes where the page came from.
-    if let Some(route) = referer_tunnel(header(req.headers(), REFERER), &host) {
+    // A root-absolute URL of a tunnelled page goes where the page came from; one imported by a module
+    // that was itself fetched that way (Referer `/assets/index.js`) goes where that module went.
+    let referer = header(req.headers(), REFERER);
+    let chained = || referer_path(referer, &host).and_then(|p| CHAIN.lock().ok()?.get(&p, Instant::now())).and_then(|prefix| route_of_prefix(&prefix));
+    if let Some(route) = referer_tunnel(referer, &host).or_else(chained) {
         if !safe_method && !same_origin {
             return text(StatusCode::FORBIDDEN, "cross-site request refused");
         }
-        return crate::remote::tunnel(app, route.target, req, &with_query(&path)).await;
+        if let Ok(mut chain) = CHAIN.lock() {
+            chain.insert(&path, &route.prefix, Instant::now());
+        }
+        return tunnelled(app, route.target, req, &with_query(&path)).await;
     }
     // Neither the UI's own file nor a page route of it: the last tunnelled page's (see `TUNNEL_COOKIE`).
     if path != "/" && resolve_static(&web.dir, &path).is_none() {
@@ -259,7 +350,7 @@ pub(super) async fn handle(web: &Web, app: &AppHandle, req: Request<Incoming>) -
             if !safe_method && !same_origin {
                 return text(StatusCode::FORBIDDEN, "cross-site request refused");
             }
-            return crate::remote::tunnel(app, route.target, req, &with_query(&path)).await;
+            return tunnelled(app, route.target, req, &with_query(&path)).await;
         }
     }
     serve_static(web, req).await
@@ -283,10 +374,12 @@ fn websocket(app: &AppHandle, mut req: Request<Incoming>) -> Response<Body> {
     if !(upgrade && connection && version) {
         return text(StatusCode::BAD_REQUEST, "not a WebSocket request");
     }
+    let Some(slot) = SocketSlot::take() else { return text(StatusCode::SERVICE_UNAVAILABLE, "too many open sockets") };
     let accept = derive_accept_key(key.as_bytes());
     let upgraded = hyper::upgrade::on(&mut req);
     let app = app.clone();
     tokio::spawn(async move {
+        let _slot = slot;
         let Ok(upgraded) = upgraded.await else { return };
         let config = WebSocketConfig::default().max_message_size(Some(WS_MAX_MESSAGE)).max_frame_size(Some(WS_MAX_MESSAGE));
         let ws = WebSocketStream::from_raw_socket(TokioIo::new(upgraded), Role::Server, Some(config)).await;
@@ -349,13 +442,19 @@ async fn upload(app: &AppHandle, req: Request<Incoming>) -> Response<Body> {
     let query = parse_query(req.uri().query().unwrap_or_default());
     let chat = query.get("chat").map(String::as_str).unwrap_or_default();
     let name = query.get("name").map(String::as_str).unwrap_or_default();
-    let mime = query.get("mime").map(String::as_str).filter(|m| !m.is_empty()).unwrap_or("application/octet-stream");
     if chat.is_empty() || name.is_empty() {
         return json(StatusCode::BAD_REQUEST, serde_json::json!({ "error": "chat and name are required" }));
     }
     let too_large = || json(StatusCode::PAYLOAD_TOO_LARGE, serde_json::json!({ "error": "File exceeds 32 MiB" }));
     if header(req.headers(), CONTENT_LENGTH).and_then(|v| v.parse::<u64>().ok()).is_some_and(|n| n > UPLOAD_MAX_BYTES) {
         return too_large();
+    }
+    // Cheap checks first: a bad name or a missing chat must not queue for a slot or buffer a body.
+    if name.len() > 255 {
+        return json(StatusCode::BAD_REQUEST, serde_json::json!({ "error": "Invalid file name" }));
+    }
+    if !app.state::<crate::chat::ChatState>().exists(chat) {
+        return json(StatusCode::BAD_REQUEST, serde_json::json!({ "error": "Chat not found" }));
     }
     // The memory a body takes is committed only once a slot is held, as for an upload over iroh.
     let Some(_slot) = crate::remote::upload_slot().await else {
@@ -367,7 +466,7 @@ async fn upload(app: &AppHandle, req: Request<Incoming>) -> Response<Body> {
         Ok(Err(_)) => return json(StatusCode::BAD_REQUEST, serde_json::json!({ "error": "Upload interrupted" })),
         Err(_) => return json(StatusCode::REQUEST_TIMEOUT, serde_json::json!({ "error": "Upload timed out" })),
     };
-    match crate::remote::web_upload(app, chat, name, mime, body).await {
+    match crate::remote::web_upload(app, chat, name, body).await {
         Ok(id) => json(StatusCode::OK, serde_json::json!({ "id": id })),
         Err(error) => json(StatusCode::BAD_REQUEST, serde_json::json!({ "error": error })),
     }
@@ -437,6 +536,9 @@ fn file_response(file: &Path, rel: &str, head: bool) -> Response<Body> {
     let headers = res.headers_mut();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static(content_type(file)));
     headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    // No other site may frame the UI (clickjacking).
+    headers.insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static("frame-ancestors 'self'"));
+    headers.insert(X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN"));
     // Hashed build output never changes; the page that names it must always be fetched again.
     let cache = if rel.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
     headers.insert(CACHE_CONTROL, HeaderValue::from_static(cache));
@@ -509,6 +611,27 @@ mod tests {
         assert_eq!(cookie_tunnel(&headers).unwrap().target, PreviewTarget::Port(5173));
         headers.insert(hyper::header::COOKIE, HeaderValue::from_static("fc_tunnel=/t/nope/1"));
         assert!(cookie_tunnel(&headers).is_none());
+    }
+
+    #[test]
+    fn chain_remembers_expires_and_stays_bounded() {
+        let t0 = Instant::now();
+        let mut chain = Chain(HashMap::new());
+        chain.insert("/assets/a.js", "/t/chat/c1", t0);
+        assert_eq!(chain.get("/assets/a.js", t0).as_deref(), Some("/t/chat/c1"));
+        assert_eq!(chain.get("/assets/b.js", t0), None);
+        assert_eq!(chain.get("/assets/a.js", t0 + CHAIN_TTL), None);
+        for i in 0..CHAIN_MAX + 50 {
+            chain.insert(&format!("/f{i}"), "/t/page/p", t0 + Duration::from_millis(i as u64));
+        }
+        assert!(chain.0.len() <= CHAIN_MAX);
+        assert!(chain.get("/f0", t0).is_none() && chain.get(&format!("/f{}", CHAIN_MAX + 49), t0).is_some());
+        // Expired entries go first when full.
+        chain.insert("/new", "/t/page/q", t0 + CHAIN_TTL + Duration::from_secs(5));
+        assert!(chain.0.len() < CHAIN_MAX);
+        assert_eq!(referer_path(Some("http://nas:1/assets/a.js?x=1"), "nas:1").as_deref(), Some("/assets/a.js"));
+        assert_eq!(referer_path(Some("http://evil/assets/a.js"), "nas:1"), None);
+        assert_eq!(route_of_prefix("/t/chat/c1").unwrap().target, PreviewTarget::ChatFiles("c1".into()));
     }
 
     #[test]

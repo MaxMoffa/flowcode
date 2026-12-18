@@ -41,7 +41,7 @@ const explicit: Record<string, unknown> = {
 /** Any other method (minimize, setFocus, close, setTitle...) resolves to nothing. */
 export function fakeWindow<T = never>(): T {
   return new Proxy(explicit, {
-    get: (target, prop) => (prop in target ? target[prop as string] : typeof prop === "string" ? async () => undefined : undefined),
+    get: (target, prop) => (prop === "then" ? undefined : prop in target ? target[prop as string] : typeof prop === "string" ? async () => undefined : undefined),
   }) as unknown as T;
 }
 

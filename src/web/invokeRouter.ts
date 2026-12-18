@@ -70,10 +70,6 @@ const DEFAULTS: Record<string, () => unknown> = {
 const staged = new Map<string, { bytes: Uint8Array }>();
 let stagedSeq = 0;
 
-export function stagedCount(): number {
-  return staged.size;
-}
-
 async function upload(args: { chatId: string; upload: string; name: string; mime: string }): Promise<string> {
   const file = staged.get(args.upload);
   if (!file) throw new Error("attachment gone");

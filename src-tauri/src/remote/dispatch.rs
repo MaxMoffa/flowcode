@@ -598,6 +598,11 @@ impl Conn {
                     self.error(tr("Richiesta profilo non valida", "Invalid profile request"), None);
                     return;
                 }
+                // These go to a window's bridge (terminal tabs / auth dialog); the headless host has none.
+                if crate::headless::active() && matches!(op.as_str(), "accountAdd" | "accountRemove" | "entriesSet") {
+                    self.error(tr("Gestione account non disponibile su questo host", "Account management is not available on this host"), None);
+                    return;
+                }
                 // Only the leader window (the one that publishes the profiles) acts on it.
                 let Some(window) = self.shared.default_window() else {
                     self.error(tr("Nessuna finestra aperta", "No window is open"), None);

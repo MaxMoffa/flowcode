@@ -43,6 +43,17 @@ pub fn active() -> bool {
     })
 }
 
+/// The port the web server bound, so a preview tunnel never loops into it.
+static WEB_PORT: OnceLock<u16> = OnceLock::new();
+
+pub(crate) fn set_web_port(port: u16) {
+    let _ = WEB_PORT.set(port);
+}
+
+pub(crate) fn web_port() -> Option<u16> {
+    WEB_PORT.get().copied()
+}
+
 /// One tab, in the order the host opened them (the order clients list them in).
 enum Tab {
     Terminal { tab_id: String, pty_id: String, label: String, cwd: String },

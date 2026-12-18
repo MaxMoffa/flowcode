@@ -106,16 +106,37 @@ describe("HostLink", () => {
     await expect(link.send({ t: "list" })).rejects.toBe("not connected");
     link.start();
     await expect(link.send({ t: "pair" } as never)).rejects.toThrow("handshake");
-    await link.send({ t: "newtab" });
+    const sent = link.send({ t: "newtab" });
     ready();
+    await sent;
     expect(sockets[0].sent[2]).toEqual({ t: "newtab" });
+  });
+
+  it("rejects a queued message when the link drops before it is up", async () => {
+    const { link, sockets } = setup();
+    link.start();
+    const sent = link.send({ t: "newtab" });
+    sockets[0].onclose?.({});
+    await expect(sent).rejects.toBe("not connected");
+  });
+
+  it("gives up a socket that never becomes ready", () => {
+    const { link, sockets } = setup();
+    link.start();
+    vi.advanceTimersByTime(15_000);
+    expect(link.hostInfo().status).toBe("offline");
+    vi.advanceTimersByTime(1000);
+    expect(sockets).toHaveLength(2);
   });
 
   it("rejects busy past the queue cap", async () => {
     const { link } = setup();
     link.start();
-    for (let i = 0; i < 256; i++) await link.send({ t: "list" });
+    const queued = [];
+    for (let i = 0; i < 256; i++) queued.push(link.send({ t: "list" }));
     await expect(link.send({ t: "list" })).rejects.toBe("busy");
+    link.resume();
+    queued.forEach((q) => q.catch(() => {}));
   });
 
   it("goes offline on close and redials with backoff, resetting after ready", () => {

@@ -242,6 +242,7 @@ pub async fn serve(app: AppHandle) {
         Err(e) => return eprintln!("Flowcode headless: MCP server not started: cannot listen on {addr}: {e}"),
     };
     let port = listener.local_addr().map_or(7777, |a| a.port());
+    super::set_web_port(port);
     println!("MCP: http://{addr}/mcp  token: {token}");
     println!("MCP: claude mcp add --transport http flowcode-host http://localhost:{port}/mcp --header \"Authorization: Bearer {token}\"");
     if let Some(path) = path {

@@ -196,8 +196,8 @@ fn check_upload_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-async fn stage_bytes(name: String, bytes: Vec<u8>) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || crate::chat::stage_upload(&name, &bytes))
+async fn stage_bytes(name: String, bytes: impl AsRef<[u8]> + Send + 'static) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || crate::chat::stage_upload(&name, bytes.as_ref()))
         .await
         .map_err(|_| "Upload failed".to_string())?
 }
@@ -209,7 +209,7 @@ pub(super) async fn upload_slot() -> Option<tokio::sync::SemaphorePermit<'static
 }
 
 /// An upload that arrived whole (HTTP): checks it and stages it. The caller holds an `upload_slot`.
-pub(super) async fn store_upload(shared: &Shared, chat_id: &str, name: String, bytes: Vec<u8>) -> Result<String, String> {
+pub(super) async fn store_upload(shared: &Shared, chat_id: &str, name: String, bytes: Bytes) -> Result<String, String> {
     if !shared.app.state::<crate::chat::ChatState>().exists(chat_id) {
         return Err("Chat not found".into());
     }
@@ -303,7 +303,8 @@ const BLOCKED_PORTS: &[u16] = &[
 ];
 
 fn port_blocked(port: u16) -> bool {
-    BLOCKED_PORTS.contains(&port) || (cfg!(debug_assertions) && port == 1420)
+    // The headless web server's own port: a tunnel to it would loop into itself.
+    BLOCKED_PORTS.contains(&port) || (cfg!(debug_assertions) && port == 1420) || crate::headless::web_port() == Some(port)
 }
 
 /// Some dev servers bind only `::1`, others only `127.0.0.1`: both are tried

@@ -260,7 +260,10 @@ impl Shared {
 
     pub(super) fn unregister_conn(&self, id: u64) {
         if let Some(entry) = lock(&self.conns).remove(&id) {
-            lock(&self.last_active).insert(entry.device_id, Instant::now());
+            // A browser socket is a one-off `web:N` device: remembering it would only grow the map.
+            if !entry.device_id.starts_with("web:") {
+                lock(&self.last_active).insert(entry.device_id, Instant::now());
+            }
         }
         self.devices_changed();
     }
