@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, normalizeAccounts, normalizeProfiles, normalizeSettings } from "./settingsModel";
+import { DEFAULT_SETTINGS, normalizeAccounts, normalizeEntries, normalizeProfiles, normalizeSettings } from "./settingsModel";
 
 describe("normalizeSettings", () => {
   it("is null for non-objects", () => {
@@ -96,5 +96,25 @@ describe("normalizeAccounts", () => {
   it("drops an account without a label", () => {
     expect(normalizeAccounts({ claude: { kind: "account", label: "  ", detail: "Pro" } })).toEqual({});
     expect(normalizeAccounts({ claude: { kind: "account", detail: "Pro" } })).toEqual({});
+  });
+});
+
+describe("normalizeEntries", () => {
+  it("is undefined for non-arrays (older desktops)", () => {
+    expect(normalizeEntries(undefined)).toBeUndefined();
+    expect(normalizeEntries({})).toBeUndefined();
+  });
+
+  it("keeps well-formed entries in order and drops the rest", () => {
+    const out = normalizeEntries([
+      { cli: "claude", account: "main", ref: "w", rotate: true, loggedIn: true, ident: { kind: "account", label: "a@x.com", detail: null } },
+      { cli: "claude", account: "a2", ref: "w@claude.a2", rotate: 1, loggedIn: false, ident: null },
+      { cli: "nope", account: "main", ref: null },
+      { cli: "codex", account: "../x", ref: null },
+    ]);
+    expect(out).toEqual([
+      { cli: "claude", account: "main", ref: "w", rotate: true, loggedIn: true, ident: { kind: "account", label: "a@x.com", detail: null } },
+      { cli: "claude", account: "a2", ref: "w@claude.a2", rotate: false, loggedIn: false, ident: null },
+    ]);
   });
 });

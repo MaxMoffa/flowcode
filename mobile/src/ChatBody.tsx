@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
 import { askSummary } from "../../src/chat/askQuestions";
 import { toolTitleText } from "../../src/chat/mcpToolLabel";
 import { ToolTitle } from "../../shared/ToolTitle";
@@ -9,6 +9,8 @@ import { UserText } from "../../src/chat/CommandChip";
 import { parseResumeSummary } from "../../src/chat/resumeSummary";
 import { ChatCompaction } from "./ChatCompaction";
 import { ChatResumeCard } from "./ChatResumeCard";
+import { ChatRotationDivider, END_SLOT, TOP_SLOT, rotationSlots } from "./ChatRotationDivider";
+import type { ChatRotation } from "./remote";
 import { DelegateStrip } from "./ChatDelegates";
 import { ChatPeerCard, ChatPeerOut } from "./ChatPeer";
 import { ChatGoalMarker } from "./ChatGoalMarker";
@@ -511,7 +513,7 @@ export interface OlderHistory {
 }
 
 /** The conversation: the user's small bubbles, and each run of agent output as one turn of plain text with its tool calls on a rail, then the plan. `onLink` gets a tapped link. Only the last turns are rendered: reaching the top shows more, then asks the desktop for older ones (`older`). `scrollRef` is the scrolling thread, kept in place when turns appear above. */
-export const ChatBody = memo(function ChatBody({ items, plan, onLink, onOpenSubagent, onOpenChat, older, loadingOlder, scrollRef }: { items: ChatItem[]; plan: ChatPlanEntry[] | null; onLink: (url: string) => void; onOpenSubagent?: (id: string) => void; onOpenChat?: (chatId: string) => void; older?: OlderHistory; loadingOlder?: boolean; scrollRef?: RefObject<HTMLDivElement | null> }) {
+export const ChatBody = memo(function ChatBody({ items, plan, onLink, onOpenSubagent, onOpenChat, older, loadingOlder, scrollRef, rotations }: { rotations?: ChatRotation[]; items: ChatItem[]; plan: ChatPlanEntry[] | null; onLink: (url: string) => void; onOpenSubagent?: (id: string) => void; onOpenChat?: (chatId: string) => void; older?: OlderHistory; loadingOlder?: boolean; scrollRef?: RefObject<HTMLDivElement | null> }) {
   // Rebuilt only when the items change; a turn whose items are the same objects is not redrawn (Turn compares them).
   const groups = useMemo(() => {
     const out: ChatItem[][] = [];
@@ -587,10 +589,19 @@ export const ChatBody = memo(function ChatBody({ items, plan, onLink, onOpenSuba
     return () => io.disconnect();
   }, [hasMoreAbove, startIdx, groups.length, hasOlder, loadingOlder, revealMore, scrollRef]);
   const shown = startIdx > 0 ? groups.slice(startIdx) : groups;
+  const slots = useMemo(() => (rotations?.length ? rotationSlots(groups, rotations, hasOlder) : null), [groups, rotations, hasOlder]);
+  const dividers = (slot: string) => slots?.get(slot)?.map((r) => <ChatRotationDivider key={`rot${r.at}`} rotation={r} />);
   return (
     <>
       {hasMoreAbove && <div className="chat-top-sentinel" ref={topRef} aria-hidden="true" />}
-      {shown.map((group) => (group[0].type === "user" ? <Item key={group[0].id} item={group[0]} onLink={onLink} /> : <Turn key={group[0].id} group={group} onLink={onLink} onOpenSubagent={onOpenSubagent} onOpenChat={onOpenChat} />))}
+      {startIdx === 0 && dividers(TOP_SLOT)}
+      {shown.map((group) => (
+        <Fragment key={group[0].id}>
+          {dividers(group[0].id)}
+          {group[0].type === "user" ? <Item item={group[0]} onLink={onLink} /> : <Turn group={group} onLink={onLink} onOpenSubagent={onOpenSubagent} onOpenChat={onOpenChat} />}
+        </Fragment>
+      ))}
+      {dividers(END_SLOT)}
       {plan && plan.length > 0 && <PlanCard plan={plan} />}
     </>
   );

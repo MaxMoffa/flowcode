@@ -37,6 +37,22 @@ export interface Tab {
   notify?: boolean;
 }
 
+/** One account switch of a chat (the desktop's `RotationMarker`, with the names already resolved). */
+export interface ChatRotation {
+  at: number;
+  /** "limit" = moved at a usage limit, "manual" = picked by the user. */
+  reason: "limit" | "manual";
+  /** Account (or agent and account) left behind / moved to. */
+  from: string;
+  to: string;
+  /** The last user message at that moment (first 120 chars): the divider sits after that turn. Absent: top of the chat. */
+  afterUser?: string;
+  /** When the account left behind is free again (ms), if known. */
+  resetAt?: number;
+  /** The move failed; the chat stayed on `from`. */
+  failed?: boolean;
+}
+
 /** A desktop chat tab (an agent hosted over ACP, see src/chat) a phone can follow. */
 export interface ChatInfo {
   chatId: string;
@@ -49,6 +65,8 @@ export interface ChatInfo {
   cwd: string;
   /** Account profile the agent runs under; absent for the default one. */
   profile?: string;
+  /** The chat's account switches, oldest first; absent when there are none or from older desktops. */
+  rotations?: ChatRotation[];
   /** Absent until the agent has started. */
   sessionId?: string;
   status?: "starting" | "idle" | "busy" | "waiting" | "exited";
@@ -227,6 +245,19 @@ export interface AccountIdent {
 
 export type ProfileAccounts = Partial<Record<ProfileCli, AccountIdent>>;
 
+/** One account of an agent in a profile's ordered list (cap "profileAccounts"). */
+export interface ProfileEntryWire {
+  cli: ProfileCli;
+  /** `main` or `aN`. */
+  account: string;
+  /** The profile ref to launch it with: null = the default profile's main account, a profile id for a main account, `<base>@<cli>.aN` for an extra one. */
+  ref: string | null;
+  /** Whether rotation at a usage limit may move to it. */
+  rotate: boolean;
+  loggedIn: boolean;
+  ident: AccountIdent | null;
+}
+
 /** An account profile on the desktop (the default one is not listed). */
 export interface ProfileInfo {
   id: string;
@@ -234,6 +265,8 @@ export interface ProfileInfo {
   color: string;
   loggedIn: Record<ProfileCli, boolean>;
   accounts?: ProfileAccounts;
+  /** Every account in rotation order (cap "profileAccounts"); absent from older desktops. */
+  entries?: ProfileEntryWire[];
 }
 
 export type ProfileAction =
@@ -242,7 +275,14 @@ export type ProfileAction =
   | { op: "delete"; id: string; deleteFiles: boolean }
   /** `id` `""` = the default profile (also for `logout`). */
   | { op: "login"; id: string; cli: ProfileCli }
-  | { op: "logout"; id: string; cli: ProfileCli };
+  /** `logout` with cap "profileAccounts": `id` may be an account ref (`<base>@<cli>.aN`, `@<cli>.aN` for the default profile). */
+  | { op: "logout"; id: string; cli: ProfileCli }
+  /** Cap "profileAccounts": adds another account of `cli` and starts its sign-in (`id` `""` = the default profile). */
+  | { op: "accountAdd"; id: string; cli: ProfileCli }
+  /** Cap "profileAccounts": removes the account `ref` names (an extra account's folder is erased; a main one is only hidden). */
+  | { op: "accountRemove"; ref: string; cli: ProfileCli }
+  /** Cap "profileAccounts": the profile's accounts in their new order, with their rotation flags (`id` `""` = the default profile). */
+  | { op: "entriesSet"; id: string; entries: { cli: ProfileCli; account: string; rotate: boolean }[] };
 
 interface MirroredPalette {
   id: string;
@@ -294,6 +334,8 @@ export interface MirroredSettings {
   newTabPage: boolean;
   notify: { done: boolean; input: boolean; exited: boolean; limitReset: boolean };
   autoResume: { enabled: boolean; message: string };
+  /** Whether a chat moves to the next account at a usage limit; absent from older desktops. */
+  accountRotation?: boolean;
 }
 
 /** The keys of `set` the desktop accepts (see src/remote/settingDefs.ts). */
@@ -310,7 +352,8 @@ export type SettingKey =
   | "restoreSession"
   | "newTabPage"
   | `notify.${keyof MirroredSettings["notify"]}`
-  | `autoResume.${keyof MirroredSettings["autoResume"]}`;
+  | `autoResume.${keyof MirroredSettings["autoResume"]}`
+  | "accountRotation";
 
 /**
  * Features a desktop advertises in `ready.caps` (Rust: `CAPABILITIES` in
@@ -361,6 +404,8 @@ export type RemoteCap =
   | "profileLogin"
   | "providerAuth"
   | "profileAgents"
+  /** Several accounts per agent in a profile: `ProfileInfo.entries`, the `accountAdd` / `accountRemove` / `entriesSet` profile ops, account refs as `profile` of `newtab` / `newchat`, the `accountRotation` setting. */
+  | "profileAccounts"
   | "newTabProfile"
   | "background"
   | "gemini"
@@ -455,7 +500,7 @@ export type ServerMsg =
   | { t: "browsertabs"; tabs: BrowserTabsSnapshot }
   /** The desktop's self-update state; sent after `ready` and on every change. Needs the "desktopUpdate" cap. */
   | { t: "update"; update: DesktopUpdate }
-  | { t: "profiles"; profiles: ProfileInfo[]; defaultLoggedIn?: (Record<ProfileCli, boolean> & { accounts?: ProfileAccounts }) | null }
+  | { t: "profiles"; profiles: ProfileInfo[]; defaultLoggedIn?: (Record<ProfileCli, boolean> & { accounts?: ProfileAccounts; entries?: ProfileEntryWire[] }) | null }
   | { t: "notify"; title: string; body: string; tabId?: string }
   /** Every chat tab of the desktop, sent on connect and whenever one changes. */
   | { t: "chats"; chats: ChatInfo[] }

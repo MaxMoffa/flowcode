@@ -25,7 +25,7 @@ interface RemoteWindowEventRefs {
   latestRef: MutableRefObject<{ tabs: AppTab[] }>;
   termRefs: MutableRefObject<Map<string, TerminalHandle>>;
   remoteActionRef: MutableRefObject<(id: string, ptyId: string | null) => void>;
-  remoteProfileLoginRef: MutableRefObject<(profileId: string | null, cli: string) => void>;
+  remoteProfileLoginRef: MutableRefObject<(profileId: string | null, cli: string, addAccount?: boolean) => void>;
   remoteNewTabRef: MutableRefObject<(cwd: string | null, cli: string | null, profile: string | null | undefined, launch?: RemoteNewTabLaunch) => void>;
   remoteRenameRef: MutableRefObject<(ptyId: string, label: string) => void>;
   remoteCloseRef: MutableRefObject<(ptyId: string) => void>;
@@ -86,9 +86,9 @@ export function useRemoteWindowEvents(refs: RemoteWindowEventRefs) {
     const unlistenAction = webview.listen<{ id: string; ptyId: string | null }>("remote://run-action", (e) => {
       remoteActionRef.current(e.payload.id, e.payload.ptyId);
     });
-    const unlistenLogin = webview.listen<{ id?: string | null; cli?: string }>("remote://profile-login", (e) => {
-      // An empty id is the default profile.
-      if (e.payload.cli) remoteProfileLoginRef.current(e.payload.id || null, e.payload.cli);
+    const unlistenLogin = webview.listen<{ op?: string; id?: string | null; cli?: string }>("remote://profile-login", (e) => {
+      // An empty id is the default profile. `accountAdd` adds another account first, then signs it in.
+      if (e.payload.cli) remoteProfileLoginRef.current(e.payload.id || null, e.payload.cli, e.payload.op === "accountAdd");
     });
     // A phone asking for a new terminal tab here.
     const unlistenNewTab = webview.listen<{ cwd?: string | null; cli?: string | null; profile?: string | null; shell?: string | null; command?: string | null; typeOnly?: boolean }>("remote://new-tab", (e) => {

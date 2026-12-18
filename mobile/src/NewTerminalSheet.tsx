@@ -7,7 +7,8 @@ import { useBackHandler, useEscape } from "./back";
 import { shortCwd } from "./common";
 import { t } from "./i18n";
 import { AgentLogo, CheckIcon, ChevronIcon, FolderIcon, TerminalIcon } from "./icons";
-import { send, useRemoteSelector, useSupports, type ProfileCli, type ProfileInfo } from "./remote";
+import { send, useRemoteSelector, useSupports, type ProfileCli, type ProfileEntryWire, type ProfileInfo } from "./remote";
+import { baseOf, entriesFor, identText, parseRef } from "./profileRef";
 import { safeStorage } from "./store";
 import { useUiZoom } from "./uiScale";
 import { useWide } from "./wide";
@@ -65,8 +66,11 @@ export function loadRecents(key: string): Recent[] {
 }
 
 /** Whether `cli` is signed in under `profile`. Automatic (null) or unknown profiles can't be judged by the phone (the desktop picks), so every agent counts. */
-function agentAvailable(cli: Cli, profile: string | null, profiles: ProfileInfo[] | null, defaultLoggedIn: Record<ProfileCli, boolean> | null): boolean {
+function agentAvailable(cli: Cli, profile: string | null, profiles: ProfileInfo[] | null, defaultLoggedIn: Record<ProfileCli, boolean> | null, defaultEntries: ProfileEntryWire[] | null = null): boolean {
   if (profile === null || !profiles) return true;
+  // An account ref (`<base>@<cli>.aN`): that account must be in the list and signed in.
+  const parsed = parseRef(profile);
+  if (parsed.cli) return parsed.cli === cli && entriesFor(profiles, defaultEntries, parsed.base).some((e) => e.cli === cli && e.account === parsed.account && e.loggedIn);
   if (profile === "") return defaultLoggedIn ? defaultLoggedIn[cli] : true;
   return profiles.find((p) => p.id === profile)?.loggedIn[cli] === true;
 }
@@ -74,6 +78,8 @@ function agentAvailable(cli: Cli, profile: string | null, profiles: ProfileInfo[
 interface NtsOption<V> {
   value: V;
   label: string;
+  /** A small muted line under the label (an account). */
+  sub?: string;
   icon: ReactNode;
   mono?: boolean;
 }
@@ -121,7 +127,14 @@ function NtsMenu<V extends string | null>({ label, icon, valueLabel, mono, optio
               {options.map((o) => (
                 <button key={o.value ?? "\0"} type="button" role="menuitemradio" aria-checked={o.value === value} className={o.value === value ? "on" : ""} onClick={() => onSelect(o.value)}>
                   {o.icon}
-                  <span className={"nts-opt-label" + (o.mono ? " mono" : "")}>{o.label}</span>
+                  {o.sub ? (
+                    <span className="nts-opt-label">
+                      {o.label}
+                      <small className="nts-opt-sub">{o.sub}</small>
+                    </span>
+                  ) : (
+                    <span className={"nts-opt-label" + (o.mono ? " mono" : "")}>{o.label}</span>
+                  )}
                   {o.value === value && <CheckIcon />}
                 </button>
               ))}
@@ -147,6 +160,8 @@ export function NewTerminalSheet({ open, folders, onClose, onCreate, initialCwd 
   /** null = the desktop's start folder. */
   const [cwd, setCwd] = useState<string | null>(initialCwd);
   const [cli, setCli] = useState<Cli | null>(initialCli);
+  /** Which account of `cli` when the chosen profile lists several (cap "profileAccounts"). */
+  const [account, setAccount] = useState("main");
   /** null = automatic (the folder's project default), "" = the default profile. */
   const [profile, setProfile] = useState<string | null>(null);
   /** The select row whose menu is open. */
@@ -157,6 +172,8 @@ export function NewTerminalSheet({ open, folders, onClose, onCreate, initialCwd 
   const [asChat, setAsChat] = useState(() => safeStorage.get(AS_CHAT_KEY) === "1");
   const profiles = useRemoteSelector((r) => r.profiles);
   const defaultLoggedIn = useRemoteSelector((r) => r.defaultLoggedIn);
+  const defaultEntries = useRemoteSelector((r) => r.defaultEntries);
+  const canAccounts = useSupports("profileAccounts");
   const hostName = useRemoteSelector((r) => r.hostName);
   const key = recentsKey(hostName);
   const [saved, setSaved] = useState(() => ({ key, list: loadRecents(key) }));
@@ -173,9 +190,21 @@ export function NewTerminalSheet({ open, folders, onClose, onCreate, initialCwd 
   useEscape(menu !== null && menu !== "cwd", closeMenu);
 
   const showProfiles = canPickProfile && !!profiles && profiles.length > 0;
-  const usable = (c: Cli, p: string | null) => agentUsable(c) && agentAvailable(c, p, canPickProfile ? profiles : null, defaultLoggedIn);
+  /** The signed-in accounts of a chosen profile, in the profile's order; empty for automatic or an older desktop (the agent list shows then). */
+  const accountsOf = (p: string | null): ProfileEntryWire[] =>
+    p === null || !canAccounts || !canPickProfile ? [] : entriesFor(profiles, defaultEntries, baseOf(p)).filter((e) => e.loggedIn && agentUsable(e.cli));
+  const usable = (c: Cli, p: string | null) => {
+    const list = accountsOf(p);
+    // A ref that names an account is judged on that account; a plain profile on its list when it has one.
+    return agentUsable(c) && (list.length > 0 && !parseRef(p).cli ? list.some((e) => e.cli === c) : agentAvailable(c, p, canPickProfile ? profiles : null, defaultLoggedIn, defaultEntries));
+  };
+  const accounts = accountsOf(profile);
+  /** The account picked for `cli`: the chosen one, else the profile's first of that agent. */
+  const picked = cli ? (accounts.find((e) => e.cli === cli && e.account === account) ?? accounts.find((e) => e.cli === cli)) : undefined;
+  /** What the request carries as profile: an account's ref ("" = the default profile's main one), else the profile as chosen. */
+  const profileValue = picked ? (picked.ref ?? "") : profile;
 
-  const create = (v: Recent = { cwd, cli, profile }) => {
+  const create = (v: Recent = { cwd, cli, profile: profileValue }) => {
     const p = canPickProfile ? v.profile : null;
     const entry: Recent = { cwd: v.cwd, cli: v.cli, profile: p };
     const list = [entry, ...saved.list.filter((r) => !sameRecent(r, entry))].slice(0, MAX_RECENTS);
@@ -208,13 +237,15 @@ export function NewTerminalSheet({ open, folders, onClose, onCreate, initialCwd 
   /** Picking a profile drops an agent that isn't signed in under it. */
   const pickProfile = (p: string | null) => {
     setProfile(p);
-    if (cli && !usable(cli, p)) setCli(null);
+    if (!cli) return;
+    if (!usable(cli, p)) setCli(null);
+    else setAccount(accountsOf(p).find((e) => e.cli === cli)?.account ?? "main");
   };
-  const profileInfo = (id: string) => profiles?.find((p) => p.id === id);
-  const profileName = (p: string) => (p === "" ? t("defaultProfile") : (profileInfo(p)?.name ?? p));
-  const profileColor = (p: string) => (p === "" ? "var(--muted)" : (profileInfo(p)?.color ?? "var(--muted)"));
+  const profileInfo = (id: string) => profiles?.find((p) => p.id === baseOf(id));
+  const profileName = (p: string) => (baseOf(p) === "" ? t("defaultProfile") : (profileInfo(p)?.name ?? p));
+  const profileColor = (p: string) => (baseOf(p) === "" ? "var(--muted)" : (profileInfo(p)?.color ?? "var(--muted)"));
 
-  const recents = saved.list.filter((r) => (r.cli === null || usable(r.cli, r.profile)) && (r.profile === null || (canPickProfile && (r.profile === "" || !!profileInfo(r.profile)))));
+  const recents = saved.list.filter((r) => (r.cli === null || usable(r.cli, r.profile)) && (r.profile === null || (canPickProfile && (baseOf(r.profile) === "" || !!profileInfo(r.profile)))));
   const agents = AGENTS.filter((a) => usable(a.id, profile));
   const toggle = (m: NonNullable<typeof menu>) => (o: boolean) => setMenu(o ? m : null);
   const toggleChat = () => {
@@ -273,14 +304,24 @@ export function NewTerminalSheet({ open, folders, onClose, onCreate, initialCwd 
         <NtsMenu
           label={t("newTermAgent")}
           icon={agentIcon(cli)}
-          valueLabel={agentName(cli)}
-          value={cli}
-          options={[...(!agentOnly ? [{ value: null, label: t("newTermShell"), icon: <TerminalIcon /> }] : []), ...agents.map((a) => ({ value: a.id as Cli | null, label: a.name, icon: <AgentLogo cli={a.id} size={18} /> }))]}
+          valueLabel={[agentName(cli), picked && accounts.filter((e) => e.cli === cli).length > 1 ? identText(picked.ident) : null].filter(Boolean).join(" · ")}
+          value={cli === null ? null : picked ? `${picked.cli}:${picked.account}` : cli}
+          options={[
+            ...(!agentOnly ? [{ value: null as string | null, label: t("newTermShell"), icon: <TerminalIcon /> }] : []),
+            // A profile with an account list offers its accounts, in its order; otherwise the agents.
+            ...(accounts.length > 0
+              ? accounts.map((e) => ({ value: `${e.cli}:${e.account}` as string | null, label: agentName(e.cli), sub: identText(e.ident) ?? undefined, icon: <AgentLogo cli={e.cli} size={18} /> }))
+              : agents.map((a) => ({ value: a.id as string | null, label: a.name, icon: <AgentLogo cli={a.id} size={18} /> }))),
+          ]}
           zoom={zoom}
           hint={agents.length === 0 && profile !== null ? t("newTermNoAgent", { profile: profileName(profile) }) : undefined}
           open={menu === "agent"}
           onToggle={toggle("agent")}
-          onSelect={choose(setCli)}
+          onSelect={choose((v: string | null) => {
+            const [c, a] = (v ?? "").split(":");
+            setCli(v === null ? null : (c as Cli));
+            setAccount(a || "main");
+          })}
         />
         {canChat && cli && (
           // The whole row toggles; the switch inside is the focusable control and its click bubbles up here once.

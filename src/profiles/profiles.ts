@@ -232,6 +232,15 @@ export function entryForRef(state: ProfilesState, ref: string | null | undefined
   return entriesOf(state, parsed.base).find((e) => e.cli === cli && e.account === account);
 }
 
+/** Whether a profile ref from outside (a phone, another PC) names something that exists: its base profile, and for an
+ * account ref that account's entry. `""`/null = the default profile. */
+export function profileRefExists(state: ProfilesState, ref: string | null | undefined): boolean {
+  const parsed = parseProfileRef(ref);
+  if (parsed.base && !state.profiles.some((p) => p.id === parsed.base)) return false;
+  if (!parsed.cli) return true;
+  return entriesOf(state, parsed.base).some((e) => e.cli === parsed.cli && e.account === parsed.account);
+}
+
 /** Adds an extra account of `cli` to profile `profile` (null = default). Returns the new account's profile ref. */
 export async function addProfileAccount(profile: string | null, cli: AgentCli): Promise<string | null> {
   try {

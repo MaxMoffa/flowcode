@@ -18,6 +18,7 @@ export const CAP_LABELS = {
   profileLogin: "capProfileAgents",
   providerAuth: "providerAuthCapability",
   profileAgents: "capProfileAgents",
+  profileAccounts: "capProfileAgents",
   newTabProfile: "capNewTabProfile",
   background: "capBackground",
   gemini: "capGemini",
@@ -61,7 +62,7 @@ export const CAP_LABELS = {
 } as const satisfies Record<RemoteCap, string>;
 
 /** Features the UI simply hides when the desktop lacks them: not worth a compatibility notice. */
-const QUIET_CAPS: RemoteCap[] = ["historyDelete", "newTabShell", "hostInfo", "fsSearch", "fsExtra", "resized", "agentMessages", "browserConsent", "fileExplorer", "chat", "agentViews", "linkPreview", "terminalChat", "typedAgent", "chatRename", "chatCloseTab", "chatModel", "chatThought", "chatGoal", "chatResume", "chatClear", "desktopUpdate", "preview", "chatPreview", "agentInsight", "providerAuth", "opencode", "cline", "git", "tabOps", "history", "stats", "resume", "chatAttach", "chatConnectors", "browserTabs", "chatPaging"];
+const QUIET_CAPS: RemoteCap[] = ["historyDelete", "newTabShell", "hostInfo", "fsSearch", "fsExtra", "resized", "agentMessages", "browserConsent", "fileExplorer", "chat", "agentViews", "linkPreview", "terminalChat", "typedAgent", "chatRename", "chatCloseTab", "chatModel", "chatThought", "chatGoal", "chatResume", "chatClear", "desktopUpdate", "preview", "chatPreview", "agentInsight", "providerAuth", "profileAccounts", "opencode", "cline", "git", "tabOps", "history", "stats", "resume", "chatAttach", "chatConnectors", "browserTabs", "chatPaging"];
 
 export interface HostInfo {
   appVersion?: string;

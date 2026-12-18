@@ -8,11 +8,13 @@ import { LANGUAGES, useI18n } from "../i18n";
 import { useTerminalSettings } from "../terminal/TerminalSettingsContext";
 import { setNotificationEnabled, useNotificationSettings, type NotificationKind } from "../notifications/notificationSettings";
 import { setAutoResumeEnabled, setAutoResumeMessage, useAutoResumeSettings } from "../agents/autoResumeSettings";
+import { setAccountRotationEnabled, useAccountRotationSettings } from "../agents/accountRotationSettings";
 import { isRemoteLeader, useRemoteLeader } from "./leader";
-import type { AccountIdent, MirroredSettings, ProfileAccounts, ProfileCli, ProfileInfo } from "../../shared/remote-types";
+import type { AccountIdent, MirroredSettings, ProfileAccounts, ProfileCli, ProfileEntryWire, ProfileInfo } from "../../shared/remote-types";
 import { isValidSetting, type SettingContext } from "./settingDefs";
 import { parseProfileOp } from "./profileOps";
-import { createProfile, deleteProfile, logoutProfile, refreshProfiles, updateProfile, useProfiles } from "../profiles/profiles";
+import type { ProfileEntry } from "../profiles/profiles";
+import { createProfile, deleteProfile, logoutProfile, refreshProfiles, removeProfileAccount, setProfileEntries, updateProfile, useProfiles } from "../profiles/profiles";
 import { defaultCliStatus } from "../agents/cliInfo";
 import { useOnline } from "../net/online";
 
@@ -35,6 +37,11 @@ function compactAccounts(a: Partial<Record<ProfileCli, AccountIdent | null>> | n
   return out;
 }
 
+/** An account list as the phone gets it (camelCase `loggedIn`, identity kept as is). */
+function wireEntries(entries: ProfileEntry[] | undefined): ProfileEntryWire[] | undefined {
+  return entries?.map((e) => ({ cli: e.cli as ProfileCli, account: e.account, ref: e.ref, rotate: e.rotate, loggedIn: e.logged_in, ident: e.ident }));
+}
+
 /** Mirrors the settings the phone shows (see docs/remote-protocol.md) to the
  * remote-access backend and applies the changes the phone sends back. Only the
  * leader window publishes (see leader.ts). Renders nothing. */
@@ -45,8 +52,9 @@ export function RemoteSettingsBridge() {
   const terminal = useTerminalSettings();
   const notify = useNotificationSettings();
   const autoResume = useAutoResumeSettings();
+  const { enabled: accountRotation } = useAccountRotationSettings();
   const leader = useRemoteLeader();
-  const { profiles, default_logged_in: defaultLoggedIn, default_accounts: defaultAccounts } = useProfiles();
+  const { profiles, default_logged_in: defaultLoggedIn, default_accounts: defaultAccounts, default_entries: defaultEntries } = useProfiles();
   const hostOnline = useOnline();
 
   // Palettes only depend on the theme, not on what a tab's zoom does.
@@ -90,11 +98,12 @@ export function RemoteSettingsBridge() {
       newTabPage,
       notify: { done, input, exited, limitReset },
       autoResume: { enabled: autoResumeEnabled, message: autoResumeMessage },
+      accountRotation,
     }),
     [
       theme, mode, paletteId, terminalPaletteId, contrast, glassOpacity, language, preference, palettes,
       fontSize, bannerEnabled, confirmLinkOpen, linkPreviews, chatWebImages, chatMcpIcons, hostOnline, restoreSession, newTabPage,
-      done, input, exited, limitReset, autoResumeEnabled, autoResumeMessage,
+      done, input, exited, limitReset, autoResumeEnabled, autoResumeMessage, accountRotation,
     ],
   );
 
@@ -110,13 +119,13 @@ export function RemoteSettingsBridge() {
   // CLIs' files, so it is re-read when the window regains focus (the usual way
   // back from signing in) and for a while after the phone asked for a login.
   const profileList: ProfileInfo[] = useMemo(
-    () => profiles.map((p) => ({ id: p.id, name: p.name, color: p.color, loggedIn: { claude: p.logged_in.claude, codex: p.logged_in.codex, vibe: p.logged_in.vibe, gemini: p.logged_in.gemini, opencode: p.logged_in.opencode, cline: p.logged_in.cline }, accounts: compactAccounts(p.accounts) })),
+    () => profiles.map((p) => ({ id: p.id, name: p.name, color: p.color, loggedIn: { claude: p.logged_in.claude, codex: p.logged_in.codex, vibe: p.logged_in.vibe, gemini: p.logged_in.gemini, opencode: p.logged_in.opencode, cline: p.logged_in.cline }, accounts: compactAccounts(p.accounts), entries: wireEntries(p.entries) })),
     [profiles],
   );
   const defaultLogin = useMemo(
     // Rides inside defaultLoggedIn: older phones read only its booleans, and the desktop's Rust side passes it through as JSON.
-    () => (defaultLoggedIn ? { claude: defaultLoggedIn.claude, codex: defaultLoggedIn.codex, vibe: defaultLoggedIn.vibe, gemini: defaultLoggedIn.gemini, opencode: defaultLoggedIn.opencode, cline: defaultLoggedIn.cline, accounts: compactAccounts(defaultAccounts) } : null),
-    [defaultLoggedIn, defaultAccounts],
+    () => (defaultLoggedIn ? { claude: defaultLoggedIn.claude, codex: defaultLoggedIn.codex, vibe: defaultLoggedIn.vibe, gemini: defaultLoggedIn.gemini, opencode: defaultLoggedIn.opencode, cline: defaultLoggedIn.cline, accounts: compactAccounts(defaultAccounts), entries: wireEntries(defaultEntries) } : null),
+    [defaultLoggedIn, defaultAccounts, defaultEntries],
   );
   useEffect(() => {
     if (!leader) return;
@@ -176,6 +185,9 @@ export function RemoteSettingsBridge() {
       case "autoResume.enabled":
         setAutoResumeEnabled(value as boolean);
         break;
+      case "accountRotation":
+        setAccountRotationEnabled(value as boolean);
+        break;
       case "autoResume.message":
         setAutoResumeMessage(value as string);
         break;
@@ -205,7 +217,11 @@ export function RemoteSettingsBridge() {
             ? updateProfile(op.id, op.name, op.color)
             : op.op === "delete"
               ? deleteProfile(op.id, op.deleteFiles)
-              : op.op === "logout"
+              : op.op === "accountRemove"
+                ? removeProfileAccount(op.ref, op.cli, true)
+                : op.op === "entriesSet"
+                  ? setProfileEntries(op.id, op.entries)
+                  : op.op === "logout"
                 ? logoutProfile(op.id, op.cli).then(() => {
                     // The shortcuts' cached sign-in check is the default profile's.
                     if (op.id === null) void defaultCliStatus(op.cli, true);

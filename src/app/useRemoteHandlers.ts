@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ChatTab } from "../tabs/types";
 import { wslDistroOfPath, wslShellId } from "../terminal/wslPath";
 import { isPhoneAction } from "../plugins/remotePublish";
-import { profileForPath } from "../profiles/profiles";
+import { addProfileAccount, getProfilesState, profileForPath, profileRefExists } from "../profiles/profiles";
 import { useRemoteWindowEvents, type RemoteNewTabLaunch, type RemoteTabOp } from "./useRemoteWindowEvents";
 import { listedTabs } from "../tabs/tabState";
 import { AGENT_CLIS, type AgentCli } from "../agents/cliInfo";
@@ -13,14 +13,14 @@ import type { ShellCtx } from "./shellContext";
 export function useRemoteHandlers(S: ShellCtx) {
   const {
     addTab, adoptTabRef, allPlugins, closeTab, duplicateTab, homeDir, latestRef, launchAgentInNewTab, loginProfile,
-    openChatTab, pendingCommandsRef, pendingRemoteRunRef, pendingTypedCommandsRef, profiles, quickActionIds, renameTab, reorderTab, resumeAgentSession,
+    openChatTab, pendingCommandsRef, pendingRemoteRunRef, pendingTypedCommandsRef, quickActionIds, renameTab, reorderTab, resumeAgentSession,
     runPlugin, selectTabRef, switchChatToTerminal, switchTerminalToChat, termRefs, toggleTabNotifications,
   } = S;
   // The phone-triggered action runner and what it needs, kept current each
   // render for the long-lived "remote://run-action" listener.
   const remoteActionRef = useRef<(id: string, ptyId: string | null) => void>(() => {});
   /** The phone asked to sign a CLI in under a profile (see loginProfile). */
-  const remoteProfileLoginRef = useRef<(profileId: string | null, cli: string) => void>(() => {});
+  const remoteProfileLoginRef = useRef<(profileId: string | null, cli: string, addAccount?: boolean) => void>(() => {});
   /** The phone asked for a new terminal tab (see useRemoteWindowEvents). */
   const remoteNewTabRef = useRef<(cwd: string | null, cli: string | null, profile: string | null | undefined, launch?: RemoteNewTabLaunch) => void>(() => {});
   const remoteRenameRef = useRef<(ptyId: string, label: string) => void>(() => {});
@@ -55,14 +55,21 @@ export function useRemoteHandlers(S: ShellCtx) {
     remoteResumeRef,
   });
 
-  remoteProfileLoginRef.current = (profileId, cli) => {
+  remoteProfileLoginRef.current = (profileId, cli, addAccount) => {
     if (!(AGENT_CLIS as readonly string[]).includes(cli)) return;
-    void loginProfile(profileId, cli as AgentCli);
+    if (!addAccount) {
+      void loginProfile(profileId, cli as AgentCli);
+      return;
+    }
+    // Only the account is added here: the phone sees the new entry in the profiles it mirrors and opens its own sign-in dialog for it.
+    void addProfileAccount(profileId, cli as AgentCli).catch(() => {});
   };
 
-  /** A profile id from the phone: "" = the default profile, an unknown id falls back to it, absent = automatic. */
+  /** A profile id or account ref from the phone: "" = the default profile, an unknown one falls back to it, absent = automatic. */
   function remoteProfileId(profile: string | null | undefined): string | null | undefined {
-    return profile == null ? undefined : profiles.some((p) => p.id === profile) ? profile : null;
+    if (profile == null) return undefined;
+    if (profile === "") return null;
+    return profileRefExists(getProfilesState(), profile) ? profile : null;
   }
 
   remoteNewTabRef.current = (cwd, cli, profile, launch) => {

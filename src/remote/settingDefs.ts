@@ -42,6 +42,7 @@ const SETTING_DEFS: Record<SettingKey, Validator> = {
   "notify.exited": isBool,
   "notify.limitReset": isBool,
   "autoResume.enabled": isBool,
+  accountRotation: isBool,
   "autoResume.message": (v) => isStr(v) && v.length <= MAX_MESSAGE_LENGTH,
 };
 

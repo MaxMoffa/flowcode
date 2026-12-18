@@ -23,6 +23,7 @@ describe("isValidSetting", () => {
     ["notify.limitReset", false, {}],
     ["autoResume.enabled", true, "on"],
     ["autoResume.message", "continue", 5],
+    ["accountRotation", true, "on"],
   ];
   it.each(cases)("%s accepts a valid value and rejects an invalid one", (key, good, bad) => {
     expect(ok(key, good)).toBe(true);

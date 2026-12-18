@@ -7,7 +7,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { ChatInfo, ClientMsg, MirroredSettings, ProfileAccounts, ProfileCli, ProfileInfo, ServerMsg, Tab } from "../../shared/remote-types";
+import type { ChatInfo, ClientMsg, MirroredSettings, ProfileAccounts, ProfileCli, ProfileEntryWire, ProfileInfo, ServerMsg, Tab } from "../../shared/remote-types";
 import { remoteEntries, type RemoteEntry } from "../../shared/remoteEntries";
 import { isAgentBusy, isAgentExited } from "../chat/chatModel";
 import { t } from "../i18n";
@@ -47,6 +47,8 @@ interface HostState {
   /** The host's account profiles and the default profile's accounts (what it last sent; needs the "profiles" cap). */
   profiles: ProfileInfo[];
   defaultAccounts: ProfileAccounts | null;
+  /** The default profile's accounts in order (cap "profileAccounts"); null when the PC doesn't say. */
+  defaultEntries: ProfileEntryWire[] | null;
   /** Which agents the default profile is signed in to (null: the host sent none). */
   defaultLoggedIn: Partial<Record<ProfileCli, boolean>> | null;
   /** `pty:<ptyId>` or `chat:<chatId>` of the tab in front. */
@@ -62,7 +64,7 @@ interface Snapshot {
   activeHost: ActiveHost;
 }
 
-const EMPTY_STATE: HostState = { tabs: [], chats: [], settings: null, profiles: [], defaultAccounts: null, defaultLoggedIn: null, activeKey: null, chatsFresh: true };
+const EMPTY_STATE: HostState = { tabs: [], chats: [], settings: null, profiles: [], defaultAccounts: null, defaultEntries: null, defaultLoggedIn: null, activeKey: null, chatsFresh: true };
 
 /** How long after "new terminal"/"new chat" the first tab to appear is taken as the new one. */
 const NEW_TAB_WAIT_MS = 10_000;
@@ -200,7 +202,7 @@ function patchState(hostId: string, fn: (s: HostState) => HostState) {
 function applyMessages(hostId: string, msgs: ServerMsg[], cached = false) {
   for (const m of msgs) {
     if (m.t === "profiles") {
-      patchState(hostId, (s) => ({ ...s, profiles: m.profiles, defaultAccounts: m.defaultLoggedIn?.accounts ?? null, defaultLoggedIn: m.defaultLoggedIn ?? null }));
+      patchState(hostId, (s) => ({ ...s, profiles: m.profiles, defaultAccounts: m.defaultLoggedIn?.accounts ?? null, defaultEntries: m.defaultLoggedIn?.entries ?? null, defaultLoggedIn: m.defaultLoggedIn ?? null }));
       continue;
     }
     if (m.t !== "tabs" && m.t !== "chats" && m.t !== "settings") continue;

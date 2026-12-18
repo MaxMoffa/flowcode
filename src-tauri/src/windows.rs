@@ -264,6 +264,9 @@ pub struct ChatTabInfo {
     /// As `TabInfo::accept`.
     #[serde(default)]
     pub accept: Option<String>,
+    /// The chat's account switches, as the phone draws them (`ChatInfo::rotations`).
+    #[serde(default)]
+    pub rotations: Option<Value>,
 }
 
 /// Window label -> its terminal tabs, as last reported.

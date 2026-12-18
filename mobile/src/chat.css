@@ -4487,3 +4487,28 @@ button.chat-dstrip-row:active { background: color-mix(in srgb, var(--fg) 6%, tra
 .chat-act-out { margin: 6px 10px 0; padding: 7px 10px; overflow: hidden; border-radius: 10px; background: color-mix(in srgb, var(--bg) 80%, transparent); color: var(--muted); font-size: 10.5px; line-height: 1.6; white-space: pre; }
 .chat-act-out.is-empty { font-family: var(--font); white-space: normal; }
 @media (prefers-reduced-motion: reduce) { .chat-shelf-line.is-busy::after, .chat-act-pill .chat-subtray-dot, .chat-act-card .chat-subtray-dot { animation: none; } }
+
+/* Account switch: a thin centered divider in the timeline. */
+.chat-rotation {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.chat-rotation::before,
+.chat-rotation::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.chat-rotation > span {
+  flex: 0 1 auto;
+  max-width: 85%;
+}

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { ensureProfilesLoaded, getProfilesState, onProfilesChanged, profileById } from "../profiles/profiles";
+import { accountText, ensureProfilesLoaded, entriesOf, entryForRef, getProfilesState, onProfilesChanged, parseProfileRef, profileById } from "../profiles/profiles";
 import { defaultCliStatus, type AgentCli } from "../agents/cliInfo";
 import { onUsageFetched, retainUsage } from "./useUsageState";
 import { isRemoteLeader, watchRemoteLeader } from "../remote/leader";
@@ -50,10 +50,14 @@ export function watchUsageForRemote(labelOf: (pluginId: string) => string): Usag
     timer = null;
     if (!isRemoteLeader()) return;
     // Name and colour are resolved now, so a rename reaches the phone too.
-    const { profiles } = getProfilesState();
+    const state = getProfilesState();
     const items = [...latest.values()].map((item) => {
-      const p = profileById({ profiles, project_defaults: {}, default_logged_in: null }, item.profile);
-      return p ? { ...item, profileName: p.name, profileColor: p.color } : item;
+      const p = profileById(state, item.profile);
+      const parsed = parseProfileRef(item.profile);
+      // An extra account's card names the account next to its profile.
+      const account = parsed.cli ? accountText(entryForRef(state, item.profile, parsed.cli)?.ident, "API key", false) : null;
+      if (!p && !account) return item;
+      return { ...item, profileName: [p?.name, account].filter(Boolean).join(" · "), profileColor: p?.color };
     });
     invoke("remote_publish_usage", { items }).catch(() => {});
   };
@@ -106,7 +110,8 @@ export function watchUsageForRemote(labelOf: (pluginId: string) => string): Usag
    * in to the plugin's CLI counts, besides the default one. */
   const reconcile = () => {
     ensureProfilesLoaded();
-    const { profiles } = getProfilesState();
+    const state = getProfilesState();
+    const { profiles } = state;
     const wanted = new Map<string, { id: string; profile?: string }>();
     for (const id of Object.keys(PROFILE_CLI)) {
       if (!usageFetcherFor(id)) continue;
@@ -114,6 +119,13 @@ export function watchUsageForRemote(labelOf: (pluginId: string) => string): Usag
       if (defaultInstalled.has(cli)) wanted.set(usageKey(id), { id });
       for (const p of profiles) {
         if (defaultInstalled.has(cli) || p.logged_in[cli]) wanted.set(usageKey(id, p.id), { id, profile: p.id });
+      }
+      // Extra accounts: one item per signed-in entry, keyed by its ref (main accounts keep the keys above).
+      for (const owner of [null, ...profiles.map((p) => p.id)]) {
+        for (const e of entriesOf(state, owner)) {
+          if (e.cli !== cli || e.account === "main" || !e.logged_in || !e.ref) continue;
+          wanted.set(usageKey(id, e.ref), { id, profile: e.ref });
+        }
       }
     }
     // A deleted profile or unpinned plugin must leave the phone too.

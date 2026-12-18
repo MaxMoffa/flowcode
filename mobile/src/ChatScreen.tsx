@@ -575,7 +575,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
                       ) : (
                         <>
                           {firstLoad && <ChatSkeleton />}
-                          <ChatBody items={model.items} plan={model.plan} onLink={onLink} onOpenSubagent={openSubagent} onOpenChat={onOpenChat} older={older} loadingOlder={session.older.loading} scrollRef={scrollRef} />
+                          <ChatBody items={model.items} rotations={info?.rotations} plan={model.plan} onLink={onLink} onOpenSubagent={openSubagent} onOpenChat={onOpenChat} older={older} loadingOlder={session.older.loading} scrollRef={scrollRef} />
                         </>
                       )}
                     </TerminalsContext.Provider>

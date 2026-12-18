@@ -58,6 +58,7 @@ fn settings() -> Value {
         "newTabPage": false,
         "notify": { "done": true, "input": true, "exited": false, "limitReset": true },
         "autoResume": { "enabled": false, "message": "" },
+        "accountRotation": false,
     })
 }
 
@@ -67,7 +68,7 @@ async fn profiles(app: &AppHandle) -> Result<(Value, Value), String> {
     let list: Vec<Value> = state
         .profiles
         .iter()
-        .map(|p| json!({ "id": p.id, "name": p.name, "color": p.color, "loggedIn": to_json(&p.logged_in), "accounts": present(to_json(&p.accounts)) }))
+        .map(|p| json!({ "id": p.id, "name": p.name, "color": p.color, "loggedIn": to_json(&p.logged_in), "accounts": present(to_json(&p.accounts)), "entries": entries_json(&p.entries) }))
         .collect();
     let default = match &state.default_logged_in {
         Some(login) => {
@@ -75,11 +76,24 @@ async fn profiles(app: &AppHandle) -> Result<(Value, Value), String> {
             if let (Some(obj), Some(accounts)) = (login.as_object_mut(), state.default_accounts.as_ref()) {
                 obj.insert("accounts".into(), present(to_json(accounts)));
             }
+            if let Some(obj) = login.as_object_mut() {
+                obj.insert("entries".into(), entries_json(&state.default_entries));
+            }
             login
         }
         None => Value::Null,
     };
     Ok((Value::Array(list), default))
+}
+
+/// A profile's ordered accounts as the phone reads them (`ProfileEntryWire`: camelCase `loggedIn`).
+fn entries_json(entries: &[crate::profiles::EntryInfo]) -> Value {
+    Value::Array(
+        entries
+            .iter()
+            .map(|e| json!({ "cli": e.cli, "account": e.account, "ref": e.ref_id, "rotate": e.rotate, "loggedIn": e.logged_in, "ident": to_json(&e.ident) }))
+            .collect(),
+    )
 }
 
 fn to_json<T: serde::Serialize>(value: &T) -> Value {

@@ -1,6 +1,6 @@
 // The settings the desktop mirrors to the phone: defaults, and the guards that
 // make a cached or incoming object safe to render whatever shape it arrives in.
-import type { LinkPreviewMode, MirroredSettings, ProfileAccounts, ProfileCli, ProfileInfo } from "../../shared/remote-types";
+import type { LinkPreviewMode, MirroredSettings, ProfileAccounts, ProfileCli, ProfileEntryWire, ProfileInfo } from "../../shared/remote-types";
 
 /** Used for any field a cached or incoming settings object lacks or gets wrong. */
 /** @internal exported for tests */
@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS: MirroredSettings = {
   newTabPage: false,
   notify: { done: true, input: true, exited: false, limitReset: true },
   autoResume: { enabled: false, message: "" },
+  accountRotation: false,
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -81,6 +82,7 @@ export function normalizeSettings(raw: unknown): MirroredSettings | null {
       limitReset: bool(notify.limitReset, d.notify.limitReset),
     },
     autoResume: { enabled: bool(resume.enabled, d.autoResume.enabled), message: str(resume.message, d.autoResume.message) },
+    accountRotation: bool(raw.accountRotation, false),
   };
 }
 
@@ -114,12 +116,24 @@ export function normalizeAccounts(raw: unknown): ProfileAccounts {
   return out;
 }
 
+const ACCOUNT_ID = /^(main|a\d{1,3})$/;
+
+/** A profile's ordered accounts as sent (cap "profileAccounts"); undefined when the desktop sends none. Entries of the wrong shape are dropped. */
+export function normalizeEntries(raw: unknown): ProfileEntryWire[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.flatMap((x): ProfileEntryWire[] => {
+    if (!isObj(x) || !ACCOUNT_CLIS.includes(x.cli as ProfileCli) || typeof x.account !== "string" || !ACCOUNT_ID.test(x.account)) return [];
+    const ref = typeof x.ref === "string" && x.ref.length <= 128 ? x.ref : null;
+    return [{ cli: x.cli as ProfileCli, account: x.account, ref, rotate: bool(x.rotate, false), loggedIn: bool(x.loggedIn, false), ident: normalizeAccounts({ [x.cli as string]: x.ident })[x.cli as ProfileCli] ?? null }];
+  });
+}
+
 /** The profile list as sent, dropping anything of the wrong shape. */
 export function normalizeProfiles(raw: unknown): ProfileInfo[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((x) => {
     if (!isObj(x) || typeof x.id !== "string") return [];
     const color = typeof x.color === "string" && /^#[0-9a-fA-F]{6}$/.test(x.color) ? x.color : "#64748b";
-    return [{ id: x.id, name: str(x.name, x.id), color, loggedIn: normalizeLoggedIn(x.loggedIn) ?? { claude: false, codex: false, vibe: false, gemini: false, opencode: false, cline: false }, accounts: normalizeAccounts(x.accounts) }];
+    return [{ id: x.id, name: str(x.name, x.id), color, loggedIn: normalizeLoggedIn(x.loggedIn) ?? { claude: false, codex: false, vibe: false, gemini: false, opencode: false, cline: false }, accounts: normalizeAccounts(x.accounts), entries: normalizeEntries(x.entries) }];
   });
 }

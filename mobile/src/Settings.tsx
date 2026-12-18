@@ -76,6 +76,8 @@ export function SettingsScreen({ hostName, settings: s }: { hostName?: string; s
   const profiles = useRemoteSelector((r) => r.profiles);
   const defaultLoggedIn = useRemoteSelector((r) => r.defaultLoggedIn);
   const defaultAccounts = useRemoteSelector((r) => r.defaultAccounts);
+  const defaultEntries = useRemoteSelector((r) => r.defaultEntries);
+  const canAccounts = useSupports("profileAccounts");
   const lock = useLock();
   const shots = useScreenshots();
   const dictDesktop = useDesktopDictationPref();
@@ -280,10 +282,11 @@ export function SettingsScreen({ hostName, settings: s }: { hostName?: string; s
         <Group title={t("autoResume")}>
           <Toggle label={t("autoResume")} hint={t("autoResumeHint")} on={s.autoResume.enabled} onChange={(v) => setSetting("autoResume.enabled", v)} />
           <MessageField value={s.autoResume.message} onCommit={(v) => setSetting("autoResume.message", v)} />
+          {canAccounts && <Toggle label={t("accountRotation")} hint={t("accountRotationHint")} on={s.accountRotation === true} onChange={(v) => setSetting("accountRotation", v)} />}
         </Group>
       )}
 
-      {section === "profiles" && <ProfilesPage profiles={profiles} defaultLoggedIn={defaultLoggedIn} defaultAccounts={defaultAccounts} />}
+      {section === "profiles" && <ProfilesPage profiles={profiles} defaultLoggedIn={defaultLoggedIn} defaultAccounts={defaultAccounts} defaultEntries={defaultEntries} />}
 
       {section === "security" && (
         <Group title={t("secSecurity")}>

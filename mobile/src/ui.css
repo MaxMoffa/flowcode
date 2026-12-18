@@ -1681,3 +1681,13 @@ button.set-row.danger {
   color: var(--muted);
   font-size: 14px;
 }
+
+.nts-opt-sub {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

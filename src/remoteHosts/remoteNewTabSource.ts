@@ -4,8 +4,8 @@ import { basename, trimTrailingSeparators } from "../lib/path";
 import { createListStore } from "../lib/createListStore";
 import type { NewTabSource, NewTabSourceLists } from "../newtab/newTabSource";
 import type { RecentTerminal } from "../newtab/recentTerminals";
-import type { Accounts, LoginState, ProfileInfo as LocalProfileInfo } from "../profiles/profiles";
-import type { ProfileInfo } from "../../shared/remote-types";
+import { baseProfileId, type Accounts, type LoginState, type ProfileEntry, type ProfileInfo as LocalProfileInfo } from "../profiles/profiles";
+import type { ProfileEntryWire, ProfileInfo } from "../../shared/remote-types";
 import { hostRequest } from "./hostRequest";
 import { chatLike, expectNewTab, sendToHost, terminalLike, useHost, useHostState } from "./remoteHosts";
 import { remoteFsBackend, searchRemoteDirs } from "./remoteFs";
@@ -58,7 +58,12 @@ export function agentsForLogin(agents: AgentCli[], loggedIn: Partial<Record<stri
 }
 
 /** A PC's profile as the profile picker knows it. */
-const toLocalProfile = (p: ProfileInfo): LocalProfileInfo => ({ id: p.id, name: p.name, color: p.color, dir: "", logged_in: p.loggedIn as unknown as LoginState, accounts: p.accounts as Accounts | undefined });
+const toLocalProfile = (p: ProfileInfo): LocalProfileInfo => ({ id: p.id, name: p.name, color: p.color, dir: "", logged_in: p.loggedIn as unknown as LoginState, accounts: p.accounts as Accounts | undefined, entries: toLocalEntries(p.entries) });
+
+/** A PC's account list as the new tab page renders it (snake_case `logged_in`). */
+function toLocalEntries(entries: ProfileEntryWire[] | undefined | null): ProfileEntry[] | undefined {
+  return entries?.map((e) => ({ cli: e.cli, account: e.account, ref: e.ref, rotate: e.rotate, logged_in: e.loggedIn, ident: e.ident }));
+}
 
 export interface RemoteLaunch {
   cwd?: string;
@@ -121,7 +126,10 @@ export function createRemoteNewTabSource(hostId: string, hostName: string, homeH
       const picked = hasProfiles && profileId ? state.profiles.find((p) => p.id === profileId) : undefined;
       const loggedIn = picked ? picked.loggedIn : state.defaultLoggedIn;
       const agents = useMemo(() => agentsForLogin(agentsForCaps(caps), loggedIn), [caps, loggedIn]);
-      return { favorites, recents, profiles, defaultAccounts: state.defaultAccounts as Accounts | null, agents };
+      // One chip per account, as on this PC: only from a PC that sends its account lists.
+      const base = baseProfileId(profileId);
+      const agentAccounts = caps.includes("profileAccounts") ? (base ? profiles.find((p) => p.id === base)?.entries : toLocalEntries(state.defaultEntries)) : undefined;
+      return { favorites, recents, profiles, defaultAccounts: state.defaultAccounts as Accounts | null, agents, agentAccounts };
     },
     listShells: () =>
       hostCaps.includes("newTabShell")

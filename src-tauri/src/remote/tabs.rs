@@ -103,6 +103,7 @@ impl Shared {
                     order: tab.index,
                     notify: tab.notify,
                     active_at: Some(chat.status_at),
+                    rotations: tab.rotations,
                 })
             })
             .collect()

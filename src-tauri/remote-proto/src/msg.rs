@@ -161,6 +161,15 @@ pub struct HistoryItem {
     pub wsl_distro: Option<String>,
 }
 
+/// One account of a profile in `ClientMsg::Profile` `entriesSet`: the profile's accounts in rotation order.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileEntrySpec {
+    pub cli: String,
+    pub account: String,
+    pub rotate: bool,
+}
+
 /// One MCP connector of a chat as the phone shows it. Never carries env values, headers or urls.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -255,7 +264,9 @@ pub enum ClientMsg {
     /// `name`, `color`), `delete` (`id`, optional `deleteFiles`), `login`
     /// (`id`, `cli`: opens that CLI's sign-in in a new desktop terminal tab) or
     /// `logout` (`id`, `cli`). For `login` / `logout` an `id` of `""` is the
-    /// default profile.
+    /// default profile. With cap `profileAccounts` also `accountAdd` (`id`, `cli`:
+    /// another account of that agent, then its sign-in), `accountRemove` (`ref`,
+    /// `cli`) and `entriesSet` (`id`, `entries`: the profile's ordered accounts).
     Profile {
         op: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -270,6 +281,12 @@ pub enum ClientMsg {
         delete_files: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cli: Option<String>,
+        /// `accountRemove`: the profile ref of the account to remove.
+        #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
+        profile_ref: Option<String>,
+        /// `entriesSet`: the new order and rotation flags.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entries: Option<Vec<ProfileEntrySpec>>,
     },
     /// Open a new terminal tab on the desktop, in `cwd` (else the shell's
     /// start folder) and, with `cli` (`claude`, `codex`, `vibe`), starting
@@ -786,6 +803,10 @@ pub struct ChatInfo {
     /// from an older desktop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_at: Option<u64>,
+    /// The chat's account switches, oldest first: `[{ at, reason: "limit" | "manual", from, to, afterUser?, resetAt?, failed? }]`
+    /// (`from` / `to` are display names). Absent: none, or an older desktop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotations: Option<serde_json::Value>,
 }
 
 /// An installed agent view plugin: its manifest plus what a phone needs to
@@ -1034,7 +1055,9 @@ mod tests {
                 color: Some("#112233".into()),
                 copy_settings: Some(true),
                 delete_files: None,
-                cli: None
+                cli: None,
+                profile_ref: None,
+                entries: None
             }
         );
         let json = serde_json::to_value(ServerMsg::Profiles { profiles: serde_json::json!([]), default_logged_in: None }).unwrap();
@@ -1168,6 +1191,7 @@ mod tests {
             order: None,
             notify: None,
             active_at: None,
+            rotations: None,
         };
         let json = serde_json::to_value(ServerMsg::Chats { chats: vec![info] }).unwrap();
         assert_eq!(

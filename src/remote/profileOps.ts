@@ -12,10 +12,16 @@ type ProfileOp =
   | { op: "delete"; id: string; deleteFiles: boolean }
   /** `id` null = the default profile. */
   | { op: "login"; id: string | null; cli: ProfileCli }
-  | { op: "logout"; id: string | null; cli: ProfileCli };
+  | { op: "logout"; id: string | null; cli: ProfileCli }
+  /** `accountRemove`: `ref` null = the default profile's main account. */
+  | { op: "accountRemove"; ref: string | null; cli: ProfileCli }
+  | { op: "entriesSet"; id: string | null; entries: { cli: ProfileCli; account: string; rotate: boolean }[] };
 
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const MAX_NAME = 64;
+const MAX_REF = 128;
+const MAX_ENTRIES = 64;
+const ACCOUNT = /^(main|a\d{1,3})$/;
 
 const isStr = (v: unknown): v is string => typeof v === "string";
 
@@ -39,6 +45,19 @@ export function parseProfileOp(payload: unknown): ProfileOp | null {
       // An empty id is the default profile; a malformed one is not.
       if (!isAgentCli(p.cli) || !isStr(p.id) || p.id.length > MAX_NAME) return null;
       return { op: p.op, id: p.id === "" ? null : p.id, cli: p.cli as ProfileCli };
+    case "accountRemove":
+      if (!isAgentCli(p.cli) || !isStr(p.ref) || p.ref.length > MAX_REF) return null;
+      return { op: "accountRemove", ref: p.ref === "" ? null : p.ref, cli: p.cli as ProfileCli };
+    case "entriesSet": {
+      if (!isStr(p.id) || p.id.length > MAX_NAME || !Array.isArray(p.entries) || p.entries.length > MAX_ENTRIES) return null;
+      const entries: { cli: ProfileCli; account: string; rotate: boolean }[] = [];
+      for (const raw of p.entries as unknown[]) {
+        const e = raw as Record<string, unknown> | null;
+        if (!e || !isAgentCli(e.cli) || !isStr(e.account) || !ACCOUNT.test(e.account) || typeof e.rotate !== "boolean") return null;
+        entries.push({ cli: e.cli as ProfileCli, account: e.account, rotate: e.rotate });
+      }
+      return { op: "entriesSet", id: p.id === "" ? null : p.id, entries };
+    }
     default:
       return null;
   }

@@ -577,18 +577,23 @@ impl Conn {
                 // idempotent and the windows share localStorage.
                 let _ = self.shared.app.emit(EVT_SET_SETTING, serde_json::json!({ "key": key, "value": value }));
             }
-            ClientMsg::Profile { op, id, name, color, copy_settings, delete_files, cli } => {
+            ClientMsg::Profile { op, id, name, color, copy_settings, delete_files, cli, profile_ref, entries } => {
                 let short = |v: &Option<String>, max: usize| v.as_ref().is_none_or(|s| s.len() <= max);
-                let ok = short(&id, 64) && short(&name, 64) && short(&color, 16) && short(&cli, 16);
+                // A ref is `<base>@<cli>.aN`: room for the base id plus the suffix.
+                let ok = short(&id, 128) && short(&name, 64) && short(&color, 16) && short(&cli, 16) && short(&profile_ref, 128)
+                    && entries.as_ref().is_none_or(|e| e.len() <= 64 && e.iter().all(|e| e.cli.len() <= 16 && e.account.len() <= 16));
                 // Sign-in / out also take the default profile (`""`); the rest need a real one.
                 let needs_id = matches!(op.as_str(), "update" | "delete");
                 let needs_look = matches!(op.as_str(), "create" | "update");
+                let cli_ok = cli.as_deref().is_some_and(crate::agents::registry::is_known);
                 let valid = ok
-                    && matches!(op.as_str(), "create" | "update" | "delete" | "login" | "logout")
+                    && matches!(op.as_str(), "create" | "update" | "delete" | "login" | "logout" | "accountAdd" | "accountRemove" | "entriesSet")
                     && (!needs_id || id.as_deref().is_some_and(|s| !s.is_empty()))
-                    && (needs_id || !matches!(op.as_str(), "login" | "logout") || id.is_some())
+                    && (needs_id || !matches!(op.as_str(), "login" | "logout" | "accountAdd" | "entriesSet") || id.is_some())
                     && (!needs_look || (name.as_deref().is_some_and(|s| !s.trim().is_empty()) && color.is_some()))
-                    && (!matches!(op.as_str(), "login" | "logout") || cli.as_deref().is_some_and(crate::agents::registry::is_known));
+                    && (!matches!(op.as_str(), "login" | "logout" | "accountAdd" | "accountRemove") || cli_ok)
+                    && (op != "accountRemove" || profile_ref.is_some())
+                    && (op != "entriesSet" || entries.as_ref().is_some_and(|e| e.iter().all(|e| crate::agents::registry::is_known(&e.cli))));
                 if !valid {
                     self.error(tr("Richiesta profilo non valida", "Invalid profile request"), None);
                     return;
@@ -601,8 +606,10 @@ impl Conn {
                 let payload = serde_json::json!({
                     "op": op, "id": id, "name": name, "color": color, "cli": cli,
                     "copySettings": copy_settings, "deleteFiles": delete_files,
+                    "ref": profile_ref, "entries": entries,
                 });
-                let event = if op == "login" { EVT_PROFILE_LOGIN } else { EVT_PROFILE };
+                // `accountAdd` signs the new account in, like `login`: it needs the window's terminal tabs / auth dialog.
+                let event = if matches!(op.as_str(), "login" | "accountAdd") { EVT_PROFILE_LOGIN } else { EVT_PROFILE };
                 let _ = self.shared.app.emit_to(window.as_str(), event, payload);
             }
             ClientMsg::Ls { pty_id, path } => self.spawn_fs(pty_id, move |root, pty_id| {

@@ -609,3 +609,47 @@
 .upd-actions > :only-child {
   grid-column: 1 / -1;
 }
+
+/* ---- profile account list (cap profileAccounts) --------------------------- */
+
+.prof-entry {
+  border-top: 1px solid var(--border);
+}
+
+.prof-entry .prof-cli {
+  border-top: 0;
+  padding-bottom: 2px;
+}
+
+.prof-entry.off .prof-cli-tx,
+.prof-entry.off svg {
+  opacity: 0.55;
+}
+
+.prof-entry-ctl {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 14px 10px;
+}
+
+.prof-entry-rot {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.prof-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+
+.prof-icon:disabled {
+  opacity: 0.35;
+}

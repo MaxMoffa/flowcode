@@ -9,12 +9,12 @@ import { createStore, safeStorage } from "./store";
 import { hostInfoFrom, supports, type HostInfo } from "./compatCheck";
 import { normalizeDesktopUpdate } from "./desktopUpdate";
 import { listenForNetworkRecovery } from "./connectionRecovery";
-import { normalizeAccounts, normalizeLoggedIn, normalizeProfiles, normalizeSettings } from "./settingsModel";
+import { normalizeAccounts, normalizeEntries, normalizeLoggedIn, normalizeProfiles, normalizeSettings } from "./settingsModel";
 
-import type { Action, ChatInfo, BrowserOp, BrowserTabPage, BrowserTabsSnapshot, ClientMsg, DesktopUpdate, RemoteCap, MirroredSettings, ProfileAccounts, ProfileAction, ProfileCli, ProfileInfo, ServerMsg, SettingKey, Tab, UsageItem } from "../../shared/remote-types";
+import type { Action, ChatInfo, BrowserOp, BrowserTabPage, BrowserTabsSnapshot, ClientMsg, DesktopUpdate, RemoteCap, MirroredSettings, ProfileAccounts, ProfileAction, ProfileCli, ProfileEntryWire, ProfileInfo, ServerMsg, SettingKey, Tab, UsageItem } from "../../shared/remote-types";
 
 // The wire types live in shared/ (also used by the desktop); screens keep importing them from here.
-export type { Action, ChatInfo, LsEntry, MirroredSettings, ProfileAccounts, ProfileCli, ProfileInfo, Tab, UsageItem, UsageMetric } from "../../shared/remote-types";
+export type { Action, ChatInfo, ChatRotation, LsEntry, MirroredSettings, ProfileAccounts, ProfileCli, ProfileEntryWire, ProfileInfo, Tab, UsageItem, UsageMetric } from "../../shared/remote-types";
 
 export type ConnStatus = "loading" | "unpaired" | "connecting" | "online" | "offline";
 
@@ -52,6 +52,8 @@ interface Snapshot {
   defaultLoggedIn: Record<ProfileCli, boolean> | null;
   /** The default profile's signed-in identities (email or key tail per agent); empty when the desktop doesn't say. */
   defaultAccounts: ProfileAccounts;
+  /** The default profile's accounts in order (cap "profileAccounts"); null when the desktop doesn't say. */
+  defaultEntries: ProfileEntryWire[] | null;
   /** What the connected desktop said about itself in `ready`; null before the first one. */
   host: HostInfo | null;
   /** The "older desktop" banner was closed for this connection. */
@@ -99,7 +101,7 @@ export function resetSettingsCache() {
   store.set({ settings: null });
 }
 
-const store = createStore<Snapshot>({ status: "loading", wasOnline: false, pairing: false, firstConnect: false, tabs: null, chats: null, usage: [], actions: [], settings: loadSettings(), browserTabs: null, profiles: null, desktopUpdate: null, defaultLoggedIn: null, defaultAccounts: {}, host: null, compatDismissed: false, lastOpened: null, openTab: null, toast: null });
+const store = createStore<Snapshot>({ status: "loading", wasOnline: false, pairing: false, firstConnect: false, tabs: null, chats: null, usage: [], actions: [], settings: loadSettings(), browserTabs: null, profiles: null, desktopUpdate: null, defaultLoggedIn: null, defaultAccounts: {}, defaultEntries: null, host: null, compatDismissed: false, lastOpened: null, openTab: null, toast: null });
 const msgListeners = new Set<(m: ServerMsg) => void>();
 const set = store.set;
 
@@ -199,6 +201,7 @@ function handleMsg(m: ServerMsg) {
         profiles: normalizeProfiles(m.profiles),
         defaultLoggedIn: normalizeLoggedIn(m.defaultLoggedIn),
         defaultAccounts: normalizeAccounts(typeof m.defaultLoggedIn === "object" && m.defaultLoggedIn !== null ? m.defaultLoggedIn.accounts : null),
+        defaultEntries: normalizeEntries(typeof m.defaultLoggedIn === "object" && m.defaultLoggedIn !== null ? m.defaultLoggedIn.entries : null) ?? null,
       });
       break;
     case "notify":
@@ -265,14 +268,14 @@ async function wire(): Promise<void> {
     const { status, hostName, error, phase, attempt, retryAt } = e.payload;
     // Cached data belongs to the old pairing/connection; a reconnect refreshes it.
     if (status === "unpaired") { saveSettings(null); pending.clear(); }
-    set({ status, hostName, error, phase, attempt, retryAt, ...(status === "online" ? { wasOnline: true, firstConnect: false } : {}), ...(status === "offline" ? { firstConnect: false, browserTabs: null } : {}), ...(status === "unpaired" ? { wasOnline: false, firstConnect: false, pairing: false, tabs: null, chats: null, usage: [], actions: [], settings: null, browserTabs: null, profiles: null, desktopUpdate: null, defaultLoggedIn: null, defaultAccounts: {}, host: null, compatDismissed: false, lastOpened: null, openTab: null } : {}) });
+    set({ status, hostName, error, phase, attempt, retryAt, ...(status === "online" ? { wasOnline: true, firstConnect: false } : {}), ...(status === "offline" ? { firstConnect: false, browserTabs: null } : {}), ...(status === "unpaired" ? { wasOnline: false, firstConnect: false, pairing: false, tabs: null, chats: null, usage: [], actions: [], settings: null, browserTabs: null, profiles: null, desktopUpdate: null, defaultLoggedIn: null, defaultAccounts: {}, defaultEntries: null, host: null, compatDismissed: false, lastOpened: null, openTab: null } : {}) });
   }));
   // Another desktop became the active one: what is shown belongs to the old one.
   unlisteners.push(await listen("remote://computer", () => {
     saveSettings(null);
     pending.clear();
     shownChatTabs.clear();
-    set({ wasOnline: false, firstConnect: true, tabs: null, chats: null, usage: [], actions: [], settings: null, browserTabs: null, profiles: null, desktopUpdate: null, defaultLoggedIn: null, defaultAccounts: {}, host: null, compatDismissed: false, lastOpened: null, openTab: null });
+    set({ wasOnline: false, firstConnect: true, tabs: null, chats: null, usage: [], actions: [], settings: null, browserTabs: null, profiles: null, desktopUpdate: null, defaultLoggedIn: null, defaultAccounts: {}, defaultEntries: null, host: null, compatDismissed: false, lastOpened: null, openTab: null });
   }));
   // The active desktop refused this phone for good; the core already moved to another saved one.
   unlisteners.push(await listen<{ host: string; message: string }>("remote://revoked", (e) => showToast(t("computerRevoked", { host: e.payload.host, message: e.payload.message }))));

@@ -4,6 +4,7 @@ import { isProviderAuthError, type AuthProvider, type ProviderAuthTarget } from 
 import { useBackHandler } from "./back";
 import { t } from "./i18n";
 import { onMessage, profileAction, sendChecked, showToast, useRemoteSelector, useSupports } from "./remote";
+import { refLabel } from "./profileRef";
 import { createProviderAuthRequests } from "./providerAuthRequests";
 import { openLink } from "./TermLink";
 import { agentName } from "./common";
@@ -33,13 +34,14 @@ export function ProviderAuthHost() {
   const status = useRemoteSelector(state => state.status);
   const host = useRemoteSelector(state => state.host);
   const profiles = useRemoteSelector(state => state.profiles);
+  const defaultEntries = useRemoteSelector(state => state.defaultEntries);
   const resolvedLanguage = useRemoteSelector(state => state.settings?.resolvedLanguage);
   useEffect(() => onMessage(message => {
     if (message.t !== "providerauthrequired") return;
     const cli = authProvider(message.cli);
     if (!cli) return;
-    setRequired({ cli, profile: message.profile, profileName: message.profile ? profiles?.find(profile => profile.id === message.profile)?.name || message.profile : t("defaultProfile") });
-  }), [profiles]);
+    setRequired({ cli, profile: message.profile, profileName: refLabel(profiles, defaultEntries, message.profile) });
+  }), [profiles, defaultEntries]);
   useEffect(() => {
     const open = (event: Event) => {
       const requested = (event as CustomEvent<ProviderAuthTarget>).detail;
@@ -52,12 +54,12 @@ export function ProviderAuthHost() {
         } else showToast(t("providerAuthUpgrade"));
         return;
       }
-      const name = requested.profile ? profiles?.find(profile => profile.id === requested.profile)?.name || requested.profileName : t("defaultProfile");
+      const name = requested.profile ? (requested.profileName || refLabel(profiles, defaultEntries, requested.profile)) : t("defaultProfile");
       setTarget({ ...requested, profileName: name });
     };
     window.addEventListener("flowcode:provider-auth", open);
     return () => window.removeEventListener("flowcode:provider-auth", open);
-  }, [host, profiles]);
+  }, [host, profiles, defaultEntries]);
   useEffect(() => {
     if (status === "online") return;
     requests.disconnect();
@@ -77,6 +79,7 @@ export function ProviderAuthNotice({ cli, profile, error, errorId }: { cli: stri
   const canAuth = useSupports("providerAuth");
   const canLegacy = useSupports("profileLogin");
   const profiles = useRemoteSelector(state => state.profiles);
+  const defaultEntries = useRemoteSelector(state => state.defaultEntries);
   const [resolvedError, setResolvedError] = useState<string | null>(null);
   const signature = `${cli}:${profile || ""}:${errorId || ""}:${error || ""}`;
   const provider = authProvider(cli);
@@ -89,6 +92,6 @@ export function ProviderAuthNotice({ cli, profile, error, errorId }: { cli: stri
     return () => window.removeEventListener("flowcode:provider-authenticated", success);
   }, [cli, profile, signature]);
   if (!provider || !error || signature === resolvedError || !isProviderAuthError(error)) return null;
-  const profileName = profile ? profiles?.find(item => item.id === profile)?.name || profile : t("defaultProfile");
+  const profileName = profile ? refLabel(profiles, defaultEntries, profile) : t("defaultProfile");
   return <div className="provider-auth-notice" role="alert"><span className="provider-auth-symbol" aria-hidden="true">!</span><div><strong>{t("providerAuthRequired")} · {agentName(cli)}</strong><p>{profileName}. {t("providerAuthHint")}</p>{(canAuth || canLegacy) && <button type="button" className="btn primary" onClick={() => openProviderAuth(provider, profile, profileName)}>{t("providerAuthSignin")}</button>}</div></div>;
 }

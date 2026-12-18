@@ -4,9 +4,16 @@ const fixture = vi.hoisted(() => ({ invoke: vi.fn(), retain: vi.fn(() => () => {
 vi.mock("@tauri-apps/api/core", () => ({ invoke: fixture.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock("../remote/leader", () => ({ isRemoteLeader: () => true, watchRemoteLeader: () => () => {} }));
-vi.mock("../profiles/profiles", () => ({
+vi.mock("../profiles/profiles", async (importActual) => ({
+  ...(await importActual<typeof import("../profiles/profiles")>()),
   ensureProfilesLoaded: () => {}, onProfilesChanged: () => () => {}, profileById: () => undefined,
-  getProfilesState: () => ({ profiles: [{ id: "work", name: "Work", logged_in: { claude: false, codex: false, gemini: false, vibe: false, opencode: false, cline: false } }] }),
+  getProfilesState: () => ({
+    profiles: [{ id: "work", name: "Work", logged_in: { claude: false, codex: false, gemini: false, vibe: false, opencode: false, cline: false }, entries: [
+      { cli: "claude", account: "main", ref: "work", rotate: true, logged_in: false, ident: null },
+      { cli: "claude", account: "a2", ref: "work@claude.a2", rotate: true, logged_in: true, ident: null },
+    ] }],
+    project_defaults: {}, default_logged_in: null,
+  }),
 }));
 vi.mock("../agents/cliInfo", () => ({
   defaultCliStatus: async () => ({ installed: true, logged_in: false }),
@@ -31,6 +38,13 @@ describe("authentication state mirrored to phones", () => {
     await vi.advanceTimersByTimeAsync(2000);
     const published = fixture.invoke.mock.calls.find(([command]) => command === "remote_publish_usage")?.[1];
     expect(published.items).toContainEqual(expect.objectContaining({ pluginId: "claude-code", profile: "work", metrics: [expect.objectContaining({ kind: "reauth" })] }));
+  });
+
+  it("retains a signed-in extra account by its ref", async () => {
+    const { watchUsageForRemote } = await import("./remotePublish");
+    dispose = watchUsageForRemote((id) => id).dispose;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fixture.retain).toHaveBeenCalledWith("claude-code", "work@claude.a2");
   });
 
   it("retains installed providers even before a profile has logged in", async () => {
