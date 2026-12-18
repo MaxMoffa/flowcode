@@ -14,11 +14,21 @@ import { newTabId } from "../tabs/tabId";
 import { isDialogTab, listedTabs, makeTermTab } from "../tabs/tabState";
 import {
   collapseFallback, dissolveGroup, groupTabs, moveGroupTo, moveTabNextTo, moveTabToEnd, moveTabToGroup, newGroupId,
-  nextGroupColor, ungroupTab, visibleTabs, type GroupAnchor, type TabColor,
+  nextGroupColor, ungroupTab, visibleTabs, type GroupAnchor, type TabColor, type TabGroup,
 } from "../tabs/tabGroups";
 import type { TabsCtx } from "./shellContext";
 import { appWindow } from "./appWindow";
 import { LOCAL_HOST, setActiveHost } from "../remoteHosts/remoteHosts";
+
+/** The tab to bring forward after a close left `next` with the gap at `idx`: the nearest one before it that the strip shows (not
+ * inside a collapsed group, which would expand), else the nearest after; the plain neighbour when none is visible. */
+function visibleFallback<T extends { id: string; group?: string }>(next: readonly T[], groups: readonly TabGroup[], idx: number): T | undefined {
+  const shown = new Set(visibleTabs(next, groups).map((t) => t.id));
+  const at = Math.min(Math.max(idx, 0), next.length);
+  const before = next.slice(0, at).reverse().find((t) => shown.has(t.id));
+  const after = next.slice(at).find((t) => shown.has(t.id));
+  return before ?? after ?? next[Math.max(0, idx - 1)] ?? next[0];
+}
 
 /** Tab lifecycle: selecting, opening editors/diffs/singletons, moving between windows, closing. */
 export function useTabs(S: TabsCtx) {
@@ -103,7 +113,7 @@ export function useTabs(S: TabsCtx) {
       return;
     }
     if (tab.kind === "chat") {
-      void S.openChatTab(tab.agent, tab.cwd, { profileId: tab.profileId, viewId: tab.viewId });
+      void S.openChatTab(tab.agent, tab.cwd, { profileId: tab.profileId, viewId: tab.viewId, color: tab.color, group: tab.group, at: tabs.indexOf(tab) + 1 });
       return;
     }
     if (tab.kind === "editor") {
@@ -310,7 +320,7 @@ export function useTabs(S: TabsCtx) {
       next = [...next, makeTermTab(newTabId("tab"), cwd)];
     }
     if (id === current.activeTabId) {
-      const fallback = next[Math.max(0, idx - 1)] ?? next[0];
+      const fallback = visibleFallback(next, current.tabGroups, idx);
       if (fallback) setActiveTabId(fallback.id);
     }
     if (!next.some((t) => t.id === current.activeTerminalId)) {
@@ -449,7 +459,7 @@ export function useTabs(S: TabsCtx) {
       return;
     }
     if (id === current.activeTabId || !next.some((t) => t.id === current.activeTabId)) {
-      const fallback = next[Math.max(0, idx - 1)] ?? next[0];
+      const fallback = visibleFallback(next, current.tabGroups, idx);
       if (fallback) setActiveTabId(fallback.id);
     }
     if (id === current.activeTerminalId) {
@@ -545,9 +555,12 @@ export function useTabs(S: TabsCtx) {
     const next = fresh ? [...remaining, fresh] : remaining;
     if (!next.some((tb) => tb.id === current.activeTabId) || fresh) {
       const first = current.tabs.findIndex(goes);
-      const before = current.tabs.slice(0, first).reverse().find((tb) => !goes(tb));
-      const after = current.tabs.slice(first).find((tb) => !goes(tb));
-      const fallback = fresh ?? before ?? after ?? next[0];
+      const shown = new Set(visibleTabs(next, current.tabGroups).map((tb) => tb.id));
+      const before = current.tabs.slice(0, first).reverse().find((tb) => !goes(tb) && shown.has(tb.id));
+      const after = current.tabs.slice(first).find((tb) => !goes(tb) && shown.has(tb.id));
+      const plainBefore = current.tabs.slice(0, first).reverse().find((tb) => !goes(tb));
+      const plainAfter = current.tabs.slice(first).find((tb) => !goes(tb));
+      const fallback = fresh ?? before ?? after ?? plainBefore ?? plainAfter ?? next[0];
       setActiveTabId(fallback.id);
     }
     if (!next.some((tb) => tb.id === current.activeTerminalId)) {

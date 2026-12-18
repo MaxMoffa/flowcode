@@ -1030,7 +1030,9 @@ export function TabStrip({
     const members = tabs.filter((x) => x.group === groupId);
     const working = members.filter((x) => {
       const a = attentionOf(x);
-      return a === "busy" || a === "waiting";
+      // Conversations parked in the background that are mid-turn end with their tab.
+      const parkedBusy = x.kind === "chat" && (x.parked ?? []).some((p) => p.status === "busy" || p.status === "waiting");
+      return a === "busy" || a === "waiting" || parkedBusy;
     });
     return [
       {
@@ -1280,6 +1282,14 @@ export function TabStrip({
 
   const peekGroup = peek ? groupById.get(peek.groupId) : undefined;
   const peekMembers = peekGroup ? tabs.filter((x) => x.group === peekGroup.id) : [];
+  // The peeked group got expanded by other means (a click on a member, the menu, a shortcut): its peek is moot.
+  const peekExpanded = !!peekGroup && !peekGroup.collapsed;
+  useEffect(() => {
+    if (!peekExpanded) return;
+    window.clearTimeout(peekShowRef.current);
+    window.clearTimeout(peekHideRef.current);
+    setPeek(null);
+  }, [peekExpanded]);
 
   return (
     <div className={"tab-strip" + (compact ? " is-compact" : "")} ref={containerRef} data-tauri-drag-region>

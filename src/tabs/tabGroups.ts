@@ -38,12 +38,12 @@ export function nextGroupColor(groups: readonly TabGroup[]): TabColor {
   return TAB_COLORS.find((c) => !used.has(c)) ?? TAB_COLORS[groups.length % TAB_COLORS.length];
 }
 
-export function groupMembers<T extends Groupable>(tabs: readonly T[], groupId: string): T[] {
+function groupMembers<T extends Groupable>(tabs: readonly T[], groupId: string): T[] {
   return tabs.filter((t) => t.group === groupId);
 }
 
 /** Whether `tab` is hidden inside a collapsed group. */
-export function isTabHidden(tab: Groupable, groups: readonly TabGroup[]): boolean {
+function isTabHidden(tab: Groupable, groups: readonly TabGroup[]): boolean {
   return !!tab.group && !!groups.find((g) => g.id === tab.group)?.collapsed;
 }
 
@@ -208,7 +208,7 @@ export function collapseFallback<T extends Groupable>(
 }
 
 /** A collapsed group's badge: someone waits on the user > someone works > someone finished unseen. */
-export type GroupAttention = "waiting" | "busy" | "done" | null;
+type GroupAttention = "waiting" | "busy" | "done" | null;
 
 export function groupAttention(states: readonly ("waiting" | "busy" | "done" | "idle" | null)[]): GroupAttention {
   if (states.includes("waiting")) return "waiting";

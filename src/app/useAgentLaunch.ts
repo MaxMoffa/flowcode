@@ -26,6 +26,29 @@ import { lastSubmitAt } from "../terminal/ptyClient";
 import { recordRecentAgent } from "../newtab/recentTerminals";
 import type { DelegateParent, ChatCallbacks, OpenChatOptions } from "./types";
 
+/** `tab` with the colour and group of `from` (what a tab taking another's place keeps of it). */
+function withDeco<T extends AppTab>(tab: T, from: AppTab | undefined): T {
+  if (!from || (!from.color && !from.group)) return tab;
+  const next = { ...tab };
+  if (from.color) next.color = from.color;
+  if (from.group) next.group = from.group;
+  return next;
+}
+
+/** `tabs` where the new tab `newId` takes `oldId`'s place, colour and group, and `oldId` is gone. Only when the id is unknown
+ * (`newId` undefined) the first tab whose id isn't in `before` stands in for it. */
+function takeOver(tabs: AppTab[], oldId: string, newId: string | undefined, before: ReadonlySet<string>): AppTab[] {
+  const old = tabs.find((t) => t.id === oldId);
+  const fresh = newId ? tabs.find((t) => t.id === newId && t.id !== oldId) : tabs.find((t) => !before.has(t.id) && t.id !== oldId);
+  if (!old) return tabs;
+  const out: AppTab[] = [];
+  for (const t of tabs) {
+    if (t === old) out.push(fresh ? withDeco(fresh, old) : t);
+    else if (t !== fresh) out.push(t);
+  }
+  return fresh ? out : out.filter((t) => t !== old);
+}
+
 const ENTER = String.fromCharCode(13);
 
 /** Starting agents: resuming sessions, chat tabs, delegate tabs, chat <-> terminal handoffs, CLI install/login checks. */
@@ -41,7 +64,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
    * background/saved session (one this app has no open tab for), so
    * double-clicking it drops the user straight back into that chat instead
    * of a bare shell they'd have to resume by hand. */
-  async function openAgentSession(cwd: string, sessionId: string, cli: AgentCli, wslDistro?: string, profileId?: string, at?: number) {
+  async function openAgentSession(cwd: string, sessionId: string, cli: AgentCli, wslDistro?: string, profileId?: string, at?: number, created?: (id: string) => void) {
     // Typed into a shell below: an id that isn't a plain token is never run.
     if (!isSafeSessionId(sessionId)) {
       console.warn("refusing to resume a session with an unexpected id", JSON.stringify(sessionId));
@@ -54,6 +77,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
       const command = await resumeCommand(cli, sessionId, false, profileId);
       const id = addTab(toWindowsPath(wslDistro, cwd), wslShellId(wslDistro));
       pendingCommandsRef.current.set(id, command);
+      created?.(id);
       return;
     }
     const command = await resumeCommand(cli, sessionId, true, profileId);
@@ -62,6 +86,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
     setTabs((prev) => insertTabAt(prev, makeTermTab(id, cwd, { profileId }), at));
     setActiveTabId(id);
     setActiveTerminalId(id);
+    created?.(id);
   }
 
   /** The agent view something picked in the History opens in: what a phone asked for, else the kind of tab the History
@@ -232,22 +257,23 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
    * a chat tab when that is the default agent view (Settings > Agents), unless
    * `forceTerminal`. `at` is the strip index a plain (no `shell`) terminal tab
    * takes instead of the end. */
-  async function launchAgentInNewTab(cli: AgentCli, cwd: string, shell?: string, profileId?: string, forceTerminal = false, at?: number): Promise<boolean> {
-    const started = await launchAgentInNewTabNow(cli, cwd, shell, profileId, forceTerminal, at);
+  async function launchAgentInNewTab(cli: AgentCli, cwd: string, shell?: string, profileId?: string, forceTerminal = false, at?: number, created?: (id: string) => void): Promise<boolean> {
+    const started = await launchAgentInNewTabNow(cli, cwd, shell, profileId, forceTerminal, at, created);
     // A chat records itself in `openChatTab`.
     if (started && (forceTerminal || !defaultOpensChat() || wslDistroOfShell(shell) !== undefined)) recordRecentAgent(cwd, shell, "agent", cli);
     return started;
   }
 
-  async function launchAgentInNewTabNow(cli: AgentCli, cwd: string, shell?: string, profileId?: string, forceTerminal = false, at?: number): Promise<boolean> {
+  async function launchAgentInNewTabNow(cli: AgentCli, cwd: string, shell?: string, profileId?: string, forceTerminal = false, at?: number, created?: (id: string) => void): Promise<boolean> {
     let command = allPlugins.find((p) => cliOfPlugin(p.id) === cli)?.command ?? cli;
     if (wslDistroOfShell(shell) !== undefined) {
       const id = addTab(cwd, shell);
       pendingCommandsRef.current.set(id, command);
+      created?.(id);
       return true;
     }
     // Opens in the default agent view; chat is host-only, so a WSL shell (above) never gets it.
-    if (!forceTerminal && defaultOpensChat()) return openChatTab(cli, cwd, { profileId });
+    if (!forceTerminal && defaultOpensChat()) return openChatTab(cli, cwd, { profileId, onCreated: created });
     if (!(await ensureCliReady(cli, profileId))) return false;
     if (cli === "vibe") await invoke("vibe_ensure_model", { profile: profileId ?? null }).catch(() => {});
     if (cli === "codex") command = await withCodexLaunchFlags(command);
@@ -255,6 +281,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
       // addTab also activates the new tab.
       const id = addTab(cwd, shell, false, profileId ?? null);
       pendingCommandsRef.current.set(id, command);
+      created?.(id);
       return true;
     }
     const id = newTabId("tab");
@@ -262,6 +289,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
     setTabs((prev) => insertTabAt(prev, makeTermTab(id, cwd, { profileId }), at));
     setActiveTabId(id);
     setActiveTerminalId(id);
+    created?.(id);
     return true;
   }
 
@@ -283,8 +311,11 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
         : lookup
           ? ((await automaticProfile(tabId, startDir, false)) ?? tab.profileId)
           : tab.profileId;
-    if (!(await launchAgentInNewTab(cli, startDir, shell, profile))) return;
-    setTabs((prev) => prev.filter((t) => t.id !== tabId));
+    const before = new Set(latestRef.current.tabs.map((t) => t.id));
+    let newId: string | undefined;
+    if (!(await launchAgentInNewTab(cli, startDir, shell, profile, false, undefined, (id) => (newId = id)))) return;
+    // The agent's tab takes the page's place in the strip, with its colour and group.
+    setTabs((prev) => takeOver(prev, tabId, newId, before));
     forgetTab(tabId);
     setActiveTerminalId((active) => (active === tabId ? (latestRef.current.tabs.find((t) => t.kind === "terminal" && t.id !== tabId)?.id ?? "") : active));
   }
@@ -300,14 +331,19 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
     cwd: string,
     opts: OpenChatOptions = {},
   ): Promise<boolean> {
-    const { profileId, viewId, resume, replaceTabId, at, shell, label, diagnosis, firstPrompt, background, onCreated } = opts;
+    const { profileId, viewId, resume, replaceTabId, at, shell, label, diagnosis, firstPrompt, background, onCreated, color, group } = opts;
     const inWsl = !!wslDistroOfPath(cwd) || wslDistroOfShell(shell) !== undefined;
     if (!inWsl && !(await ensureCliReady(cli, profileId))) return false;
     if (!inWsl && cli === "vibe") await invoke("vibe_ensure_model", { profile: profileId ?? null }).catch(() => {});
     const id = newTabId("chat");
     const tab: ChatTab = { kind: "chat", id, agent: cli, cwd, label: resume?.label ?? label ?? (basename(cwd) || CLI_INFO[cli].name), profileId, viewId: viewId ?? (defaultOpensChat() ? defaultAgentView() : undefined), shell: shell ?? getConfiguredShell(), sessionId: resume?.sessionId, handoffFrom: resume?.handoffFrom, talked: resume ? undefined : false, lastActiveAt: resume?.lastActiveAt, diagnosis, firstPrompt };
+    if (color) tab.color = color;
+    if (group) tab.group = group;
     setTabs((prev) => {
-      const next = insertTabAt(prev, tab, replaceTabId ? prev.findIndex((t) => t.id === replaceTabId) : at);
+      // A chat taking a tab's place (or resuming a terminal that closes once it has loaded) keeps its colour and group.
+      const source = prev.find((t) => t.id === (replaceTabId ?? resume?.handoffFrom));
+      const placed = withDeco(tab, source);
+      const next = insertTabAt(prev, placed, replaceTabId ? prev.findIndex((t) => t.id === replaceTabId) : at);
       return replaceTabId ? next.filter((t) => t.id !== replaceTabId) : next;
     });
     // `background`: the tab opens behind the one in front (the browser's toast offers the way to it).
@@ -444,7 +480,8 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
       const wasActive = latestRef.current.activeTabId === tabId;
       setTabs((prev) => {
         const at = prev.findIndex((x) => x.id === tabId);
-        const next = insertTabAt(prev, makeTermTab(id, session.cwd ?? tab.cwd, { profileId: entry.ref ?? undefined }), at < 0 ? index : at);
+        const old = prev.find((x) => x.id === tabId);
+        const next = insertTabAt(prev, withDeco(makeTermTab(id, session.cwd ?? tab.cwd, { profileId: entry.ref ?? undefined }), old), at < 0 ? index : at);
         return next.filter((x) => x.id !== tabId);
       });
       if (wasActive) {
@@ -463,22 +500,35 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
   /** Types the auto-resume text into terminal `tabId` once the agent resumed there is up. The user taking over (typing first) or the tab going away cancels it. */
   async function wakeRotatedAgent(tabId: string, cli: AgentCli) {
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    const typedAt = () => lastSubmitAt(termRefs.current.get(tabId)?.getPtyId());
+    // The agent of this pty, if it is running right now.
+    const agentOf = async (ptyId: string) => {
+      const sessions = await invoke<AgentSession[]>("list_agent_sessions").catch(() => [] as AgentSession[]);
+      return sessions.find((s) => s.pty_id === ptyId && s.cli === cli);
+    };
+    // Enter pressed after the agent first showed up (the resume command's own Enter comes before) means the user took over.
+    let base: number | null = null;
     for (let tries = 0; tries < 40; tries++) {
       await sleep(1500);
       const term = termRefs.current.get(tabId);
       if (!term || !latestRef.current.tabs.some((x) => x.id === tabId)) return;
       const ptyId = term.getPtyId();
       if (!ptyId) continue;
-      const sessions = await invoke<AgentSession[]>("list_agent_sessions").catch(() => [] as AgentSession[]);
-      const mine = sessions.find((s) => s.pty_id === ptyId && s.cli === cli);
-      if (!mine || mine.status === "busy") continue;
-      // The UI needs a moment after the process shows up before it takes input; Enter pressed meanwhile means the user took over.
-      const base = typedAt();
+      const mine = await agentOf(ptyId);
+      if (!mine) continue;
+      base ??= lastSubmitAt(ptyId);
+      if (lastSubmitAt(ptyId) > base) return;
+      if (mine.status === "busy") continue;
+      // The UI needs a moment after the process shows up before it takes input; everything is checked again right before typing.
       await sleep(2500);
-      if (!termRefs.current.get(tabId) || typedAt() > base) return;
+      if (termRefs.current.get(tabId) !== term || term.getPtyId() !== ptyId || !latestRef.current.tabs.some((x) => x.id === tabId)) return;
+      if (lastSubmitAt(ptyId) > base) return;
+      // The agent exited to the shell (or is mid-turn again): nothing to continue.
+      const still = await agentOf(ptyId);
+      if (!still || still.status === "busy") return;
+      if (termRefs.current.get(tabId) !== term || term.getPtyId() !== ptyId || lastSubmitAt(ptyId) > base) return;
       term.sendInput(autoResumeMessage());
       await sleep(250);
+      if (termRefs.current.get(tabId) !== term || lastSubmitAt(ptyId) > base) return;
       term.sendInput(ENTER);
       return;
     }
@@ -605,8 +655,14 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
     const distro = chatDistro || wslDistroOfShell(tab.shell) || null;
     const index = latestRef.current.tabs.findIndex((t) => t.id === tab.id);
     const at = index < 0 ? undefined : index;
+    const before = new Set(latestRef.current.tabs.map((t) => t.id));
+    // The terminal that took the chat's place has to be there already: it inherits the chat's colour and group.
+    let newId: string | undefined;
+    const created = (id: string) => {
+      newId = id;
+    };
     const dropChat = () => {
-      setTabs((prev) => prev.filter((t) => t.id !== tab.id));
+      setTabs((prev) => takeOver(prev, tab.id, newId, before));
       forgetTab(tab.id);
     };
     // An id `openAgentSession` would refuse: the chat stays as it is rather than closing for nothing.
@@ -629,9 +685,9 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
           // Not checked for WSL: its transcripts are in the distro, out of this check's reach (the chat was used, so it has one).
           const saved = distro ? true : await invoke<boolean>("agent_session_saved", { cli: tab.agent, sessionId, profile: tab.profileId ?? null }).catch(() => true);
           if (saved) {
+            await openAgentSession(distro ? (toWslPath(distro, tab.cwd) ?? tab.cwd) : tab.cwd, sessionId, tab.agent, distro ?? undefined, tab.profileId, at, created);
             dropChat();
-            await openAgentSession(distro ? (toWslPath(distro, tab.cwd) ?? tab.cwd) : tab.cwd, sessionId, tab.agent, distro ?? undefined, tab.profileId, at);
-          } else if (await launchAgentInNewTab(tab.agent, tab.cwd, undefined, tab.profileId, true, at)) {
+          } else if (await launchAgentInNewTab(tab.agent, tab.cwd, undefined, tab.profileId, true, at, created)) {
             dropChat();
           } else {
             // The chat's agent is gone and no terminal took over: the chat starts again.
@@ -651,7 +707,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
     void (async () => {
       try {
         await freshCloser?.close();
-        if (await launchAgentInNewTab(tab.agent, tab.cwd, distro ? wslShellId(distro) : undefined, tab.profileId, true, at)) dropChat();
+        if (await launchAgentInNewTab(tab.agent, tab.cwd, distro ? wslShellId(distro) : undefined, tab.profileId, true, at, created)) dropChat();
         else freshCloser?.restart();
       } finally {
         switchingChatsRef.current.delete(tab.id);
