@@ -25,6 +25,15 @@ const INSTRUCTIONS =
   "Do not pass --open or server.open to dev servers: Flowcode routes BROWSER itself." +
   " If browser_* tools are offered, they drive tabs of Flowcode's own browser: browser_navigate to open a page, browser_snapshot to read it, then act on elements by ref (browser_click, browser_type...). Use one tab per task, and never use shell commands to open or control pages.";
 
+// Agents asked to "have Codex/Claude/... do X" tend to shell out to that CLI: hidden from the user, its permissions unanswerable.
+const DELEGATE_RULE =
+  "When the user asks you to have another agent (Claude, Codex, Gemini, OpenCode, Cline, Vibe...) do something, or work would benefit from another agent, use delegate_task (then get_task_result). " +
+  "Never run another agent's CLI from the shell for that (claude -p, codex exec, gemini -p, opencode run, cline, vibe...): it runs hidden from the user, outside Flowcode, and its permission prompts can't be answered. " +
+  "To talk to an agent already open in another Flowcode tab, use send_message.";
+
+/** The server's instructions: the delegation rule only when the delegation tools are offered. */
+const instructions = () => (ENABLED.includes("delegate_task") ? `${INSTRUCTIONS} ${DELEGATE_RULE}` : INSTRUCTIONS);
+
 // A browser tool may wait for the user's consent (up to 120 s) before it even starts; wait_for adds up to 15 s.
 const BROWSER_TIMEOUT_MS = 150_000;
 const PAGE_PROP = { type: "string", description: "Tab id from browser_tabs. Omit to use the tab you used last." };
@@ -200,6 +209,7 @@ const TOOLS = [
     description:
       "Hand a self-contained task to another coding agent, which works on it in its own chat while you carry on. " +
       TASK_NOTES +
+      " Always use this instead of running another agent's CLI in the shell (claude -p, codex exec, gemini -p, opencode run...): that runs hidden from the user, outside Flowcode." +
       " Returns a task_id as soon as the agent has started; then use get_task_result with the task_id to wait for its answer. You may start several tasks in parallel (for example one per independent question), then collect them all. The user sees every task and can answer its permission prompts.",
     inputSchema: {
       type: "object",
@@ -346,7 +356,7 @@ function answer(method, params) {
       protocolVersion: params?.protocolVersion ?? "2025-06-18",
       capabilities: { tools: {} },
       serverInfo: { name: "flowcode", version: "2.0.0" },
-      instructions: INSTRUCTIONS,
+      instructions: instructions(),
     };
   }
   if (method === "ping") return {};
