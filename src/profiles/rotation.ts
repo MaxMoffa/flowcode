@@ -2,7 +2,7 @@ import type { AgentCli } from "../../shared/agentRegistry";
 import { parseProfileRef, type ProfileEntry } from "./profiles";
 
 /** Whether `entry` is the account `current` (a chat's agent and profile ref) runs under: a main account's ref is the base id, an extra one names its own entry. */
-export function isCurrentEntry(entry: ProfileEntry, current: { cli: AgentCli; ref: string | null | undefined }): boolean {
+function isCurrentEntry(entry: ProfileEntry, current: { cli: AgentCli; ref: string | null | undefined }): boolean {
   if (entry.cli !== current.cli) return false;
   const parsed = parseProfileRef(current.ref);
   const account = parsed.cli === current.cli ? parsed.account : "main";
@@ -27,14 +27,4 @@ export function rotationCandidates(
     out.push(entry);
   }
   return out;
-}
-
-/** The first of `rotationCandidates`. */
-export function nextRotationEntry(
-  entries: ProfileEntry[],
-  current: { cli: AgentCli; ref: string | null | undefined },
-  isBlocked: (entry: ProfileEntry) => boolean,
-  isInstalled: (cli: AgentCli) => boolean,
-): ProfileEntry | undefined {
-  return rotationCandidates(entries, current, isBlocked, isInstalled)[0];
 }

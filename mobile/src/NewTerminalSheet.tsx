@@ -191,8 +191,14 @@ export function NewTerminalSheet({ open, folders, onClose, onCreate, initialCwd 
 
   const showProfiles = canPickProfile && !!profiles && profiles.length > 0;
   /** The signed-in accounts of a chosen profile, in the profile's order; empty for automatic or an older desktop (the agent list shows then). */
-  const accountsOf = (p: string | null): ProfileEntryWire[] =>
-    p === null || !canAccounts || !canPickProfile ? [] : entriesFor(profiles, defaultEntries, baseOf(p)).filter((e) => e.loggedIn && agentUsable(e.cli));
+  const accountsOf = (p: string | null): ProfileEntryWire[] => {
+    if (!canAccounts || !canPickProfile) return [];
+    // With no profile besides the default (no selector shown) "automatic" is the default profile: its extra accounts are offered when it has some.
+    const signed = (defaultEntries ?? []).filter((e) => e.loggedIn);
+    const own = p === null && profiles?.length === 0 && signed.some((e) => e.account !== "main" || signed.filter((o) => o.cli === e.cli).length > 1);
+    const target = p ?? (own ? "" : null);
+    return target === null ? [] : entriesFor(profiles, defaultEntries, baseOf(target)).filter((e) => e.loggedIn && agentUsable(e.cli));
+  };
   const usable = (c: Cli, p: string | null) => {
     const list = accountsOf(p);
     // A ref that names an account is judged on that account; a plain profile on its list when it has one.

@@ -4,14 +4,12 @@ import { useAccountRotationSettings } from "../agents/accountRotationSettings";
 import { CLI_INFO, type AgentCli } from "../agents/cliInfo";
 import { useAvailableClis } from "../agents/useAvailableClis";
 import type { AgentViewProps, SwitchInfo } from "../agentViews/types";
-import { accountBlockedUntil, markAccountLimited } from "../notifications/limitResetWatcher";
+import { accountBlockedLookup, markAccountLimited, UNKNOWN_RESET_MS } from "../notifications/limitResetWatcher";
 import { baseProfileId, entriesOf, useProfiles, type ProfileEntry } from "../profiles/profiles";
 import { rotationCandidates } from "../profiles/rotation";
 import type { ChatItem } from "./chatModel";
 import type { ChatSession } from "./useChat";
 
-/** How long an account that hit a limit with no known reset stays out of this chat's rotation. */
-const UNKNOWN_RESET_MS = 60 * 60_000;
 /** The restarted chat has this long to come back before rotation stops waiting for it. */
 const RESTART_TIMEOUT_MS = 30_000;
 /** How much of a user message names the turn a divider follows (see `RotationMarker.afterUser`). */
@@ -69,11 +67,12 @@ export function useAccountRotation({ chat, agent, items, limit, limitResetAt, sk
     enabled && !!limit && !skip && !!onSwitchAccount && !!onHandoffAgent && stage === "idle" && isLive(limit.id) && !handled.current.has(limit.id) &&
     (switchedAtUsers.current === null || users > switchedAtUsers.current);
   const now = Date.now();
-  const candidates = eligible
+  const blockedUntil = eligible ? accountBlockedLookup() : null;
+  const candidates = blockedUntil
     ? rotationCandidates(
         entriesOf(profiles, baseProfileId(chat.profileId)),
         current,
-        (e) => (accountBlockedUntil(CLI_INFO[e.cli].pluginId, e.ref ?? undefined) ?? 0) > now,
+        (e) => (blockedUntil(CLI_INFO[e.cli].pluginId, e.ref ?? undefined) ?? 0) > now,
         (cli) => installed.includes(cli),
       )
     : [];
@@ -81,11 +80,11 @@ export function useAccountRotation({ chat, agent, items, limit, limitResetAt, sk
 
   // Remember the account as at its limit for every chat and window (once per limit, whatever the setting).
   useEffect(() => {
-    if (!limit || skip || !isLive(limit.id) || marked.current.has(limit.id)) return;
+    if (!limit || skip || !onSwitchAccount || !isLive(limit.id) || marked.current.has(limit.id)) return;
     marked.current.add(limit.id);
-    markAccountLimited(CLI_INFO[agent].pluginId ?? `cli:${agent}`, chat.profileId ?? undefined, limitResetAt ?? Date.now() + UNKNOWN_RESET_MS);
+    markAccountLimited(CLI_INFO[agent].pluginId, chat.profileId ?? undefined, limitResetAt ?? Date.now() + UNKNOWN_RESET_MS);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [limit, skip, chat.phase]);
+  }, [limit, skip, !!onSwitchAccount, chat.phase]);
 
   const info = (reason: SwitchInfo["reason"], resetAt: number | null): SwitchInfo => ({ reason, resetAt, afterUser, sessionId: chat.sessionId, wslDistro: chat.wslDistro });
 

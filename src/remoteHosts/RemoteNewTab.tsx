@@ -37,8 +37,9 @@ export function RemoteNewTab({ hostId, frontCwd, onClose }: { hostId: string; fr
           startOnHost(hostId, caps, { cwd, profile, shell, command, typeOnly });
           onClose();
         }}
-        onLaunchAgent={(agent, cwd, shell) => {
-          startOnHost(hostId, caps, { cwd: cwd ?? (frontCwd || undefined), agent, profile, shell });
+        onLaunchAgent={(agent, cwd, shell, profileRef) => {
+          // The account the page picked (explicit null: the default profile) wins over the profile selector.
+          startOnHost(hostId, caps, { cwd: cwd ?? (frontCwd || undefined), agent, profile: profileRef !== undefined ? profileRef : profile, shell });
           onClose();
         }}
         onShellChange={() => {}}

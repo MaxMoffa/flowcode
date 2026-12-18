@@ -7,7 +7,7 @@ import type { RecentTerminal } from "../newtab/recentTerminals";
 import { baseProfileId, type Accounts, type LoginState, type ProfileEntry, type ProfileInfo as LocalProfileInfo } from "../profiles/profiles";
 import type { ProfileEntryWire, ProfileInfo } from "../../shared/remote-types";
 import { hostRequest } from "./hostRequest";
-import { chatLike, dropGhost, expectNewTab, sendToHost, terminalLike, useHost, useHostState } from "./remoteHosts";
+import { abortExpectedTab, chatLike, expectNewTab, sendToHost, terminalLike, useHost, useHostState } from "./remoteHosts";
 import { remoteFsBackend, searchRemoteDirs } from "./remoteFs";
 import { remoteFavorites } from "../favorites/favoritesStore";
 
@@ -52,9 +52,9 @@ export function agentsForCaps(caps: readonly string[]): AgentCli[] {
   return AGENT_CLIS.filter((cli) => (cli === "gemini" || cli === "opencode" || cli === "cline" ? caps.includes(cli) : true));
 }
 
-/** Drops the agents the account is known to be signed out of; no login info (or none for an agent) keeps it. */
-export function agentsForLogin(agents: AgentCli[], loggedIn: Partial<Record<string, boolean>> | null | undefined): AgentCli[] {
-  return loggedIn ? agents.filter((cli) => loggedIn[cli] !== false) : agents;
+/** Drops the agents the account is known to be signed out of; no login info (or none for an agent) keeps it. With the account list (`entries`) an agent stays while any of its accounts is signed in. */
+export function agentsForLogin(agents: AgentCli[], loggedIn: Partial<Record<string, boolean>> | null | undefined, entries?: readonly ProfileEntry[]): AgentCli[] {
+  return loggedIn ? agents.filter((cli) => loggedIn[cli] !== false || !!entries?.some((e) => e.cli === cli && e.logged_in)) : agents;
 }
 
 /** A PC's profile as the profile picker knows it. */
@@ -86,18 +86,18 @@ export function startOnHost(hostId: string, caps: readonly string[], { cwd, agen
     ? { ...(shell ? { shell } : {}), ...(command && !agent ? { command, ...(typeOnly ? { typeOnly: true } : {}) } : {}) }
     : {};
   // A request that never left: the ghost tab has nothing to wait for.
-  const failed = (ok: boolean) => {
-    if (!ok) dropGhost(hostId);
+  const failed = (token: number) => (ok: boolean) => {
+    if (!ok) abortExpectedTab(hostId, token);
   };
   if (agent && caps.includes("chat")) {
-    expectNewTab(hostId, chatLike(agent, cwd));
-    void sendToHost(hostId, { t: "newchat", cli: agent, ...withCwd, ...withProfile }).then(failed);
+    const token = expectNewTab(hostId, chatLike(agent, cwd));
+    void sendToHost(hostId, { t: "newchat", cli: agent, ...withCwd, ...withProfile }).then(failed(token));
   } else if (agent) {
-    expectNewTab(hostId, terminalLike(cwd, agent));
-    void sendToHost(hostId, { t: "newtab", cli: agent, ...withCwd, ...withProfile, ...withShell }).then(failed);
+    const token = expectNewTab(hostId, terminalLike(cwd, agent));
+    void sendToHost(hostId, { t: "newtab", cli: agent, ...withCwd, ...withProfile, ...withShell }).then(failed(token));
   } else {
-    expectNewTab(hostId, terminalLike(cwd));
-    void sendToHost(hostId, { t: "newtab", ...withCwd, ...withProfile, ...withShell }).then(failed);
+    const token = expectNewTab(hostId, terminalLike(cwd));
+    void sendToHost(hostId, { t: "newtab", ...withCwd, ...withProfile, ...withShell }).then(failed(token));
   }
   if (cwd) recordRemoteRecent(hostId, cwd);
 }
@@ -129,10 +129,10 @@ export function createRemoteNewTabSource(hostId: string, hostName: string, homeH
       // The picked profile's sign-ins; the default profile's when none (or an unknown one) is picked.
       const picked = hasProfiles && profileId ? state.profiles.find((p) => p.id === profileId) : undefined;
       const loggedIn = picked ? picked.loggedIn : state.defaultLoggedIn;
-      const agents = useMemo(() => agentsForLogin(agentsForCaps(caps), loggedIn), [caps, loggedIn]);
       // One chip per account, as on this PC: only from a PC that sends its account lists.
       const base = baseProfileId(profileId);
       const agentAccounts = caps.includes("profileAccounts") ? (base ? profiles.find((p) => p.id === base)?.entries : toLocalEntries(state.defaultEntries)) : undefined;
+      const agents = useMemo(() => agentsForLogin(agentsForCaps(caps), loggedIn, agentAccounts), [caps, loggedIn, agentAccounts]);
       return { favorites, recents, profiles, defaultAccounts: state.defaultAccounts as Accounts | null, agents, agentAccounts };
     },
     listShells: () =>

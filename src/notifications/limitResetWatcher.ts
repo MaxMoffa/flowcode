@@ -87,6 +87,22 @@ export function accountBlockedUntil(pluginId: string, profile?: string): number 
   return hit === undefined ? pending : Math.max(pending, hit);
 }
 
+/** How long an account that hit a limit with no known reset stays out of rotation. */
+export const UNKNOWN_RESET_MS = 60 * 60_000;
+
+/** `accountBlockedUntil` for many accounts at once: reads the stored maps a single time. */
+export function accountBlockedLookup(): (pluginId: string, profile?: string) => number | undefined {
+  const pending = readPending();
+  const hits = readHits();
+  return (pluginId, profile) => {
+    const key = pendingKey(pluginId, profile);
+    const p = pending[key];
+    const h = hits[key];
+    if (p === undefined) return h;
+    return h === undefined ? p : Math.max(p, h);
+  };
+}
+
 /** A non-default account is named after the agent: "Claude Code (Work)". */
 async function notifyReset(key: string, at: number) {
   if (!getNotificationSettings().limitReset) return;

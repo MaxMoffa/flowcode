@@ -217,9 +217,9 @@ export function renderTabStack(S: ShellCtx): ReactNode {
                     onOpenFile={cb.onOpenFile}
                     onOpenLogin={cb.onOpenLogin}
                     rotations={pane.shown ? tab.rotations : undefined}
-                    onSwitchAccount={cb.onSwitchAccount}
-                    onHandoffAgent={cb.onHandoffAgent}
-                    onSwitchSettled={cb.onSwitchSettled}
+                    onSwitchAccount={pane.shown ? cb.onSwitchAccount : undefined}
+                    onHandoffAgent={pane.shown ? cb.onHandoffAgent : undefined}
+                    onSwitchSettled={pane.shown ? cb.onSwitchSettled : undefined}
                     onOpenPrevious={cb.onOpenPrevious}
                   />
                   </FileLinkCwdContext.Provider>

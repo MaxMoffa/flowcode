@@ -5,7 +5,7 @@ import type { TabAgent } from "./agentSessions";
 import type { TermTab } from "../tabs/types";
 import type { TerminalHandle } from "../terminal/Terminal";
 import { t } from "../i18n";
-import { accountBlockedUntil, markAccountLimited } from "../notifications/limitResetWatcher";
+import { accountBlockedLookup, accountBlockedUntil, markAccountLimited, UNKNOWN_RESET_MS } from "../notifications/limitResetWatcher";
 import { baseProfileId, entriesOf, useProfiles, type ProfileEntry } from "../profiles/profiles";
 import { rotationCandidates } from "../profiles/rotation";
 import { getAccountRotationSettings } from "./accountRotationSettings";
@@ -57,9 +57,6 @@ interface Armed {
   armedAt: number;
 }
 
-/** How long an account that hit a limit with no known reset stays out of rotation. */
-const UNKNOWN_RESET_MS = 60 * 60_000;
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** When Claude Code or Codex in a tab stops at its usage limit, types a
@@ -106,11 +103,18 @@ export function useAutoResume(
     const enabled = getAutoResumeSettings().enabled;
     let changed = false;
     const now = Date.now();
+    const rotationOn = getAccountRotationSettings().enabled;
+    // Each idle tab's screen is read and parsed once per tick, for both the rotation scan and the auto-resume arming.
+    const scans = new Map<string, ReturnType<typeof detectLimit>>();
+    const scan = (id: string, term: TerminalHandle) => {
+      if (!scans.has(id)) scans.set(id, detectLimit(term.screenTail(SCREEN_LINES), new Date(now)));
+      return scans.get(id) ?? null;
+    };
 
-    // Account rotation: a limit that shows up live in a tab's agent is remembered as the account's (always) and, with the setting
-    // on, moves the agent to the profile's next free account.
+    // Account rotation: a limit that shows up live in a tab's agent is remembered as the account's and moves the agent to the
+    // profile's next free account. Nothing is scanned with the setting off.
     const alive = new Set<string>();
-    for (const [id, agent] of agents) {
+    for (const [id, agent] of rotationOn ? agents : []) {
       if (!hasCap(agent.cli, "usageLimit")) continue;
       const tab = deps.getTab(id);
       const term = deps.getTerm(id);
@@ -123,16 +127,18 @@ export function useAutoResume(
         seenTabs.current.add(key);
         continue;
       }
-      const found = detectLimit(term.screenTail(SCREEN_LINES), new Date(now));
+      const found = scan(id, term);
       if (limitVerdict(trackedLimits.current, seenTabs.current, key, !!found) !== "live" || !found) continue;
       const cli = agent.cli as AgentCli;
       const resetAt = found.at;
-      markAccountLimited(CLI_INFO[cli].pluginId ?? `cli:${cli}`, tab.profileId ?? undefined, resetAt ?? now + UNKNOWN_RESET_MS);
-      if (!getAccountRotationSettings().enabled || !deps.rotate || !deps.hasSession?.(id) || rotating.current.has(id)) continue;
+      markAccountLimited(CLI_INFO[cli].pluginId, tab.profileId ?? undefined, resetAt ?? now + UNKNOWN_RESET_MS);
+      if (!deps.rotate || !deps.hasSession?.(id) || rotating.current.has(id)) continue;
+      // Fresh after each mark of this scan: a tab handled just before may have spent the account this one would pick.
+      const lookup = accountBlockedLookup();
       const candidates = rotationCandidates(
         entriesOf(profiles, baseProfileId(tab.profileId)),
         { cli, ref: tab.profileId },
-        (e) => (accountBlockedUntil(CLI_INFO[e.cli].pluginId, e.ref ?? undefined) ?? 0) > now,
+        (e) => (lookup(CLI_INFO[e.cli].pluginId, e.ref ?? undefined) ?? 0) > now,
         (c) => installed.includes(c),
       );
       if (candidates.length === 0) continue;
@@ -181,7 +187,7 @@ export function useAutoResume(
         const tab = deps.getTab(id);
         const term = deps.getTerm(id);
         if (!tab || !term) continue;
-        const found = detectLimit(term.screenTail(SCREEN_LINES), new Date(now));
+        const found = scan(id, term);
         if (!found) continue;
         const at = found.at ?? accountBlockedUntil(CLI_INFO[agent.cli].pluginId, tab.profileId) ?? null;
         if (at === null || at < now - LATE_MS) continue;

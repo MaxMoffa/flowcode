@@ -70,8 +70,6 @@ interface Entry {
   icon: ReactNode;
   /** A favorite whose folder is gone from this PC: shown marked, never launched. */
   missing?: boolean;
-  /** An agent chip: what to start. `ref` undefined = under the tab's profile, null = the default profile's main account. */
-  pick?: { cli: AgentCli; ref: string | null | undefined };
   /** An agent chip's account reference (email / key hint), shown under its name. */
   account?: string;
   run: () => void;
@@ -150,6 +148,8 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
   const [leaving, setLeaving] = useState(false);
   /** The agent ticked: the next folder picked starts it there, instead of a plain terminal. */
   const [agent, setAgent] = useState<{ id: string; cli: AgentCli; ref: string | null | undefined } | null>(null);
+  // Chip ids don't name the profile: a ticked account of the old profile must not look ticked on the new one.
+  useEffect(() => setAgent(null), [profileId]);
   /** The pill picked under the search field (while a query is typed). */
   const [filter, setFilter] = useState<SearchFilter>("all");
   const [home, setHome] = useState<string | null>(null);
@@ -253,7 +253,6 @@ export function GlassNewTab({ hidden, defaultShell, startDir, onLaunch, onLaunch
       detail: who ?? CLI_INFO[cli].name,
       texts: [CLI_INFO[cli].label, CLI_INFO[cli].name, cli, ...(who ? [who] : [])],
       icon: agentCliIcon(cli),
-      pick: { cli, ref },
       account: who ?? undefined,
       run: () => setAgent((current) => (current?.id === id ? null : { id, cli, ref })),
     };
