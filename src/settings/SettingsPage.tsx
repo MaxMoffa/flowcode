@@ -16,6 +16,7 @@ import { setBrowserSetting, useBrowserSettings, type Target } from "../browser/b
 import { NOTIFICATION_KINDS, setNotificationEnabled, useNotificationSettings } from "../notifications/notificationSettings";
 import { setCallsEnabled, useCallsEnabled } from "../calls/callStore";
 import { setAutoResumeEnabled, setAutoResumeMessage, useAutoResumeSettings } from "../agents/autoResumeSettings";
+import { setAccountRotationEnabled, useAccountRotationSettings } from "../agents/accountRotationSettings";
 import { setAcpV2, useExperimentalSettings } from "./experimentalSettings";
 import { RemoteAccessSettings } from "./RemoteAccessSettings";
 import { RemoteHostsSettings } from "../remoteHosts/RemoteHostsSettings";
@@ -151,6 +152,7 @@ export function SettingsPage({
   const notificationSettings = useNotificationSettings();
   const callsEnabled = useCallsEnabled();
   const autoResume = useAutoResumeSettings();
+  const accountRotation = useAccountRotationSettings();
   const experimental = useExperimentalSettings();
   // One scroll container serves every section, so without this a section
   // opens at whatever depth the previous one was scrolled to - except when
@@ -727,6 +729,14 @@ export function SettingsPage({
             </SettingsGroup>
 
             <SettingsGroup title={t("settings.group.autoResume")}>
+              <SettingRow id="accountRotation" label={t("settings.accountRotation.label")} desc={t("settings.accountRotation.description")}>
+                <Switch
+                  checked={accountRotation.enabled}
+                  onChange={setAccountRotationEnabled}
+                  label={t("settings.accountRotation.label")}
+                  stateLabels={onOff}
+                />
+              </SettingRow>
               <SettingRow id="autoResume" label={t("settings.autoResume.label")} desc={t("settings.autoResume.description")}>
                 <Switch
                   checked={autoResume.enabled}

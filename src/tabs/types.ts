@@ -113,6 +113,25 @@ export interface ChatTab {
   /** Other conversations of this tab (same agent, folder, profile and shell), kept running in the background
    * while another is shown; picking one in the History swaps it in. Not saved. */
   parked?: ChatPane[];
+  /** Where the chat moved to another account (or agent) of its profile, in order; drawn as a divider in the timeline. Saved. */
+  rotations?: RotationMarker[];
+}
+
+/** One account switch of a chat: an automatic rotation at a usage limit, or a manual pick from the composer's account pill. */
+export interface RotationMarker {
+  at: number;
+  /** Why: "limit" = rotation at the usage limit, "manual" = picked by the user. */
+  reason: "limit" | "manual";
+  /** The last user message when it happened (first 120 chars): the divider sits at the end of that turn. Absent = top of the chat (a handoff's new chat). Item ids change with every replay, so they can't anchor it. */
+  afterUser?: string;
+  fromCli: AgentCli;
+  fromRef?: string | null;
+  toCli: AgentCli;
+  toRef?: string | null;
+  /** When the account left behind is free again (ms), if known. */
+  resetAt?: number | null;
+  /** A handoff to another agent: the chat before it, reachable from the divider. */
+  prevSession?: { cli: AgentCli; sessionId: string; profileId?: string; cwd: string; wslDistro?: string };
 }
 
 /** What makes a chat tab a delegated child's view. */

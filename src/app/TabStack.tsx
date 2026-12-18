@@ -26,10 +26,10 @@ export function renderTabStack(S: ShellCtx): ReactNode {
     activeTabId, addPlugin, allPlugins, chatClosersRef, deletePlugin, dismissNewTabDialog, editorRefs,
     explicitProfileRef, failHandoff, favoritesButtonVisible, finishHandoff, getTabFontSize, handleDirtyChange,
     handleEditorRenamed, handoffs, homeDir, launchAgentFromNewTab, launchFromNewTab, loginProfile, openChangelog,
-    openDelegateTab, openFile, patchChatPane, patchChatTab, pendingAttachRef, pendingCommandsRef,
+    handoffChatAgent, openDelegateTab, openFile, patchChatPane, patchChatTab, pendingAttachRef, pendingCommandsRef,
     pendingEditorContentRef, pendingShellOverrideRef, pendingTypedCommandsRef, previewNewTabShell, quickActionIds,
     restoredContentRef, sessionByTab, setFavoritesButtonVisible, setHandoffs, setShortcutsDialogOpen,
-    setSidebarMode, setTabs, shellId, sidebarMode, stableChatCallbacks, switchChatToTerminal, switchTerminalToChat,
+    resumeAgentSession, setSidebarMode, setTabs, shellId, sidebarMode, stableChatCallbacks, switchChatAccount, switchChatToTerminal, switchTerminalToChat,
     tabShell, tabs, termCallbacks, termRefs, toggleQuickAction,
   } = S;
   // The web build has no local terminals, chats or editors (they live in the container): only the settings-like pages render here.
@@ -179,6 +179,9 @@ export function renderTabStack(S: ShellCtx): ReactNode {
                 onSwitchToTerminal: (sessionId, wslDistro) => switchChatToTerminal(tab, sessionId, wslDistro),
                 onOpenFile: openFile,
                 onOpenLogin: () => { void openProviderAuth(tab.agent, tab.profileId); },
+                onSwitchAccount: (toRef, info) => switchChatAccount(tab.id, toRef, info),
+                onHandoffAgent: (entry, info) => handoffChatAgent(tab.id, entry, info),
+                onOpenPrevious: (prev) => resumeAgentSession(prev.cwd, prev.sessionId, prev.cli, prev.wslDistro, prev.profileId),
               });
               return (
                 <Suspense key={pane.paneKey} fallback={null}>
@@ -212,6 +215,10 @@ export function renderTabStack(S: ShellCtx): ReactNode {
                     onSwitchToTerminal={cb.onSwitchToTerminal}
                     onOpenFile={cb.onOpenFile}
                     onOpenLogin={cb.onOpenLogin}
+                    rotations={pane.shown ? tab.rotations : undefined}
+                    onSwitchAccount={cb.onSwitchAccount}
+                    onHandoffAgent={cb.onHandoffAgent}
+                    onOpenPrevious={cb.onOpenPrevious}
                   />
                   </FileLinkCwdContext.Provider>
                 </Suspense>

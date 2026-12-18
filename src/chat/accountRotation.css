@@ -1,0 +1,81 @@
+/* The account pill in the composer (a segment of .chat-seg, like the mode and model ones). */
+.chat-account-pill .chat-mode-name {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-account-icon {
+  display: inline-flex;
+  flex: none;
+}
+.chat-account-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.chat-account-menu {
+  min-width: 240px;
+}
+.chat-account-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chat-account-item:hover,
+.chat-account-item:focus-visible {
+  background: var(--sidebar-hover);
+}
+.chat-account-item .chat-account-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.chat-account-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.chat-account-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-account-check {
+  color: var(--accent);
+}
+
+/* The divider an account switch leaves in the timeline: small, muted, centered. */
+.chat-rotation {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 10px 0;
+  font-size: 12px;
+  color: var(--fg-muted);
+  text-align: center;
+}
+.chat-rotation-text::first-letter {
+  color: var(--accent);
+}
+.chat-rotation-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.chat-rotation-link:hover {
+  text-decoration: underline;
+}

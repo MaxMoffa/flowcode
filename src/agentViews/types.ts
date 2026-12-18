@@ -5,6 +5,18 @@ import type { ChatSession } from "../chat/useChat";
 import type { SubagentItem } from "../chat/chatTimeline";
 import type { DelegateInfo } from "../chat/chatModel";
 import type { ViewPluginDevice } from "../../shared/agentViewBridge";
+import type { ProfileEntry } from "../profiles/profiles";
+import type { RotationMarker } from "../tabs/types";
+
+/** What a chat tells the tab about an account switch it asks for (see `RotationMarker`). */
+export interface SwitchInfo {
+  reason: "limit" | "manual";
+  resetAt: number | null;
+  afterUser?: string;
+  /** The chat's session and WSL distro, for a handoff to read its transcript. */
+  sessionId?: string;
+  wslDistro?: string | null;
+}
 
 /** How a view reaches the agent: "acp" is a chat session hosted by the app,
  * "pty" is the agent's own TUI in a terminal tab. */
@@ -30,6 +42,14 @@ export interface AgentViewProps {
   onOpenSubagent?: (id: string | null) => void;
   /** Opens a delegated task's chat in a tab of its own, next to this one. */
   onOpenDelegate?: (delegate: DelegateInfo) => void;
+  /** The account switches this chat went through (dividers in its timeline). */
+  rotations?: RotationMarker[];
+  /** Moves the chat to another account of the same agent: the tab's profile changes and the agent restarts on the same session. */
+  onSwitchAccount?: (toRef: string | null, info: SwitchInfo) => void;
+  /** Moves the work to another agent of the profile: a new chat takes this one's place. Resolves false when it couldn't. */
+  onHandoffAgent?: (entry: ProfileEntry, info: SwitchInfo) => Promise<boolean>;
+  /** Opens the chat a handoff left behind. */
+  onOpenPrevious?: (prev: NonNullable<RotationMarker["prevSession"]>) => void;
 }
 
 /** One way to look at an agent session, picked from the registry. */

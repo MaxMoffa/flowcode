@@ -27,6 +27,7 @@ import { isProviderAuthError } from "../../shared/providerAuth";
 import { OfflineIcon } from "../net/OfflineIcon";
 import { DiagnosisBanner } from "../crash/DiagnosisChatParts";
 import { reportDiagnosisChat, type ChatDiagnosis } from "../crash/diagnosis";
+import type { AgentViewProps } from "./types";
 
 interface AgentSessionViewProps {
   agent: AgentCli;
@@ -76,6 +77,11 @@ interface AgentSessionViewProps {
   onOpenFile: (path: string) => void;
   /** Runs the agent's sign-in command in a terminal. */
   onOpenLogin: (command: string) => void;
+  /** Account rotation (see `AgentViewProps`). */
+  rotations?: AgentViewProps["rotations"];
+  onSwitchAccount?: AgentViewProps["onSwitchAccount"];
+  onHandoffAgent?: AgentViewProps["onHandoffAgent"];
+  onOpenPrevious?: AgentViewProps["onOpenPrevious"];
 }
 
 /** Hosts a session with a coding agent: owns the session and the header with
@@ -109,6 +115,10 @@ function AgentSessionViewInner({
   onSwitchToTerminal,
   onOpenFile,
   onOpenLogin,
+  rotations,
+  onSwitchAccount,
+  onHandoffAgent,
+  onOpenPrevious,
 }: AgentSessionViewProps) {
   const { t, language } = useI18n();
   const views = useAgentViews();
@@ -340,7 +350,7 @@ function AgentSessionViewInner({
             <div style={{ display: showView ? "contents" : "none" }}>
             {View && (
               <Suspense fallback={null}>
-                <View session={chat} agent={agent} hidden={hidden || !showView} cwd={cwd} title={title} onSwitchView={switchView} onOpenFile={onOpenFile} openSubagent={nav.sub} onOpenSubagent={nav.open} onOpenDelegate={onOpenDelegate ? (delegate) => onOpenDelegate(delegate, chat.wslDistro) : undefined} />
+                <View session={chat} agent={agent} hidden={hidden || !showView} cwd={cwd} title={title} onSwitchView={switchView} onOpenFile={onOpenFile} openSubagent={nav.sub} onOpenSubagent={nav.open} onOpenDelegate={onOpenDelegate ? (delegate) => onOpenDelegate(delegate, chat.wslDistro) : undefined} rotations={rotations} onSwitchAccount={onSwitchAccount} onHandoffAgent={onHandoffAgent} onOpenPrevious={onOpenPrevious} />
               </Suspense>
             )}
             </div>

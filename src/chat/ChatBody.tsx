@@ -5,6 +5,10 @@ import { autoResumeMessage, useAutoResumeSettings } from "../agents/autoResumeSe
 import { hasCap } from "../../shared/agentRegistry";
 import ChatModeSelect from "./ChatModeSelect";
 import ChatModelSelect from "./ChatModelSelect";
+import { ChatAccountSelect } from "./ChatAccountSelect";
+import { RotationDivider } from "./RotationDivider";
+import { useAccountRotation } from "./useAccountRotation";
+import type { RotationMarker } from "../tabs/types";
 import ChatAttachMenu from "./ChatAttachMenu";
 import { ChatConnectorsRow } from "../connectors/ChatConnectorsRow";
 import { RemoteChatConnectorsRow } from "../connectors/RemoteChatConnectorsRow";
@@ -58,6 +62,43 @@ const THINKING_VERBS = [
 /** How many timeline segments the column renders at first, and how many more each time the reader reaches its top. */
 const WINDOW_STEP = 50;
 const segId = (segment: TimelineSegment): string => (segment.type === "item" ? segment.item.id : segment.id);
+/** Where an account-switch divider goes when no turn follows it, and at the very top (a handoff's new chat). */
+const END_SLOT = "\0end";
+const TOP_SLOT = "\0top";
+
+/** Per slot (the id of the segment a divider sits before), the dividers of `rotations`: each follows the turn of its `afterUser` message. */
+function dividerSlots(timeline: TimelineSegment[], rotations: RotationMarker[], olderHas: boolean): Map<string, RotationMarker[]> {
+  const slots = new Map<string, RotationMarker[]>();
+  const add = (slot: string, marker: RotationMarker) => slots.set(slot, [...(slots.get(slot) ?? []), marker]);
+  const users: number[] = [];
+  timeline.forEach((s, i) => s.type === "item" && s.item.type === "user" && users.push(i));
+  const claimed = new Set<number>();
+  // Newest first, so repeated texts (the auto-resume message) pair up from the end like they happened.
+  for (const marker of [...rotations].reverse()) {
+    if (marker.afterUser === undefined) {
+      if (!olderHas) add(TOP_SLOT, marker);
+      continue;
+    }
+    let found = -1;
+    for (let k = users.length - 1; k >= 0; k--) {
+      const s = timeline[users[k]];
+      if (!claimed.has(k) && s.type === "item" && s.item.type === "user" && s.item.text.slice(0, 120) === marker.afterUser) {
+        found = k;
+        break;
+      }
+    }
+    if (found < 0) {
+      // Its turn isn't in what is loaded (or the text changed): the end is the least wrong place.
+      if (!olderHas) add(END_SLOT, marker);
+      continue;
+    }
+    claimed.add(found);
+    const after = users[found + 1];
+    add(after === undefined ? END_SLOT : segId(timeline[after]), marker);
+  }
+  for (const list of slots.values()) list.sort((a, b) => a.at - b.at);
+  return slots;
+}
 
 /** What the data layer adds to the session for paged history (see useChat); read defensively. */
 interface OlderApi {
@@ -148,34 +189,41 @@ const NO_OPEN = () => {};
 const NO_REQUESTS: never[] = [];
 
 /** Composer edits never need to walk the transcript. Keep its direct DOM children for compaction styling. */
-const TranscriptRows = memo(function TranscriptRows({ timeline, nested, liveGroup, onAnswer, onOpenSubagent, onOpenDelegate }: {
+const TranscriptRows = memo(function TranscriptRows({ timeline, nested, liveGroup, onAnswer, onOpenSubagent, onOpenDelegate, dividers, onOpenPrevious }: {
   timeline: TimelineSegment[];
+  /** Account-switch dividers by the id of the segment they sit before (END_SLOT: after the last one). */
+  dividers?: Map<string, RotationMarker[]>;
+  onOpenPrevious?: AgentViewProps["onOpenPrevious"];
   nested: boolean;
   liveGroup: TimelineSegment | null;
   onAnswer: AgentViewProps["session"]["answerPermission"];
   onOpenSubagent?: (id: string) => void;
   onOpenDelegate: NonNullable<AgentViewProps["onOpenDelegate"]>;
 }) {
-  return <>{timeline.map((segment) =>
-    segment.type === "subagents" ? (
-      nested ? (
-        <SubagentCards key={segment.id} items={segment.items} onOpen={onOpenSubagent} />
+  const dividerRow = (slot: string) => dividers?.get(slot)?.map((m) => <RotationDivider key={`rotation-${m.at}`} marker={m} onOpenPrevious={onOpenPrevious} />);
+  return <>{dividerRow(TOP_SLOT)}{timeline.map((segment) => (
+    <Fragment key={segId(segment)}>
+      {dividerRow(segId(segment))}
+      {segment.type === "subagents" ? (
+        nested ? (
+          <SubagentCards items={segment.items} onOpen={onOpenSubagent} />
+        ) : (
+          <SubagentMarker items={segment.items} onOpen={onOpenSubagent} />
+        )
+      ) : segment.type === "delegates" ? (
+        <DelegateCards items={segment.items} onOpen={onOpenDelegate} />
+      ) : segment.type === "group" ? (
+        <ToolGroup steps={segment.steps} live={segment === liveGroup} />
       ) : (
-        <SubagentMarker key={segment.id} items={segment.items} onOpen={onOpenSubagent} />
-      )
-    ) : segment.type === "delegates" ? (
-      <DelegateCards key={segment.id} items={segment.items} onOpen={onOpenDelegate} />
-    ) : segment.type === "group" ? (
-      <ToolGroup key={segment.id} steps={segment.steps} live={segment === liveGroup} />
-    ) : (
-      <ChatItemView key={segment.item.id} item={segment.item} onAnswer={onAnswer} />
-    ),
-  )}</>;
+        <ChatItemView item={segment.item} onAnswer={onAnswer} />
+      )}
+    </Fragment>
+  ))}{dividerRow(END_SLOT)}</>;
 });
 
 /** The built-in "chat" view: the conversation as a timeline (messages, tool
  * activity on a rail, permission requests) and a floating composer under it. */
-export default function ChatBody({ session: chat, agent, hidden, cwd, openSubagent: sub = null, onOpenSubagent, onOpenDelegate }: AgentViewProps) {
+export default function ChatBody({ session: chat, agent, hidden, cwd, openSubagent: sub = null, onOpenSubagent, onOpenDelegate, rotations, onSwitchAccount, onHandoffAgent, onOpenPrevious }: AgentViewProps) {
   const { t, language } = useI18n();
   const { model, phase, queued } = chat;
   // The connection came back after a drop: a green "back online" strip for a moment.
@@ -401,6 +449,13 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
     windowAt.current = null;
   }
   const shownTimeline = useMemo(() => (startIdx > 0 ? timeline.slice(startIdx) : timeline), [timeline, startIdx]);
+  const dividers = useMemo(() => {
+    if (sub || !rotations?.length) return undefined;
+    const slots = dividerSlots(timeline, rotations, olderHas);
+    // The top is only the top while the window reaches it.
+    if (startIdx > 0) slots.delete(TOP_SLOT);
+    return slots;
+  }, [sub, rotations, timeline, olderHas, startIdx]);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const windowState = useRef({ timeline, startIdx, olderHas, olderLoading, load: olderApi?.load });
   windowState.current = { timeline, startIdx, olderHas, olderLoading, load: olderApi?.load };
@@ -484,6 +539,8 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   }, [limit]);
   const showLimit =
     !!limit && phase === "ready" && status === "idle" && !working && pending.length === 0 && !openAsk && limit.id !== dismissedLimitId && (limitResetAt === null || limitResetAt > limitNow);
+  // Account rotation: at the limit the chat moves to the profile's next free account first; the auto-resume below only stands in when it doesn't.
+  const rotation = useAccountRotation({ chat, agent, items: model.items, limit, limitResetAt, skip: !!sub || attached || !!model.task, waiting: pending.length > 0 || !!openAsk, onSwitchAccount, onHandoffAgent });
   // The limit's reset schedules the "continue" message: the backend sends it by itself once the limit is over (this view only arms it, once per limit).
   const autoResume = useAutoResumeSettings();
   const armedLimit = useRef<string | null>(null);
@@ -491,12 +548,12 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   const scheduleResume = chat.scheduleResume;
   const updateResume = chat.updateResume;
   useEffect(() => {
-    if (sub || attached || !limit || limitResetAt === null || !chatId || !scheduleResume) return;
+    if (sub || attached || !limit || limitResetAt === null || !chatId || !scheduleResume || rotation.holdAutoResume) return;
     if (limitResetAt <= Date.now() - 15 * 60_000 || !autoResume.enabled || !hasCap(agent, "usageLimit")) return;
     if (model.resumeLimitId === limit.id || model.resume !== null || armedLimit.current === limit.id) return;
     armedLimit.current = limit.id;
     scheduleResume(limitResetAt, autoResumeMessage(), limit.id);
-  }, [sub, attached, limit, limitResetAt, chatId, scheduleResume, autoResume.enabled, agent, model.resumeLimitId, model.resume]);
+  }, [sub, attached, limit, limitResetAt, chatId, scheduleResume, autoResume.enabled, agent, model.resumeLimitId, model.resume, rotation.holdAutoResume]);
   // The queued resume message, edited in place.
   const [resumeDraft, setResumeDraft] = useState<string | null>(null);
   const saveResume = () => {
@@ -1175,6 +1232,8 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
               onAnswer={chat.answerPermission}
               onOpenSubagent={onOpenSubagent ? openSub : undefined}
               onOpenDelegate={onOpenDelegate ?? NO_OPEN}
+              dividers={dividers}
+              onOpenPrevious={onOpenPrevious}
             />
           )}
           {showLive && (
@@ -1655,6 +1714,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                   {chat.canAttach && <ChatAttachMenu disabled={phase !== "ready"} onPickFile={() => fileInputRef.current?.click()} onPasteImage={() => void pasteImage()} extraItems={connectorsRow} />}
                   <ChatModeSelect chat={chat} agent={agent} />
                   <ChatModelSelect chat={chat} agent={agent} />
+                  {!sub && !attached && onSwitchAccount && onHandoffAgent && <ChatAccountSelect agent={agent} profileId={chat.profileId} disabled={phase !== "ready" || working || rotation.holdAutoResume} onPick={rotation.pick} />}
                 </div>
                 <span className="chat-actions-spacer" />
                 {chat.canAttach && (

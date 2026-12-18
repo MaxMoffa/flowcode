@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { RotationMarker } from "../tabs/types";
 
 /** What a restart brings back (Impostazioni > Schede all'avvio): which
  * windows were open, which tabs each one had, in order, and what each
@@ -22,7 +23,7 @@ export type SavedTab =
        * verbatim into the new terminal. */
       content?: string;
     }
-  | { kind: "chat"; agent: string; cwd: string; label: string; profileId?: string; sessionId?: string; viewId?: string; shell?: string; lastActiveAt?: number; peerAccept?: "always" | "ask" | "never"; notifyMuted?: boolean }
+  | { kind: "chat"; agent: string; cwd: string; label: string; profileId?: string; sessionId?: string; viewId?: string; shell?: string; lastActiveAt?: number; peerAccept?: "always" | "ask" | "never"; notifyMuted?: boolean; rotations?: RotationMarker[] }
   | { kind: "editor"; path: string; label: string }
   | { kind: "settings" }
   | { kind: "changelog" }

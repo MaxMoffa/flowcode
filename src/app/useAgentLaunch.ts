@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { TerminalHandle } from "../terminal/Terminal";
 import { isSafeSessionId } from "../agents/sessionId";
-import type { AppTab, ChatTab, TermTab } from "../tabs/types";
+import type { AppTab, ChatTab, RotationMarker, TermTab } from "../tabs/types";
 import { defaultAgentView, defaultOpensChat } from "../agentViews/defaultView";
 import { getConfiguredShell } from "../terminal/TerminalSettingsContext";
 import { toWindowsPath, toWslPath, wslDistroOfPath, wslDistroOfShell, wslShellId } from "../terminal/wslPath";
@@ -9,7 +9,10 @@ import { cliInstallCommand } from "../cli/cliInstallCommands";
 import { basename, isWindowsPlatform } from "../lib/path";
 import { withCodexLaunchFlags } from "../plugins/codexLaunch";
 import { atShellPrompt } from "../terminal/shellDialect";
-import { baseProfileId, profileForPath } from "../profiles/profiles";
+import { baseProfileId, profileForPath, type ProfileEntry } from "../profiles/profiles";
+import { historySessionPath } from "../agents/historyDelete";
+import { autoResumeMessage } from "../agents/autoResumeSettings";
+import type { SwitchInfo } from "../agentViews/types";
 import { openProviderAuth } from "../profiles/providerAuth";
 import { newTabId } from "../tabs/tabId";
 import { makeTermTab, patchTermTab } from "../tabs/tabState";
@@ -310,6 +313,49 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
     return true;
   }
 
+  /** Moves chat tab `tabId` to another account of its agent: the profile changes, so the chat restarts on the same session. A divider is recorded. */
+  function switchChatAccount(tabId: string, toRef: string | null, info: SwitchInfo) {
+    const tab = latestRef.current.tabs.find((x): x is ChatTab => x.id === tabId && x.kind === "chat");
+    if (!tab) return;
+    const marker: RotationMarker = { at: Date.now(), reason: info.reason, afterUser: info.afterUser, fromCli: tab.agent, fromRef: tab.profileId ?? null, toCli: tab.agent, toRef, resetAt: info.resetAt };
+    patchChatTab(tabId, { profileId: toRef ?? undefined, rotations: [...(tab.rotations ?? []), marker] });
+  }
+
+  /** Moves chat tab `tabId`'s work to another agent of its profile: a new chat of `entry` takes the tab's place and is told where
+   * the old transcript is. False (nothing changed) when the transcript can't be located. */
+  async function handoffChatAgent(tabId: string, entry: ProfileEntry, info: SwitchInfo): Promise<boolean> {
+    const tab = latestRef.current.tabs.find((x): x is ChatTab => x.id === tabId && x.kind === "chat");
+    if (!tab || !info.sessionId) return false;
+    let path: string;
+    try {
+      path = await historySessionPath({ cli: tab.agent, sessionId: info.sessionId, profile: tab.profileId ?? null, wslDistro: info.wslDistro ?? null });
+    } catch {
+      return false;
+    }
+    if (!path) return false;
+    const from = CLI_INFO[tab.agent].name;
+    const why = info.reason === "limit" ? `ran with ${from} and stopped at a usage limit` : `ran with ${from}`;
+    const resume = info.reason === "limit" ? autoResumeMessage().trim() : "";
+    const firstPrompt = `The previous session of this task ${why}. Its full transcript is at: ${path}\nRead what you need from it and continue the work from where it stopped.${resume ? `\n\n${resume}` : ""}`;
+    const marker: RotationMarker = {
+      at: Date.now(),
+      reason: info.reason,
+      fromCli: tab.agent,
+      fromRef: tab.profileId ?? null,
+      toCli: entry.cli,
+      toRef: entry.ref,
+      resetAt: info.resetAt,
+      prevSession: { cli: tab.agent, sessionId: info.sessionId, profileId: tab.profileId, cwd: tab.cwd, wslDistro: info.wslDistro ?? undefined },
+    };
+    return openChatTab(entry.cli, tab.cwd, {
+      profileId: entry.ref ?? undefined,
+      replaceTabId: tabId,
+      shell: tab.shell,
+      firstPrompt,
+      onCreated: (id) => patchChatTab(id, { rotations: [marker] }),
+    });
+  }
+
   /** The folder (and shell) a chat or terminal opened for the browser starts in: the tab the page belongs to (the
    * terminal that printed its dev server, or the one it was opened for), else the tab in front, else the home. */
   function browserHintFolder(hintTabId?: string): { cwd: string; shell?: string } {
@@ -581,7 +627,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
   }
   return {
     resumeAgentSession, checkCliAndMaybeLaunch, loginProfile, launchAgentInNewTab, launchAgentFromNewTab,
-    openChatTab, browserHintFolder, openDelegateTab, stableChatCallbacks, switchChatToTerminal,
+    openChatTab, switchChatAccount, handoffChatAgent, browserHintFolder, openDelegateTab, stableChatCallbacks, switchChatToTerminal,
     switchTerminalToChat, finishHandoff, failHandoff,
   };
 }
