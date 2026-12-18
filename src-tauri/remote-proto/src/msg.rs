@@ -140,13 +140,16 @@ pub enum BrowserOp {
 
 /// What a `TabOp` does: `duplicate`, `notify` (`on`: false mutes the tab's agent
 /// notifications) or `move` (`index`: the new position in the tab's window strip,
-/// terminals and chats together; at most 1000).
+/// terminals and chats together; at most 1000) or `groupCollapse` (`collapsed`:
+/// collapses or expands the group the target tab belongs to; ignored for an
+/// ungrouped tab).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum TabOp {
     Duplicate,
     Notify { on: bool },
     Move { index: u32 },
+    GroupCollapse { collapsed: bool },
 }
 
 /// One saved agent session to delete (see `ClientMsg::HistoryDelete`).
@@ -758,6 +761,24 @@ pub struct Tab {
     /// `false` when the tab's agent notifications are muted; absent: on or unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify: Option<bool>,
+    /// The tab's colour (`red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`, `grey`); absent: none, or an older desktop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// The group the tab belongs to; absent: none, or an older desktop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<TabGroupWire>,
+}
+
+/// A tab group of a desktop window: tabs with the same `id` are one group.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TabGroupWire {
+    pub id: String,
+    /// May be empty (an unnamed group).
+    pub name: String,
+    /// A colour name as `Tab::color`.
+    pub color: String,
+    pub collapsed: bool,
 }
 
 /// A desktop chat tab (an agent hosted over ACP) a phone can follow.
@@ -807,6 +828,12 @@ pub struct ChatInfo {
     /// (`from` / `to` are display names). Absent: none, or an older desktop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotations: Option<serde_json::Value>,
+    /// The tab's colour (`red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`, `grey`); absent: none, or an older desktop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// The group the tab belongs to; absent: none, or an older desktop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<TabGroupWire>,
 }
 
 /// An installed agent view plugin: its manifest plus what a phone needs to
@@ -1192,6 +1219,8 @@ mod tests {
             notify: None,
             active_at: None,
             rotations: None,
+            color: None,
+            group: None,
         };
         let json = serde_json::to_value(ServerMsg::Chats { chats: vec![info] }).unwrap();
         assert_eq!(

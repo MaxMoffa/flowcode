@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { AppTab } from "../tabs/types";
+import { isTabColor, sanitizeGroups } from "../tabs/tabGroups";
 import { loadSession, type SavedWindow } from "../session/session";
 import { useWindowSession } from "../session/useWindowSession";
 import { prepareEditorClose } from "../editor/closeEditors";
@@ -21,7 +22,7 @@ export function useSessionRestore(S: ShellCtx) {
   const {
     adoptTabRef, chooseClose, editorRefs, latestRef, pendingEditorContentRef, pendingShellOverrideRef,
     restoreContentRef, restoreSessionRef, restoredContentRef, restoredTabIdsRef, sessionChecked, sessionDirtyRef,
-    setActiveTabId, setActiveTerminalId, setSessionChecked, setTabs, t, tabShell, termRefs,
+    setActiveTabId, setActiveTerminalId, setSessionChecked, setTabGroups, setTabs, t, tabShell, termRefs,
   } = S;
   useEffect(() => {
     let cancelled = false;
@@ -33,6 +34,7 @@ export function useSessionRestore(S: ShellCtx) {
       const changelogLabel = t("changelog.title");
       const whatsNewLabel = t("whatsNew.title");
       for (const t of saved.tabs) {
+        const before = restored.length;
         if (t.kind === "terminal") {
           // A folder deleted since, or a `\\wsl.localhost\...` path a
           // Windows shell can't start in (a WSL one can - pty_spawn turns
@@ -101,10 +103,15 @@ export function useSessionRestore(S: ShellCtx) {
         } else if (!restored.some((r) => r.kind === "settings")) {
           restored.push({ kind: "settings", id: "settings", label: settingsLabel });
         }
+        // Colour and group travel with the tab; ids of unknown groups are dropped by the shell's normalize effect.
+        for (let i = before; i < restored.length; i++) {
+          restored[i] = { ...restored[i], color: isTabColor(t.color) ? t.color : undefined, group: typeof t.group === "string" ? t.group : undefined };
+        }
       }
       if (cancelled) return;
       if (restored.length === 0) restored.push(makeTermTab("tab-0", ""));
       const active = restored[Math.min(Math.max(saved.activeIndex, 0), restored.length - 1)];
+      setTabGroups(sanitizeGroups(saved.groups));
       setTabs(restored);
       setActiveTabId(active.id);
       setActiveTerminalId(active.kind === "terminal" ? active.id : (restored.find((r) => r.kind === "terminal")?.id ?? ""));

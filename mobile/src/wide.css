@@ -1456,3 +1456,116 @@
   border-radius: 6px;
   font-size: 12.5px;
 }
+
+/* Tab colours and groups (docs/design/tab-groups-a-detail.html). `tc-*` tints a tab, `gc-*` colours a group's header and members. */
+.tc-red { --tc: #e07a6c; }
+.gc-red { --gc: #e07a6c; }
+.tc-orange { --tc: #e39a56; }
+.gc-orange { --gc: #e39a56; }
+.tc-yellow { --tc: #d9c25a; }
+.gc-yellow { --gc: #d9c25a; }
+.tc-green { --tc: #7fbf7a; }
+.gc-green { --gc: #7fbf7a; }
+.tc-teal { --tc: #5fbfb0; }
+.gc-teal { --gc: #5fbfb0; }
+.tc-blue { --tc: #6fa3e0; }
+.gc-blue { --gc: #6fa3e0; }
+.tc-purple { --tc: #a58ae0; }
+.gc-purple { --gc: #a58ae0; }
+.tc-pink { --tc: #e07fb0; }
+.gc-pink { --gc: #e07fb0; }
+.tc-grey { --tc: #9a9086; }
+.gc-grey { --gc: #9a9086; }
+:root[data-theme="light"] .tc-red { --tc: #c4513f; }
+:root[data-theme="light"] .gc-red { --gc: #c4513f; }
+:root[data-theme="light"] .tc-orange { --tc: #c77526; }
+:root[data-theme="light"] .gc-orange { --gc: #c77526; }
+:root[data-theme="light"] .tc-yellow { --tc: #a88d12; }
+:root[data-theme="light"] .gc-yellow { --gc: #a88d12; }
+:root[data-theme="light"] .tc-green { --tc: #4f8f48; }
+:root[data-theme="light"] .gc-green { --gc: #4f8f48; }
+:root[data-theme="light"] .tc-teal { --tc: #2f8f84; }
+:root[data-theme="light"] .gc-teal { --gc: #2f8f84; }
+:root[data-theme="light"] .tc-blue { --tc: #3f72b5; }
+:root[data-theme="light"] .gc-blue { --gc: #3f72b5; }
+:root[data-theme="light"] .tc-purple { --tc: #7a5cc0; }
+:root[data-theme="light"] .gc-purple { --gc: #7a5cc0; }
+:root[data-theme="light"] .tc-pink { --tc: #c0508a; }
+:root[data-theme="light"] .gc-pink { --gc: #c0508a; }
+:root[data-theme="light"] .tc-grey { --tc: #857a6e; }
+:root[data-theme="light"] .gc-grey { --gc: #857a6e; }
+
+.w-tab.tinted {
+  background: color-mix(in srgb, var(--tc) 13%, transparent);
+  border-color: color-mix(in srgb, var(--tc) 30%, transparent);
+}
+
+.w-tab.tinted.on {
+  background: color-mix(in srgb, var(--tc) 22%, var(--accent-bg));
+  border-color: color-mix(in srgb, var(--tc) 55%, transparent);
+}
+
+.w-tab.in-group {
+  border-left: 2.5px solid var(--gc);
+  border-radius: 3px 10px 10px 3px;
+}
+
+.w-grp {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 150px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--gc) 14%, transparent);
+  color: var(--fg);
+  font: 700 12px/1 var(--font);
+  white-space: nowrap;
+}
+
+.w-grp-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gc);
+}
+
+.w-grp-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.w-grp-cnt {
+  flex: none;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 11px;
+}
+
+.w-grp-car {
+  flex: none;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.w-grp-st {
+  flex: none;
+  font-weight: 700;
+}
+
+.w-grp-st.wait {
+  color: var(--wait);
+}
+
+.w-grp-st.busy {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--busy);
+}

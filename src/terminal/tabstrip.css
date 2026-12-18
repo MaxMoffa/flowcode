@@ -5,7 +5,10 @@
   gap: 2px;
   flex: 1 1 auto;
   min-width: 0;
-  padding: 0 4px;
+  /* The 7px below the tabs (cancelled by the margin, so nothing moves) is
+     where a group's underline is drawn: overflow would clip it otherwise. */
+  padding: 0 4px 7px;
+  margin-bottom: -7px;
   overflow: hidden;
 }
 
@@ -43,8 +46,8 @@
   gap: 2px;
   flex: 0 1 auto;
   min-width: 0;
-  padding-block: 1px;
-  margin-block: -1px;
+  padding: 1px 0 7px;
+  margin: -1px 0 -7px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -595,4 +598,336 @@
   -webkit-user-select: none;
   backdrop-filter: blur(var(--glass-blur)) saturate(130%);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+}
+
+/* ---- Tab colours (variant B: the whole tab takes a tint) ---- */
+
+:root {
+  --tab-color-red: #e07a6c;
+  --tab-color-orange: #e39a56;
+  --tab-color-yellow: #d9c25a;
+  --tab-color-green: #7fbf7a;
+  --tab-color-teal: #5fbfb0;
+  --tab-color-blue: #6fa3e0;
+  --tab-color-purple: #a58ae0;
+  --tab-color-pink: #e07fb0;
+  --tab-color-grey: #9a9086;
+}
+
+:root[data-theme="light"] {
+  --tab-color-red: #c4513f;
+  --tab-color-orange: #c77526;
+  --tab-color-yellow: #a88d12;
+  --tab-color-green: #4f8f48;
+  --tab-color-teal: #2f8f84;
+  --tab-color-blue: #3f72b5;
+  --tab-color-purple: #7a5cc0;
+  --tab-color-pink: #c0508a;
+  --tab-color-grey: #857a6e;
+}
+
+.term-tab.has-color {
+  background: color-mix(in srgb, var(--tab-color) 13%, transparent);
+  border-color: color-mix(in srgb, var(--tab-color) 30%, transparent);
+  color: color-mix(in srgb, var(--tab-color) 45%, var(--fg-muted));
+}
+
+.term-tab.is-active.has-color {
+  background: color-mix(in srgb, var(--tab-color) 30%, transparent);
+  border-color: color-mix(in srgb, var(--tab-color) 75%, transparent);
+  color: var(--fg);
+}
+
+/* The border is reserved for the agent's state: these win over the colour's
+   (same specificity as .is-active.has-color, declared after it). */
+.term-tab.has-color.attn-waiting {
+  border-color: color-mix(in srgb, var(--ansi-bright-yellow) 65%, transparent);
+}
+
+.term-tab.has-color.attn-busy {
+  border-color: color-mix(in srgb, var(--ansi-bright-blue) 25%, transparent);
+}
+
+.term-tab.has-color.attn-done {
+  border-color: color-mix(in srgb, var(--ansi-bright-green) 65%, transparent);
+}
+
+.tab-drag-ghost.has-color {
+  border-color: color-mix(in srgb, var(--tab-color) 75%, transparent);
+  background: color-mix(in srgb, var(--tab-color) 22%, var(--menu-surface));
+}
+
+.term-tab-color-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+}
+
+/* Picked with Ctrl/Cmd+click, to be grouped. Inside the tab: the row clips
+   anything outside it. */
+.term-tab.is-selected {
+  outline: 1.5px dashed var(--accent);
+  outline-offset: -3px;
+}
+
+/* ---- Tab groups (variant A: a chip, and a line under the group's tabs) ---- */
+
+.tab-strip {
+  --strip-bg: var(--chrome, var(--bg-elevated));
+}
+
+/* Not positioned: the tabs' offsetLeft is measured from the viewport (see
+   TabStrip). The underline is a shadow 2px under the group's box - drawn in
+   the room the strip and the viewport keep below the tabs - so grouped tabs
+   sit level with the others. */
+.term-tab-group {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 0 0 auto;
+  margin: 0 5px;
+  border-radius: 0;
+  box-shadow: 0 4.5px 0 -2px var(--group-color);
+}
+
+.term-tab-group.is-collapsed .term-tab-group-chip {
+  margin-right: 0;
+}
+
+.term-tab-group.is-dragging {
+  opacity: 0.55;
+}
+
+.term-tab-group-chip {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  height: 24px;
+  max-width: 130px;
+  margin: 0 2px 3px 0;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: var(--group-color);
+  color: #16110d;
+  font: 700 11.5px/1 "Segoe UI", system-ui, sans-serif;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+:root[data-theme="light"] .term-tab-group-chip {
+  color: #fff;
+}
+
+.tab-strip.is-compact .term-tab-group-chip {
+  max-width: 90px;
+}
+
+.term-tab-group-chip:hover {
+  filter: brightness(1.08);
+}
+
+.term-tab-group-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* No name: just the colour. */
+.term-tab-group-chip.is-nameless:not(.is-collapsed) {
+  width: 16px;
+  padding: 0;
+}
+
+.term-tab-group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.term-tab-group-count {
+  flex: 0 0 auto;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.16);
+  font-size: 10.5px;
+}
+
+:root[data-theme="light"] .term-tab-group-count {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.term-tab-group-chip.is-dragging {
+  box-shadow: var(--drop-shadow, 0 4px 14px rgba(0, 0, 0, 0.18));
+  cursor: grabbing;
+}
+
+.term-tab-group-chip.is-drop-target {
+  box-shadow: 0 0 0 2px var(--strip-bg), 0 0 0 4px var(--fg);
+}
+
+.term-tab-group-chip.is-editing {
+  box-shadow: 0 0 0 2px var(--strip-bg), 0 0 0 3.5px var(--group-color);
+}
+
+/* A collapsed group's state, in the chip's corner. */
+.term-tab-group-status {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--strip-bg);
+}
+
+.term-tab-group-status.is-busy {
+  background: var(--ansi-bright-blue);
+  animation: term-tab-group-pulse 1.3s ease-in-out infinite;
+}
+
+.term-tab-group-status.is-done {
+  background: var(--ansi-bright-green);
+}
+
+.term-tab-group-status.is-waiting {
+  top: -7px;
+  right: -7px;
+  width: 15px;
+  height: 15px;
+  background: var(--ansi-bright-yellow);
+  color: #1a140f;
+  font: 800 10px/15px "Segoe UI", system-ui, sans-serif;
+  text-align: center;
+}
+
+/* Like the tab's sweep, no reduced-motion rule: it is the cue that an agent works. */
+@keyframes term-tab-group-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* Hover over a collapsed chip: who is inside, and what they do. */
+.term-tab-group-peek {
+  min-width: 230px;
+  max-width: 320px;
+  z-index: 1100;
+}
+
+.term-tab-group-peek-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px 7px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.term-tab-group-peek-dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 3px;
+  background: var(--group-color);
+}
+
+.term-tab-group-peek-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  color: var(--fg);
+  font: 500 12px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  cursor: pointer;
+}
+
+.term-tab-group-peek-row:hover,
+.term-tab-group-peek-row:focus-visible {
+  background: var(--sidebar-selected-bg);
+  outline: none;
+}
+
+.term-tab-group-peek-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.term-tab-group-peek-state {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font: 600 10.5px "Segoe UI", system-ui, sans-serif;
+}
+
+.term-tab-group-peek-state.is-busy {
+  color: var(--ansi-bright-blue);
+}
+
+.term-tab-group-peek-state.is-waiting {
+  color: var(--ansi-bright-yellow);
+}
+
+.term-tab-group-peek-state.is-done {
+  color: var(--ansi-bright-green);
+}
+
+.term-tab-group-peek-hint {
+  margin-top: 4px;
+  padding: 6px 9px 3px;
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+
+/* The editor on top of a group's menu: name, then the nine colours. */
+.term-tab-group-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.term-tab-group-name-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.term-tab-group-name-input:focus {
+  border-color: var(--accent);
+}
+
+.term-tab-group-swatches {
+  display: flex;
+  gap: 6px;
+}
+
+.term-tab-group-swatch {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.term-tab-group-swatch.is-selected {
+  box-shadow: 0 0 0 2px var(--menu-surface), 0 0 0 3.5px var(--fg);
 }

@@ -87,12 +87,14 @@ function Shell() {
     latestRef, layoutLiveRef, moveActiveTab, openChatTab, openHistoryTab, openInEditor, openNewTab, openSettings,
     openWhatsNew, pairingHost, panelRestoreRef, pendingRemoteRunRef, pendingShellOverrideRef, pluginDialog,
     pluginMenuAnchor, pluginMenuEntries, pluginToast, profilePickerOpen, profiles, ptyVersion, quickActionIds,
-    reloadCustomPlugins, renameTab, reorderTab, resetTabZoom, resolvedStartPath, runPlugin, runPluginRef,
+    reloadCustomPlugins, renameTab, resetTabZoom, resolvedStartPath, runPlugin, runPluginRef,
     seedExamplePlugins, selectTab, selectTabAt, sessionChecked, setPairingHost, setPluginDialog,
     setPluginMenuAnchor, setProfilePickerOpen, setSettingsSection, setShortcutsDialogOpen, setSidebarCollapsed,
     shellId, shortcutsDialogOpen, showPluginToastRef, sidebarCollapsed, sidebarMode, sidebarPanelRef,
     sidebarResize, startPathChecked, stepTab, setTabPeerAccept, stripTabs, t, tabs, termRefs, toggleTabNotifications, toggleTheme,
-    zoomTabIn, zoomTabOut,
+    zoomTabIn, zoomTabOut, tabGroups, editGroupRequest, selectLastTab, groupActiveTab, setTabColor, createGroup,
+    moveTabIntoGroup, removeTabFromGroup, updateGroup, toggleGroup, ungroupGroup, closeGroup, newTabInGroup, moveTab,
+    moveTabEnd, moveGroup,
   } = S;
   useSessionRestore(S);
 
@@ -214,6 +216,7 @@ function Shell() {
     prevTab: () => (remote ? remoteShortcuts.step(remote, -1) : stepTab(-1)),
     moveTabLeft: () => !remote && moveActiveTab(-1),
     moveTabRight: () => !remote && moveActiveTab(1),
+    groupTab: () => !remote && groupActiveTab(),
     selectTab1: () => (remote ? remoteShortcuts.select(remote, 0) : selectTabAt(0)),
     selectTab2: () => (remote ? remoteShortcuts.select(remote, 1) : selectTabAt(1)),
     selectTab3: () => (remote ? remoteShortcuts.select(remote, 2) : selectTabAt(2)),
@@ -222,7 +225,7 @@ function Shell() {
     selectTab6: () => (remote ? remoteShortcuts.select(remote, 5) : selectTabAt(5)),
     selectTab7: () => (remote ? remoteShortcuts.select(remote, 6) : selectTabAt(6)),
     selectTab8: () => (remote ? remoteShortcuts.select(remote, 7) : selectTabAt(7)),
-    lastTab: () => (remote ? remoteShortcuts.select(remote, -1) : selectTabAt(stripTabs.length - 1)),
+    lastTab: () => (remote ? remoteShortcuts.select(remote, -1) : selectLastTab()),
     zoomIn: () => activeTermHandle() && zoomTabIn(activeTerminalId),
     zoomOut: () => activeTermHandle() && zoomTabOut(activeTerminalId),
     resetZoom: () => activeTermHandle() && resetTabZoom(activeTerminalId),
@@ -269,8 +272,8 @@ function Shell() {
   // nothing the backend shows shouldn't cost an IPC call.
   // In strip order, terminals and chats together: moving a chat past a terminal is reported too.
   const reportedTabsKey = listedTabs(tabs)
-    .map((t) => (t.kind === "terminal" ? `t\u0000${t.id}\u0000${t.label}\u0000${t.cwd}\u0000${t.notifyMuted ? 1 : 0}\u0000${t.peerAccept ?? ""}` : t.kind === "chat" ? `c\u0000${t.id}\u0000${t.label}\u0000${t.sessionId ?? ""}\u0000${t.peerAccept ?? ""}\u0000${t.notifyMuted ? 1 : 0}` : ""))
-    .join("\u0001");
+    .map((t) => (t.kind === "terminal" ? `t\u0000${t.id}\u0000${t.label}\u0000${t.cwd}\u0000${t.notifyMuted ? 1 : 0}\u0000${t.peerAccept ?? ""}\u0000${t.color ?? ""}\u0000${t.group ?? ""}` : t.kind === "chat" ? `c\u0000${t.id}\u0000${t.label}\u0000${t.sessionId ?? ""}\u0000${t.peerAccept ?? ""}\u0000${t.notifyMuted ? 1 : 0}\u0000${t.color ?? ""}\u0000${t.group ?? ""}` : ""))
+    .join("\u0001") + "\u0002" + tabGroups.map((g) => `${g.id}\u0000${g.name}\u0000${g.color}\u0000${g.collapsed ? 1 : 0}`).join("\u0001");
   useReportTabs(reportedTabsKey, ptyVersion, latestRef, termRefs);
   // The backend reads the messages switch and default policy at each message, not at a chat's start.
   useEffect(() => pushAgentMessagesConfig(), []);
@@ -374,7 +377,20 @@ function Shell() {
           onHibernateCheck={hibernateCheck}
           onHibernate={(id, check) => void hibernateTab(id, check)}
           onWake={wakeTab}
-          onReorder={reorderTab}
+          groups={tabGroups}
+          onSetColor={setTabColor}
+          onCreateGroup={createGroup}
+          onMoveToGroup={moveTabIntoGroup}
+          onUngroupTab={removeTabFromGroup}
+          onUpdateGroup={updateGroup}
+          onToggleGroup={toggleGroup}
+          onDissolveGroup={ungroupGroup}
+          onCloseGroup={(gid, names) => void closeGroup(gid, names)}
+          onNewTabInGroup={newTabInGroup}
+          onMoveTab={moveTab}
+          onMoveTabToEnd={moveTabEnd}
+          onMoveGroup={moveGroup}
+          editGroupRequest={editGroupRequest}
           onDragOut={(id) => void handleTabDragOut(id)}
         />
         )}

@@ -1,12 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { RotationMarker } from "../tabs/types";
+import type { TabColor, TabGroup } from "../tabs/tabGroups";
 
 /** What a restart brings back (Impostazioni > Schede all'avvio): which
  * windows were open, which tabs each one had, in order, and what each
  * terminal was showing. Running programs can't survive a restart - a
  * restored terminal gets its old text replayed, then a fresh shell in the
  * same folder. */
-export type SavedTab =
+export type SavedTab = (
   | {
       kind: "terminal";
       cwd: string;
@@ -27,13 +28,16 @@ export type SavedTab =
   | { kind: "editor"; path: string; label: string }
   | { kind: "settings" }
   | { kind: "changelog" }
-  | { kind: "whatsNew"; version: string };
+  | { kind: "whatsNew"; version: string }
+) & { color?: TabColor; group?: string };
 
 /** One window's part of the session - what each window reports to the
  * backend (`session_put`, see src-tauri/src/session.rs). */
 export interface SavedWindow {
   activeIndex: number;
   tabs: SavedTab[];
+  /** The window's tab groups (name, colour, collapsed); tabs name theirs by id. */
+  groups?: TabGroup[];
   /** Outer position/size in physical pixels - where a restored extra
    * window reopens. The main window keeps its own default placement. */
   bounds?: { x: number; y: number; width: number; height: number };

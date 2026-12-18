@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { useCalls } from "../calls/callStore";
 import { MenuIcons } from "../context-menu/menuIcons";
 import { createPortal } from "react-dom";
 import { listShellOptions, shellOptionLabel, type ShellOption } from "./shellOptions";
 import type { AppTab, PeerAccept } from "../tabs/types";
+import { TAB_COLORS, groupAttention, type GroupAnchor, type TabColor, type TabGroup } from "../tabs/tabGroups";
 import { defaultMessagesAccept, useAgentToolsSettings } from "../agents/agentToolsSettings";
 import { FileTypeIcon } from "../sidebar/fileIcons";
 import { useContextMenu, useOpenContextMenu, type ContextMenuItem } from "../context-menu/ContextMenuContext";
@@ -56,8 +57,28 @@ interface TabStripProps {
   onHibernateCheck?: (id: string) => Promise<HibernateCheck | null>;
   onHibernate?: (id: string, check: HibernateCheck) => void;
   onWake?: (id: string) => void;
-  /** A tab dragged along the strip, moved to slot `toIndex`. */
-  onReorder: (id: string, toIndex: number) => void;
+  groups: TabGroup[];
+  onSetColor: (id: string, color: TabColor | undefined) => void;
+  /** Returns the new group's id. */
+  onCreateGroup: (ids: string[]) => string;
+  /** Appends the tab to the group's end. */
+  onMoveToGroup: (id: string, groupId: string) => void;
+  onUngroupTab: (id: string) => void;
+  onUpdateGroup: (groupId: string, patch: { name?: string; color?: TabColor }) => void;
+  /** Collapses/expands; the parent moves focus out of a group collapsing over the active tab. */
+  onToggleGroup: (groupId: string) => void;
+  /** "Separa gruppo": the tabs stay, the group goes. */
+  onDissolveGroup: (groupId: string) => void;
+  /** The parent confirms when `activeNames` (tabs with an agent at work) is not empty. */
+  onCloseGroup: (groupId: string, activeNames: string[]) => void;
+  onNewTabInGroup: (groupId: string) => void;
+  /** A tab dragged along the strip: next to `targetId`, adopting `group`. */
+  onMoveTab: (id: string, targetId: string, before: boolean, group: string | undefined) => void;
+  /** A tab dragged past the last one: the very end, ungrouped. */
+  onMoveTabToEnd: (id: string) => void;
+  onMoveGroup: (groupId: string, anchor: GroupAnchor) => void;
+  /** A new object asks the strip to open the name/colour editor of that group. */
+  editGroupRequest?: { groupId: string; seq: number } | null;
   /** A tab dragged out of the strip and released - it goes to whatever is
    * under the cursor (another window, or a new one): see App.tsx's
    * `handleTabDragOut`. */
@@ -74,6 +95,8 @@ const DRAG_THRESHOLD = 5;
 const DETACH_MARGIN = 30;
 
 interface TabDrag {
+  /** A tab, or a group dragged by its chip (`id` is then the group's id; it never detaches). */
+  kind: "tab" | "group";
   id: string;
   pointerId: number;
   startX: number;
@@ -85,9 +108,8 @@ interface TabDrag {
   y: number;
 }
 
-// Tabs have a fixed CSS width, so a pointer position maps to a slot with plain
-// arithmetic instead of measuring each tab - see tabstrip.css for the matching
-// values.
+// Tabs have a fixed CSS width: scrolling by a page is plain arithmetic - see
+// tabstrip.css for the matching values.
 const TAB_SLOT = 162; // 160px tab + 2px gap
 const COMPACT_TAB_SLOT = 122; // 120px compact tab + 2px gap
 /** Within this distance of the row's edge, dragging a tab scrolls it. */
@@ -149,7 +171,7 @@ function useHiddenBusySides(viewportRef: RefObject<HTMLElement | null>, busyKey:
     const hi = el.scrollLeft + el.clientWidth - (el.scrollLeft + el.clientWidth < el.scrollWidth - 1 ? FADE_WIDTH : 0);
     let left = false;
     let right = false;
-    el.querySelectorAll<HTMLElement>(".term-tab.attn-busy").forEach((tab) => {
+    el.querySelectorAll<HTMLElement>(".term-tab.attn-busy, .term-tab-group-chip.attn-busy").forEach((tab) => {
       const centre = tab.offsetLeft + tab.offsetWidth / 2;
       if (centre < lo) left = true;
       else if (centre > hi) right = true;
@@ -423,6 +445,79 @@ function tabTitle(tab: AppTab, profile?: ProfileInfo): string {
   return tabDisplayLabel(tab);
 }
 
+function colorVar(color: TabColor): string {
+  return `var(--tab-color-${color})`;
+}
+
+function ColorSwatch({ color }: { color: TabColor }) {
+  return <span className="term-tab-color-swatch" style={{ background: colorVar(color) }} />;
+}
+
+/** The first row of a group's menu: its name and colour. Keeps its own copy of
+ * both (the menu's items are a snapshot) and reports every change. */
+function GroupEditor({
+  name,
+  color,
+  autoFocus,
+  onChange,
+  onActive,
+}: {
+  name: string;
+  color: TabColor;
+  autoFocus: boolean;
+  onChange: (patch: { name?: string; color?: TabColor }) => void;
+  /** Called while the editor is on screen: lets the chip show it is being edited. */
+  onActive: () => () => void;
+}) {
+  const { t } = useI18n();
+  const { hide } = useContextMenu();
+  const [draftName, setDraftName] = useState(name);
+  const [draftColor, setDraftColor] = useState(color);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!autoFocus) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [autoFocus]);
+  useEffect(onActive, [onActive]);
+  return (
+    <div className="term-tab-group-editor">
+      <input
+        ref={inputRef}
+        className="term-tab-group-name-input"
+        value={draftName}
+        maxLength={60}
+        placeholder={t("tabs.group.namePlaceholder")}
+        onChange={(e) => {
+          setDraftName(e.target.value);
+          onChange({ name: e.target.value });
+        }}
+        onKeyDown={(e) => {
+          // Letters and arrows are for the field, not the menu's navigation.
+          e.stopPropagation();
+          if (e.key === "Enter") hide();
+        }}
+      />
+      <div className="term-tab-group-swatches">
+        {TAB_COLORS.map((c) => (
+          <button
+            key={c}
+            type="button"
+            className={"term-tab-group-swatch" + (c === draftColor ? " is-selected" : "")}
+            style={{ background: colorVar(c) }}
+            aria-label={t(`tabs.color.${c}`)}
+            title={t(`tabs.color.${c}`)}
+            onClick={() => {
+              setDraftColor(c);
+              onChange({ color: c });
+            }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function TabStrip({
   tabs,
   activeId,
@@ -443,7 +538,20 @@ export function TabStrip({
   onHibernateCheck,
   onHibernate,
   onWake,
-  onReorder,
+  groups,
+  onSetColor,
+  onCreateGroup,
+  onMoveToGroup,
+  onUngroupTab,
+  onUpdateGroup,
+  onToggleGroup,
+  onDissolveGroup,
+  onCloseGroup,
+  onNewTabInGroup,
+  onMoveTab,
+  onMoveTabToEnd,
+  onMoveGroup,
+  editGroupRequest,
   onDragOut,
   compact,
 }: TabStripProps) {
@@ -465,7 +573,23 @@ export function TabStrip({
   // pointer-to-slot function re-assigned every render (the loop outlives
   // the render that started it, and `tabs` moves on under it).
   const autoScrollRef = useRef(0);
-  const reorderAtRef = useRef<(id: string, clientX: number) => void>(() => {});
+  const reorderAtRef = useRef<(d: TabDrag, clientX: number) => void>(() => {});
+  // The last live move asked of the parent: the pointer fires again before the
+  // strip re-renders, and the same move twice would flicker.
+  const lastMoveRef = useRef<string | null>(null);
+  // A collapsed group's chip under a dragged tab: letting go drops the tab in.
+  const [dropGroup, setDropGroupState] = useState<string | null>(null);
+  const dropGroupRef = useRef<string | null>(null);
+  // Tabs picked with Ctrl/Cmd+click, to be grouped together.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
+  // A group whose editor opens as soon as its chip is on screen, and the one being edited.
+  const [pendingEdit, setPendingEdit] = useState<string | null>(null);
+  const [editingGroup, setEditingGroup] = useState<string | null>(null);
+  const lastEditSeqRef = useRef(editGroupRequest?.seq);
+  // The hover peek over a collapsed chip, and its timers.
+  const [peek, setPeek] = useState<{ groupId: string; left: number; top: number } | null>(null);
+  const peekShowRef = useRef(0);
+  const peekHideRef = useRef(0);
   // The click that follows the pointerup ending a drag must not also count
   // as a click on the tab.
   const suppressClickRef = useRef(false);
@@ -487,7 +611,9 @@ export function TabStrip({
     }
   }, [editingId]);
 
-  const { canScrollLeft, canScrollRight } = useRowOverflow(viewportRef, tabs);
+  // Groups change the row's width too (chips, collapsed members).
+  const rowContent = useMemo(() => ({ tabs, groups }), [tabs, groups]);
+  const { canScrollLeft, canScrollRight } = useRowOverflow(viewportRef, rowContent);
   const { tabOffscreenGlow } = useTerminalSettings();
   const toolSettings = useAgentToolsSettings();
   // The tabs an agent is calling the user from (see src/calls): their logo pulses.
@@ -512,8 +638,9 @@ export function TabStrip({
   const shownActiveRef = useRef<string | null>(null);
   useEffect(() => {
     const el = viewportRef.current;
-    const index = tabs.findIndex((tab) => tab.id === activeId);
-    const tabEl = el?.children[index] as HTMLElement | undefined;
+    // Looked up by id: the row holds chips and group wrappers too, and the
+    // active tab may be hidden in a collapsed group (then nothing to show).
+    const tabEl = el?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(activeId)}"]`);
     const activeChanged = shownActiveRef.current !== activeId;
     shownActiveRef.current = activeId;
     // A drag moves tabs under the pointer; its auto-scroll owns the position.
@@ -528,9 +655,52 @@ export function TabStrip({
     } else if (tabEl.offsetLeft + tabEl.offsetWidth > el.scrollLeft + el.clientWidth - rightInset) {
       el.scrollTo({ left: tabEl.offsetLeft + tabEl.offsetWidth - el.clientWidth + FADE_WIDTH, behavior });
     }
-  }, [activeId, tabs]);
+  }, [activeId, tabs, groups]);
 
-  useEffect(() => () => cancelAnimationFrame(autoScrollRef.current), []);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(autoScrollRef.current);
+      window.clearTimeout(peekShowRef.current);
+      window.clearTimeout(peekHideRef.current);
+    },
+    [],
+  );
+
+  // Ids that left the strip drop out of the selection; Escape clears it.
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const alive = new Set(tabs.map((tab) => tab.id));
+      const next = new Set([...prev].filter((id) => alive.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [tabs]);
+  const hasSelection = selectedIds.size > 0;
+  useEffect(() => {
+    if (!hasSelection) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedIds(new Set());
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [hasSelection]);
+
+  function toggleSelected(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      // The first Ctrl+click starts from the tab being looked at.
+      if (next.size === 0 && id !== activeId) next.add(activeId);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function setDropGroup(id: string | null) {
+    if (dropGroupRef.current === id) return;
+    dropGroupRef.current = id;
+    setDropGroupState(id);
+  }
 
   function scrollByPage(direction: -1 | 1) {
     const el = viewportRef.current;
@@ -559,6 +729,51 @@ export function TabStrip({
     if (tab.kind === "terminal" || tab.kind === "editor" || (tab.kind === "chat" && !tab.delegate)) {
       items.push({ label: t("tabs.duplicate"), icon: MenuIcons.duplicate, onSelect: () => onDuplicate(tab.id) });
     }
+    items.push({
+      label: t("tabs.color"),
+      submenu: [
+        { label: t("tabs.color.none"), checked: !tab.color, onSelect: () => onSetColor(tab.id, undefined) },
+        ...TAB_COLORS.map((c) => ({
+          label: t(`tabs.color.${c}`),
+          icon: <ColorSwatch color={c} />,
+          checked: tab.color === c,
+          onSelect: () => onSetColor(tab.id, c),
+        })),
+      ],
+    });
+    if (selectedIds.size >= 2 && selectedIds.has(tab.id)) {
+      items.push({
+        label: t("tabs.group.groupSelected", { count: selectedIds.size }),
+        onSelect: () => {
+          const gid = onCreateGroup(tabs.filter((x) => selectedIds.has(x.id)).map((x) => x.id));
+          setSelectedIds(new Set());
+          setPendingEdit(gid);
+        },
+      });
+    }
+    items.push({
+      label: tab.group ? t("tabs.group.moveTo") : t("tabs.group.add"),
+      submenu: [
+        {
+          label: t("tabs.group.new"),
+          onSelect: () => setPendingEdit(onCreateGroup([tab.id])),
+        },
+        ...(groups.some((g) => g.id !== tab.group) ? [{ label: "sep-groups", separator: true }] : []),
+        ...groups
+          .filter((g) => g.id !== tab.group)
+          .map((g, i, others) => {
+            const name = g.name || t("tabs.group.unnamed");
+            // Rows are keyed by label: groups sharing a name get invisible padding to stay distinct.
+            const twins = others.slice(0, i).filter((o) => (o.name || t("tabs.group.unnamed")) === name).length;
+            return {
+              label: name + "​".repeat(twins),
+              icon: <ColorSwatch color={g.color} />,
+              onSelect: () => onMoveToGroup(tab.id, g.id),
+            };
+          }),
+      ],
+    });
+    if (tab.group) items.push({ label: t("tabs.group.remove"), onSelect: () => onUngroupTab(tab.id) });
     // Agents that can message each other: what this tab does with their messages.
     if (onPeerAccept && toolSettings.enabled && toolSettings.messages && (tab.kind === "terminal" || (tab.kind === "chat" && !tab.delegate))) {
       const current = tab.peerAccept;
@@ -603,11 +818,19 @@ export function TabStrip({
   function handleTabPointerDown(e: ReactPointerEvent<HTMLDivElement>, tab: AppTab) {
     if (e.button !== 0 || editingId === tab.id) return;
     if ((e.target as HTMLElement).closest(".term-tab-close, input")) return;
+    // Ctrl/Cmd+click picks the tab for grouping: no drag, no selecting.
+    if (e.ctrlKey || e.metaKey) return;
+    startDrag(e, "tab", tab.id);
+  }
+
+  function startDrag(e: ReactPointerEvent<HTMLDivElement>, kind: TabDrag["kind"], id: string) {
     // Captured so the drag keeps reporting even once the pointer leaves the
     // window - which is exactly where a tab gets dropped to open elsewhere.
     e.currentTarget.setPointerCapture(e.pointerId);
+    lastMoveRef.current = null;
     dragRef.current = {
-      id: tab.id,
+      kind,
+      id,
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
@@ -625,35 +848,116 @@ export function TabStrip({
     if (!current.dragging) {
       if (Math.hypot(e.clientX - current.startX, e.clientY - current.startY) < DRAG_THRESHOLD) return;
       // Like a browser: the tab being dragged is the one on screen.
-      onSelect(current.id);
+      if (current.kind === "tab") onSelect(current.id);
+      hidePeek();
     }
     const rect = strip.getBoundingClientRect();
     const detached =
-      e.clientY < rect.top - DETACH_MARGIN ||
-      e.clientY > rect.bottom + DETACH_MARGIN ||
-      e.clientX < 0 ||
-      e.clientX > window.innerWidth;
+      current.kind === "tab" &&
+      (e.clientY < rect.top - DETACH_MARGIN ||
+        e.clientY > rect.bottom + DETACH_MARGIN ||
+        e.clientX < 0 ||
+        e.clientX > window.innerWidth);
     const next = { ...current, dragging: true, detached, x: e.clientX, y: e.clientY };
     dragRef.current = next;
     setDrag(next);
     if (detached) {
       cancelAnimationFrame(autoScrollRef.current);
       autoScrollRef.current = 0;
+      setDropGroup(null);
       return;
     }
-    // Still in the strip: slide it into the slot under the pointer.
-    reorderAtRef.current(current.id, e.clientX);
+    // Still in the strip: slide it into place under the pointer.
+    reorderAtRef.current(next, e.clientX);
     if (!autoScrollRef.current) autoScrollRef.current = requestAnimationFrame(autoScrollTick);
   }
 
-  // Scroll-aware, so it works across tabs that are out of view.
-  reorderAtRef.current = (id, clientX) => {
+  // Hit-tests the strip's visible tabs and chips (never a hidden tab), so it
+  // works across scroll, chips and collapsed groups alike.
+  reorderAtRef.current = (d, clientX) => {
     const el = viewportRef.current;
-    const first = el?.querySelector<HTMLElement>(".term-tab");
-    if (!el || !first || tabs.length === 0) return;
-    const x = clientX - el.getBoundingClientRect().left + el.scrollLeft - first.offsetLeft;
-    const slot = Math.max(0, Math.min(tabs.length - 1, Math.floor(x / tabSlot)));
-    if (tabs[slot]?.id !== id) onReorder(id, slot);
+    if (!el) return;
+    const nodes = Array.from(el.querySelectorAll<HTMLElement>("[data-tab-id], .term-tab-group-chip"));
+    if (nodes.length === 0) return;
+    const rects = nodes.map((n) => n.getBoundingClientRect());
+    // The 2px gap between elements counts as the one on its left.
+    const pastEnd = clientX >= rects[rects.length - 1].right + 2;
+    const at = Math.max(0, rects.findIndex((r) => clientX < r.right + 2));
+    const hit = pastEnd ? null : nodes[at];
+    const hitRect = pastEnd ? null : rects[at];
+    const hitTabId = hit?.dataset.tabId;
+    const hitChipGroup = hit?.dataset.chipGroup;
+    // Runs `move` unless it is the very one last asked for.
+    const run = (sig: string, move: () => void) => {
+      if (lastMoveRef.current === sig) return;
+      lastMoveRef.current = sig;
+      move();
+    };
+
+    if (d.kind === "tab") {
+      const dragged = tabs.find((x) => x.id === d.id);
+      if (!dragged) return;
+      if (pastEnd) {
+        setDropGroup(null);
+        const last = tabs[tabs.length - 1];
+        if (last.id !== dragged.id || dragged.group) run(`end|${dragged.id}`, () => onMoveTabToEnd(dragged.id));
+        return;
+      }
+      if (hitTabId) {
+        setDropGroup(null);
+        if (hitTabId === dragged.id) {
+          lastMoveRef.current = null;
+          return;
+        }
+        const target = tabs.find((x) => x.id === hitTabId);
+        if (!target) return;
+        const before = tabs.indexOf(target) < tabs.indexOf(dragged);
+        run(`tab|${dragged.id}|${target.id}|${before}|${target.group ?? ""}`, () => onMoveTab(dragged.id, target.id, before, target.group));
+        return;
+      }
+      const group = groups.find((g) => g.id === hitChipGroup);
+      if (!group) return;
+      if (group.collapsed) {
+        lastMoveRef.current = null;
+        setDropGroup(dragged.group === group.id ? null : group.id);
+        return;
+      }
+      setDropGroup(null);
+      const first = tabs.find((x) => x.group === group.id && x.id !== dragged.id);
+      if (!first) return;
+      // Over the chip of its own group the tab steps out to the left; over another's it enters as first member.
+      const into = dragged.group === group.id ? undefined : group.id;
+      run(`chip|${dragged.id}|${group.id}|${into ?? ""}`, () => onMoveTab(dragged.id, first.id, true, into));
+      return;
+    }
+
+    // A group dragged by its chip.
+    const members = tabs.filter((x) => x.group === d.id);
+    if (members.length === 0) return;
+    if (pastEnd) {
+      if (tabs[tabs.length - 1].group !== d.id) run(`gend|${d.id}`, () => onMoveGroup(d.id, "end"));
+      return;
+    }
+    const hitTab = hitTabId ? tabs.find((x) => x.id === hitTabId) : undefined;
+    const otherGroup = hitTab ? hitTab.group : hitChipGroup;
+    if (otherGroup === d.id || !hitRect) {
+      lastMoveRef.current = null;
+      return;
+    }
+    // Which side of the one under the pointer (a whole group, if it is in one)
+    // is judged by its midpoint, so the move holds still once made.
+    let anchor: GroupAnchor | null = null;
+    if (otherGroup) {
+      const there = tabs.filter((x) => x.group === otherGroup);
+      const wrapper = hit?.closest<HTMLElement>(".term-tab-group");
+      const r = wrapper ? wrapper.getBoundingClientRect() : hitRect;
+      anchor = clientX > r.left + r.width / 2 ? { after: there[there.length - 1].id } : { before: there[0].id };
+    } else if (hitTab) {
+      anchor = clientX > hitRect.left + hitRect.width / 2 ? { after: hitTab.id } : { before: hitTab.id };
+    }
+    if (!anchor) return;
+    const target = anchor;
+    run(`group|${d.id}|${JSON.stringify(target)}`, () => onMoveGroup(d.id, target));
   };
 
   // Runs while a tab is dragged inside the strip: near either edge of the
@@ -672,7 +976,7 @@ export function TabStrip({
     if (delta !== 0) {
       const before = el.scrollLeft;
       el.scrollLeft += delta;
-      if (el.scrollLeft !== before) reorderAtRef.current(current.id, current.x);
+      if (el.scrollLeft !== before) reorderAtRef.current(current, current.x);
     }
     autoScrollRef.current = requestAnimationFrame(autoScrollTick);
   }
@@ -683,16 +987,83 @@ export function TabStrip({
     dragRef.current = null;
     cancelAnimationFrame(autoScrollRef.current);
     autoScrollRef.current = 0;
+    const dropInto = dropGroupRef.current;
+    setDropGroup(null);
+    lastMoveRef.current = null;
     setDrag(null);
     if (!current.dragging) return;
     suppressClickRef.current = true;
     setTimeout(() => {
       suppressClickRef.current = false;
     }, 0);
-    if (current.detached && !cancelled) onDragOut(current.id);
+    if (cancelled || current.kind !== "tab") return;
+    if (current.detached) onDragOut(current.id);
+    else if (dropInto) onMoveToGroup(current.id, dropInto);
   }
 
-  const draggedTab = drag?.dragging ? tabs.find((t) => t.id === drag.id) : undefined;
+  function hidePeek() {
+    window.clearTimeout(peekShowRef.current);
+    window.clearTimeout(peekHideRef.current);
+    setPeek(null);
+  }
+
+  function scheduleHidePeek() {
+    window.clearTimeout(peekShowRef.current);
+    window.clearTimeout(peekHideRef.current);
+    peekHideRef.current = window.setTimeout(() => setPeek(null), 200);
+  }
+
+  function scheduleShowPeek(chip: HTMLElement, groupId: string) {
+    window.clearTimeout(peekHideRef.current);
+    window.clearTimeout(peekShowRef.current);
+    peekShowRef.current = window.setTimeout(() => {
+      // Not over a drag or an open menu.
+      if (dragRef.current || document.querySelector(".context-menu:not(.term-tab-group-peek)")) return;
+      const rect = chip.getBoundingClientRect();
+      setPeek({ groupId, left: rect.left, top: rect.bottom + 6 });
+    }, 350);
+  }
+
+  function groupMenuItems(groupId: string, editorFocus = false): ContextMenuItem[] {
+    const group = groups.find((g) => g.id === groupId);
+    if (!group) return [];
+    const members = tabs.filter((x) => x.group === groupId);
+    const working = members.filter((x) => {
+      const a = attentionOf(x);
+      return a === "busy" || a === "waiting";
+    });
+    return [
+      {
+        label: "group-editor",
+        custom: (
+          <GroupEditor
+            name={group.name}
+            color={group.color}
+            autoFocus={editorFocus}
+            onChange={(patch) => onUpdateGroup(groupId, patch)}
+            onActive={() => {
+              setEditingGroup(groupId);
+              return () => setEditingGroup((cur) => (cur === groupId ? null : cur));
+            }}
+          />
+        ),
+      },
+      { label: "sep-group-editor", separator: true },
+      { label: t("tabs.group.newTab"), onSelect: () => onNewTabInGroup(groupId) },
+      { label: group.collapsed ? t("tabs.group.expand") : t("tabs.group.collapse"), onSelect: () => onToggleGroup(groupId) },
+      { label: t("tabs.group.dissolve"), onSelect: () => onDissolveGroup(groupId) },
+      { label: "sep-group-close", separator: true },
+      {
+        label: t("tabs.group.close"),
+        title: t("tabs.group.tabCount", { count: members.length }),
+        danger: true,
+        onSelect: () => onCloseGroup(groupId, working.map(tabDisplayLabel)),
+      },
+    ];
+  }
+
+  const draggedTab = drag?.dragging && drag.kind === "tab" ? tabs.find((t) => t.id === drag.id) : undefined;
+  const draggedGroupId = drag?.dragging && drag.kind === "group" ? drag.id : null;
 
   const attentionOf = (tab: AppTab) =>
     tab.kind === "terminal"
@@ -708,6 +1079,208 @@ export function TabStrip({
     .join(",");
   const hiddenBusy = useHiddenBusySides(viewportRef, busyKey, tabOffscreenGlow);
 
+  // The shortcut's request to edit a group.
+  useEffect(() => {
+    if (!editGroupRequest || editGroupRequest.seq === lastEditSeqRef.current) return;
+    lastEditSeqRef.current = editGroupRequest.seq;
+    setPendingEdit(editGroupRequest.groupId);
+  }, [editGroupRequest]);
+
+  // A group just made has no chip until the parent has re-rendered: open its
+  // editor under the chip once it is there.
+  useEffect(() => {
+    if (!pendingEdit || !groups.some((g) => g.id === pendingEdit)) return;
+    const chip = viewportRef.current?.querySelector<HTMLElement>(`[data-group-id="${CSS.escape(pendingEdit)}"] .term-tab-group-chip`);
+    if (!chip) return;
+    setPendingEdit(null);
+    // By hand on the row alone, like the active tab: scrollIntoView could move the window's other containers.
+    const row = viewportRef.current;
+    if (row && (chip.offsetLeft < row.scrollLeft || chip.offsetLeft + chip.offsetWidth > row.scrollLeft + row.clientWidth)) {
+      row.scrollLeft = Math.max(0, chip.offsetLeft - FADE_WIDTH);
+    }
+    const rect = chip.getBoundingClientRect();
+    hidePeek();
+    showMenu(rect.left, rect.bottom + 6, groupMenuItems(pendingEdit, true));
+  }, [pendingEdit, groups, tabs]);
+
+  function renderTab(tab: AppTab) {
+    const attention = attentionOf(tab);
+    return (
+          <div
+            key={tab.id}
+            data-tab-id={tab.id}
+            style={tab.color ? ({ "--tab-color": colorVar(tab.color) } as CSSProperties) : undefined}
+            className={
+              "term-tab" +
+              (tab.id === activeId ? " is-active" : "") +
+              (callingIds.has(tab.id) ? " is-calling" : "") +
+              (tab.color ? " has-color" : "") +
+              (selectedIds.has(tab.id) ? " is-selected" : "") +
+              (attention ? " attn-" + attention : "") +
+              (draggedTab?.id === tab.id ? (drag?.detached ? " is-detached" : " is-dragging") : "")
+            }
+            onClick={(e) => {
+              if (suppressClickRef.current) return;
+              if (e.ctrlKey || e.metaKey) {
+                toggleSelected(tab.id);
+                return;
+              }
+              if (selectedIds.size > 0) setSelectedIds(new Set());
+              onSelect(tab.id);
+            }}
+            onPointerDown={(e) => handleTabPointerDown(e, tab)}
+            onPointerMove={handleTabPointerMove}
+            onPointerUp={(e) => endTabDrag(e, false)}
+            onPointerCancel={(e) => endTabDrag(e, true)}
+            onDoubleClick={(e) => {
+              // On the whole tab, not just its label: the pointerdown above
+              // captures the pointer to the tab, so the label itself never
+              // sees the double-click.
+              if ((e.target as HTMLElement).closest(".term-tab-close, input")) return;
+              startEditing(tab);
+            }}
+            onContextMenu={(e) => {
+              // A tab with an agent asks the backend whether it can be hibernated before its menu opens.
+              if (tab.kind !== "terminal" || !onHibernateCheck || !agents?.has(tab.id) || hibernated?.has(tab.id)) {
+                openMenu(e, tabMenuItems(tab));
+                return;
+              }
+              e.preventDefault();
+              e.stopPropagation();
+              const { clientX, clientY } = e;
+              void onHibernateCheck(tab.id).then((check) => showMenu(clientX, clientY, tabMenuItems(tab, check)));
+            }}
+            title={tabTitle(tab, tabProfile(profiles, tab))}
+          >
+            {attention === "busy" && <BusySweep />}
+            {tabIcon(tab, agents?.get(tab.id), doneIds?.has(tab.id), tabProfile(profiles, tab))}
+            {editingId === tab.id ? (
+              <input
+                ref={inputRef}
+                className="term-tab-rename-input"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onClick={(e) => e.stopPropagation()}
+                onBlur={commitEditing}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") commitEditing();
+                  if (e.key === "Escape") setEditingId(null);
+                }}
+              />
+            ) : (
+              <span className="term-tab-label">{tabDisplayLabel(tab)}</span>
+            )}
+            {(tab.kind === "terminal" || tab.kind === "chat") && tab.notifyMuted && <MutedIcon />}
+            {tab.kind === "terminal" && hibernated?.has(tab.id) && <HibernatedBadge waking={hibernated.get(tab.id) === "waking"} />}
+            {tab.kind === "terminal" && resumeAt?.has(tab.id) && onCancelResume && (
+              <ResumeBadge at={resumeAt.get(tab.id)!} onCancel={() => onCancelResume(tab.id)} />
+            )}
+            {tab.kind === "editor" && dirtyIds?.has(tab.id) && (
+              <span className="term-tab-dirty-dot" title={t("app.unsaved.title")} />
+            )}
+            <button
+              type="button"
+              className="term-tab-close"
+              aria-label={t("tabs.closeNamed", { name: tabDisplayLabel(tab) })}
+              onClick={(e) => {
+                e.stopPropagation();
+                onClose(tab.id);
+              }}
+            >
+              <svg viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round">
+                <line x1="6" y1="6" x2="18" y2="18" />
+                <line x1="18" y1="6" x2="6" y2="18" />
+              </svg>
+            </button>
+          </div>
+    );
+  }
+
+  function renderChip(group: TabGroup, members: AppTab[]) {
+    const status = group.collapsed ? groupAttention(members.map(attentionOf)) : null;
+    const name = group.name || t("tabs.group.unnamed");
+    const title = `${name} - ${t("tabs.group.tabCount", { count: members.length })}`;
+    return (
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={!group.collapsed}
+        aria-label={title}
+        title={title}
+        data-chip-group={group.id}
+        className={
+          "term-tab-group-chip" +
+          (group.name ? "" : " is-nameless") +
+          (group.collapsed ? " is-collapsed" : "") +
+          (status === "busy" ? " attn-busy" : "") +
+          (dropGroup === group.id ? " is-drop-target" : "") +
+          (editingGroup === group.id ? " is-editing" : "") +
+          (draggedGroupId === group.id ? " is-dragging" : "")
+        }
+        onClick={() => {
+          if (suppressClickRef.current) return;
+          hidePeek();
+          onToggleGroup(group.id);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          onToggleGroup(group.id);
+        }}
+        onPointerDown={(e) => {
+          if (e.button === 0) {
+            hidePeek();
+            startDrag(e, "group", group.id);
+          }
+        }}
+        onPointerMove={handleTabPointerMove}
+        onPointerUp={(e) => endTabDrag(e, false)}
+        onPointerCancel={(e) => endTabDrag(e, true)}
+        onContextMenu={(e) => {
+          hidePeek();
+          openMenu(e, groupMenuItems(group.id));
+        }}
+        onMouseEnter={(e) => {
+          if (group.collapsed) scheduleShowPeek(e.currentTarget, group.id);
+        }}
+        onMouseLeave={scheduleHidePeek}
+      >
+        {group.name && <span className="term-tab-group-name">{group.name}</span>}
+        {group.collapsed && <span className="term-tab-group-count">{members.length}</span>}
+        {status && <span className={"term-tab-group-status is-" + status}>{status === "waiting" ? "?" : null}</span>}
+      </div>
+    );
+  }
+
+  const groupById = new Map(groups.map((g) => [g.id, g]));
+  // The row's children in order: a tab not in a (known) group stands alone, a
+  // group's tabs - side by side - come under one wrapper with its chip.
+  const rowItems: ReactNode[] = [];
+  for (let i = 0; i < tabs.length; i++) {
+    const group = tabs[i].group ? groupById.get(tabs[i].group!) : undefined;
+    if (!group) {
+      rowItems.push(renderTab(tabs[i]));
+      continue;
+    }
+    const members: AppTab[] = [];
+    while (i < tabs.length && tabs[i].group === group.id) members.push(tabs[i++]);
+    i--;
+    rowItems.push(
+      <div
+        key={"group-" + group.id}
+        data-group-id={group.id}
+        className={"term-tab-group" + (group.collapsed ? " is-collapsed" : "") + (draggedGroupId === group.id ? " is-dragging" : "")}
+        style={{ "--group-color": colorVar(group.color) } as CSSProperties}
+      >
+        {renderChip(group, members)}
+        {!group.collapsed && members.map(renderTab)}
+      </div>,
+    );
+  }
+
+  const peekGroup = peek ? groupById.get(peek.groupId) : undefined;
+  const peekMembers = peekGroup ? tabs.filter((x) => x.group === peekGroup.id) : [];
+
   return (
     <div className={"tab-strip" + (compact ? " is-compact" : "")} ref={containerRef} data-tauri-drag-region>
       <div className="tab-strip-scroller">
@@ -722,89 +1295,7 @@ export function TabStrip({
           ref={viewportRef}
           data-tauri-drag-region
         >
-          {tabs.map((tab) => {
-            const attention = attentionOf(tab);
-            return (
-              <div
-                key={tab.id}
-                data-tab-id={tab.id}
-                className={
-                  "term-tab" +
-                  (tab.id === activeId ? " is-active" : "") +
-                  (callingIds.has(tab.id) ? " is-calling" : "") +
-                  (attention ? " attn-" + attention : "") +
-                  (draggedTab?.id === tab.id ? (drag?.detached ? " is-detached" : " is-dragging") : "")
-                }
-                onClick={() => {
-                  if (!suppressClickRef.current) onSelect(tab.id);
-                }}
-                onPointerDown={(e) => handleTabPointerDown(e, tab)}
-                onPointerMove={handleTabPointerMove}
-                onPointerUp={(e) => endTabDrag(e, false)}
-                onPointerCancel={(e) => endTabDrag(e, true)}
-                onDoubleClick={(e) => {
-                  // On the whole tab, not just its label: the pointerdown above
-                  // captures the pointer to the tab, so the label itself never
-                  // sees the double-click.
-                  if ((e.target as HTMLElement).closest(".term-tab-close, input")) return;
-                  startEditing(tab);
-                }}
-                onContextMenu={(e) => {
-                  // A tab with an agent asks the backend whether it can be hibernated before its menu opens.
-                  if (tab.kind !== "terminal" || !onHibernateCheck || !agents?.has(tab.id) || hibernated?.has(tab.id)) {
-                    openMenu(e, tabMenuItems(tab));
-                    return;
-                  }
-                  e.preventDefault();
-                  e.stopPropagation();
-                  const { clientX, clientY } = e;
-                  void onHibernateCheck(tab.id).then((check) => showMenu(clientX, clientY, tabMenuItems(tab, check)));
-                }}
-                title={tabTitle(tab, tabProfile(profiles, tab))}
-              >
-                {attention === "busy" && <BusySweep />}
-                {tabIcon(tab, agents?.get(tab.id), doneIds?.has(tab.id), tabProfile(profiles, tab))}
-                {editingId === tab.id ? (
-                  <input
-                    ref={inputRef}
-                    className="term-tab-rename-input"
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    onClick={(e) => e.stopPropagation()}
-                    onBlur={commitEditing}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") commitEditing();
-                      if (e.key === "Escape") setEditingId(null);
-                    }}
-                  />
-                ) : (
-                  <span className="term-tab-label">{tabDisplayLabel(tab)}</span>
-                )}
-                {(tab.kind === "terminal" || tab.kind === "chat") && tab.notifyMuted && <MutedIcon />}
-                {tab.kind === "terminal" && hibernated?.has(tab.id) && <HibernatedBadge waking={hibernated.get(tab.id) === "waking"} />}
-                {tab.kind === "terminal" && resumeAt?.has(tab.id) && onCancelResume && (
-                  <ResumeBadge at={resumeAt.get(tab.id)!} onCancel={() => onCancelResume(tab.id)} />
-                )}
-                {tab.kind === "editor" && dirtyIds?.has(tab.id) && (
-                  <span className="term-tab-dirty-dot" title={t("app.unsaved.title")} />
-                )}
-                <button
-                  type="button"
-                  className="term-tab-close"
-                  aria-label={t("tabs.closeNamed", { name: tabDisplayLabel(tab) })}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onClose(tab.id);
-                  }}
-                >
-                  <svg viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round">
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                  </svg>
-                </button>
-              </div>
-            );
-          })}
+          {rowItems}
         </div>
         <TabScrollArrows canScrollLeft={canScrollLeft} canScrollRight={canScrollRight} onScroll={scrollByPage} />
       </div>
@@ -853,9 +1344,57 @@ export function TabStrip({
       {draggedTab &&
         drag?.detached &&
         createPortal(
-          <div className="tab-drag-ghost" style={{ left: drag.x - 24, top: drag.y - 15 }}>
+          <div
+            className={"tab-drag-ghost" + (draggedTab.color ? " has-color" : "")}
+            style={{ left: drag.x - 24, top: drag.y - 15, ...(draggedTab.color ? { "--tab-color": colorVar(draggedTab.color) } : {}) } as CSSProperties}
+          >
             {tabIcon(draggedTab, agents?.get(draggedTab.id), doneIds?.has(draggedTab.id), tabProfile(profiles, draggedTab))}
             <span className="term-tab-label">{tabDisplayLabel(draggedTab)}</span>
+          </div>,
+          document.body,
+        )}
+      {peek &&
+        peekGroup &&
+        !drag &&
+        createPortal(
+          <div
+            className="context-menu term-tab-group-peek"
+            style={{ left: Math.max(8, Math.min(peek.left, window.innerWidth - 250)), top: peek.top, "--group-color": colorVar(peekGroup.color) } as CSSProperties}
+            onMouseEnter={() => window.clearTimeout(peekHideRef.current)}
+            onMouseLeave={scheduleHidePeek}
+          >
+            <div className="term-tab-group-peek-head">
+              <span className="term-tab-group-peek-dot" />
+              {peekGroup.name || t("tabs.group.unnamed")}
+            </div>
+            {peekMembers.map((member) => {
+              const state = attentionOf(member);
+              const word =
+                state === "busy" ? t("agents.status.busy") : state === "waiting" ? t("agents.status.waiting") : state === "done" ? t("tabs.group.status.done") : "";
+              return (
+                <div
+                  key={member.id}
+                  role="button"
+                  tabIndex={0}
+                  className="term-tab-group-peek-row"
+                  onClick={() => {
+                    hidePeek();
+                    onSelect(member.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter" && e.key !== " ") return;
+                    e.preventDefault();
+                    hidePeek();
+                    onSelect(member.id);
+                  }}
+                >
+                  {tabIcon(member, agents?.get(member.id), doneIds?.has(member.id), tabProfile(profiles, member))}
+                  <span className="term-tab-group-peek-label">{tabDisplayLabel(member)}</span>
+                  {word && <span className={"term-tab-group-peek-state is-" + state}>{word}</span>}
+                </div>
+              );
+            })}
+            <div className="term-tab-group-peek-hint">{t("tabs.group.peekHint")}</div>
           </div>,
           document.body,
         )}

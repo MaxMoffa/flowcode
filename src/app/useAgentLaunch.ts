@@ -554,6 +554,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
       label: delegate.title || CLI_INFO[agent].name,
       profileId: parent.profileId,
       shell: parent.shell,
+      group: all.find((t) => t.id === parentTabId)?.group,
       delegate: { chatId: delegate.childChatId, taskId: delegate.taskId, parentTabId, wslDistro },
     };
     // After the orchestrator and the delegate tabs already open next to it.

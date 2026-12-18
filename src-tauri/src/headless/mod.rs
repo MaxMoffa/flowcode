@@ -73,9 +73,11 @@ fn report(app: &AppHandle) {
                 index,
                 notify: None,
                 accept: None,
+                color: None,
+                group: None,
             }),
             Tab::Chat { tab_id, label, session_id, .. } => {
-                chats.push(ChatTabInfo { tab_id: tab_id.clone(), label: label.clone(), session_id: session_id.clone(), index, notify: None, accept: None, rotations: None })
+                chats.push(ChatTabInfo { tab_id: tab_id.clone(), label: label.clone(), session_id: session_id.clone(), index, notify: None, accept: None, rotations: None, color: None, group: None })
             }
         }
     }

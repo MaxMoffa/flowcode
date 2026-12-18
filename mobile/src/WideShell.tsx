@@ -33,6 +33,7 @@ import { WideSidebar, readSideTab, writeSideTab, type SideTab } from "./WideSide
 import { useGitChangeCount } from "./useGitChangeCount";
 import { launchPath } from "./explorerPaths";
 import { folderName } from "./explorerRemote";
+import { colorOf, colorOfEntry, continuesGroup, groupOf, groupRun, groupStatus } from "./tabGroups";
 import { WideMenu } from "./WideMenu";
 import { WideChangelog } from "./WideChangelog";
 import { WideUsageAction } from "./WideUsageAction";
@@ -134,6 +135,14 @@ export function WideShell({ hostName, tabs, settings, status, activePty, onSelec
     const id = window.setTimeout(() => setOptimistic(null), 3000);
     return () => window.clearTimeout(id);
   }, [optimistic]);
+  /** Groups the phone just collapsed or expanded, until the desktop's next report. */
+  const [flipped, setFlipped] = useState<Record<string, boolean>>({});
+  useEffect(() => setFlipped({}), [all, chats]);
+  const toggleGroup = (first: RemoteEntry, id: string, collapsed: boolean) => {
+    if (!canTabOps) return;
+    setFlipped((f) => ({ ...f, [id]: !collapsed }));
+    send({ t: "tabop", target: first.kind === "pty" ? { ptyId: first.tab.ptyId } : { chatId: first.chat.chatId }, op: { kind: "groupCollapse", collapsed: !collapsed } });
+  };
   const entries = useMemo(() => {
     if (!optimistic) return reported;
     const byKey = new Map(reported.map((e) => [e.key, e]));
@@ -249,7 +258,7 @@ export function WideShell({ hostName, tabs, settings, status, activePty, onSelec
     if (at < 0) return;
     const { start, end } = windowRange(wins, at);
     const rects = keys.slice(start, end).map((k) => {
-      const t = strip.querySelector<HTMLElement>(`[data-tab-key="${k}"]`);
+      const t = strip.querySelector<HTMLElement>(`[data-tab-key="${k}"]`) ?? strip.querySelector<HTMLElement>(`[data-group-of="${k}"]`);
       return { left: t?.offsetLeft ?? 0, width: t?.offsetWidth ?? 0 };
     });
     cancelPress();
@@ -509,6 +518,32 @@ export function WideShell({ hostName, tabs, settings, status, activePty, onSelec
             const win = e.kind === "pty" ? e.tab.window : e.chat.window;
             const prevEntry = entries[i - 1];
             const sep = prevEntry && (prevEntry.kind === "pty" ? prevEntry.tab.window : prevEntry.chat.window) !== win ? <i className="w-tab-sep" aria-hidden="true" title={win} /> : null;
+            const grp = groupOf(e);
+            const inGroup = grp !== undefined && colorOf(grp.color) !== undefined;
+            const collapsed = grp !== undefined && inGroup && (flipped[grp.id] ?? grp.collapsed);
+            const runStart = inGroup && !continuesGroup(entries, i);
+            const run = runStart ? groupRun(entries, i) : null;
+            const runStatus = run ? groupStatus(run.map(statusOf)) : undefined;
+            const header = run && grp ? (
+              <button
+                type="button"
+                className={"w-grp gc-" + grp.color + (collapsed ? " collapsed" : "")}
+                data-group-of={e.key}
+                aria-expanded={!collapsed}
+                title={grp.name || t("tabGroupUnnamed")}
+                onClick={() => toggleGroup(e, grp.id, collapsed)}
+              >
+                <i className="w-grp-dot" aria-hidden="true" />
+                <span className="w-grp-name">{grp.name || t("tabGroupUnnamed")}</span>
+                <span className="w-grp-cnt">{run.length}</span>
+                {collapsed && runStatus === "waiting" && <span className="w-grp-st wait">?</span>}
+                {collapsed && runStatus === "busy" && <i className="w-grp-st busy" aria-hidden="true" />}
+                <span className="w-grp-car" aria-hidden="true">{collapsed ? "▸" : "▾"}</span>
+              </button>
+            ) : null;
+            if (collapsed) return header ? <Fragment key={e.key}>{sep}{header}</Fragment> : null;
+            const tint = colorOfEntry(e);
+            const decor = (tint ? " tinted tc-" + tint : "") + (grp && inGroup ? " in-group gc-" + grp.color : "");
             const status = statusOf(e);
             const attn = attnClass(status, done.has(e.key));
             const label = e.kind === "pty" ? e.tab.label : e.chat.label;
@@ -528,7 +563,8 @@ export function WideShell({ hostName, tabs, settings, status, activePty, onSelec
               return (
                 <Fragment key={e.key}>
                   {sep}
-                  <div role="tab" aria-selected={on} className={"w-tab on" + attn}>
+                  {header}
+                  <div role="tab" aria-selected={on} className={"w-tab on" + attn + decor}>
                     {status === "busy" && <TabSweep />}
                     {ico}
                     <input
@@ -555,11 +591,12 @@ export function WideShell({ hostName, tabs, settings, status, activePty, onSelec
             return (
               <Fragment key={e.key}>
                 {sep}
+                {header}
                 <button
                   type="button"
                   role="tab"
                   aria-selected={on}
-                  className={"w-tab" + (on ? " on" : "") + attn + (dragView?.key === e.key ? " dragging" : "") + (dragView?.before === e.key ? " drop-before" : "") + (dragView?.after === e.key ? " drop-after" : "")}
+                  className={"w-tab" + (on ? " on" : "") + attn + decor + (dragView?.key === e.key ? " dragging" : "") + (dragView?.before === e.key ? " drop-before" : "") + (dragView?.after === e.key ? " drop-after" : "")}
                   data-tab-key={e.key}
                   style={dragView?.key === e.key ? { transform: `translateX(${dragView.dx}px)` } : undefined}
                   title={label}

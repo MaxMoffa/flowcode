@@ -1,11 +1,20 @@
 import type { AgentCli } from "../agents/cliInfo";
 import type { ChatStatus } from "../chat/chatTypes";
 import type { ChatDiagnosis } from "../crash/diagnosis";
+import type { TabColor } from "./tabGroups";
+
+/** What every kind of tab carries for colours and groups. */
+export interface TabDeco {
+  /** User-picked tab colour (tab menu > Colore). */
+  color?: TabColor;
+  /** Id of the tab's group (see src/tabs/tabGroups.ts). */
+  group?: string;
+}
 
 /** A tab's answer to messages from other tabs' agents (the backend's `agent_messages::Accept`). */
 export type PeerAccept = "always" | "ask" | "never";
 
-export interface TermTab {
+export interface TermTab extends TabDeco {
   kind: "terminal";
   id: string;
   /** The shell's real working directory, tracked from its prompt (OSC title). */
@@ -62,7 +71,7 @@ export interface TermTab {
 
 /** An agent hosted as a conversation view (see src/chat) rather than inside a
  * terminal. Host-only: there is no shell under it. */
-export interface ChatTab {
+export interface ChatTab extends TabDeco {
   kind: "chat";
   id: string;
   agent: AgentCli;
@@ -161,7 +170,7 @@ export interface ChatPane {
   acpVersion?: number | null;
 }
 
-export interface EditorTab {
+export interface EditorTab extends TabDeco {
   kind: "editor";
   id: string;
   path: string;
@@ -170,7 +179,7 @@ export interface EditorTab {
 
 /** A file's git diff, opened from the Git tab of the sidebar. Not saved in the
  * session: it is a view of the repository's current state, nothing to restore. */
-interface DiffTab {
+interface DiffTab extends TabDeco {
   kind: "diff";
   id: string;
   /** The repository working tree root. */
@@ -182,13 +191,13 @@ interface DiffTab {
   label: string;
 }
 
-interface SettingsTab {
+interface SettingsTab extends TabDeco {
   kind: "settings";
   id: string;
   label: string;
 }
 
-interface ChangelogTab {
+interface ChangelogTab extends TabDeco {
   kind: "changelog";
   id: string;
   label: string;
@@ -196,7 +205,7 @@ interface ChangelogTab {
 
 /** Opened by itself on the first launch after an update: what changed in
  * `version`, the one just installed. */
-interface WhatsNewTab {
+interface WhatsNewTab extends TabDeco {
   kind: "whatsNew";
   id: string;
   label: string;

@@ -14,7 +14,7 @@ export function useRemoteHandlers(S: ShellCtx) {
   const {
     addTab, adoptTabRef, allPlugins, closeTab, duplicateTab, homeDir, latestRef, launchAgentInNewTab, loginProfile,
     openChatTab, pendingCommandsRef, pendingRemoteRunRef, pendingTypedCommandsRef, quickActionIds, renameTab, reorderTab, resumeAgentSession,
-    runPlugin, selectTabRef, switchChatToTerminal, switchTerminalToChat, termRefs, toggleTabNotifications,
+    runPlugin, selectTabRef, switchChatToTerminal, switchTerminalToChat, termRefs, toggleTabNotifications, setTabGroups,
   } = S;
   // The phone-triggered action runner and what it needs, kept current each
   // render for the long-lived "remote://run-action" listener.
@@ -160,6 +160,13 @@ export function useRemoteHandlers(S: ShellCtx) {
       const dest = strip[Math.min(op.index, strip.length - 1)];
       const to = dest ? latestRef.current.tabs.findIndex((t) => t.id === dest.id) : -1;
       if (to !== -1) reorderTab(tab.id, to);
+    } else if (op.kind === "groupCollapse") {
+      const gid = tab.group;
+      if (!gid) return;
+      // The desktop reopens a group holding its active tab (see useShellBase), so collapsing it would flicker back: leave it open.
+      const activeGroup = latestRef.current.tabs.find((t) => t.id === latestRef.current.activeTabId)?.group;
+      if (op.collapsed && activeGroup === gid) return;
+      setTabGroups((prev) => prev.map((g) => (g.id === gid && g.collapsed !== op.collapsed ? { ...g, collapsed: op.collapsed } : g)));
     }
   };
   remoteCloseRef.current = (ptyId) => {

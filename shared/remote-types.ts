@@ -35,6 +35,20 @@ export interface Tab {
   order?: number;
   /** `false` when the tab's agent notifications are muted on the desktop; absent: on, or an older desktop. */
   notify?: boolean;
+  /** The tab's colour name; absent: none, or an older desktop. */
+  color?: string;
+  /** The tab's group; absent: none, or an older desktop. */
+  group?: TabGroupInfo;
+}
+
+/** A desktop tab group (a per-window list; tabs with the same `id` are one group). */
+export interface TabGroupInfo {
+  id: string;
+  /** May be empty. */
+  name: string;
+  /** One of red, orange, yellow, green, teal, blue, purple, pink, grey. */
+  color: string;
+  collapsed: boolean;
 }
 
 /** One account switch of a chat (the desktop's `RotationMarker`, with the names already resolved). */
@@ -82,6 +96,10 @@ export interface ChatInfo {
   notify?: boolean;
   /** When the chat last changed status (ms since the epoch, desktop clock); absent from older desktops. */
   activeAt?: number;
+  /** As `Tab.color`. */
+  color?: string;
+  /** As `Tab.group`. */
+  group?: TabGroupInfo;
 }
 
 /** An installed agent view plugin offered to phones (its manifest, see
@@ -535,7 +553,7 @@ export type ServerMsg =
 /** Which tab a `tabop` acts on. */
 type TabTarget = { ptyId: string } | { chatId: string };
 /** `tabop` actions (`tabOps` cap): `notify` `on: false` mutes; `move` `index` is the position in the tab's window strip, terminals and chats together (at most 1000). */
-type TabOp = { kind: "duplicate" } | { kind: "notify"; on: boolean } | { kind: "move"; index: number };
+type TabOp = { kind: "duplicate" } | { kind: "notify"; on: boolean } | { kind: "move"; index: number } | { kind: "groupCollapse"; collapsed: boolean };
 
 export type ClientMsg =
   | { t: "tabop"; target: TabTarget; op: TabOp }

@@ -30,6 +30,7 @@ import type { useSidebarState } from "./useSidebarState";
 /** What a hook calls in the ones after it, or in what Shell sets later - each defined (and so callable) only once the render got there. */
 interface LateBound {
   addTab(cwdOverride?: string, shellOverride?: string, newTab?: boolean, profileId?: string | null, dialog?: boolean): string;
+  openNewTab(): string;
   openChatTab(cli: AgentCli, cwd: string, opts?: OpenChatOptions): Promise<boolean>;
   openDelegateTab(parentTabId: string, delegate: DelegateInfo, wslDistro: string | null): void;
   sessionByTab: Map<string, AgentSession>;

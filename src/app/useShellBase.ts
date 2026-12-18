@@ -5,6 +5,7 @@ import type { PromptAnchor, TerminalHandle, TerminalTransfer } from "../terminal
 import { isWeb } from "../web/isWeb";
 import { LOCAL_HOST, remoteCallTabId, useActiveHost, useHosts, useHostState } from "../remoteHosts/remoteHosts";
 import type { EditorHandle } from "../editor/EditorView";
+import { normalizeGroups, pruneGroups, type TabGroup } from "../tabs/tabGroups";
 import type { AppTab, ChatTab, TermTab } from "../tabs/types";
 import { useTheme } from "../themes/ThemeContext";
 import { useTerminalSettings } from "../terminal/TerminalSettingsContext";
@@ -90,14 +91,27 @@ export function useShellBase() {
   const browserOpen = useBrowserSelector((s) => s.open);
   const [homeDir, setHomeDir] = useState<string>("");
   const [tabs, setTabs] = useState<AppTab[]>([makeTermTab("tab-0", "")]);
+  const [tabGroups, setTabGroups] = useState<TabGroup[]>([]);
+  // Set by the group shortcut: the strip opens that new group's name editor.
+  const [editGroupRequest, setEditGroupRequest] = useState<{ groupId: string; seq: number } | null>(null);
   const [activeTabId, setActiveTabId] = useState("tab-0");
   const [activeTerminalId, setActiveTerminalId] = useState("tab-0");
-  const latestRef = useRef({ tabs, activeTabId, activeTerminalId });
+  const latestRef = useRef({ tabs, activeTabId, activeTerminalId, tabGroups });
   // What the periodic session save looks at: tabs or the active tab changed,
   // or a busy/command-line event, since the last save (see `persist`).
   const sessionDirtyRef = useRef(true);
-  if (latestRef.current.tabs !== tabs || latestRef.current.activeTabId !== activeTabId) sessionDirtyRef.current = true;
-  latestRef.current = { tabs, activeTabId, activeTerminalId };
+  if (latestRef.current.tabs !== tabs || latestRef.current.activeTabId !== activeTabId || latestRef.current.tabGroups !== tabGroups) sessionDirtyRef.current = true;
+  latestRef.current = { tabs, activeTabId, activeTerminalId, tabGroups };
+  // Group members stay side by side; a group with no tab left goes away.
+  useEffect(() => setTabs((prev) => normalizeGroups(prev, tabGroups)), [tabs, tabGroups]);
+  useEffect(() => setTabGroups((prev) => pruneGroups(prev, tabs)), [tabs]);
+  // A hidden tab that becomes the active one opens its group.
+  useEffect(() => {
+    const group = tabs.find((t) => t.id === activeTabId)?.group;
+    if (group && tabGroups.some((g) => g.id === group && g.collapsed)) {
+      setTabGroups((prev) => prev.map((g) => (g.id === group ? { ...g, collapsed: false } : g)));
+    }
+  }, [activeTabId, tabs, tabGroups]);
   const { restoreRef: panelRestoreRef, forget: forgetTabPanels } = usePerTabPanels(
     activeTabId,
     { sidebarCollapsed, browserOpen },
@@ -279,7 +293,7 @@ export function useShellBase() {
     sidebarCollapsed, setSidebarCollapsed, shortcutsDialogOpen, setShortcutsDialogOpen, setSettingsSection,
     sidebarMode, setSidebarMode, explorerLinkMode, setExplorerLinkMode, quickActionIds, quickActionReorder,
     favoritesButtonVisible, setFavoritesButtonVisible, layoutLiveRef, appBodyRef, sidebarPanelRef, browserPanelRef,
-    sidebarResize, browserResize, browserOpen, homeDir, tabs, setTabs, activeTabId, setActiveTabId,
+    sidebarResize, browserResize, browserOpen, homeDir, tabs, setTabs, tabGroups, setTabGroups, editGroupRequest, setEditGroupRequest, activeTabId, setActiveTabId,
     activeTerminalId, setActiveTerminalId, latestRef, sessionDirtyRef, panelRestoreRef, forgetTabPanels, stripTabs,
     newTabLayoutId, isMaximized, isEdgeFlush, isFullscreen, toggleFullscreen, dirtyIds, setDirtyIds,
     pluginMenuAnchor, setPluginMenuAnchor, showPluginToastRef, termRefs, pendingCommandsRef,

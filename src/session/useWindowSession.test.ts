@@ -41,7 +41,7 @@ function mount(patch: Partial<Options> = {}) {
     restore: () => true,
     state: vi.fn(() => ({
       tabs: [{ kind: "editor" as const, id: "e", path: "/a.txt", label: "a.txt" }],
-      activeTabId: "e", restoreContent: true, restoredTabIds: new Set<string>(),
+      activeTabId: "e", tabGroups: [], restoreContent: true, restoredTabIds: new Set<string>(),
       terminals: new Map(), restoredContent: new Map<string, string>(), shellOf: () => undefined,
     })),
     prepareClose: vi.fn(async () => () => true),

@@ -1,0 +1,788 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Gruppi di tab · variante A · meccanismi</title>
+<style>
+  :root { --bg:#15110e; --surface:#1f1a16; --bar:#1a1612; --menu:#262019; --fg:#ece4da; --fg-muted:#a39887; --border:rgba(236,228,218,.1); --accent:#d9a35b; --on-accent:#1a140f; --busy:#7fb0e0; --wait:#e3c35a; --done:#8fb98a; --danger:#e07a6c; --chip-fg:#16110d;
+    --c-red:#e07a6c; --c-orange:#e39a56; --c-yellow:#d9c25a; --c-green:#7fbf7a; --c-teal:#5fbfb0; --c-blue:#6fa3e0; --c-purple:#a58ae0; --c-pink:#e07fb0; --c-grey:#9a9086; }
+  body.carta { --bg:#f3ece1; --surface:#fdf8f0; --bar:#efe6d8; --menu:#fffaf2; --fg:#2b241d; --fg-muted:#7a6d5d; --border:rgba(43,36,29,.13); --accent:#b07a2f; --on-accent:#fff; --busy:#3f78b5; --wait:#b08a12; --done:#4f8a49; --danger:#b9473a; --chip-fg:#fff;
+    --c-red:#c4513f; --c-orange:#c77526; --c-yellow:#a88d12; --c-green:#4f8f48; --c-teal:#2f8f84; --c-blue:#3f72b5; --c-purple:#7a5cc0; --c-pink:#c0508a; --c-grey:#857a6e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 "Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--fg); padding:28px 32px 90px; }
+  h1 { margin:0 0 6px; font-size:22px; }
+  header p { margin:0 0 6px; color:var(--fg-muted); max-width:1020px; }
+  code, kbd { font:11.5px ui-monospace,Consolas,monospace; }
+  kbd { padding:1px 5px; border-radius:4px; background:color-mix(in srgb,var(--fg) 9%,transparent); box-shadow:inset 0 -1px 0 color-mix(in srgb,var(--fg) 15%,transparent); }
+  .ctl { display:flex; gap:6px; align-items:center; margin:14px 0 22px; }
+  .ctl .lab { font-size:12px; color:var(--fg-muted); margin-right:4px; }
+  .ctl button, .btns button { font:inherit; font-size:12.5px; padding:5px 11px; border-radius:8px; border:0; cursor:pointer; color:var(--fg-muted); background:color-mix(in srgb,var(--fg) 7%,transparent); }
+  .ctl button.on { color:var(--on-accent); background:var(--accent); }
+  .btns button:hover { color:var(--fg); }
+  .rules { max-width:1100px; padding:14px 18px; margin-bottom:30px; border-radius:12px; background:color-mix(in srgb,var(--accent) 8%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 25%,transparent); font-size:13px; columns:2; column-gap:34px; }
+  .rules h4 { margin:0 0 6px; font-size:13px; column-span:all; }
+  .rules div { break-inside:avoid; margin-bottom:7px; color:var(--fg-muted); }
+  .rules b { color:var(--fg); }
+  h2.part { font-size:19px; margin:46px 0 4px; padding-top:18px; border-top:1px solid var(--border); }
+  h2.part + p { color:var(--fg-muted); margin:0 0 18px; max-width:1020px; font-size:13px; }
+  section.m { margin-bottom:40px; }
+  section.m h3 { margin:0 0 4px; font-size:15px; }
+  section.m h3 .k { display:inline-block; min-width:24px; padding:1px 7px; margin-right:8px; border-radius:6px; background:var(--accent); color:var(--on-accent); font-size:12px; text-align:center; }
+  .md { margin:0 0 12px; color:var(--fg-muted); max-width:1020px; font-size:13px; }
+  .md b { color:var(--fg); }
+  .row { display:flex; gap:18px; align-items:flex-start; flex-wrap:wrap; }
+  .cap { font-size:11.5px; color:var(--fg-muted); margin:0 0 6px; }
+  .arrow { align-self:center; font-size:22px; color:var(--fg-muted); }
+
+  /* window */
+  .win { position:relative; border-radius:14px; background:var(--surface); box-shadow:0 0 0 1px var(--border),0 20px 50px -20px rgba(0,0,0,.55); }
+  .bar { height:46px; display:flex; align-items:flex-end; gap:2px; padding:0 8px 7px; background:var(--bar); border-bottom:1px solid var(--border); border-radius:14px 14px 0 0; position:relative; }
+  .plus { width:28px; height:30px; display:grid; place-items:center; color:var(--fg-muted); font-size:16px; flex:none; cursor:pointer; border-radius:8px; }
+  .plus:hover { background:color-mix(in srgb,var(--fg) 7%,transparent); }
+  .body { min-height:90px; padding:12px 16px; font:12px/1.7 "JetBrains Mono",ui-monospace,Consolas,monospace; color:var(--fg-muted); border-radius:0 0 14px 14px; position:relative; }
+  .body .p { color:var(--accent); }
+  .body .log { color:var(--fg); }
+  .f { width:740px; }
+  .f.sm { width:520px; }
+  .f .body { min-height:70px; }
+  .f .bar { overflow:hidden; }
+  .f.h1 { height:330px; } .f.h2 { height:250px; } .f.h3 { height:300px; }
+
+  /* tab (.term-tab + colour variant B) */
+  .t { position:relative; display:flex; align-items:center; gap:7px; height:30px; padding:0 9px; width:126px; flex:none; border-radius:10px; border:1px solid var(--border); background:rgba(0,0,0,.03); color:var(--fg-muted); font:500 12px/1 "JetBrains Mono",ui-monospace,Consolas,monospace; white-space:nowrap; cursor:pointer; user-select:none; }
+  .t:hover { background:color-mix(in srgb,var(--fg) 5%,transparent); }
+  .t.on { background:color-mix(in srgb,var(--accent) 22%,transparent); border-color:color-mix(in srgb,var(--accent) 55%,transparent); color:var(--fg); font-weight:700; }
+  .t .lb { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .t .x { opacity:0; font-size:13px; width:12px; text-align:center; border-radius:4px; }
+  .t:hover .x, .t.on .x { opacity:.55; }
+  .t .x:hover { opacity:1; background:color-mix(in srgb,var(--fg) 12%,transparent); }
+  .t[class*="c-"] { background:color-mix(in srgb,var(--tc) 13%,transparent); border-color:color-mix(in srgb,var(--tc) 30%,transparent); color:color-mix(in srgb,var(--tc) 45%,var(--fg-muted)); }
+  .t[class*="c-"].on { background:color-mix(in srgb,var(--tc) 30%,transparent); border-color:color-mix(in srgb,var(--tc) 75%,transparent); color:var(--fg); }
+  .t.busy, .t[class*="c-"].busy { border-color:var(--busy); box-shadow:0 0 0 .5px var(--busy); }
+  .t.wait, .t[class*="c-"].wait { border-color:var(--wait); }
+  .t.wait .lb::after { content:" ?"; color:var(--wait); font-weight:800; }
+  .t.done, .t[class*="c-"].done { border-color:var(--done); }
+  .t.sel { outline:1.5px dashed var(--accent); outline-offset:2px; }
+  .t.flash, .gl.flash { animation:flash 1.1s ease-out 1; }
+  .t.ghost { position:absolute; z-index:6; opacity:.85; transform:rotate(-2deg); box-shadow:0 10px 24px -8px rgba(0,0,0,.6); pointer-events:none; }
+  .t.dim, .gl.dim { opacity:.35; }
+  @keyframes flash { 0% { box-shadow:0 0 0 0 var(--accent); } 30% { box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 60%,transparent); } 100% { box-shadow:0 0 0 0 transparent; } }
+  .ag { flex:none; width:14px; height:14px; border-radius:4px; display:inline-grid; place-items:center; font:800 8.5px/1 "Segoe UI",sans-serif; color:#fff; background:#777; cursor:pointer; }
+  .ag.cl { background:#d97757; } .ag.cx { background:#5b5750; } .ag.ge { background:#4a7fd1; } .ag.oc { background:#3f8a74; } .ag.sh { background:transparent; color:var(--fg-muted); box-shadow:inset 0 0 0 1px var(--fg-muted); }
+
+  .c-red{--tc:var(--c-red)} .c-orange{--tc:var(--c-orange)} .c-yellow{--tc:var(--c-yellow)} .c-green{--tc:var(--c-green)} .c-teal{--tc:var(--c-teal)} .c-blue{--tc:var(--c-blue)} .c-purple{--tc:var(--c-purple)} .c-pink{--tc:var(--c-pink)} .c-grey{--tc:var(--c-grey)}
+
+  /* group */
+  .g { display:flex; align-items:flex-end; gap:2px; position:relative; margin:0 5px; }
+  .g::after { content:""; position:absolute; left:2px; right:2px; bottom:-7px; height:2.5px; border-radius:2px 2px 0 0; background:var(--tc); }
+  .g.col::after { left:4px; right:4px; opacity:.6; }
+  .gl { position:relative; height:24px; margin:0 2px 3px 0; padding:0 9px; display:flex; align-items:center; gap:6px; max-width:130px; flex:none; border-radius:8px; background:var(--tc); color:var(--chip-fg); font:700 11.5px/1 "Segoe UI",sans-serif; cursor:pointer; user-select:none; }
+  .gl:hover { filter:brightness(1.08); }
+  .gl .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .gl.empty:not(.hasn) { width:16px; padding:0; }
+  .gl .n { font-weight:700; font-size:10.5px; padding:2px 5px; border-radius:5px; background:rgba(0,0,0,.16); }
+  body.carta .gl .n { background:rgba(255,255,255,.22); }
+  .gl .st { position:absolute; top:-4px; right:-4px; width:10px; height:10px; border-radius:50%; box-shadow:0 0 0 2px var(--bar); }
+  .gl .st.busy { background:var(--busy); animation:pulse 1.3s ease-in-out infinite; }
+  .gl .st.done { background:var(--done); }
+  .gl .st.wait { width:15px; height:15px; top:-7px; right:-7px; background:var(--wait); color:#1a140f; font:800 10px/15px "Segoe UI",sans-serif; text-align:center; }
+  .gl .st.wait::after { content:"?"; }
+  .gl.drop { box-shadow:0 0 0 2px var(--bar),0 0 0 4px var(--fg); }
+  .gl.ed { box-shadow:0 0 0 2px var(--bar),0 0 0 3.5px var(--tc); }
+  @keyframes pulse { 50% { opacity:.3; } }
+
+  /* drop indicator */
+  .di { position:absolute; z-index:5; width:3px; height:30px; border-radius:2px; background:var(--dc,var(--fg-muted)); pointer-events:none; }
+  .di::before, .di::after { content:""; position:absolute; left:-2.5px; width:8px; height:8px; border-radius:50%; background:inherit; }
+  .di::before { top:-4px; } .di::after { bottom:-4px; }
+  .tag { position:absolute; z-index:6; font:700 10.5px/1 "Segoe UI",sans-serif; padding:4px 7px; border-radius:6px; background:var(--dc,var(--fg-muted)); color:var(--chip-fg); white-space:nowrap; pointer-events:none; }
+  .cursor { position:absolute; z-index:7; width:14px; height:18px; pointer-events:none; }
+
+  /* menus */
+  .menu { position:absolute; z-index:10; min-width:206px; padding:5px; border-radius:11px; background:var(--menu); box-shadow:0 0 0 1px var(--border),0 14px 34px -10px rgba(0,0,0,.6); font-size:12.5px; }
+  .menu .it { position:relative; display:flex; align-items:center; gap:9px; padding:6px 9px; border-radius:7px; color:var(--fg); white-space:nowrap; cursor:default; }
+  .menu .it:hover, .menu .it.hl { background:color-mix(in srgb,var(--fg) 8%,transparent); }
+  .menu .it.danger { color:var(--danger); }
+  .menu .it .sc { margin-left:auto; padding-left:14px; color:var(--fg-muted); font-size:11px; }
+  .menu .sep { height:1px; margin:4px 6px; background:var(--border); }
+  .menu .subm { display:none; left:calc(100% + 4px); top:-6px; }
+  .menu .it.has:hover > .subm, .menu .subm.open { display:block; }
+  .mdot { width:10px; height:10px; border-radius:50%; background:var(--tc); flex:none; }
+  .mdot.none { background:transparent; box-shadow:inset 0 0 0 1.5px var(--fg-muted); }
+  .chk { margin-left:auto; padding-left:12px; color:var(--accent); font-weight:700; }
+  .ced { padding:4px 4px 2px; }
+  .ced input { width:100%; font:inherit; color:var(--fg); background:color-mix(in srgb,var(--fg) 6%,transparent); border:0; border-radius:7px; padding:6px 8px; outline:1.5px solid color-mix(in srgb,var(--accent) 55%,transparent); }
+  .sw { display:flex; gap:6px; padding:8px 6px 6px; }
+  .sw i { width:17px; height:17px; border-radius:50%; background:var(--tc); cursor:pointer; box-shadow:inset 0 0 0 1px rgba(0,0,0,.15); }
+  .sw i.sel { box-shadow:0 0 0 2px var(--menu),0 0 0 3.5px var(--fg); }
+  .sw i:hover { transform:scale(1.12); }
+
+  .peek { min-width:230px; }
+  .peek .hd { display:flex; align-items:center; gap:8px; padding:5px 9px 7px; font-weight:700; font-size:12px; }
+  .peek .row2 { display:flex; align-items:center; gap:8px; padding:6px 9px; border-radius:7px; font:500 12px "JetBrains Mono",ui-monospace,monospace; cursor:pointer; }
+  .peek .row2:hover { background:color-mix(in srgb,var(--fg) 8%,transparent); }
+  .peek .s { margin-left:auto; font:600 10.5px "Segoe UI",sans-serif; }
+  .s.busy { color:var(--busy); } .s.wait { color:var(--wait); } .s.done { color:var(--done); }
+  .peek .ft { font-size:11px; color:var(--fg-muted); padding:6px 9px 3px; border-top:1px solid var(--border); margin-top:4px; }
+
+  .dlg { position:absolute; z-index:12; width:340px; padding:16px; border-radius:14px; background:var(--menu); box-shadow:0 0 0 1px var(--border),0 24px 60px -12px rgba(0,0,0,.7); font-size:13px; }
+  .dlg h5 { margin:0 0 6px; font-size:14px; }
+  .dlg p { margin:0 0 10px; color:var(--fg-muted); font-size:12.5px; }
+  .dlg .li { display:flex; gap:8px; align-items:center; padding:5px 0; font:500 12px "JetBrains Mono",ui-monospace,monospace; }
+  .dlg .bt { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
+  .dlg .bt span { padding:6px 12px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fg) 16%,transparent); }
+  .dlg .bt .dg { background:var(--danger); color:#fff; box-shadow:none; }
+  .toast { position:absolute; z-index:8; right:14px; bottom:12px; display:flex; gap:10px; align-items:center; padding:9px 12px; border-radius:11px; background:var(--menu); box-shadow:0 0 0 1px var(--border),0 12px 30px -10px rgba(0,0,0,.6); font-size:12.5px; color:var(--fg); }
+
+  /* simulator */
+  .sim { width:1040px; }
+  .sim .body { min-height:120px; }
+  .btns { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 6px; }
+  .legend { font-size:12px; color:var(--fg-muted); max-width:1040px; columns:2; column-gap:30px; margin:8px 0 0; padding-left:16px; }
+  .legend li { margin-bottom:3px; break-inside:avoid; }
+
+  /* phone */
+  .phone { width:280px; border-radius:30px; padding:12px 10px 16px; background:var(--surface); box-shadow:0 0 0 7px #0d0b09,0 0 0 8px var(--border),0 24px 50px -20px rgba(0,0,0,.6); font-size:13px; }
+  body.carta .phone { box-shadow:0 0 0 7px #2b241d,0 0 0 8px var(--border),0 24px 50px -20px rgba(0,0,0,.3); }
+  .phone .ttl { font-weight:700; font-size:15px; padding:6px 8px 10px; }
+  .ph-g { display:flex; align-items:center; gap:8px; padding:8px 10px; margin:6px 0 2px; border-radius:10px; background:color-mix(in srgb,var(--tc) 14%,transparent); font-weight:700; font-size:12.5px; }
+  .ph-g .bdg { width:8px; height:8px; border-radius:50%; background:var(--tc); }
+  .ph-g .cnt { margin-left:auto; color:var(--fg-muted); font-weight:600; font-size:11.5px; }
+  .ph-g .car { color:var(--fg-muted); font-size:10px; }
+  .ph-t { display:flex; align-items:center; gap:9px; padding:9px 10px 9px 14px; margin-left:8px; border-left:2.5px solid var(--tc); font:500 12.5px "JetBrains Mono",ui-monospace,monospace; color:var(--fg-muted); }
+  .ph-t.on { color:var(--fg); font-weight:700; background:color-mix(in srgb,var(--accent) 12%,transparent); border-radius:0 9px 9px 0; }
+  .ph-t.free { margin-left:0; border-left:0; padding-left:10px; }
+  .ph-t .s { margin-left:auto; font:600 10.5px "Segoe UI",sans-serif; }
+
+  table.edge { border-collapse:collapse; font-size:12.5px; max-width:1100px; }
+  table.edge td { padding:8px 12px; border-top:1px solid var(--border); vertical-align:top; color:var(--fg-muted); }
+  table.edge td:first-child { color:var(--fg); font-weight:600; width:310px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Gruppi di tab · variante A (etichetta + filo)</h1>
+  <p>Tutti i meccanismi, con le tab colorate in variante B (tinta piena). In alto un <b>simulatore funzionante</b> da provare a mano; sotto, ogni meccanismo fermato in fotogrammi con le regole precise.</p>
+</header>
+<div class="ctl"><span class="lab">Tema</span><button class="on" data-theme="dark">Scuro</button><button data-theme="carta">Carta</button></div>
+
+<div class="rules">
+  <h4>Regole in breve</h4>
+  <div><b>Gruppo</b> = nome (facoltativo) + colore della palette + stato compresso. Le sue tab stanno sempre attaccate, una dopo l'altra.</div>
+  <div><b>Etichetta</b> piena col colore del gruppo apre il gruppo; un <b>filo</b> dello stesso colore sotto le tab ne segna la fine.</div>
+  <div><b>Clic sull'etichetta</b> = comprimi/espandi. <b>Tasto destro</b> = nome, colore e azioni del gruppo.</div>
+  <div><b>Compresso</b>: resta l'etichetta con il numero di tab + un badge di stato (? in attesa › lavora › finito).</div>
+  <div><b>Colore tab (B) e colore gruppo sono indipendenti</b>: il gruppo colora solo etichetta e filo, la tab tiene la sua tinta.</div>
+  <div><b>Bordo della tab</b> resta per gli stati agente, dentro e fuori dai gruppi.</div>
+  <div><b>Tab attiva mai nascosta</b>: comprimere il suo gruppo sposta il focus fuori; attivare una tab nascosta riapre il gruppo.</div>
+  <div><b>Ultima tab chiusa</b> o tolta = il gruppo sparisce. Tutto viene salvato con la sessione.</div>
+</div>
+
+<!-- ============================ SIMULATOR ============================ -->
+<h2 class="part">Simulatore</h2>
+<p>Barra funzionante: prova tutto con mouse e tastiera. La riga in basso spiega cosa è appena successo.</p>
+<div class="win sim" id="sim">
+  <div class="bar" id="simBar"></div>
+  <div class="body"><div><span class="p">❯</span> <span id="simActive"></span></div><br><div class="log" id="simLog">Pronto.</div></div>
+</div>
+<div class="btns">
+  <button id="bNotify">Simula notifica da “readme” (gruppo compresso)</button>
+  <button id="bDelegate">Simula delega da “api-server”</button>
+  <button id="bReset">Ripristina</button>
+</div>
+<ul class="legend">
+  <li><b>Clic</b> su tab = attiva · <b>Ctrl+clic</b> = selezione multipla</li>
+  <li><b>Tasto destro</b> su tab = menu (Colore, Aggiungi/Sposta in gruppo, Raggruppa N tab…)</li>
+  <li><b>Clic</b> su etichetta = comprimi/espandi · <b>tasto destro</b> = modifica gruppo</li>
+  <li><b>Passa sopra</b> a un'etichetta compressa = anteprima delle tab dentro</li>
+  <li><b>Trascina</b> una tab: sopra le tab di un gruppo entra (indicatore colorato), fuori esce (indicatore grigio), sull'etichetta compressa si accoda</li>
+  <li><b>Trascina</b> un'etichetta = sposta l'intero gruppo</li>
+  <li><b>Doppio clic sull'icona</b> dell'agente = cambia stato (lavora → attende → finito → fermo)</li>
+  <li><b>×</b> chiude la tab · <b>+</b> nuova tab in fondo, fuori dai gruppi</li>
+</ul>
+
+<!-- ============================ STORYBOARD ============================ -->
+<h2 class="part">Meccanismi</h2>
+<p>Ogni meccanismo fermato nei suoi passaggi.</p>
+
+<section class="m"><h3><span class="k">1</span>Creare un gruppo da una tab</h3>
+  <p class="md">Tasto destro → <b>Aggiungi a gruppo › Nuovo gruppo</b>. Nasce subito un gruppo <b>senza nome</b> col <b>primo colore della palette non ancora usato</b>, e si apre l'editor sull'etichetta col campo nome già attivo. <kbd>Invio</kbd> o clic fuori conferma; <kbd>Esc</kbd> chiude l'editor ma il gruppo resta. Un gruppo senza nome mostra solo il quadratino colorato. Scorciatoia: <kbd>Ctrl+Shift+G</kbd> raggruppa la tab attiva (o quelle selezionate).</p>
+  <div class="row"><div><div class="cap">a · menu sulla tab “scratch”</div><div class="win f h1" id="f1a"></div></div><div><div class="cap">b · gruppo creato, editor aperto</div><div class="win f h2" id="f1b"></div></div></div>
+</section>
+
+<section class="m"><h3><span class="k">2</span>Raggruppare più tab insieme</h3>
+  <p class="md"><kbd>Ctrl+clic</kbd> seleziona più tab (contorno tratteggiato). Tasto destro su una selezionata → <b>Raggruppa 3 tab</b>. Le tab vengono avvicinate nella posizione della prima, nell'ordine in cui erano. Se qualcuna era in un altro gruppo, ne esce. Clic semplice su una tab o <kbd>Esc</kbd> annulla la selezione.</p>
+  <div class="row"><div><div class="cap">a · tre tab selezionate</div><div class="win f h1" id="f2a"></div></div><div><div class="cap">b · gruppo “Fix” con le tre tab</div><div class="win f" id="f2b"></div></div></div>
+</section>
+
+<section class="m"><h3><span class="k">3</span>Modificare il gruppo dall'etichetta</h3>
+  <p class="md">Tasto destro sull'etichetta: nome e colore in cima (cambiano dal vivo), poi le azioni. <b>Separa gruppo</b> toglie il gruppo e lascia le tab dove sono. <b>Chiudi gruppo</b> chiude tutte le sue tab. Anche doppio clic sull'etichetta apre l'editor del nome.</p>
+  <div class="row"><div><div class="cap">menu su “Backend”</div><div class="win f h1" id="f3"></div></div></div>
+</section>
+
+<section class="m"><h3><span class="k">4</span>Comprimere ed espandere</h3>
+  <p class="md">Clic sull'etichetta. Compresso: spariscono le tab, l'etichetta mostra il numero e il filo si accorcia sotto di lei. Se dentro c'era la <b>tab attiva</b>, il focus passa alla prima tab visibile a destra (poi a sinistra); se non ce ne sono si apre una Nuova tab. Lo stato compresso viene salvato. Gli agenti nelle tab nascoste <b>continuano a lavorare</b>: nulla si ferma o va in ibernazione per questo.</p>
+  <div class="row"><div><div class="cap">a · “Backend” aperto, attiva api-server</div><div class="win f sm" id="f4a"></div></div><div class="arrow">→</div><div><div class="cap">b · compresso: il focus passa a “scratch”</div><div class="win f sm" id="f4b"></div></div></div>
+</section>
+
+<section class="m"><h3><span class="k">5</span>Stato degli agenti nascosti</h3>
+  <p class="md">Su un gruppo compresso un badge sull'angolo dice cosa succede dentro, con una priorità: <b>? giallo</b> se almeno un agente aspetta te › <b>puntino blu pulsante</b> se almeno uno lavora › <b>puntino verde</b> se uno ha finito e non l'hai ancora visto. Sul gruppo aperto il badge non serve: ogni tab mostra il suo bordo.</p>
+  <div class="row"><div><div class="cap">tre gruppi compressi: in attesa, al lavoro, finito</div><div class="win f" id="f5"></div></div></div>
+</section>
+
+<section class="m"><h3><span class="k">6</span>Sbirciare un gruppo compresso</h3>
+  <p class="md">Passando sopra l'etichetta compressa (dopo ~350 ms) appare l'elenco delle tab con il loro stato. Clic su una riga = apre il gruppo e attiva quella tab. Non serve espandere per controllare.</p>
+  <div class="row"><div><div class="cap">passaggio sopra “Docs”</div><div class="win f h2" id="f6"></div></div></div>
+</section>
+
+<section class="m"><h3><span class="k">7</span>Una tab nascosta che diventa attiva</h3>
+  <p class="md">Clic su una notifica, la cronologia, il pannello agenti, il telefono o un agente via MCP possono attivare una tab dentro un gruppo compresso: il gruppo <b>si espande</b> e la tab lampeggia una volta. <kbd>Ctrl+Tab</kbd> invece <b>salta</b> le tab dei gruppi compressi (come il browser).</p>
+  <div class="row"><div><div class="cap">a · notifica da “readme”, Docs compresso</div><div class="win f sm" id="f7a"></div></div><div class="arrow">→</div><div><div class="cap">b · clic: Docs si apre, readme attiva</div><div class="win f sm" id="f7b"></div></div></div>
+</section>
+
+<section class="m"><h3><span class="k">8</span>Trascinare tab dentro e fuori</h3>
+  <p class="md">La regola dipende da <b>cosa c'è sotto il puntatore</b>. Sopra una tab del gruppo → la tab entra nel gruppo (indicatore e cartellino del colore del gruppo). Sopra una tab libera o uno spazio vuoto → resta/esce fuori (indicatore grigio). Al confine: metà destra dell'ultima tab del gruppo = dentro; metà sinistra della tab libera successiva = fuori. Sull'<b>etichetta compressa</b> → si accoda al gruppo, che resta compresso (l'etichetta si illumina e il numero sale).</p>
+  <div class="row">
+    <div><div class="cap">a · “pwsh” entra in Backend</div><div class="win f" id="f8a"></div></div>
+    <div><div class="cap">b · “db” esce da Backend</div><div class="win f" id="f8b"></div></div>
+    <div><div class="cap">c · “scratch” sull'etichetta compressa di Docs</div><div class="win f" id="f8c"></div></div>
+  </div>
+</section>
+
+<section class="m"><h3><span class="k">9</span>Spostare un gruppo intero</h3>
+  <p class="md">Si trascina l'<b>etichetta</b>: tutte le tab del gruppo la seguono. Un gruppo non può finire dentro un altro: sopra un altro gruppo si aggancia prima o dopo di esso (in base alla metà). Funziona anche compresso.</p>
+  <div class="row"><div><div class="cap">“Backend” trascinato in fondo</div><div class="win f" id="f9"></div></div></div>
+</section>
+
+<section class="m"><h3><span class="k">10</span>Dove finiscono le nuove tab</h3>
+  <p class="md">
+    <b>+</b> e <kbd>Ctrl+T</kbd> → in fondo, fuori dai gruppi (come oggi). ·
+    <b>Nuova tab nel gruppo</b> (menu etichetta) → in fondo al gruppo. ·
+    <b>Duplica</b> → subito dopo l'originale, nello stesso gruppo. ·
+    <b>Tab figlie di una delega</b> (delegate_task) → subito dopo la tab che delega, <b>nel suo gruppo</b>: il lavoro di un progetto resta insieme. ·
+    <b>Riapri tab chiusa</b> → torna nel suo gruppo se esiste ancora. ·
+    Tab aperte dal telefono o da un PC remoto → fuori, salvo che l'utente scelga un gruppo lì.
+  </p>
+  <div class="row"><div><div class="cap">delega da api-server: la figlia nasce dentro Backend</div><div class="win f" id="f10"></div></div></div>
+</section>
+
+<section class="m"><h3><span class="k">11</span>Chiudere</h3>
+  <p class="md">Chiudendo l'ultima tab il gruppo sparisce (niente gruppi vuoti). <b>Chiudi gruppo</b> chiede conferma solo se dentro c'è un agente che lavora o aspetta, ed elenca quali. Senza agenti attivi chiude subito. <b>Riapri tab chiusa</b> dopo un Chiudi gruppo riapre tutto il gruppo.</p>
+  <div class="row"><div><div class="cap">Chiudi gruppo “Backend” con un agente al lavoro</div><div class="win f" id="f11" style="height:270px"></div></div></div>
+</section>
+
+<section class="m"><h3><span class="k">12</span>Colore tab (B) dentro un gruppo</h3>
+  <p class="md">I due colori non si mescolano: il gruppo colora <b>solo etichetta e filo</b>; una tab con il suo colore mantiene la tinta piena; le tab senza colore restano neutre. Così “Backend” blu può contenere una tab rossa “hotfix”, ben riconoscibile.</p>
+  <div class="row"><div><div class="cap">gruppo blu con una tab rossa e una verde acqua</div><div class="win f sm" id="f12"></div></div></div>
+</section>
+
+<section class="m"><h3><span class="k">13</span>Telefono e PC remoto</h3>
+  <p class="md">Il telefono riceve gruppi (nome, colore, compresso) e li mostra come <b>sezioni</b> nella lista tab, con lo stesso badge di stato quando chiuse. Tocco sull'intestazione = apri/chiudi (si sincronizza col desktop). Pressione lunga su una tab → “Sposta in gruppo”. La barra del PC remoto (PC→PC) usa lo stesso componente del desktop, quindi i gruppi appaiono identici.</p>
+  <div class="row">
+    <div class="phone">
+      <div class="ttl">Tab · desktop</div>
+      <div class="ph-g c-blue"><span class="bdg"></span>Backend<span class="cnt">3</span><span class="car">▾</span></div>
+      <div class="ph-t c-blue on"><span class="ag cl">C</span>api-server</div>
+      <div class="ph-t c-blue"><span class="ag cx">X</span>api-tests<span class="s busy">lavora</span></div>
+      <div class="ph-t c-blue"><span class="ag sh">$</span>db</div>
+      <div class="ph-g c-purple"><span class="bdg"></span>Docs<span class="cnt">2 · <span class="s wait">?</span></span><span class="car">▸</span></div>
+      <div class="ph-t free"><span class="ag oc">O</span>scratch</div>
+      <div class="ph-t free"><span class="ag sh">$</span>pwsh</div>
+    </div>
+  </div>
+</section>
+
+<h2 class="part">Casi limite</h2>
+<p>Cosa succede nelle situazioni meno ovvie.</p>
+<table class="edge">
+  <tr><td>Tutte le tab sono in gruppi compressi e comprimo l'ultimo con la tab attiva</td><td>Si apre una Nuova tab fuori dai gruppi (mai barra senza tab attiva).</td></tr>
+  <tr><td>Barra piena, scorre</td><td>Le etichette scorrono con le tab (niente etichette fisse). Il bagliore laterale per tab occupate fuori vista conta anche i gruppi compressi fuori vista.</td></tr>
+  <tr><td>Modalità compatta (tab 120px)</td><td>Etichetta max 90px col nome troncato; nome completo nel tooltip.</td></tr>
+  <tr><td>Tab ibernata dentro un gruppo</td><td>Resta nel gruppo; si sveglia solo quando viene attivata, come oggi. Comprimere non iberna.</td></tr>
+  <tr><td>Due gruppi con lo stesso nome</td><td>Permesso (sono distinti dall'id); nel menu “Sposta in gruppo” si distinguono dal pallino colore.</td></tr>
+  <tr><td>Finiscono i colori (più di 9 gruppi)</td><td>Il colore automatico ricomincia dal primo; l'utente può sempre cambiarlo.</td></tr>
+  <tr><td>Tab trascinata in un altro pannello/finestra</td><td>Esce dal gruppo (i gruppi vivono nella barra tab principale).</td></tr>
+  <tr><td>Chiudi tutte le altre tab / chiudi tab a destra</td><td>Agiscono sulle tab, i gruppi vuoti spariscono. Le tab nascoste nei gruppi compressi contano come tab normali.</td></tr>
+  <tr><td>Agenti via MCP</td><td><code>list_agents</code> riporta anche il nome del gruppo di ogni tab, così un agente può dire “la tab api-tests in Backend”.</td></tr>
+  <tr><td>Riavvio dell'app</td><td>Gruppi, ordine, colori e stato compresso ripristinati con la sessione.</td></tr>
+</table>
+
+<script>
+const PAL = ['red','orange','yellow','green','teal','blue','purple','pink','grey'];
+const PN = { red:'Rosso', orange:'Arancio', yellow:'Giallo', green:'Verde', teal:'Acqua', blue:'Blu', purple:'Viola', pink:'Rosa', grey:'Grigio' };
+const AGL = { cl:'C', cx:'X', ge:'G', oc:'O', sh:'$' };
+const SN = { busy:'lavora', wait:'attende', done:'finito' };
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const clone = o => JSON.parse(JSON.stringify(o));
+
+const INIT = {
+  active:'t1', sel:[],
+  groups:{ g1:{ name:'Backend', color:'blue', collapsed:false }, g2:{ name:'Docs', color:'purple', collapsed:true } },
+  tabs:[
+    { id:'t1', name:'api-server', ag:'cl', g:'g1' },
+    { id:'t2', name:'api-tests', ag:'cx', g:'g1', status:'busy', color:'teal' },
+    { id:'t3', name:'db', ag:'sh', g:'g1' },
+    { id:'t4', name:'readme', ag:'ge', g:'g2', status:'wait' },
+    { id:'t5', name:'site', ag:'cl', g:'g2', status:'busy' },
+    { id:'t6', name:'scratch', ag:'oc', color:'orange' },
+    { id:'t7', name:'hotfix-login', ag:'cl', color:'red', status:'done' },
+    { id:'t8', name:'pwsh', ag:'sh' },
+  ],
+};
+
+const members = (st, gid) => st.tabs.filter(t => t.g === gid);
+const tabOf = (st, id) => st.tabs.find(t => t.id === id);
+const gStatus = ms => ms.some(t => t.status === 'wait') ? 'wait' : ms.some(t => t.status === 'busy') ? 'busy' : ms.some(t => t.status === 'done') ? 'done' : '';
+function cleanup(st) { for (const k of Object.keys(st.groups)) if (!members(st, k).length) delete st.groups[k]; }
+
+function tabHTML(st, t, extra = '') {
+  const cls = ['t', t.color ? 'c-' + t.color : '', t.status || '', st.active === t.id ? 'on' : '', st.sel.includes(t.id) ? 'sel' : '', extra].join(' ');
+  return `<div class="${cls}" data-tab="${t.id}" draggable="true"><span class="ag ${t.ag}" data-ic title="Doppio clic: cambia stato">${AGL[t.ag]}</span><span class="lb">${esc(t.name)}</span><span class="x" data-close>×</span></div>`;
+}
+function chipHTML(st, gid, ms) {
+  const g = st.groups[gid];
+  const s = g.collapsed ? gStatus(ms) : '';
+  return `<div class="gl ${g.name ? '' : 'empty'} ${g.collapsed ? 'hasn' : ''}" data-chip="${gid}" draggable="true" title="${esc(g.name || 'Gruppo senza nome')}">${g.name ? `<span class="nm">${esc(g.name)}</span>` : ''}${g.collapsed ? `<span class="n">${ms.length}</span>` : ''}${s ? `<span class="st ${s}"></span>` : ''}</div>`;
+}
+function barHTML(st) {
+  let h = '', i = 0;
+  const T = st.tabs;
+  while (i < T.length) {
+    const t = T[i];
+    if (t.g && st.groups[t.g]) {
+      const gid = t.g, ms = [];
+      while (i < T.length && T[i].g === gid) ms.push(T[i++]);
+      const g = st.groups[gid];
+      h += `<div class="g c-${g.color} ${g.collapsed ? 'col' : ''}" data-group="${gid}">${chipHTML(st, gid, ms)}${g.collapsed ? '' : ms.map(m => tabHTML(st, m)).join('')}</div>`;
+    } else { h += tabHTML(st, t); i++; }
+  }
+  return h + '<div class="plus" data-plus title="Nuova tab">+</div>';
+}
+
+function tabMenuHTML(st, t, opt = {}) {
+  const others = Object.entries(st.groups).filter(([k]) => k !== t.g);
+  const colSub = `<div class="menu subm ${opt.open === 'color' ? 'open' : ''}">${['', ...PAL].map(c => `<div class="it" data-act="color" data-arg="${c}"><span class="mdot ${c ? 'c-' + c : 'none'}"></span>${c ? PN[c] : 'Nessuno'}${(t.color || '') === c ? '<span class="chk">✓</span>' : ''}</div>`).join('')}</div>`;
+  const grpSub = `<div class="menu subm ${opt.open === 'group' ? 'open' : ''}"><div class="it ${opt.hlNew ? 'hl' : ''}" data-act="newgroup">＋ Nuovo gruppo</div>${others.length ? '<div class="sep"></div>' : ''}${others.map(([k, g]) => `<div class="it" data-act="movegroup" data-arg="${k}"><span class="mdot c-${g.color}"></span>${esc(g.name || '(senza nome)')}</div>`).join('')}</div>`;
+  const sel = st.sel.length > 1 && st.sel.includes(t.id);
+  let h = `<div class="it" data-act="rename">Rinomina<span class="sc">F2</span></div><div class="it" data-act="dup">Duplica</div><div class="sep"></div>`;
+  h += `<div class="it has"><span class="mdot ${t.color ? 'c-' + t.color : 'none'}"></span>Colore<span class="sc">›</span>${colSub}</div>`;
+  if (sel) h += `<div class="it ${opt.hlSel ? 'hl' : ''}" data-act="groupsel">Raggruppa ${st.sel.length} tab<span class="sc">Ctrl+Shift+G</span></div>`;
+  h += `<div class="it has ${opt.open === 'group' ? 'hl' : ''}">${t.g ? 'Sposta in gruppo' : 'Aggiungi a gruppo'}<span class="sc">›</span>${grpSub}</div>`;
+  if (t.g) h += `<div class="it" data-act="ungroup">Rimuovi dal gruppo</div>`;
+  h += `<div class="sep"></div><div class="it" data-act="close">Chiudi<span class="sc">Ctrl+W</span></div>`;
+  return `<div class="menu">${h}</div>`;
+}
+function chipMenuHTML(st, gid, opt = {}) {
+  const g = st.groups[gid], n = members(st, gid).length;
+  return `<div class="menu" data-chipmenu="${gid}">
+    <div class="ced"><input data-name value="${esc(g.name)}" placeholder="Nome gruppo"></div>
+    <div class="sw">${PAL.map(c => `<i class="c-${c} ${g.color === c ? 'sel' : ''}" data-act="gcolor" data-arg="${c}" title="${PN[c]}"></i>`).join('')}</div>
+    ${opt.short ? '' : `<div class="sep"></div>
+    <div class="it" data-act="gnew">Nuova tab nel gruppo</div>
+    <div class="it" data-act="gtoggle">${g.collapsed ? 'Espandi' : 'Comprimi'}</div>
+    <div class="it" data-act="gungroup">Separa gruppo</div>
+    <div class="sep"></div>
+    <div class="it danger" data-act="gclose">Chiudi gruppo<span class="sc">${n} tab</span></div>`}
+  </div>`;
+}
+function peekHTML(st, gid) {
+  const g = st.groups[gid];
+  return `<div class="menu peek c-${g.color}" data-peek="${gid}"><div class="hd"><span class="mdot"></span>${esc(g.name || 'Gruppo')}</div>
+    ${members(st, gid).map(t => `<div class="row2" data-peektab="${t.id}"><span class="ag ${t.ag}">${AGL[t.ag]}</span>${esc(t.name)}${t.status ? `<span class="s ${t.status}">${SN[t.status]}</span>` : ''}</div>`).join('')}
+    <div class="ft">Clic: apri il gruppo su quella tab</div></div>`;
+}
+function confirmHTML(st, gid) {
+  const g = st.groups[gid], act = members(st, gid).filter(t => t.status === 'busy' || t.status === 'wait');
+  return `<div class="dlg" data-dlg="${gid}"><h5>Chiudere il gruppo “${esc(g.name || 'senza nome')}”?</h5>
+    <p>Si chiudono ${members(st, gid).length} tab. ${act.length === 1 ? 'Un agente è' : act.length + ' agenti sono'} ancora attivi:</p>
+    ${act.map(t => `<div class="li"><span class="ag ${t.ag}">${AGL[t.ag]}</span>${esc(t.name)}<span class="s ${t.status}" style="margin-left:auto;font:600 11px 'Segoe UI'">${SN[t.status]}</span></div>`).join('')}
+    <div class="bt"><span data-act="dlgno">Annulla</span><span class="dg" data-act="dlgyes">Chiudi gruppo</span></div></div>`;
+}
+
+/* ---------- state operations (shared) ---------- */
+function nextColor(st) { const used = Object.values(st.groups).map(g => g.color); return PAL.find(c => !used.includes(c)) || PAL[Object.keys(st.groups).length % PAL.length]; }
+function newGroup(st, ids) {
+  const gid = 'g' + Math.random().toString(36).slice(2, 7);
+  st.groups[gid] = { name:'', color:nextColor(st), collapsed:false };
+  const ordered = st.tabs.filter(t => ids.includes(t.id));
+  const at = st.tabs.indexOf(ordered[0]);
+  const before = st.tabs.slice(0, at).filter(t => !ids.includes(t.id));
+  const after = st.tabs.slice(at).filter(t => !ids.includes(t.id));
+  ordered.forEach(t => t.g = gid);
+  st.tabs = [...before, ...ordered, ...after];
+  // an ungrouped neighbour can never sit inside another group: fine. A tab
+  // pulled out of the middle of a group leaves that group contiguous.
+  cleanup(st);
+  return gid;
+}
+function insertAfterGroup(st, t, gid) {
+  st.tabs.splice(st.tabs.indexOf(t), 1);
+  const ms = members(st, gid);
+  const at = ms.length ? st.tabs.indexOf(ms[ms.length - 1]) + 1 : st.tabs.length;
+  st.tabs.splice(at, 0, t);
+}
+function moveToGroup(st, t, gid) { t.g = null; insertAfterGroup(st, t, gid); t.g = gid; cleanup(st); }
+function removeFromGroup(st, t) { const gid = t.g; t.g = null; insertAfterGroup(st, t, gid); cleanup(st); }
+function fallbackActive(st, hiddenGid) {
+  const i = st.tabs.findIndex(t => t.id === st.active);
+  const vis = t => !t.g || !st.groups[t.g] || (!st.groups[t.g].collapsed && t.g !== hiddenGid);
+  const right = st.tabs.slice(i + 1).find(vis), left = st.tabs.slice(0, i).reverse().find(vis);
+  let n = right || left;
+  if (!n) { n = { id:'n' + Date.now(), name:'nuova tab', ag:'sh' }; st.tabs.push(n); }
+  st.active = n.id;
+  return n;
+}
+
+/* ---------- simulator ---------- */
+const simEl = document.getElementById('sim'), simBar = document.getElementById('simBar');
+let S = clone(INIT), drag = null, peekTimer = null, peekHide = null, menuCtx = null;
+const log = m => document.getElementById('simLog').innerHTML = m;
+const gname = gid => `“${esc(S.groups[gid]?.name || 'senza nome')}”`;
+
+function draw() {
+  simBar.innerHTML = barHTML(S);
+  const a = tabOf(S, S.active);
+  document.getElementById('simActive').textContent = a ? `${a.name}${a.g ? '  · gruppo ' + (S.groups[a.g].name || 'senza nome') : ''}` : '';
+}
+function flash(sel) { requestAnimationFrame(() => simBar.querySelector(sel)?.classList.add('flash')); }
+function closeOverlays() { simEl.querySelectorAll('.menu,.dlg,.di,.tag').forEach(n => n.remove()); simBar.querySelectorAll('.gl.ed').forEach(n => n.classList.remove('ed')); menuCtx = null; }
+function at(node, x, y) { const r = simEl.getBoundingClientRect(); node.style.left = (x - r.left) + 'px'; node.style.top = (y - r.top) + 'px'; simEl.appendChild(node); return node; }
+function frag(html) { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild; }
+
+function activate(id, why) {
+  const t = tabOf(S, id); if (!t) return;
+  S.active = id; S.sel = [];
+  if (t.g && S.groups[t.g]?.collapsed) { S.groups[t.g].collapsed = false; draw(); flash(`[data-tab="${id}"]`); log(why || `“${esc(t.name)}” era in un gruppo compresso: ${gname(t.g)} si espande.`); return; }
+  draw();
+}
+function toggleCollapse(gid) {
+  const g = S.groups[gid];
+  if (!g.collapsed) {
+    g.collapsed = true;
+    const a = tabOf(S, S.active);
+    if (a && a.g === gid) { const n = fallbackActive(S, gid); draw(); log(`${gname(gid)} compresso. La tab attiva era dentro: il focus passa a “${esc(n.name)}”.`); return; }
+    draw(); log(`${gname(gid)} compresso: ${members(S, gid).length} tab nascoste, gli agenti continuano a lavorare.`);
+  } else { g.collapsed = false; draw(); log(`${gname(gid)} espanso.`); }
+}
+function openTabMenu(t, x, y) {
+  closeOverlays(); menuCtx = { tab:t.id };
+  at(frag(tabMenuHTML(S, t)), x, y);
+}
+function openChipMenu(gid, focus) {
+  closeOverlays(); menuCtx = { group:gid };
+  const chip = simBar.querySelector(`[data-chip="${gid}"]`); chip.classList.add('ed');
+  const r = chip.getBoundingClientRect();
+  const m = at(frag(chipMenuHTML(S, gid)), r.left, r.bottom + 8);
+  const inp = m.querySelector('[data-name]');
+  inp.addEventListener('input', () => { S.groups[gid].name = inp.value.slice(0, 40); const ed = simBar.querySelector(`[data-chip="${gid}"]`); const keep = document.activeElement === inp; draw(); simBar.querySelector(`[data-chip="${gid}"]`)?.classList.add('ed'); if (keep) inp.focus(); });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { closeOverlays(); log(S.groups[gid].name ? `Gruppo ${gname(gid)} salvato.` : 'Gruppo senza nome: mostra solo il colore.'); } });
+  if (focus) setTimeout(() => inp.focus(), 0);
+}
+function showPeek(gid) {
+  simEl.querySelectorAll('.peek').forEach(n => n.remove());
+  const chip = simBar.querySelector(`[data-chip="${gid}"]`); if (!chip) return;
+  const r = chip.getBoundingClientRect();
+  const p = at(frag(peekHTML(S, gid)), r.left, r.bottom + 8);
+  p.addEventListener('mouseenter', () => clearTimeout(peekHide));
+  p.addEventListener('mouseleave', () => p.remove());
+}
+
+function doAct(act, arg) {
+  const t = menuCtx?.tab && tabOf(S, menuCtx.tab), gid = menuCtx?.group;
+  switch (act) {
+    case 'rename': { const n = prompt('Nome tab', t.name); if (n) t.name = n; break; }
+    case 'dup': { const c = { ...t, id:'d' + Date.now(), name:t.name + ' (2)', status:'' }; S.tabs.splice(S.tabs.indexOf(t) + 1, 0, c); S.active = c.id; draw(); flash(`[data-tab="${c.id}"]`); log(`Duplicata subito dopo l'originale${t.g ? ', nello stesso gruppo' : ''}.`); closeOverlays(); return; }
+    case 'color': t.color = arg || null; log(arg ? `Tab colorata: ${PN[arg]} (tinta piena, variante B).` : 'Colore tolto.'); break;
+    case 'newgroup': { const g = newGroup(S, [t.id]); draw(); log(`Nuovo gruppo col primo colore libero (${PN[S.groups[g].color]}). Scrivi il nome o premi Invio.`); openChipMenu(g, true); return; }
+    case 'groupsel': { const ids = [...S.sel]; S.sel = []; const g = newGroup(S, ids); draw(); log(`${ids.length} tab avvicinate e raggruppate.`); openChipMenu(g, true); return; }
+    case 'movegroup': { const col = S.groups[arg].collapsed; moveToGroup(S, t, arg); if (col && S.active === t.id) S.groups[arg].collapsed = false; log(`“${esc(t.name)}” spostata in fondo a ${gname(arg)}.`); break; }
+    case 'ungroup': { const old = t.g; removeFromGroup(S, t); log(`“${esc(t.name)}” tolta dal gruppo: va subito dopo la fine del gruppo.${S.groups[old] ? '' : ' Il gruppo era vuoto ed è sparito.'}`); break; }
+    case 'close': closeTab(t.id); closeOverlays(); return;
+    case 'gcolor': S.groups[gid].color = arg; draw(); simBar.querySelector(`[data-chip="${gid}"]`)?.classList.add('ed'); simEl.querySelectorAll('[data-chipmenu] .sw i').forEach(i => i.classList.toggle('sel', i.dataset.arg === arg)); return;
+    case 'gnew': { const n = { id:'n' + Date.now(), name:'nuova tab', ag:'sh', g:gid }; S.groups[gid].collapsed = false; insertAfterGroup(S, n, gid); S.active = n.id; draw(); flash(`[data-tab="${n.id}"]`); log(`Nuova tab in fondo a ${gname(gid)}.`); closeOverlays(); return; }
+    case 'gtoggle': closeOverlays(); toggleCollapse(gid); return;
+    case 'gungroup': { const nm = gname(gid); members(S, gid).forEach(m => m.g = null); delete S.groups[gid]; log(`Gruppo ${nm} separato: le tab restano dove sono.`); break; }
+    case 'gclose': {
+      const act2 = members(S, gid).some(m => m.status === 'busy' || m.status === 'wait');
+      if (act2) { closeOverlays(); menuCtx = { group:gid }; const r = simEl.getBoundingClientRect(); const d = frag(confirmHTML(S, gid)); d.style.left = '340px'; d.style.top = '60px'; simEl.appendChild(d); return; }
+      closeGroup(gid); closeOverlays(); return;
+    }
+    case 'dlgyes': closeGroup(gid); closeOverlays(); return;
+    case 'dlgno': closeOverlays(); log('Annullato.'); return;
+  }
+  draw(); closeOverlays();
+}
+function closeGroup(gid) {
+  const nm = gname(gid), ids = members(S, gid).map(m => m.id);
+  if (ids.includes(S.active)) fallbackActive(S, gid);
+  S.tabs = S.tabs.filter(t => !ids.includes(t.id)); delete S.groups[gid];
+  if (!S.tabs.length) { S.tabs.push({ id:'n' + Date.now(), name:'nuova tab', ag:'sh' }); S.active = S.tabs[0].id; }
+  draw(); log(`Gruppo ${nm} chiuso (${ids.length} tab). “Riapri tab chiusa” lo ripristinerebbe intero.`);
+}
+function closeTab(id) {
+  const t = tabOf(S, id), gid = t.g;
+  if (S.active === id) fallbackActive(S, null);
+  if (S.active === id) S.active = null;
+  S.tabs = S.tabs.filter(x => x.id !== id); cleanup(S);
+  if (!S.tabs.length) { S.tabs.push({ id:'n' + Date.now(), name:'nuova tab', ag:'sh' }); }
+  if (!tabOf(S, S.active)) S.active = S.tabs[0].id;
+  draw(); log(`“${esc(t.name)}” chiusa.${gid && !S.groups[gid] ? ' Era l’ultima del gruppo: il gruppo sparisce.' : ''}`);
+}
+
+simBar.addEventListener('click', e => {
+  if (e.target.closest('[data-close]')) { closeTab(e.target.closest('[data-tab]').dataset.tab); return; }
+  const chip = e.target.closest('[data-chip]');
+  if (chip) { closeOverlays(); clearTimeout(peekTimer); toggleCollapse(chip.dataset.chip); return; }
+  const tb = e.target.closest('[data-tab]');
+  if (tb) {
+    closeOverlays();
+    if (e.ctrlKey || e.metaKey) { const id = tb.dataset.tab; if (!S.sel.length && S.active) S.sel.push(S.active); S.sel = S.sel.includes(id) ? S.sel.filter(x => x !== id) : [...S.sel, id]; draw(); log(`${S.sel.length} tab selezionate. Tasto destro su una di esse → “Raggruppa ${S.sel.length} tab”.`); return; }
+    activate(tb.dataset.tab); return;
+  }
+  if (e.target.closest('[data-plus]')) { const n = { id:'n' + Date.now(), name:'nuova tab', ag:'sh' }; S.tabs.push(n); S.active = n.id; S.sel = []; draw(); log('“+” apre la tab in fondo, fuori da ogni gruppo.'); }
+});
+simBar.addEventListener('dblclick', e => {
+  const chip = e.target.closest('[data-chip]'); if (chip) { S.groups[chip.dataset.chip].collapsed = !S.groups[chip.dataset.chip].collapsed; draw(); openChipMenu(chip.dataset.chip, true); return; }
+  const ic = e.target.closest('[data-ic]'); if (!ic) return;
+  const t = tabOf(S, ic.closest('[data-tab]').dataset.tab);
+  const order = ['', 'busy', 'wait', 'done']; t.status = order[(order.indexOf(t.status || '') + 1) % 4]; draw();
+  log(`Stato di “${esc(t.name)}”: ${SN[t.status] || 'fermo'}.`);
+});
+simBar.addEventListener('contextmenu', e => {
+  const chip = e.target.closest('[data-chip]'), tb = e.target.closest('[data-tab]');
+  if (!chip && !tb) return;
+  e.preventDefault();
+  if (chip) openChipMenu(chip.dataset.chip, false); else openTabMenu(tabOf(S, tb.dataset.tab), e.clientX, e.clientY + 4);
+});
+simBar.addEventListener('mouseover', e => {
+  const chip = e.target.closest('[data-chip]'); if (!chip || drag || menuCtx) return;
+  const gid = chip.dataset.chip; if (!S.groups[gid]?.collapsed) return;
+  clearTimeout(peekHide); clearTimeout(peekTimer); peekTimer = setTimeout(() => showPeek(gid), 350);
+});
+simBar.addEventListener('mouseout', e => {
+  const chip = e.target.closest('[data-chip]'); if (!chip) return;
+  clearTimeout(peekTimer); peekHide = setTimeout(() => simEl.querySelectorAll('.peek').forEach(n => n.remove()), 200);
+});
+simEl.addEventListener('click', e => {
+  const pt = e.target.closest('[data-peektab]');
+  if (pt) { simEl.querySelectorAll('.peek').forEach(n => n.remove()); activate(pt.dataset.peektab, `Clic nell'anteprima: il gruppo si espande e “${esc(tabOf(S, pt.dataset.peektab).name)}” diventa attiva.`); return; }
+  const a = e.target.closest('[data-act]'); if (a && simEl.contains(a) && !simBar.contains(a)) { e.stopPropagation(); doAct(a.dataset.act, a.dataset.arg); }
+});
+document.addEventListener('mousedown', e => {
+  if (!e.target.closest('#sim .menu, #sim .dlg')) { const had = simEl.querySelector('[data-chipmenu]'); if (had && !e.target.closest('[data-chip]')) { closeOverlays(); } else if (!had) simEl.querySelectorAll('.menu:not(.peek),.dlg').forEach(n => n.remove()); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (S.sel.length) { S.sel = []; draw(); } closeOverlays(); }
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'g') { e.preventDefault(); const ids = S.sel.length ? [...S.sel] : [S.active]; S.sel = []; const g = newGroup(S, ids); draw(); log('Ctrl+Shift+G: nuovo gruppo.'); openChipMenu(g, true); }
+});
+
+/* drag & drop */
+simBar.addEventListener('dragstart', e => {
+  closeOverlays(); clearTimeout(peekTimer);
+  const chip = e.target.closest('[data-chip]'), tb = e.target.closest('[data-tab]');
+  drag = chip ? { type:'group', id:chip.dataset.chip } : { type:'tab', id:tb.dataset.tab };
+  e.dataTransfer.setData('text/plain', drag.id); e.dataTransfer.effectAllowed = 'move';
+  requestAnimationFrame(() => { if (drag?.type === 'group') simBar.querySelectorAll(`[data-group="${drag.id}"] .t, [data-chip="${drag.id}"]`).forEach(n => n.classList.add('dim')); else tb.classList.add('dim'); });
+});
+simBar.addEventListener('dragend', () => { drag = null; clearDrop(); draw(); });
+function clearDrop() { simEl.querySelectorAll('.di,.tag').forEach(n => n.remove()); simBar.querySelectorAll('.gl.drop').forEach(n => n.classList.remove('drop')); }
+function dropTarget(x) {
+  const nodes = [...simBar.querySelectorAll('[data-tab],[data-chip]')];
+  const over = nodes.find(n => { const r = n.getBoundingClientRect(); return x >= r.left && x <= r.right; });
+  if (drag.type === 'tab') {
+    if (over?.dataset.tab === drag.id) return null;
+    if (over?.dataset.chip) {
+      const gid = over.dataset.chip;
+      if (S.groups[gid].collapsed) return { append:gid, node:over };
+      return { ref:members(S, gid)[0].id, before:true, g:gid, node:over, side:'before' };
+    }
+    if (over?.dataset.tab) { const t = tabOf(S, over.dataset.tab), r = over.getBoundingClientRect(), before = x < r.left + r.width / 2; return { ref:t.id, before, g:t.g || null, node:over, side:before ? 'before' : 'after' }; }
+    const last = nodes[nodes.length - 1];
+    if (!last || x > last.getBoundingClientRect().right) return { end:true, node:last, side:'after' };
+    const nxt = nodes.find(n => n.getBoundingClientRect().left > x);
+    if (nxt?.dataset.tab) return { ref:nxt.dataset.tab, before:true, g:null, node:nxt, side:'before' };
+    if (nxt?.dataset.chip) return { ref:members(S, nxt.dataset.chip)[0].id, before:true, g:null, node:nxt, side:'before' };
+    return { end:true, node:last, side:'after' };
+  }
+  // group
+  if (!over) { const last = nodes[nodes.length - 1]; return x > last.getBoundingClientRect().right ? { end:true, node:last, side:'after' } : null; }
+  const og = over.dataset.chip || tabOf(S, over.dataset.tab).g;
+  if (og === drag.id) return null;
+  if (og) { const gEl = over.closest('.g'), gr = gEl.getBoundingClientRect(), ms = members(S, og); return x > gr.left + gr.width / 2 ? { afterId:ms[ms.length - 1].id, node:gEl, side:'after' } : { beforeId:ms[0].id, node:gEl, side:'before' }; }
+  const r = over.getBoundingClientRect();
+  return x > r.left + r.width / 2 ? { afterId:over.dataset.tab, node:over, side:'after' } : { beforeId:over.dataset.tab, node:over, side:'before' };
+}
+simBar.addEventListener('dragover', e => {
+  if (!drag) return; e.preventDefault();
+  clearDrop();
+  const d = dropTarget(e.clientX); if (!d) return;
+  if (d.append) { d.node.classList.add('drop'); const tg = document.createElement('div'); tg.className = 'tag'; tg.style.setProperty('--dc', `var(--c-${S.groups[d.append].color})`); tg.textContent = `+1 in ${S.groups[d.append].name || 'gruppo'}`; const r = d.node.getBoundingClientRect(); at(tg, r.left, r.top - 26); return; }
+  const r = d.node.getBoundingClientRect();
+  const di = document.createElement('div'); di.className = 'di';
+  const col = drag.type === 'tab' && d.g ? `var(--c-${S.groups[d.g].color})` : '';
+  if (col) di.style.setProperty('--dc', col);
+  at(di, d.side === 'before' ? r.left - 4 : r.right + 1, r.top + (d.node.classList.contains('g') ? r.height - 30 : r.height - 30));
+  if (drag.type === 'tab') { const tg = document.createElement('div'); tg.className = 'tag'; if (col) tg.style.setProperty('--dc', col); const t = tabOf(S, drag.id); tg.textContent = d.g ? (t.g === d.g ? 'resta in ' : 'entra in ') + (S.groups[d.g].name || 'gruppo') : (t.g ? 'esce dal gruppo' : 'fuori dai gruppi'); at(tg, (d.side === 'before' ? r.left : r.right) - 30, r.top - 26); }
+});
+simBar.addEventListener('drop', e => {
+  e.preventDefault(); if (!drag) return;
+  const d = dropTarget(e.clientX); clearDrop(); if (!d) { drag = null; draw(); return; }
+  if (drag.type === 'tab') {
+    const t = tabOf(S, drag.id), from = t.g;
+    S.tabs.splice(S.tabs.indexOf(t), 1);
+    if (d.append) { t.g = null; const ms = members(S, d.append); S.tabs.splice(S.tabs.indexOf(ms[ms.length - 1]) + 1, 0, t); t.g = d.append; if (S.active === t.id) S.groups[d.append].collapsed = false; }
+    else if (d.end) { t.g = null; S.tabs.push(t); }
+    else { const i = S.tabs.findIndex(x => x.id === d.ref) + (d.before ? 0 : 1); t.g = d.g; S.tabs.splice(i, 0, t); }
+    const i = S.tabs.indexOf(t), L = S.tabs[i - 1], R = S.tabs[i + 1];
+    if (!t.g && L?.g && L.g === R?.g) t.g = L.g;
+    cleanup(S);
+    log(t.g ? (from === t.g ? `“${esc(t.name)}” riordinata dentro ${gname(t.g)}.` : `“${esc(t.name)}” entra in ${gname(t.g)}${d.append ? ' (gruppo compresso: si accoda in fondo)' : ''}.`) : (from ? `“${esc(t.name)}” esce dal gruppo.${S.groups[from] ? '' : ' Il gruppo era vuoto ed è sparito.'}` : `“${esc(t.name)}” spostata.`));
+  } else {
+    const gid = drag.id, ms = members(S, gid);
+    S.tabs = S.tabs.filter(t => t.g !== gid);
+    let i = d.end ? S.tabs.length : d.afterId ? S.tabs.findIndex(t => t.id === d.afterId) + 1 : S.tabs.findIndex(t => t.id === d.beforeId);
+    S.tabs.splice(i, 0, ...ms);
+    log(`Gruppo ${gname(gid)} spostato con tutte le sue ${ms.length} tab.`);
+  }
+  drag = null; draw();
+});
+
+document.getElementById('bNotify').onclick = () => {
+  const t = tabOf(S, 't4');
+  if (!t) { log('“readme” non c’è più: premi Ripristina.'); return; }
+  if (t.g && S.groups[t.g]) S.groups[t.g].collapsed = true; draw();
+  closeOverlays();
+  const toast = frag(`<div class="toast"><span class="ag ge">G</span><span><b>readme</b> ti sta aspettando</span><span style="color:var(--accent);font-weight:600;cursor:pointer" data-go>Apri</span></div>`);
+  simEl.appendChild(toast);
+  toast.querySelector('[data-go]').onclick = () => { toast.remove(); activate('t4', 'Clic sulla notifica: Docs si espande da solo e “readme” lampeggia.'); };
+  log('Notifica in arrivo da una tab dentro un gruppo compresso: clicca “Apri”.');
+};
+document.getElementById('bDelegate').onclick = () => {
+  const p = tabOf(S, 't1'); if (!p) { log('“api-server” non c’è più: premi Ripristina.'); return; }
+  const c = { id:'c' + Date.now(), name:'api-server › review', ag:'cx', status:'busy', g:p.g };
+  S.tabs.splice(S.tabs.indexOf(p) + 1, 0, c);
+  if (p.g && S.groups[p.g]?.collapsed) log(`La figlia nasce dentro ${gname(p.g)} (compresso): il badge mostra che lavora.`);
+  else log(`delegate_task: la tab figlia nasce subito dopo “api-server”${p.g ? ', nel suo gruppo ' + gname(p.g) : ''}.`);
+  draw(); flash(`[data-tab="${c.id}"]`);
+};
+document.getElementById('bReset').onclick = () => { S = clone(INIT); closeOverlays(); draw(); log('Ripristinato.'); };
+draw();
+
+/* ---------- storyboard frames (static) ---------- */
+function mk(st) { st = { sel:[], ...st }; return st; }
+function S0(mod) { const s = mk(clone(INIT)); mod && mod(s); return s; }
+const FR = [];
+function frame(id, st, overlays = [], body = '') {
+  const el = document.getElementById(id);
+  el.innerHTML = `<div class="bar">${barHTML(st)}</div><div class="body">${body || '<span class="p">❯</span> '}</div>`;
+  el.querySelectorAll('[draggable]').forEach(n => n.removeAttribute('draggable'));
+  FR.push({ el, overlays });
+}
+function layout() {
+  FR.forEach(({ el, overlays }) => {
+    el.querySelectorAll('.ov').forEach(n => n.remove());
+    const fr = el.getBoundingClientRect();
+    overlays.forEach(o => {
+      const n = frag(o.html); n.classList.add('ov');
+      el.appendChild(n);
+      if (o.css) Object.assign(n.style, o.css);
+      if (!o.anchor) return;
+      const a = el.querySelector(o.anchor); if (!a) return;
+      const r = a.getBoundingClientRect();
+      let x = r.left - fr.left, y = r.bottom - fr.top + 8;
+      if (o.at === 'before') { x = r.left - fr.left - 4; y = r.bottom - fr.top - 30; }
+      if (o.at === 'after') { x = r.right - fr.left + 1; y = r.bottom - fr.top - 30; }
+      if (o.at === 'above') { y = r.top - fr.top - 26; }
+      if (o.at === 'ghost') { y = r.top - fr.top - 14; }
+      n.style.left = (x + (o.dx || 0)) + 'px'; n.style.top = (y + (o.dy || 0)) + 'px';
+    });
+  });
+}
+const cursor = `<svg class="cursor" viewBox="0 0 14 18"><path d="M1 1 L1 15 L5 11 L8 17 L10 16 L7 10 L12 10 Z" fill="#fff" stroke="#000" stroke-width="1"/></svg>`;
+
+// 1
+{ const st = S0(s => { s.active = 't6'; s.groups.g2.collapsed = true; });
+  frame('f1a', st, [{ anchor:'[data-tab="t6"]', html:tabMenuHTML(st, tabOf(st, 't6'), { open:'group', hlNew:true }), dx:40 }]);
+  const st2 = S0(s => { s.active = 't6'; }); const g = newGroup(st2, ['t6']);
+  frame('f1b', st2, [{ anchor:`[data-chip="${g}"]`, html:chipMenuHTML(st2, g, { short:true }).replace('placeholder="Nome gruppo"', 'placeholder="Nome gruppo" autofocus') }]);
+  requestAnimationFrame(() => document.querySelector(`#f1b [data-chip="${g}"]`)?.classList.add('ed')); }
+// 2
+{ const st = S0(s => { s.active = 't6'; s.sel = ['t6', 't7', 't8']; });
+  frame('f2a', st, [{ anchor:'[data-tab="t8"]', html:tabMenuHTML(st, tabOf(st, 't8'), { hlSel:true }), dx:-60 }]);
+  const st2 = S0(s => { s.active = 't6'; }); const g = newGroup(st2, ['t6', 't7', 't8']); st2.groups[g].name = 'Fix';
+  frame('f2b', st2); }
+// 3
+{ const st = S0(); frame('f3', st, [{ anchor:'[data-chip="g1"]', html:chipMenuHTML(st, 'g1') }]);
+  requestAnimationFrame(() => document.querySelector('#f3 [data-chip="g1"]').classList.add('ed')); }
+// 4
+{ const small = s => { s.tabs = s.tabs.filter(t => ['t1', 't2', 't3', 't6', 't8'].includes(t.id)); delete s.groups.g2; };
+  frame('f4a', S0(small), [{ anchor:'[data-chip="g1"]', html:cursor, dx:30, dy:-20 }]);
+  frame('f4b', S0(s => { small(s); s.groups.g1.collapsed = true; s.active = 't6'; })); }
+// 5
+{ const st = S0(s => {
+    s.groups = { g1:{ name:'Backend', color:'blue', collapsed:true }, g2:{ name:'Docs', color:'purple', collapsed:true }, g3:{ name:'Test', color:'green', collapsed:true } };
+    s.tabs = [
+      { id:'a', name:'api', ag:'cl', g:'g2', status:'wait' }, { id:'b', name:'site', ag:'cl', g:'g2', status:'busy' },
+      { id:'c', name:'api', ag:'cl', g:'g1', status:'busy' }, { id:'d', name:'db', ag:'sh', g:'g1' }, { id:'e', name:'x', ag:'sh', g:'g1' },
+      { id:'f', name:'e2e', ag:'cx', g:'g3', status:'done' }, { id:'g', name:'unit', ag:'sh', g:'g3' },
+      { id:'h', name:'scratch', ag:'oc', color:'orange' } ];
+    s.active = 'h'; });
+  frame('f5', st, [
+    { anchor:'[data-chip="g2"]', html:'<div class="tag" style="--dc:var(--wait)">attende</div>', dy:2 },
+    { anchor:'[data-chip="g1"]', html:'<div class="tag" style="--dc:var(--busy)">lavora</div>', dy:2 },
+    { anchor:'[data-chip="g3"]', html:'<div class="tag" style="--dc:var(--done)">finito</div>', dy:2 } ]); }
+// 6
+{ const st = S0(); frame('f6', st, [{ anchor:'[data-chip="g2"]', html:peekHTML(st, 'g2') }, { anchor:'[data-chip="g2"]', html:cursor, dx:18, dy:-22 }]); }
+// 7
+{ const small = s => { s.tabs = s.tabs.filter(t => ['t4', 't5', 't6', 't8'].includes(t.id)); delete s.groups.g1; };
+  frame('f7a', S0(s => { small(s); s.active = 't6'; }), [{ html:`<div class="toast"><span class="ag ge">G</span><span><b>readme</b> ti sta aspettando</span><span style="color:var(--accent);font-weight:600">Apri</span></div>` }]);
+  frame('f7b', S0(s => { small(s); s.groups.g2.collapsed = false; s.active = 't4'; }));
+  requestAnimationFrame(() => document.querySelector('#f7b [data-tab="t4"]').style.boxShadow = '0 0 0 3px color-mix(in srgb,var(--accent) 55%,transparent)'); }
+// 8
+{ const st = S0(s => { s.groups.g2.collapsed = true; });
+  frame('f8a', st, [
+    { anchor:'[data-tab="t2"]', at:'after', html:'<div class="di" style="--dc:var(--c-blue)"></div>' },
+    { anchor:'[data-tab="t2"]', at:'above', html:'<div class="tag" style="--dc:var(--c-blue)">entra in Backend</div>', dx:80 },
+    { anchor:'[data-tab="t2"]', at:'ghost', html:tabHTML(st, tabOf(st, 't8'), 'ghost'), dx:90, dy:4 },
+    { anchor:'[data-tab="t8"]', html:'<div></div>' } ]);
+  requestAnimationFrame(() => document.querySelector('#f8a [data-tab="t8"]').classList.add('dim'));
+  const st2 = S0();
+  frame('f8b', st2, [
+    { anchor:'[data-tab="t6"]', at:'after', html:'<div class="di"></div>' },
+    { anchor:'[data-tab="t6"]', at:'above', html:'<div class="tag">esce dal gruppo</div>', dx:80 },
+    { anchor:'[data-tab="t6"]', at:'ghost', html:tabHTML(st2, tabOf(st2, 't3'), 'ghost'), dx:90, dy:4 } ]);
+  requestAnimationFrame(() => document.querySelector('#f8b [data-tab="t3"]').classList.add('dim'));
+  const st3 = S0();
+  frame('f8c', st3, [
+    { anchor:'[data-chip="g2"]', at:'above', html:'<div class="tag" style="--dc:var(--c-purple)">+1 in Docs</div>', dx:-8, dy:-4 },
+    { anchor:'[data-chip="g2"]', at:'ghost', html:tabHTML(st3, tabOf(st3, 't6'), 'ghost'), dx:8, dy:10 } ]);
+  requestAnimationFrame(() => { document.querySelector('#f8c [data-chip="g2"]').classList.add('drop'); document.querySelector('#f8c [data-tab="t6"]').classList.add('dim'); }); }
+// 9
+{ const st = S0();
+  frame('f9', st, [
+    { anchor:'[data-tab="t8"]', at:'after', html:'<div class="di"></div>', dx:2 },
+    { anchor:'[data-tab="t8"]', at:'ghost', html:'<div class="gl c-blue ghost" style="position:absolute;opacity:.9;transform:rotate(-3deg);box-shadow:0 10px 24px -8px rgba(0,0,0,.6)"><span class="nm">Backend</span><span class="n">3</span></div>', dx:70, dy:2 } ]);
+  requestAnimationFrame(() => document.querySelectorAll('#f9 [data-group="g1"] .t, #f9 [data-chip="g1"]').forEach(n => n.classList.add('dim'))); }
+// 10
+{ const st = S0(s => { s.tabs.splice(1, 0, { id:'c1', name:'api-server › review', ag:'cx', g:'g1', status:'busy' }); });
+  frame('f10', st, [{ anchor:'[data-tab="c1"]', at:'above', html:'<div class="tag" style="--dc:var(--c-blue)">nuova figlia, dentro Backend</div>', dy:-2 }]);
+  requestAnimationFrame(() => document.querySelector('#f10 [data-tab="c1"]').style.boxShadow = '0 0 0 3px color-mix(in srgb,var(--accent) 55%,transparent)'); }
+// 11
+{ const st = S0(); frame('f11', st, [{ html:confirmHTML(st, 'g1'), css:{ left:'200px', top:'60px' } }]); }
+// 12
+{ const st = S0(s => { s.tabs = [
+    { id:'a', name:'api-server', ag:'cl', g:'g1' }, { id:'b', name:'hotfix', ag:'cl', g:'g1', color:'red' },
+    { id:'c', name:'api-tests', ag:'cx', g:'g1', color:'teal', status:'busy' }, { id:'d', name:'pwsh', ag:'sh' } ];
+    delete s.groups.g2; s.active = 'b'; });
+  frame('f12', st); }
+
+window.addEventListener('load', layout);
+requestAnimationFrame(() => requestAnimationFrame(layout));
+
+document.querySelectorAll('.ctl button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.ctl button').forEach(x => x.classList.toggle('on', x === b));
+  document.body.classList.toggle('carta', b.dataset.theme === 'carta');
+});
+</script>
+</body>
+</html>

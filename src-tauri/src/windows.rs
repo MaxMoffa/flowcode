@@ -246,7 +246,16 @@ pub struct TabInfo {
     /// The tab's answer to messages from other agents (`always`, `ask`, `never`); `None`: the global default.
     #[serde(default)]
     pub accept: Option<String>,
+    /// The tab's colour name (`red`...`grey`); `None`: none.
+    #[serde(default)]
+    pub color: Option<String>,
+    /// The tab's group, with the group's own name, colour and collapsed state.
+    #[serde(default)]
+    pub group: Option<TabGroupInfo>,
 }
+
+/// A tab group as a window reports it: the same shape a phone receives.
+pub type TabGroupInfo = flowcode_remote_proto::TabGroupWire;
 
 /// One chat tab as its window reports it: the remote access server joins it
 /// with the running chat that has the same agent session (see chat.rs).
@@ -267,6 +276,12 @@ pub struct ChatTabInfo {
     /// The chat's account switches, as the phone draws them (`ChatInfo::rotations`).
     #[serde(default)]
     pub rotations: Option<Value>,
+    /// As `TabInfo::color`.
+    #[serde(default)]
+    pub color: Option<String>,
+    /// As `TabInfo::group`.
+    #[serde(default)]
+    pub group: Option<TabGroupInfo>,
 }
 
 /// Window label -> its terminal tabs, as last reported.

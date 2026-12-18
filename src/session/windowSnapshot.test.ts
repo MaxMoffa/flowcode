@@ -7,7 +7,7 @@ describe("window session snapshot", () => {
     const serialize = vi.fn(() => "new shell prompt");
     const state: WindowSnapshotState = {
       tabs: [makeTermTab("virgin", "/work"), makeTermTab("restored", "/work"), { ...makeTermTab("dialog", "/work"), dialog: true }, { kind: "editor", id: "e", path: "/work/a", label: "a" }],
-      activeTabId: "e", restoreContent: true, restoredTabIds: new Set(["restored"]),
+      activeTabId: "e", tabGroups: [], restoreContent: true, restoredTabIds: new Set(["restored"]),
       terminals: new Map([["restored", { wasUsed: () => false, serialize }]]),
       restoredContent: new Map([["restored", "original scrollback"]]), shellOf: () => "bash",
     };
@@ -22,7 +22,7 @@ describe("window session snapshot", () => {
   it("does not restore a chat that nobody spoke to as an existing session", () => {
     const state: WindowSnapshotState = {
       tabs: [{ kind: "chat", id: "c", agent: "claude", cwd: "/work", label: "Claude", talked: false, sessionId: "not-on-disk", lastActiveAt: 100 }],
-      activeTabId: "c", restoreContent: true, restoredTabIds: new Set(), terminals: new Map(), restoredContent: new Map(), shellOf: () => undefined,
+      activeTabId: "c", tabGroups: [], restoreContent: true, restoredTabIds: new Set(), terminals: new Map(), restoredContent: new Map(), shellOf: () => undefined,
     };
     expect(windowSnapshot(state).tabs[0]).toMatchObject({ kind: "chat", sessionId: undefined, lastActiveAt: undefined });
   });

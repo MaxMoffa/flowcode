@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { t, useI18n } from "../i18n";
 import { ChatIcon } from "../app/icons";
 import { agentCliIcon } from "../plugins/icons";
@@ -12,6 +12,8 @@ import { closeRemoteEntry, connectHost, remoteCallTabId, remoteEntries, selectRe
 import { statusLabel } from "./HostSelector";
 import { closeRemoteEditor, showRemoteEditor, useRemoteEditors } from "./remoteFiles";
 import { RemoteNewTab } from "./RemoteNewTab";
+import { groupAttention, isTabColor } from "../tabs/tabGroups";
+import type { TabGroupInfo } from "../../shared/remote-types";
 import "../terminal/tabstrip.css";
 import "./remote-hosts.css";
 
@@ -20,6 +22,11 @@ type Attention = "waiting" | "busy" | "idle";
 function attentionOf(entry: RemoteEntry): Attention {
   const status = entry.kind === "pty" ? entry.tab.status : entry.chat.status;
   return status === "waiting" ? "waiting" : status === "busy" ? "busy" : "idle";
+}
+
+/** The tab's colour and group as the other PC reports them (absent from older versions). */
+function entryDeco(entry: RemoteEntry): { color?: string; group?: TabGroupInfo } {
+  return entry.kind === "pty" ? entry.tab : entry.chat;
 }
 
 function entryLabel(entry: RemoteEntry) {
@@ -59,6 +66,8 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
   const [newDialog, setNewDialog] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  // A group collapsed/expanded from here, until the other PC's next report says so.
+  const [collapsedOverride, setCollapsedOverride] = useState<ReadonlyMap<string, boolean>>(new Map());
   const inputRef = useRef<HTMLInputElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const { canScrollLeft, canScrollRight } = useRowOverflow(viewportRef, entries.map((e) => `${e.key}:${entryLabel(e)}`).join("|") + "|" + editors.tabs.map((e) => e.path).join("|"));
@@ -141,29 +150,31 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
     return items;
   }
 
-  const online = host?.status === "online";
-  const front = entries.find((e) => e.key === activeKey);
-  const frontCwd = front ? (front.kind === "pty" ? front.tab.cwd : front.chat.cwd) : null;
+  // The other PC's report caught up: its word wins again.
+  const reportedCollapsed = entries.map((e) => { const g = entryDeco(e).group; return g ? `${g.id}:${g.collapsed}` : ""; }).join("|");
+  useEffect(() => setCollapsedOverride(new Map()), [reportedCollapsed]);
 
-  return (
-    <div className="tab-strip remote-tab-strip" data-tauri-drag-region>
-      <div className="tab-strip-scroller">
-        <div
-          className={"tab-strip-viewport" + (canScrollLeft ? " fade-left" : "") + (canScrollRight ? " fade-right" : "")}
-          ref={viewportRef}
-          data-tauri-drag-region
-        >
-          {entries.map((entry) => {
+  function toggleGroup(first: RemoteEntry, group: TabGroupInfo, collapsed: boolean) {
+    if (!caps.includes("tabOps")) return;
+    setCollapsedOverride((prev) => new Map(prev).set(group.id, !collapsed));
+    const target = first.kind === "pty" ? { ptyId: first.tab.ptyId } : { chatId: first.chat.chatId };
+    void sendToHost(hostId, { t: "tabop", target, op: { kind: "groupCollapse", collapsed: !collapsed } });
+  }
+
+  function renderEntry(entry: RemoteEntry) {
             const attention = attentionOf(entry);
             const label = entryLabel(entry);
             const cwd = entry.kind === "pty" ? entry.tab.cwd : entry.chat.cwd;
             const win = entry.kind === "pty" ? entry.tab.window : entry.chat.window;
             const closable = entry.kind === "pty" ? caps.includes("closeTab") : caps.includes("chatCloseTab");
+            const deco = entryDeco(entry).color;
+            const color = isTabColor(deco) ? deco : undefined;
             return (
               <div
                 key={entry.key}
                 data-tab-id={remoteCallTabId(hostId, entry.key)}
-                className={"term-tab" + (entry.key === activeKey && !editors.front ? " is-active" : "") + " attn-" + attention}
+                className={"term-tab" + (entry.key === activeKey && !editors.front ? " is-active" : "") + (color ? " has-color" : "") + " attn-" + attention}
+                style={color ? ({ "--tab-color": `var(--tab-color-${color})` } as CSSProperties) : undefined}
                 title={`${label}\n${win} · ${cwd}`}
                 onClick={() => {
                   selectRemoteKey(hostId, entry.key);
@@ -215,7 +226,65 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
                 )}
               </div>
             );
-          })}
+  }
+
+  /** The entries in strip order, a group's under its chip (hidden when collapsed), like the local strip. */
+  function renderRow(): ReactNode[] {
+    const out: ReactNode[] = [];
+    for (let i = 0; i < entries.length; ) {
+      const group = entryDeco(entries[i]).group;
+      if (!group || !isTabColor(group.color)) {
+        out.push(renderEntry(entries[i]));
+        i++;
+        continue;
+      }
+      const members: RemoteEntry[] = [];
+      while (i < entries.length && entryDeco(entries[i]).group?.id === group.id) members.push(entries[i++]);
+      const collapsed = collapsedOverride.get(group.id) ?? group.collapsed;
+      const status = collapsed ? groupAttention(members.map(attentionOf)) : null;
+      const name = group.name || t("tabs.group.unnamed");
+      const title = `${name} - ${t("tabs.group.tabCount", { count: members.length })}`;
+      const toggle = () => toggleGroup(members[0], group, collapsed);
+      out.push(
+        <div key={"group:" + group.id} className={"term-tab-group" + (collapsed ? " is-collapsed" : "")} data-group-id={group.id} style={{ "--group-color": `var(--tab-color-${group.color})` } as CSSProperties}>
+          <div
+            role="button"
+            tabIndex={0}
+            aria-expanded={!collapsed}
+            aria-label={title}
+            title={title}
+            className={"term-tab-group-chip" + (group.name ? "" : " is-nameless") + (collapsed ? " is-collapsed" : "") + (status === "busy" ? " attn-busy" : "")}
+            onClick={toggle}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" && e.key !== " ") return;
+              e.preventDefault();
+              toggle();
+            }}
+          >
+            {group.name && <span className="term-tab-group-name">{group.name}</span>}
+            {collapsed && <span className="term-tab-group-count">{members.length}</span>}
+            {status && <span className={"term-tab-group-status is-" + status}>{status === "waiting" ? "?" : null}</span>}
+          </div>
+          {!collapsed && members.map(renderEntry)}
+        </div>,
+      );
+    }
+    return out;
+  }
+
+  const online = host?.status === "online";
+  const front = entries.find((e) => e.key === activeKey);
+  const frontCwd = front ? (front.kind === "pty" ? front.tab.cwd : front.chat.cwd) : null;
+
+  return (
+    <div className="tab-strip remote-tab-strip" data-tauri-drag-region>
+      <div className="tab-strip-scroller">
+        <div
+          className={"tab-strip-viewport" + (canScrollLeft ? " fade-left" : "") + (canScrollRight ? " fade-right" : "")}
+          ref={viewportRef}
+          data-tauri-drag-region
+        >
+          {renderRow()}
           {editors.tabs.map((file) => (
             <div
               key={"file:" + file.path}

@@ -12,6 +12,10 @@ import { packTabTransfer, tabStripDropIndex, type CursorTarget, type TabTransfer
 import { newChatPane as newChatPaneIn, patchChatPane as patchChatPaneIn, patchChatTab as patchChatTabIn, showChatSession as showChatSessionIn } from "../tabs/chatPanes";
 import { newTabId } from "../tabs/tabId";
 import { isDialogTab, listedTabs, makeTermTab } from "../tabs/tabState";
+import {
+  collapseFallback, dissolveGroup, groupTabs, moveGroupTo, moveTabNextTo, moveTabToEnd, moveTabToGroup, newGroupId,
+  nextGroupColor, ungroupTab, visibleTabs, type GroupAnchor, type TabColor,
+} from "../tabs/tabGroups";
 import type { TabsCtx } from "./shellContext";
 import { appWindow } from "./appWindow";
 import { LOCAL_HOST, setActiveHost } from "../remoteHosts/remoteHosts";
@@ -23,27 +27,37 @@ export function useTabs(S: TabsCtx) {
     latestRef, newTabShellRef, pendingAttachRef, pendingCommandsRef, pendingEditorContentRef,
     pendingShellOverrideRef, pendingTypedCommandsRef, reservedIdsRef, resetTabZoom, resolvedStartPath,
     restoredContentRef, restoredTabIdsRef, sessionDirtyRef, setActiveTabId, setActiveTerminalId, setDirtyIds,
-    setHandoffs, setSidebarCollapsed, setTabFontSize, setTabs, showPluginToast, startDirPendingRef, stripTabs, t,
-    tabFontSizeOverrides, tabs, termCallbacksRef, termRefs, confirm, chatCallbacksRef,
+    setHandoffs, setSidebarCollapsed, setTabFontSize, setTabGroups, setTabs, showPluginToast, startDirPendingRef, stripTabs, t,
+    tabFontSizeOverrides, tabGroups, tabs, termCallbacksRef, termRefs, confirm, chatCallbacksRef,
   } = S;
   /** Ctrl+Tab / Ctrl+Shift+Tab: the next/previous tab in strip order,
    * wrapping around at the ends. */
   function stepTab(delta: number) {
-    if (stripTabs.length < 2) return;
-    const i = stripTabs.findIndex((t) => t.id === activeTabId);
-    selectTab(stripTabs[(i + delta + stripTabs.length) % stripTabs.length].id);
+    const shown = visibleTabs(stripTabs, tabGroups);
+    if (shown.length < 2) return;
+    const i = shown.findIndex((t) => t.id === activeTabId);
+    selectTab(shown[(i + delta + shown.length) % shown.length].id);
   }
 
   /** Ctrl+1..9: the tab at that position - out of range does nothing. */
   function selectTabAt(index: number) {
-    const tab = stripTabs[index];
+    const tab = visibleTabs(stripTabs, tabGroups)[index];
+    if (tab) selectTab(tab.id);
+  }
+
+  /** The last tab the strip shows (tabs of collapsed groups don't count). */
+  function selectLastTab() {
+    const shown = visibleTabs(stripTabs, tabGroups);
+    const tab = shown[shown.length - 1];
     if (tab) selectTab(tab.id);
   }
 
   function moveActiveTab(delta: number) {
-    const i = stripTabs.findIndex((t) => t.id === activeTabId);
-    const to = i + delta;
-    if (i !== -1 && to >= 0 && to < stripTabs.length) reorderTab(activeTabId, to);
+    const shown = visibleTabs(stripTabs, tabGroups);
+    const i = shown.findIndex((t) => t.id === activeTabId);
+    const neighbour = shown[i + delta];
+    if (i === -1 || !neighbour) return;
+    setTabs((prev) => moveTabNextTo(prev, latestRef.current.tabGroups, activeTabId, neighbour.id, delta < 0, neighbour.group));
   }
 
   function selectTab(id: string) {
@@ -84,7 +98,8 @@ export function useTabs(S: TabsCtx) {
     const tab = tabs.find((t) => t.id === id);
     if (!tab) return;
     if (tab.kind === "terminal") {
-      S.addTab(tab.cwd, tabShell(tab), false, tab.profileId ?? null);
+      const nid = S.addTab(tab.cwd, tabShell(tab), false, tab.profileId ?? null);
+      setTabs((prev) => moveTabNextTo(prev.map((t) => (t.id === nid && tab.color ? { ...t, color: tab.color } : t)), latestRef.current.tabGroups, nid, id, false, tab.group));
       return;
     }
     if (tab.kind === "chat") {
@@ -93,7 +108,9 @@ export function useTabs(S: TabsCtx) {
     }
     if (tab.kind === "editor") {
       const newId = newTabId("editor");
-      setTabs((prev) => [...prev, { kind: "editor", id: newId, path: tab.path, label: tab.label }]);
+      setTabs((prev) =>
+        moveTabNextTo([...prev, { kind: "editor", id: newId, path: tab.path, label: tab.label, color: tab.color }], latestRef.current.tabGroups, newId, id, false, tab.group),
+      );
       setActiveTabId(newId);
     }
   }
@@ -240,6 +257,8 @@ export function useTabs(S: TabsCtx) {
       adopted = { kind: "settings", id: "settings", label: t("settings.title") };
     }
 
+    // Groups are per window: the colour comes along, the group does not.
+    delete adopted.group;
     if (replaceAll) {
       // A window always has a terminal: one opened for an editor/settings
       // tab keeps its startup terminal next to it.
@@ -442,6 +461,152 @@ export function useTabs(S: TabsCtx) {
     forgetTab(id);
   }
 
+  function setTabColor(id: string, color: TabColor | undefined) {
+    setTabs((prev) =>
+      prev.map((t) => {
+        if (t.id !== id || t.color === color) return t;
+        const next = { ...t };
+        if (color) next.color = color;
+        else delete next.color;
+        return next;
+      }),
+    );
+  }
+
+  /** A new group around tabs `ids`; returns its id. */
+  function createGroup(ids: string[]): string {
+    const gid = newGroupId();
+    const color = nextGroupColor(latestRef.current.tabGroups);
+    setTabGroups((prev) => [...prev, { id: gid, name: "", color, collapsed: false }]);
+    setTabs((prev) => groupTabs(prev, ids, gid));
+    return gid;
+  }
+
+  function moveTabIntoGroup(id: string, gid: string) {
+    setTabs((prev) => moveTabToGroup(prev, id, gid));
+    if (id === latestRef.current.activeTabId) {
+      setTabGroups((prev) => prev.map((g) => (g.id === gid && g.collapsed ? { ...g, collapsed: false } : g)));
+    }
+  }
+
+  function removeTabFromGroup(id: string) {
+    setTabs((prev) => ungroupTab(prev, id));
+  }
+
+  function updateGroup(gid: string, patch: { name?: string; color?: TabColor }) {
+    setTabGroups((prev) =>
+      prev.map((g) => (g.id === gid ? { ...g, ...(patch.name !== undefined ? { name: patch.name.slice(0, 60) } : {}), ...(patch.color ? { color: patch.color } : {}) } : g)),
+    );
+  }
+
+  function toggleGroup(gid: string) {
+    const latest = latestRef.current;
+    const group = latest.tabGroups.find((g) => g.id === gid);
+    if (!group) return;
+    if (group.collapsed) {
+      setTabGroups((prev) => prev.map((g) => (g.id === gid ? { ...g, collapsed: false } : g)));
+      return;
+    }
+    setTabGroups((prev) => prev.map((g) => (g.id === gid ? { ...g, collapsed: true } : g)));
+    const active = latest.tabs.find((t) => t.id === latest.activeTabId);
+    if (active?.group !== gid) return;
+    const fallback = collapseFallback(listedTabs(latest.tabs), latest.tabGroups, latest.activeTabId, gid);
+    if (fallback) selectTab(fallback.id);
+    else S.addTab();
+  }
+
+  function ungroupGroup(gid: string) {
+    setTabs((prev) => dissolveGroup(prev, gid));
+    setTabGroups((prev) => prev.filter((g) => g.id !== gid));
+  }
+
+  /** Closes tabs `ids` (and the delegates of those) in one go; a window left with nothing gets a fresh terminal. */
+  async function closeTabs(ids: string[]) {
+    const dirty = ids.flatMap((id) => {
+      const tab = latestRef.current.tabs.find((t) => t.id === id);
+      return tab && tab.kind !== "terminal" && editorRefs.current.get(id)?.isDirty() ? [tab] : [];
+    });
+    for (const tab of dirty) {
+      const ok = await confirm({
+        title: t("app.unsaved.title"),
+        message: t("app.unsaved.message", { name: tab.label }),
+        confirmLabel: t("app.unsaved.confirm"),
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    const current = latestRef.current;
+    const gone = new Set(ids);
+    const goes = (tb: AppTab) => gone.has(tb.id) || (tb.kind === "chat" && !!tb.delegate && gone.has(tb.delegate.parentTabId));
+    const removed = current.tabs.filter(goes);
+    if (removed.length === 0) return;
+    const remaining = current.tabs.filter((tb) => !goes(tb));
+    const fresh = listedTabs(remaining).length === 0 ? makeTermTab(newTabId("tab"), resolvedStartPath || homeDir) : undefined;
+    const next = fresh ? [...remaining, fresh] : remaining;
+    if (!next.some((tb) => tb.id === current.activeTabId) || fresh) {
+      const first = current.tabs.findIndex(goes);
+      const before = current.tabs.slice(0, first).reverse().find((tb) => !goes(tb));
+      const after = current.tabs.slice(first).find((tb) => !goes(tb));
+      const fallback = fresh ?? before ?? after ?? next[0];
+      setActiveTabId(fallback.id);
+    }
+    if (!next.some((tb) => tb.id === current.activeTerminalId)) {
+      setActiveTerminalId(next.find((tb) => tb.kind === "terminal")?.id ?? "");
+    }
+    setTabs((prev) => {
+      const kept = prev.filter((tb) => !goes(tb));
+      return fresh ? [...kept, fresh] : kept;
+    });
+    for (const tb of removed) forgetTab(tb.id);
+  }
+
+  async function closeGroup(gid: string, activeNames: string[]) {
+    const members = latestRef.current.tabs.filter((tb) => tb.group === gid);
+    if (members.length === 0) return;
+    if (activeNames.length > 0) {
+      const group = latestRef.current.tabGroups.find((g) => g.id === gid);
+      const ok = await confirm({
+        title: t("tabs.group.closeConfirm.title", { name: group?.name || t("tabs.group.unnamed") }),
+        message: t("tabs.group.closeConfirm.message", { count: members.length, names: activeNames.join(", ") }),
+        confirmLabel: t("tabs.group.closeConfirm.confirm"),
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    await closeTabs(members.map((tb) => tb.id));
+  }
+
+  function newTabInGroup(gid: string) {
+    const id = S.openNewTab();
+    setTabs((prev) => moveTabToGroup(prev, id, gid));
+    setTabGroups((prev) => prev.map((g) => (g.id === gid && g.collapsed ? { ...g, collapsed: false } : g)));
+  }
+
+  function moveTab(id: string, targetId: string, before: boolean, group: string | undefined) {
+    setTabs((prev) => moveTabNextTo(prev, latestRef.current.tabGroups, id, targetId, before, group));
+  }
+
+  function moveTabEnd(id: string) {
+    setTabs((prev) => moveTabToEnd(prev, id));
+  }
+
+  function moveGroup(gid: string, anchor: GroupAnchor) {
+    setTabs((prev) => moveGroupTo(prev, gid, anchor));
+  }
+
+  /** Shortcut: group the active tab (and name the new group), or take it out of its group. */
+  function groupActiveTab() {
+    const { tabs: all, activeTabId: active } = latestRef.current;
+    const tab = all.find((tb) => tb.id === active);
+    if (!tab) return;
+    if (tab.group) {
+      removeTabFromGroup(active);
+      return;
+    }
+    const gid = createGroup([active]);
+    S.setEditGroupRequest({ groupId: gid, seq: Date.now() });
+  }
+
   function renameTab(id: string, label: string) {
     const trimmed = label.trim();
     if (!trimmed) return;
@@ -515,7 +680,8 @@ export function useTabs(S: TabsCtx) {
     selectTab(tabId);
   }
   return {
-    stepTab, selectTabAt, moveActiveTab, selectTab, tabForeground, tabShell, duplicateTab, openFile, openInEditor,
+    stepTab, selectTabAt, selectLastTab, moveActiveTab, setTabColor, createGroup, moveTabIntoGroup, removeTabFromGroup,
+    updateGroup, toggleGroup, ungroupGroup, closeTabs, closeGroup, newTabInGroup, moveTab, moveTabEnd, moveGroup, groupActiveTab, selectTab, tabForeground, tabShell, duplicateTab, openFile, openInEditor,
     openDiff, openSettings, openChangelog, openWhatsNew, reorderTab, adoptTab, handleTabDragOut, forgetTab,
     closeTab, renameTab, toggleTabNotifications, setTabPeerAccept, handleEditorRenamed, handleDirtyChange, dropTerminal,
     patchChatTab, patchChatPane, showChatSession, newChatPane, openHistoryTab, selectTabRef, adoptTabRef,

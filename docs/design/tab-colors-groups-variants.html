@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Tab colorate + gruppi di tab · varianti</title>
+<style>
+  :root { --bg:#15110e; --surface:#1f1a16; --bar:#1a1612; --menu:#262019; --fg:#ece4da; --fg-muted:#a39887; --border:rgba(236,228,218,.1); --accent:#d9a35b; --on-accent:#1a140f; --busy:#7fb0e0; --wait:#e3c35a; --done:#8fb98a;
+    --c-red:#e07a6c; --c-orange:#e39a56; --c-yellow:#d9c25a; --c-green:#7fbf7a; --c-teal:#5fbfb0; --c-blue:#6fa3e0; --c-purple:#a58ae0; --c-pink:#e07fb0; --c-grey:#9a9086; }
+  body.carta { --bg:#f3ece1; --surface:#fdf8f0; --bar:#efe6d8; --menu:#fffaf2; --fg:#2b241d; --fg-muted:#7a6d5d; --border:rgba(43,36,29,.13); --accent:#b07a2f; --on-accent:#fff; --busy:#3f78b5; --wait:#b08a12; --done:#4f8a49;
+    --c-red:#c4513f; --c-orange:#c77526; --c-yellow:#a88d12; --c-green:#4f8f48; --c-teal:#2f8f84; --c-blue:#3f72b5; --c-purple:#7a5cc0; --c-pink:#c0508a; --c-grey:#857a6e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 "Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--fg); padding:28px 32px 80px; }
+  h1 { margin:0 0 6px; font-size:22px; }
+  header p { margin:0 0 6px; color:var(--fg-muted); max-width:1000px; }
+  .ctl { display:flex; gap:6px; align-items:center; margin:14px 0 22px; }
+  .ctl .lab { font-size:12px; color:var(--fg-muted); margin-right:4px; }
+  .ctl button { font:inherit; font-size:12.5px; padding:5px 11px; border-radius:8px; border:0; cursor:pointer; color:var(--fg-muted); background:color-mix(in srgb,var(--fg) 7%,transparent); }
+  .ctl button.on { color:var(--on-accent); background:var(--accent); }
+  .base { max-width:1100px; padding:14px 16px; margin-bottom:30px; border-radius:12px; background:color-mix(in srgb,var(--accent) 8%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 25%,transparent); font-size:13px; }
+  .base ul { margin:6px 0 0; padding-left:18px; color:var(--fg-muted); }
+  .base b { color:var(--fg); }
+  h2.part { font-size:19px; margin:44px 0 4px; padding-top:18px; border-top:1px solid var(--border); }
+  h2.part + p { color:var(--fg-muted); margin:0 0 22px; max-width:1000px; font-size:13px; }
+  section.v { margin-bottom:46px; }
+  section.v h3 { margin:0 0 4px; font-size:15.5px; }
+  section.v h3 .k { display:inline-block; min-width:26px; padding:1px 7px; margin-right:8px; border-radius:6px; background:var(--accent); color:var(--on-accent); font-size:12px; text-align:center; }
+  .rec { font-size:11px; font-weight:700; color:var(--accent); margin-left:8px; vertical-align:2px; }
+  .vd { margin:0 0 12px; color:var(--fg-muted); max-width:1000px; font-size:13px; }
+  .row { display:flex; gap:22px; align-items:flex-start; flex-wrap:wrap; }
+  .cap { font-size:11.5px; color:var(--fg-muted); margin:0 0 6px; }
+  .pros { font-size:12.5px; color:var(--fg-muted); max-width:330px; margin:0; padding-left:16px; }
+  .pros li { margin-bottom:4px; }
+  .pros b { color:var(--fg); }
+  .hint { font-size:11.5px; color:var(--accent); margin:8px 0 0; }
+
+  /* window mock */
+  .win { position:relative; width:820px; border-radius:14px; overflow:visible; background:var(--surface); box-shadow:0 0 0 1px var(--border),0 20px 50px -20px rgba(0,0,0,.55); }
+  .bar { height:44px; display:flex; align-items:flex-end; gap:2px; padding:0 8px 6px; background:var(--bar); border-bottom:1px solid var(--border); border-radius:14px 14px 0 0; position:relative; }
+  .bar .plus { width:28px; height:30px; display:grid; place-items:center; color:var(--fg-muted); font-size:16px; flex:none; }
+  .body { height:150px; padding:14px 18px; font:12px/1.7 "JetBrains Mono",ui-monospace,Consolas,monospace; color:var(--fg-muted); border-radius:0 0 14px 14px; overflow:hidden; }
+  .body .p { color:var(--accent); }
+
+  /* tab (mirrors .term-tab) */
+  .t { --tc:transparent; position:relative; display:flex; align-items:center; gap:7px; height:30px; padding:0 10px; width:150px; flex:none; border-radius:10px; border:1px solid var(--border); background:rgba(0,0,0,.03); color:var(--fg-muted); font:500 12px/1 "JetBrains Mono",ui-monospace,Consolas,monospace; white-space:nowrap; cursor:pointer; }
+  .t.on { background:color-mix(in srgb,var(--accent) 22%,transparent); border-color:color-mix(in srgb,var(--accent) 55%,transparent); color:var(--fg); font-weight:700; }
+  .t .lb { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .t .x { opacity:.5; font-size:13px; }
+  .t.busy { border-color:color-mix(in srgb,var(--busy) 70%,transparent); box-shadow:0 0 0 .5px var(--busy); }
+  .t.wait { border-color:color-mix(in srgb,var(--wait) 65%,transparent); }
+  .t.wait .lb::after { content:" ?"; color:var(--wait); font-weight:700; }
+  .t.sm { width:118px; }
+  .ag { flex:none; width:14px; height:14px; border-radius:4px; display:inline-grid; place-items:center; font:800 8.5px/1 "Segoe UI",sans-serif; color:#fff; background:#777; }
+  .ag.cl { background:#d97757; } .ag.cx { background:#5b5750; } .ag.ge { background:#4a7fd1; } .ag.oc { background:#3f8a74; } .ag.sh { background:transparent; color:var(--fg-muted); box-shadow:inset 0 0 0 1px var(--fg-muted); }
+
+  /* colour classes */
+  .c-red{--tc:var(--c-red)} .c-orange{--tc:var(--c-orange)} .c-yellow{--tc:var(--c-yellow)} .c-green{--tc:var(--c-green)} .c-teal{--tc:var(--c-teal)} .c-blue{--tc:var(--c-blue)} .c-purple{--tc:var(--c-purple)} .c-pink{--tc:var(--c-pink)} .c-grey{--tc:var(--c-grey)}
+
+  /* menus */
+  .menu { position:absolute; z-index:5; min-width:210px; padding:5px; border-radius:11px; background:var(--menu); box-shadow:0 0 0 1px var(--border),0 14px 34px -10px rgba(0,0,0,.6); font-size:12.5px; }
+  .menu .it { display:flex; align-items:center; gap:9px; padding:6px 9px; border-radius:7px; color:var(--fg); white-space:nowrap; cursor:default; }
+  .menu .it:hover, .menu .it.hl { background:color-mix(in srgb,var(--fg) 8%,transparent); }
+  .menu .it .sc { margin-left:auto; color:var(--fg-muted); font-size:11px; }
+  .menu .sep { height:1px; margin:4px 6px; background:var(--border); }
+  .menu .hd { font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--fg-muted); padding:6px 9px 3px; }
+  .sw { display:flex; gap:6px; padding:4px 9px 7px; }
+  .sw i { width:17px; height:17px; border-radius:50%; background:var(--tc); cursor:pointer; box-shadow:inset 0 0 0 1px rgba(0,0,0,.15); position:relative; }
+  .sw i.none { background:transparent; box-shadow:inset 0 0 0 1.5px var(--fg-muted); }
+  .sw i.none::after { content:""; position:absolute; left:2px; right:2px; top:7.5px; height:1.5px; background:var(--fg-muted); transform:rotate(-45deg); }
+  .sw i.sel { box-shadow:0 0 0 2px var(--menu),0 0 0 3.5px var(--fg); }
+  .sw i:hover { transform:scale(1.12); }
+  .mdot { width:10px; height:10px; border-radius:50%; background:var(--tc); flex:none; }
+  .chk { margin-left:auto; color:var(--accent); font-weight:700; }
+  .menu .it input { flex:1; font:inherit; color:var(--fg); background:color-mix(in srgb,var(--fg) 6%,transparent); border:0; border-radius:6px; padding:5px 7px; outline:1px solid color-mix(in srgb,var(--accent) 50%,transparent); }
+
+  /* ===== COLOUR A: side stripe ===== */
+  .colA .t[class*="c-"]::before { content:""; position:absolute; left:3px; top:7px; bottom:7px; width:3px; border-radius:2px; background:var(--tc); }
+  .colA .t[class*="c-"] { padding-left:13px; }
+
+  /* ===== COLOUR B: tint ===== */
+  .colB .t[class*="c-"] { background:color-mix(in srgb,var(--tc) 13%,transparent); border-color:color-mix(in srgb,var(--tc) 30%,transparent); color:color-mix(in srgb,var(--tc) 45%,var(--fg-muted)); }
+  .colB .t[class*="c-"].on { background:color-mix(in srgb,var(--tc) 30%,transparent); border-color:color-mix(in srgb,var(--tc) 75%,transparent); color:var(--fg); }
+  .colB .t[class*="c-"].busy { border-color:var(--busy); }
+  .colB .t[class*="c-"].wait { border-color:var(--wait); }
+
+  /* ===== COLOUR C: dot + underline on active ===== */
+  .colC .t .cd { display:none; width:7px; height:7px; border-radius:50%; background:var(--tc); flex:none; margin-left:-2px; cursor:pointer; }
+  .colC .t[class*="c-"] .cd { display:block; }
+  .colC .t[class*="c-"].on::after { content:""; position:absolute; left:12px; right:12px; bottom:-7px; height:2.5px; border-radius:2px; background:var(--tc); }
+  .colC .t[class*="c-"].on { background:color-mix(in srgb,var(--tc) 10%,color-mix(in srgb,var(--accent) 16%,transparent)); }
+
+  /* ===== GROUPS A: label chip + line ===== */
+  .grpA .g { display:flex; align-items:flex-end; gap:2px; position:relative; }
+  .grpA .g::after { content:""; position:absolute; left:4px; right:4px; bottom:-6px; height:2.5px; border-radius:2px; background:var(--tc); }
+  .grpA .gl { height:24px; margin-bottom:3px; padding:0 10px; display:flex; align-items:center; gap:6px; border-radius:8px; background:var(--tc); color:#16110d; font:700 11.5px/1 "Segoe UI",sans-serif; cursor:pointer; flex:none; user-select:none; }
+  body.carta .grpA .gl { color:#fff; }
+  .grpA .gl .n { display:none; font-weight:600; opacity:.75; }
+  .grpA .gl .bz { display:none; width:6px; height:6px; border-radius:50%; background:currentColor; animation:pulse 1.3s ease-in-out infinite; }
+  .grpA .g.col .t { display:none; }
+  .grpA .g.col .gl .n, .grpA .g.col.hasbusy .gl .bz { display:inline-block; }
+  .grpA .g.col::after { display:none; }
+  .grpA .g .t { border-color:color-mix(in srgb,var(--tc) 28%,var(--border)); }
+  .grpA .g .t.on { border-color:color-mix(in srgb,var(--tc) 65%,transparent); background:color-mix(in srgb,var(--tc) 16%,color-mix(in srgb,var(--accent) 12%,transparent)); }
+  .grpA .g .t.busy { border-color:var(--busy); }
+  @keyframes pulse { 50% { opacity:.25; } }
+
+  /* ===== GROUPS B: container ===== */
+  .grpB .g { display:flex; align-items:center; gap:2px; padding:2px 3px 2px 2px; height:36px; margin-bottom:-3px; border-radius:12px; background:color-mix(in srgb,var(--tc) 11%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tc) 30%,transparent); position:relative; }
+  .grpB .gh { writing-mode:vertical-rl; transform:rotate(180deg); font:800 9px/1 "Segoe UI",sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--tc); padding:0 4px; cursor:pointer; user-select:none; max-height:30px; overflow:hidden; }
+  .grpB .g .t { background:color-mix(in srgb,var(--surface) 55%,transparent); }
+  .grpB .g .t.on { background:color-mix(in srgb,var(--tc) 22%,var(--surface)); border-color:color-mix(in srgb,var(--tc) 60%,transparent); }
+  .grpB .g .t.busy { border-color:var(--busy); }
+  .grpB .fold { display:none; height:30px; padding:0 10px 0 8px; gap:8px; align-items:center; border-radius:10px; background:color-mix(in srgb,var(--tc) 18%,var(--surface)); border:1px solid color-mix(in srgb,var(--tc) 45%,transparent); font:700 12px/1 "JetBrains Mono",ui-monospace,monospace; color:var(--fg); cursor:pointer; }
+  .grpB .fold .stk { display:flex; }
+  .grpB .fold .stk .ag { box-shadow:0 0 0 1.5px var(--surface); margin-right:-4px; }
+  .grpB .fold .ct { font-weight:500; color:var(--fg-muted); margin-left:4px; }
+  .grpB .fold .bz { width:6px; height:6px; border-radius:50%; background:var(--busy); animation:pulse 1.3s infinite; }
+  .grpB .g.col .t, .grpB .g.col .gh { display:none; }
+  .grpB .g.col { background:none; box-shadow:none; padding:0; }
+  .grpB .g.col .fold { display:flex; }
+
+  /* ===== GROUPS C: spaces ===== */
+  .grpC .sp { display:flex; align-items:center; gap:7px; height:30px; padding:0 10px 0 9px; border-radius:10px; flex:none; font:700 12px/1 "Segoe UI",sans-serif; color:var(--fg); background:color-mix(in srgb,var(--tc) 20%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tc) 55%,transparent); cursor:pointer; position:relative; }
+  .grpC .sp .sq { width:9px; height:9px; border-radius:3px; background:var(--tc); }
+  .grpC .sp .car { color:var(--fg-muted); font-size:10px; }
+  .grpC .others { display:flex; gap:4px; margin-left:auto; align-self:center; }
+  .grpC .op { height:24px; padding:0 9px; display:flex; align-items:center; gap:6px; border-radius:8px; font:600 11px/1 "Segoe UI",sans-serif; color:var(--fg-muted); background:color-mix(in srgb,var(--fg) 5%,transparent); cursor:pointer; }
+  .grpC .op .sq { width:7px; height:7px; border-radius:2px; background:var(--tc); }
+  .grpC .op .bz { width:6px; height:6px; border-radius:50%; background:var(--busy); animation:pulse 1.3s infinite; }
+  .grpC .op .wq { color:var(--wait); font-weight:800; }
+  .grpC .op:hover { color:var(--fg); }
+  .grpC .vsep { width:1px; height:18px; background:var(--border); margin:0 6px 6px; align-self:flex-end; }
+  .grpC .tabs { display:flex; gap:2px; }
+  .grpC .t.on { border-color:color-mix(in srgb,var(--tc) 60%,transparent); }
+
+  .note { font-size:11.5px; color:var(--fg-muted); padding:8px 18px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tab colorate + gruppi di tab</h1>
+  <p>Mockup della barra tab desktop (stessa forma di <code>.term-tab</code>: pillola 30px, bordo 1px, font mono). Tre varianti per colorare le tab, tre per raggrupparle. I menu aperti sono il tasto destro sulla tab. Gli elementi sono cliccabili: pallini colore, etichette gruppo, spazi.</p>
+</header>
+<div class="ctl"><span class="lab">Tema</span><button class="on" data-theme="dark">Scuro</button><button data-theme="carta">Carta</button></div>
+
+<div class="base">
+  <b>Vincoli comuni a tutte le varianti</b>
+  <ul>
+    <li>Il <b>bordo</b> della tab resta degli stati agente (blu = lavora, giallo = attende, verde = finito): il colore utente non deve coprirli. Ogni variante mostra una tab <i>busy</i> e una <i>in attesa</i> colorate.</li>
+    <li>Palette fissa di 8 colori + "nessuno", con toni diversi per tema scuro e Carta (niente color picker libero: resta leggibile su entrambi).</li>
+    <li>Colore e gruppo vengono salvati con la sessione (ripristino all'avvio) e inviati al telefono/PC remoto, che li mostra nella lista tab.</li>
+    <li>Si combinano: un gruppo ha un colore; una tab dentro un gruppo può averne uno suo (vince il suo).</li>
+  </ul>
+</div>
+
+<!-- ================================================================== -->
+<h2 class="part">1 · Colorare le tab</h2>
+<p>Come si vede il colore sulla tab e come lo scegli.</p>
+
+<!-- COLOUR A -->
+<section class="v">
+  <h3><span class="k">A</span>Striscia laterale<span class="rec">CONSIGLIATA</span></h3>
+  <p class="vd">Una barretta verticale di 3px a sinistra dentro la tab. Discreta, non tocca sfondo né bordo, quindi stati agente e tab attiva restano identici a oggi. Colore scelto da una riga di pallini dentro il menu tasto destro.</p>
+  <div class="row">
+    <div>
+      <div class="cap">Barra tab + menu tasto destro su "api-server"</div>
+      <div class="win colA" id="colA">
+        <div class="bar">
+          <div class="t c-red"><span class="ag cl">C</span><span class="lb">hotfix-login</span><span class="x">×</span></div>
+          <div class="t c-blue on" data-pick><span class="ag cl">C</span><span class="lb">api-server</span><span class="x">×</span></div>
+          <div class="t c-blue busy"><span class="ag cx">X</span><span class="lb">api-tests</span><span class="x">×</span></div>
+          <div class="t c-green wait"><span class="ag ge">G</span><span class="lb">frontend</span><span class="x">×</span></div>
+          <div class="t"><span class="ag sh">$</span><span class="lb">pwsh</span><span class="x">×</span></div>
+          <div class="plus">+</div>
+          <div class="menu" style="left:170px; top:40px;">
+            <div class="it">Rinomina<span class="sc">F2</span></div>
+            <div class="it">Duplica</div>
+            <div class="sep"></div>
+            <div class="hd">Colore</div>
+            <div class="sw" data-target="#colA [data-pick]">
+              <i class="none" data-c=""></i><i class="c-red" data-c="c-red"></i><i class="c-orange" data-c="c-orange"></i><i class="c-yellow" data-c="c-yellow"></i><i class="c-green" data-c="c-green"></i><i class="c-teal" data-c="c-teal"></i><i class="c-blue sel" data-c="c-blue"></i><i class="c-purple" data-c="c-purple"></i><i class="c-pink" data-c="c-pink"></i>
+            </div>
+            <div class="sep"></div>
+            <div class="it">Aggiungi a gruppo<span class="sc">›</span></div>
+            <div class="sep"></div>
+            <div class="it">Chiudi<span class="sc">Ctrl+W</span></div>
+          </div>
+        </div>
+        <div class="body"><br><br><br><br><span class="p">❯</span> cargo run --bin api</div>
+      </div>
+      <p class="hint">Clicca i pallini nel menu: cambia la tab attiva.</p>
+    </div>
+    <ul class="pros">
+      <li><b>+</b> Zero conflitti con bordo/sweep busy e con la tab attiva.</li>
+      <li><b>+</b> Funziona anche con tab compatte (120px).</li>
+      <li><b>+</b> Pochissimo CSS (<code>::before</code>), nessun cambio di layout.</li>
+      <li><b>−</b> Poco visibile da lontano: è un'etichetta, non un'evidenziazione.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- COLOUR B -->
+<section class="v">
+  <h3><span class="k">B</span>Tinta piena</h3>
+  <p class="vd">La tab intera prende il colore: sfondo tenue e bordo leggero, più intensi quando è attiva. Si riconosce a colpo d'occhio. Gli stati agente sostituiscono il bordo tinto (blu/giallo pieno). Colore da sottomenu con nomi.</p>
+  <div class="row">
+    <div>
+      <div class="cap">Barra tab + sottomenu "Colore ›"</div>
+      <div class="win colB" id="colB">
+        <div class="bar">
+          <div class="t c-red"><span class="ag cl">C</span><span class="lb">hotfix-login</span><span class="x">×</span></div>
+          <div class="t c-blue on" data-pick><span class="ag cl">C</span><span class="lb">api-server</span><span class="x">×</span></div>
+          <div class="t c-blue busy"><span class="ag cx">X</span><span class="lb">api-tests</span><span class="x">×</span></div>
+          <div class="t c-green wait"><span class="ag ge">G</span><span class="lb">frontend</span><span class="x">×</span></div>
+          <div class="t"><span class="ag sh">$</span><span class="lb">pwsh</span><span class="x">×</span></div>
+          <div class="plus">+</div>
+          <div class="menu" style="left:170px; top:40px;">
+            <div class="it">Rinomina<span class="sc">F2</span></div>
+            <div class="it">Duplica</div>
+            <div class="sep"></div>
+            <div class="it hl"><span class="mdot c-blue" data-cur></span>Colore<span class="sc">›</span></div>
+            <div class="it">Aggiungi a gruppo<span class="sc">›</span></div>
+            <div class="sep"></div>
+            <div class="it">Chiudi<span class="sc">Ctrl+W</span></div>
+          </div>
+          <div class="menu sub" style="left:384px; top:110px; min-width:160px;" data-target="#colB [data-pick]">
+            <div class="it" data-c=""><span class="mdot" style="box-shadow:inset 0 0 0 1.5px var(--fg-muted)"></span>Nessuno</div>
+            <div class="sep"></div>
+            <div class="it" data-c="c-red"><span class="mdot c-red"></span>Rosso</div>
+            <div class="it" data-c="c-orange"><span class="mdot c-orange"></span>Arancio</div>
+            <div class="it" data-c="c-yellow"><span class="mdot c-yellow"></span>Giallo</div>
+            <div class="it" data-c="c-green"><span class="mdot c-green"></span>Verde</div>
+            <div class="it" data-c="c-teal"><span class="mdot c-teal"></span>Acqua</div>
+            <div class="it" data-c="c-blue"><span class="mdot c-blue"></span>Blu<span class="chk">✓</span></div>
+            <div class="it" data-c="c-purple"><span class="mdot c-purple"></span>Viola</div>
+            <div class="it" data-c="c-pink"><span class="mdot c-pink"></span>Rosa</div>
+          </div>
+        </div>
+        <div class="body"><br><br><br><br><span class="p">❯</span> cargo run --bin api</div>
+      </div>
+      <p class="hint">Clicca le voci del sottomenu.</p>
+    </div>
+    <ul class="pros">
+      <li><b>+</b> Massima riconoscibilità, anche con 15 tab aperte.</li>
+      <li><b>+</b> Nomi dei colori nel menu (accessibile, utile per l'MCP: "colora tab in rosso").</li>
+      <li><b>−</b> Compete con lo stato attivo (accento) e con i bordi di stato.</li>
+      <li><b>−</b> Molte tab colorate = barra "arlecchino".</li>
+    </ul>
+  </div>
+</section>
+
+<!-- COLOUR C -->
+<section class="v">
+  <h3><span class="k">C</span>Pallino + filo sotto la tab attiva</h3>
+  <p class="vd">Un pallino colorato prima dell'icona; la tab attiva prende anche un filo colorato sotto (dove la barra tocca il contenuto), che "collega" la tab al pannello. Clic sul pallino → popover di pallini direttamente sulla tab, senza passare dal menu.</p>
+  <div class="row">
+    <div>
+      <div class="cap">Barra tab + popover aperto dal pallino di "api-server"</div>
+      <div class="win colC" id="colC">
+        <div class="bar">
+          <div class="t c-red"><span class="cd"></span><span class="ag cl">C</span><span class="lb">hotfix-login</span><span class="x">×</span></div>
+          <div class="t c-blue on" data-pick><span class="cd"></span><span class="ag cl">C</span><span class="lb">api-server</span><span class="x">×</span></div>
+          <div class="t c-blue busy"><span class="cd"></span><span class="ag cx">X</span><span class="lb">api-tests</span><span class="x">×</span></div>
+          <div class="t c-green wait"><span class="cd"></span><span class="ag ge">G</span><span class="lb">frontend</span><span class="x">×</span></div>
+          <div class="t"><span class="cd"></span><span class="ag sh">$</span><span class="lb">pwsh</span><span class="x">×</span></div>
+          <div class="plus">+</div>
+          <div class="menu" style="left:160px; top:44px; min-width:0; padding:4px 2px;">
+            <div class="sw" data-target="#colC [data-pick]" style="padding:4px 8px;">
+              <i class="none" data-c=""></i><i class="c-red" data-c="c-red"></i><i class="c-orange" data-c="c-orange"></i><i class="c-yellow" data-c="c-yellow"></i><i class="c-green" data-c="c-green"></i><i class="c-teal" data-c="c-teal"></i><i class="c-blue sel" data-c="c-blue"></i><i class="c-purple" data-c="c-purple"></i><i class="c-pink" data-c="c-pink"></i>
+            </div>
+          </div>
+        </div>
+        <div class="body"><br><br><br><br><span class="p">❯</span> cargo run --bin api</div>
+        <div class="note">Le tab senza colore non mostrano il pallino; la voce "Colore" esiste anche nel menu tasto destro.</div>
+      </div>
+      <p class="hint">Clicca i pallini nel popover.</p>
+    </div>
+    <ul class="pros">
+      <li><b>+</b> Il filo sotto la tab attiva dice "sei nel progetto rosso" senza colorare tutto.</li>
+      <li><b>+</b> Scelta colore a un clic dalla tab.</li>
+      <li><b>−</b> Il pallino ruba ~10px al titolo (già stretto a 120px).</li>
+      <li><b>−</b> Il filo si somma alla tab attiva: due segnali per la stessa cosa.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================================================================== -->
+<h2 class="part">2 · Raggruppare le tab</h2>
+<p>Creazione comune a tutte: tasto destro → "Aggiungi a gruppo ›" (Nuovo gruppo… / gruppi esistenti), oppure trascinare una tab su un gruppo. Un gruppo ha nome + colore. Le varianti cambiano come il gruppo appare e come si comprime.</p>
+
+<!-- GROUPS A -->
+<section class="v">
+  <h3><span class="k">A</span>Etichetta + filo<span class="rec">CONSIGLIATA</span></h3>
+  <p class="vd">Un'etichetta piena col nome apre il gruppo; un filo colorato sotto le sue tab ne segna l'estensione. Clic sull'etichetta = comprimi: restano solo nome + numero di tab, con un puntino che pulsa se un agente dentro sta lavorando.</p>
+  <div class="row">
+    <div>
+      <div class="cap">"Backend" aperto, "Docs" compresso (con agente al lavoro) · menu Aggiungi a gruppo</div>
+      <div class="win grpA">
+        <div class="bar">
+          <div class="g c-blue"><div class="gl">Backend<span class="n">3</span><span class="bz"></span></div>
+            <div class="t sm on"><span class="ag cl">C</span><span class="lb">api-server</span></div>
+            <div class="t sm busy"><span class="ag cx">X</span><span class="lb">api-tests</span></div>
+            <div class="t sm"><span class="ag sh">$</span><span class="lb">db</span></div>
+          </div>
+          <div class="g c-purple col hasbusy" style="margin-left:6px;"><div class="gl">Docs<span class="n">2</span><span class="bz"></span></div>
+            <div class="t sm busy"><span class="ag ge">G</span><span class="lb">readme</span></div>
+            <div class="t sm"><span class="ag cl">C</span><span class="lb">site</span></div>
+          </div>
+          <div class="t sm" style="margin-left:6px;"><span class="ag oc">O</span><span class="lb">scratch</span></div>
+          <div class="t sm"><span class="ag sh">$</span><span class="lb">pwsh</span></div>
+          <div class="plus">+</div>
+          <div class="menu" style="left:590px; top:40px; min-width:200px;">
+            <div class="it">Rinomina<span class="sc">F2</span></div>
+            <div class="it">Colore<span class="sc">›</span></div>
+            <div class="it hl">Aggiungi a gruppo<span class="sc">›</span></div>
+            <div class="sep"></div>
+            <div class="it">Chiudi<span class="sc">Ctrl+W</span></div>
+          </div>
+          <div class="menu" style="left:794px; top:110px; min-width:220px;">
+            <div class="it"><span class="mdot c-blue"></span>Backend</div>
+            <div class="it"><span class="mdot c-purple"></span>Docs</div>
+            <div class="sep"></div>
+            <div class="it hl"><span class="mdot c-orange"></span><input value="Esperimenti" aria-label="Nome gruppo"></div>
+            <div class="sw"><i class="c-red"></i><i class="c-orange sel"></i><i class="c-yellow"></i><i class="c-green"></i><i class="c-teal"></i><i class="c-blue"></i><i class="c-purple"></i><i class="c-pink"></i></div>
+          </div>
+        </div>
+        <div class="body"><br><br><br><br><span class="p">❯</span> claude</div>
+      </div>
+      <p class="hint">Clicca le etichette "Backend" / "Docs" per comprimere/espandere.</p>
+    </div>
+    <ul class="pros">
+      <li><b>+</b> Modello noto (browser): nessuno deve impararlo.</li>
+      <li><b>+</b> Compresso occupa ~70px: ottimo con molte tab.</li>
+      <li><b>+</b> Il puntino che pulsa non fa perdere agenti nascosti (come il glow laterale).</li>
+      <li><b>−</b> L'etichetta ruba spazio anche da aperto.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- GROUPS B -->
+<section class="v">
+  <h3><span class="k">B</span>Contenitore</h3>
+  <p class="vd">Le tab del gruppo stanno dentro una vaschetta tinta col colore del gruppo; il nome corre in verticale a sinistra, minuscolo. Compresso diventa una "tab cartella": icone degli agenti impilate + nome + numero.</p>
+  <div class="row">
+    <div>
+      <div class="cap">"Backend" aperto, "Docs" compresso come cartella</div>
+      <div class="win grpB">
+        <div class="bar">
+          <div class="g c-blue"><div class="gh">Back</div>
+            <div class="t sm on"><span class="ag cl">C</span><span class="lb">api-server</span></div>
+            <div class="t sm busy"><span class="ag cx">X</span><span class="lb">api-tests</span></div>
+            <div class="t sm"><span class="ag sh">$</span><span class="lb">db</span></div>
+            <div class="fold"><span class="stk"><span class="ag cl">C</span><span class="ag cx">X</span><span class="ag sh">$</span></span>Backend<span class="ct">3</span></div>
+          </div>
+          <div class="g c-purple col" style="margin-left:6px;"><div class="gh">Docs</div>
+            <div class="t sm busy"><span class="ag ge">G</span><span class="lb">readme</span></div>
+            <div class="t sm"><span class="ag cl">C</span><span class="lb">site</span></div>
+            <div class="fold"><span class="stk"><span class="ag ge">G</span><span class="ag cl">C</span></span>Docs<span class="ct">2</span><span class="bz"></span></div>
+          </div>
+          <div class="t sm" style="margin-left:6px;"><span class="ag oc">O</span><span class="lb">scratch</span></div>
+          <div class="t sm"><span class="ag sh">$</span><span class="lb">pwsh</span></div>
+          <div class="plus">+</div>
+        </div>
+        <div class="body"><br><br><br><br><span class="p">❯</span> claude</div>
+        <div class="note">Comprimi: clic sul nome verticale. Espandi: clic sulla cartella. Trascinando una tab sulla vaschetta la aggiungi.</div>
+      </div>
+      <p class="hint">Clicca il nome verticale o la cartella.</p>
+    </div>
+    <ul class="pros">
+      <li><b>+</b> Il raggruppamento è evidentissimo, anche senza nome.</li>
+      <li><b>+</b> La cartella compressa mostra quali agenti ci sono dentro.</li>
+      <li><b>−</b> La vaschetta è più alta della tab: la barra cresce di qualche px.</li>
+      <li><b>−</b> Nome verticale leggibile solo se corto.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- GROUPS C -->
+<section class="v">
+  <h3><span class="k">C</span>Spazi (un gruppo alla volta)</h3>
+  <p class="vd">I gruppi diventano spazi di lavoro: la barra mostra solo le tab dello spazio corrente; a destra le pillole degli altri spazi con lo stato aggregato (puntino blu = lavora, ? = attende). Ctrl+Alt+1..9 per saltare tra spazi. Le tab non assegnate stanno in "Generale".</p>
+  <div class="row">
+    <div>
+      <div class="cap">Spazio corrente "Backend"; Docs ha un agente al lavoro, Generale uno in attesa</div>
+      <div class="win grpC" id="grpC">
+        <div class="bar">
+          <div class="sp c-blue" id="spCur"><span class="sq"></span><span id="spName">Backend</span><span class="car">▾</span></div>
+          <div class="vsep"></div>
+          <div class="tabs" id="spTabs"></div>
+          <div class="plus">+</div>
+          <div class="others" id="spOthers"></div>
+        </div>
+        <div class="body"><br><br><br><br><span class="p">❯</span> claude</div>
+      </div>
+      <p class="hint">Clicca le pillole a destra per cambiare spazio.</p>
+    </div>
+    <ul class="pros">
+      <li><b>+</b> Barra sempre corta e ordinata, scala a decine di tab.</li>
+      <li><b>+</b> Separazione netta per progetto/cliente.</li>
+      <li><b>−</b> Le tab degli altri spazi sono invisibili: rischio di "dimenticarle".</li>
+      <li><b>−</b> Più lavoro: cambia il concetto di barra (scorciatoie, Ctrl+Tab, telefono).</li>
+    </ul>
+  </div>
+</section>
+
+<script>
+  // theme
+  document.querySelectorAll('.ctl button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.ctl button').forEach(x => x.classList.toggle('on', x === b));
+    document.body.classList.toggle('carta', b.dataset.theme === 'carta');
+  });
+  const COLS = ['c-red','c-orange','c-yellow','c-green','c-teal','c-blue','c-purple','c-pink','c-grey'];
+  function setColor(el, c) { COLS.forEach(k => el.classList.remove(k)); if (c) el.classList.add(c); }
+  // swatch rows
+  document.querySelectorAll('.sw[data-target]').forEach(sw => {
+    sw.querySelectorAll('i').forEach(i => i.onclick = () => {
+      sw.querySelectorAll('i').forEach(x => x.classList.toggle('sel', x === i));
+      setColor(document.querySelector(sw.dataset.target), i.dataset.c);
+    });
+  });
+  // named submenu (B)
+  document.querySelectorAll('.menu.sub').forEach(m => {
+    m.querySelectorAll('.it[data-c]').forEach(it => it.onclick = () => {
+      m.querySelectorAll('.chk').forEach(c => c.remove());
+      const k = document.createElement('span'); k.className = 'chk'; k.textContent = '✓'; it.appendChild(k);
+      setColor(document.querySelector(m.dataset.target), it.dataset.c);
+      const cur = document.querySelector('#colB [data-cur]'); setColor(cur, it.dataset.c);
+    });
+  });
+  // groups A
+  document.querySelectorAll('.grpA .gl').forEach(l => l.onclick = () => l.parentElement.classList.toggle('col'));
+  // groups B
+  document.querySelectorAll('.grpB .gh, .grpB .fold').forEach(l => l.onclick = () => l.parentElement.classList.toggle('col'));
+  // groups C (spaces)
+  const SPACES = {
+    Backend: { c:'c-blue', tabs:[['cl','api-server','on'],['cx','api-tests','busy'],['sh','db','']] },
+    Docs: { c:'c-purple', tabs:[['ge','readme','on busy'],['cl','site','']] },
+    Generale: { c:'c-grey', tabs:[['oc','scratch','on wait'],['sh','pwsh','']] },
+  };
+  const AGL = { cl:'C', cx:'X', ge:'G', oc:'O', sh:'$' };
+  function renderSpace(name) {
+    const s = SPACES[name];
+    const cur = document.getElementById('spCur'); setColor(cur, s.c);
+    document.getElementById('spName').textContent = name;
+    const tabs = document.getElementById('spTabs');
+    tabs.className = 'tabs ' + s.c;
+    tabs.innerHTML = s.tabs.map(([a,l,st]) => `<div class="t ${st}"><span class="ag ${a}">${AGL[a]}</span><span class="lb">${l}</span><span class="x">×</span></div>`).join('');
+    const oth = document.getElementById('spOthers');
+    oth.innerHTML = '';
+    Object.entries(SPACES).filter(([n]) => n !== name).forEach(([n, o]) => {
+      const busy = o.tabs.some(t => t[2].includes('busy'));
+      const wait = o.tabs.some(t => t[2].includes('wait'));
+      const d = document.createElement('div');
+      d.className = 'op ' + o.c;
+      d.innerHTML = `<span class="sq"></span>${n} · ${o.tabs.length}${busy ? '<span class="bz"></span>' : ''}${wait ? '<span class="wq">?</span>' : ''}`;
+      d.onclick = () => renderSpace(n);
+      oth.appendChild(d);
+    });
+  }
+  renderSpace('Backend');
+</script>
+</body>
+</html>

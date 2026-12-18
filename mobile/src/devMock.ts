@@ -180,6 +180,9 @@ function mockTabs(msg: ClientMsg | undefined) {
     } else if (op.kind === "notify") {
       if (op.on) delete tabs[at].notify;
       else tabs[at].notify = false;
+    } else if (op.kind === "groupCollapse") {
+      const gid = tabs[at].group?.id;
+      for (const x of tabs) if (gid && x.group?.id === gid) x.group = { ...x.group, collapsed: op.collapsed };
     } else {
       // The index counts within the tab's window strip (the mock has no chats in it).
       const win = tabs.filter((x) => x.window === tabs[at].window);

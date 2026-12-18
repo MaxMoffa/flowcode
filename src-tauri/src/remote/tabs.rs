@@ -53,7 +53,7 @@ impl Shared {
                     None => (None, None, None, None),
                 };
                 let context = contexts.get(&pty_id).cloned().flatten();
-                Some(Tab { pty_id, tab_id: tab.tab_id, window, label: tab.label, cwd: tab.cwd, cli, profile, session_id, status, cols, rows, context, order: tab.index, notify: tab.notify })
+                Some(Tab { pty_id, tab_id: tab.tab_id, window, label: tab.label, cwd: tab.cwd, cli, profile, session_id, status, cols, rows, context, order: tab.index, notify: tab.notify, color: tab.color, group: tab.group })
             })
             .collect()
     }
@@ -104,6 +104,8 @@ impl Shared {
                     notify: tab.notify,
                     active_at: Some(chat.status_at),
                     rotations: tab.rotations,
+                    color: tab.color,
+                    group: tab.group,
                 })
             })
             .collect()
