@@ -272,15 +272,18 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
     const menuWidth = 210;
     const rowHeight = 30;
     const estHeight = activeSubmenu.length * rowHeight + 8;
-    // Always opens to the left of the parent row - the one caller this
-    // flyout style is used for (App.tsx's top-right "..." menu) lives at
-    // the window's right edge, so a right-opening flyout would run off
-    // (or hug) the screen edge; opening left is the position that's always
-    // reachable regardless of where the parent menu itself ended up.
-    const left = Math.max(8, submenuOpenAt.parentLeft - menuWidth - 2);
+    // Opens to the right of the parent row (tab colour/group menus) unless
+    // it would run off the window - App.tsx's top-right "..." menu sits at
+    // the right edge, so there it flips to the left.
+    const left = submenuOpenAt.x + menuWidth + 8 <= window.innerWidth
+      ? submenuOpenAt.x
+      : Math.max(8, submenuOpenAt.parentLeft - menuWidth - 2);
     const top = Math.min(submenuOpenAt.y, window.innerHeight - estHeight - 8);
     submenuStyle = { left: Math.max(8, left), top: Math.max(8, top) };
   }
+
+  // Same rule as the flyout: right when a submenu fits beside the parent menu.
+  const submenuOpensRight = style ? style.left + 210 + 2 + 210 + 8 <= window.innerWidth : false;
 
   function renderItems(entries: { item: ContextMenuItem; index: number }[], onOpenSubmenu?: (index: number, rect: DOMRect) => void) {
     return entries.map(({ item, index: i }) =>
@@ -308,7 +311,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
             item.onSelect?.();
           }}
         >
-          {item.submenu ? (
+          {item.submenu && !submenuOpensRight ? (
             <svg className="context-menu-caret" viewBox="0 0 24 24" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" width="13" height="13" stroke="currentColor" fill="none">
               <polyline points="15 5.5 9 12 15 18.5" />
             </svg>
@@ -316,6 +319,11 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
             item.icon && <span className="context-menu-icon">{item.icon}</span>
           )}
           <span className="context-menu-label">{item.label}</span>
+          {item.submenu && submenuOpensRight && (
+            <svg className="context-menu-caret" viewBox="0 0 24 24" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" width="13" height="13" stroke="currentColor" fill="none">
+              <polyline points="9 5.5 15 12 9 18.5" />
+            </svg>
+          )}
           {item.checked && (
             <svg className="context-menu-check" viewBox="0 0 24 24" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" width="13" height="13" stroke="currentColor" fill="none">
               <polyline points="5 12.5 10 17.5 19 7" />
