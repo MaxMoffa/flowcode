@@ -1,7 +1,8 @@
 # TrueNAS SCALE Custom App ("Install via YAML") for the Flowcode headless host.
-# Before installing, create the datasets and hand them to the image's user (uid 1000):
+# Before installing, create the datasets. The image's user is uid 568 (the one Flow OS spaces run as), and the
+# container hands a volume made for the old uid 1000 over to it at start; to keep 1000 set PUID: "1000" below.
 #   sudo mkdir -p /mnt/Archivio/flowcode-host/home /mnt/Archivio/flowcode-host/work
-#   sudo chown -R 1000:1000 /mnt/Archivio/flowcode-host
+#   sudo chown -R 568:568 /mnt/Archivio/flowcode-host
 # Pairing ticket and MCP token: the app's logs (or `sudo docker logs flowcode-host`).
 services:
   flowcode-host:
@@ -12,6 +13,10 @@ services:
     tty: true
     environment:
       FLOWCODE_HEADLESS: "1"
+      # PUID: "1000"        # run as another uid (a volume you made for the old image)
+      # As a Flow OS space: the key Flow issued at approval. The host then listens on 3070 (map that port
+      # below instead of 7777) and the web UI is opened once with http://<host>:<port>/?key=<key>.
+      # FLOW_SPACE_KEY: ""
     volumes:
       - /mnt/Archivio/flowcode-host/home:/home/flowcode
       - /mnt/Archivio/flowcode-host/work:/work

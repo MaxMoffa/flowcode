@@ -41,15 +41,41 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Lowercase image name
         run: echo "IMAGE=${IMAGE,,}" >> "$GITHUB_ENV"
+      # The space manifest reports FLOW_VERSION: it has to be the version the app is released as.
+      - name: Version of the space manifest
+        id: version
+        run: |
+          crate=$(grep -m1 '^version = ' src-tauri/Cargo.toml | cut -d'"' -f2)
+          pkg=$(node -p "require('./package.json').version")
+          if [ -z "$crate" ] || [ "$crate" != "$pkg" ]; then
+            echo "Cargo.toml ($crate) and package.json ($pkg) disagree" >&2; exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF_NAME#v}" != "$crate" ]]; then
+            echo "tag $GITHUB_REF_NAME is not version $crate" >&2; exit 1
+          fi
+          echo "value=$crate" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/Dockerfile
           platforms: linux/${{ matrix.arch }}
           push: true
+          build-args: FLOW_VERSION=${{ steps.version.outputs.value }}
           tags: ${{ env.IMAGE }}:${{ github.sha }}-${{ matrix.arch }}
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+      # The built image answers as a space, and says the version it was built with. Not blocking: it needs the
+      # app to start on the runner (network for its relay), which a flaky runner can deny.
+      - name: Space manifest of the image
+        if: matrix.arch == 'amd64'
+        continue-on-error: true
+        run: |
+          docker run -d --name space -e FLOW_SPACE_KEY=ci-check -p 3070:3070 "$IMAGE:$GITHUB_SHA-amd64"
+          for i in $(seq 1 45); do curl -fsS http://127.0.0.1:3070/health >/dev/null 2>&1 && break; sleep 2; done
+          got=$(curl -fsS http://127.0.0.1:3070/flow/manifest | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version")
+          [ "$got" = "${{ steps.version.outputs.value }}" ] || { echo "manifest.version $got != ${{ steps.version.outputs.value }}" >&2; docker logs space >&2; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3070/)
+          [ "$code" = "401" ] || { echo "the web UI answered $code without the key" >&2; exit 1; }
 
   manifest:
     needs: build

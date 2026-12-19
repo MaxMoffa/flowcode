@@ -47,17 +47,24 @@ RUN set -e; pk=""; for a in $AGENTS; do case "$a" in \
       *) echo "unknown agent $a" >&2; exit 1 ;; esac; done; \
     [ -z "$pk" ] || npm install -g --no-audit --no-fund $pk
 
-RUN useradd -m -u 1000 -s /bin/bash flowcode && mkdir /work && chown flowcode /work
+# uid 568 is the one Flow OS spaces run as (space contract, section 4). The entrypoint hands volumes made for
+# the old uid (1000) over to it at start, or keeps 1000 when the container is run with PUID=1000.
+RUN useradd -m -u 568 -s /bin/bash flowcode && mkdir /work /data /config && chown flowcode /work /data /config
 COPY --from=build /flowcode /usr/local/bin/flowcode
 # The desktop UI for a plain browser, served on :7777 (see README, "Web UI").
 COPY --from=build /src/dist-web /usr/share/flowcode/web
-COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh
-USER flowcode
+COPY docker/entrypoint.sh docker/healthcheck.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/healthcheck.sh
+# No `USER` here: the entrypoint starts as root only to fix the ownership of volumes, then runs the app as
+# `flowcode` (uid 568, or PUID). A container started with `--user 568` skips that and runs as it is.
+# FLOW_VERSION is what the space manifest reports; the workflow passes the crate's version.
+ARG FLOW_VERSION=""
 ENV HOME=/home/flowcode FLOWCODE_HEADLESS=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 \
-    LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=1
+    LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=1 FLOW_VERSION=$FLOW_VERSION FLOW_DATA=/data FLOW_CONFIG=/config
 WORKDIR /work
-EXPOSE 7777
+# 7777 standalone; 3070 once FLOW_SPACE_KEY or FLOW_PORT makes it a Flow OS space.
+EXPOSE 7777 3070
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 CMD ["/usr/local/bin/healthcheck.sh"]
 # /home/flowcode holds the app config (~/.config/com.maxmoffa.flowcode), the
 # adapters (~/.local/share/...) and agent credentials (~/.claude, ~/.codex).
 VOLUME ["/home/flowcode", "/work"]

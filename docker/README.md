@@ -67,6 +67,24 @@ permission request allowed) or `"ask"` (left pending; answer it from a connected
 **Security:** the token gives full control of the agents, their signed-in accounts and everything
 they can run inside the container. Treat it like a password and keep the port off public networks.
 
+The tools are named `flowcode_<name>` (`flowcode_delegate_task`, ...), each marked read-only or not
+(`annotations.readOnlyHint`). The old names (`delegate_task`, ...) still work as deprecated aliases but
+are no longer listed.
+
+## As a Flow OS space
+Set `FLOW_SPACE_KEY` (the key Flow issues when you add the space) and the host answers the space
+contract: `GET /health` and `GET /flow/manifest` are open; `/flow/search` and `/flow/resolve` (chats, open
+tabs and recent folders; never file contents or terminal output) and everything else need
+`Authorization: Bearer <key>`. The key is also the MCP bearer, and nothing secret is printed in the log.
+The port becomes 3070 (`FLOW_PORT` picks another; without either it stays 7777). In a browser, open
+`http://host:3070/?key=<key>` once: it sets an HttpOnly cookie and redirects to `/` without the key.
+Without `FLOW_SPACE_KEY` nothing changes: no login, the token of the section above.
+
+Other variables: `FLOW_NAME` (node name), `FLOW_VERSION` (the image sets it), `FLOW_HOME_URL`;
+`FLOW_DATA=/data` and `FLOW_CONFIG=/config` are read but the host still keeps its data in the home volume.
+The image runs as uid 568. A volume made for the old uid 1000 is handed over (`chown`) at start; set
+`PUID=1000` (and `PGID`) to keep running as 1000. `docker run --user 568` skips that step.
+
 ## Security
 Anyone who can read the volume or reach the paired devices can use the agent
 credentials stored there. Do not share the volume or the pairing logs.

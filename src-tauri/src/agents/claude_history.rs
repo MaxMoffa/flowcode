@@ -265,6 +265,9 @@ fn cached_transcript(path: &Path, mtime: Option<u64>, len: u64) -> Option<Transc
     parsed
 }
 
+/// A root that stands for "every folder": the headless host's search has no project to narrow by.
+pub(crate) const ALL_ROOTS: &str = "*";
+
 fn scan_project_sessions(
     claude_dir: &Path,
     roots: &[String],
@@ -272,13 +275,15 @@ fn scan_project_sessions(
     seen: &mut HashSet<PathBuf>,
 ) -> Vec<ClaudeSessionEntry> {
     let encoded: Vec<String> = roots.iter().map(|r| encode_cwd(r.trim_end_matches(['\\', '/']))).collect();
+    let all = roots.iter().any(|r| r == ALL_ROOTS);
     let Ok(folders) = std::fs::read_dir(claude_dir.join("projects")) else { return Vec::new() };
     let mut cands: Vec<(PathBuf, Option<u64>, u64)> = Vec::new();
     for folder in folders.flatten() {
         let name = folder.file_name().to_string_lossy().into_owned();
-        let candidate = encoded
-            .iter()
-            .any(|e| name == *e || name.strip_prefix(e.as_str()).is_some_and(|rest| rest.starts_with('-')));
+        let candidate = all
+            || encoded
+                .iter()
+                .any(|e| name == *e || name.strip_prefix(e.as_str()).is_some_and(|rest| rest.starts_with('-')));
         if !candidate {
             continue;
         }
@@ -314,7 +319,7 @@ fn scan_project_sessions(
         });
         for ((path, updated_at, _), t) in chunk.iter().zip(parsed) {
             let Some(t) = t else { continue };
-            if !roots.iter().any(|r| under_root(&t.cwd, r)) {
+            if !all && !roots.iter().any(|r| under_root(&t.cwd, r)) {
                 continue;
             }
             let Some(session_id) =

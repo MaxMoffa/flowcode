@@ -9,8 +9,67 @@ use super::{sandbox, tasks};
 
 const UNATTENDED: &str = "Agents run unattended inside the sandbox's container: permission prompts are answered automatically (unless the host is set to `ask`), so they can run commands and edit files freely.";
 
-/// `tools/list`.
+/// Every tool: its name as clients first knew it (what `call` dispatches on), and whether it only reads. The
+/// name offered now is `flowcode_<name>` (the contract prefixes tool names with the space id); the old
+/// one keeps working as an alias for clients already configured with it.
+const TOOLS: &[(&str, bool)] = &[
+    ("list_agents", true),
+    ("create_sandbox", false),
+    ("list_sandboxes", true),
+    ("destroy_sandbox", false),
+    ("delegate_task", false),
+    ("get_task_result", true),
+    ("send_message", false),
+    ("cancel_task", false),
+    ("close_task", false),
+    ("read_file", true),
+    ("write_file", false),
+    ("list_files", true),
+];
+
+const PREFIX: &str = "flowcode_";
+
+/// The name `call` knows for a tool asked for by its new name (`flowcode_list_agents`) or its old one
+/// (`list_agents`); `None` for anything else.
+pub fn canonical(name: &str) -> Option<&'static str> {
+    let bare = name.strip_prefix(PREFIX).unwrap_or(name);
+    TOOLS.iter().map(|(tool, _)| *tool).find(|tool| *tool == bare)
+}
+
+/// A description names other tools; those names follow the rename.
+fn rename_in(value: &mut Value) {
+    match value {
+        Value::String(text) => {
+            for (tool, _) in TOOLS {
+                if text.contains(tool) {
+                    *text = text.replace(tool, &format!("{PREFIX}{tool}"));
+                }
+            }
+        }
+        Value::Array(list) => list.iter_mut().for_each(rename_in),
+        Value::Object(map) => map.values_mut().for_each(rename_in),
+        _ => {}
+    }
+}
+
+/// `tools/list`: the `flowcode_*` names, each with `annotations.readOnlyHint` (a tool that writes starts on
+/// "ask me" in Flow). The old names are accepted by `tools/call` and not listed.
 pub fn definitions() -> Value {
+    let mut tools = base_definitions();
+    rename_in(&mut tools);
+    for tool in tools.as_array_mut().into_iter().flatten() {
+        let new_name = tool["name"].as_str().unwrap_or_default().to_string();
+        let old = new_name.strip_prefix(PREFIX).unwrap_or(&new_name).to_string();
+        let read_only = TOOLS.iter().any(|(name, ro)| *name == old && *ro);
+        if let Some(text) = tool["description"].as_str() {
+            tool["description"] = json!(format!("{text} (The former name `{old}` is a deprecated alias and still works.)"));
+        }
+        tool["annotations"] = json!({ "readOnlyHint": read_only });
+    }
+    tools
+}
+
+fn base_definitions() -> Value {
     let sandbox_id = json!({ "type": "string", "description": "Sandbox id, as returned by create_sandbox or list_sandboxes." });
     let task_id = json!({ "type": "string", "description": "Task id returned by delegate_task." });
     json!([
@@ -214,7 +273,41 @@ mod tests {
             assert_eq!(d["inputSchema"]["type"], "object");
         }
         for tool in ["list_agents", "create_sandbox", "list_sandboxes", "destroy_sandbox", "delegate_task", "get_task_result", "send_message", "cancel_task", "close_task", "read_file", "write_file", "list_files"] {
-            assert!(names.iter().any(|n| n == tool), "{tool}");
+            assert!(names.iter().any(|n| *n == format!("flowcode_{tool}")), "{tool}");
+            // Only the new names are listed.
+            assert!(!names.iter().any(|n| n == tool), "{tool} listed under its old name");
         }
+    }
+
+    #[test]
+    fn tools_carry_the_read_only_hint() {
+        let defs = definitions();
+        let read_only: Vec<_> = defs.as_array().unwrap().iter().filter(|d| d["annotations"]["readOnlyHint"] == true).map(|d| d["name"].as_str().unwrap().to_string()).collect();
+        assert_eq!(read_only, ["flowcode_list_agents", "flowcode_list_sandboxes", "flowcode_get_task_result", "flowcode_read_file", "flowcode_list_files"]);
+        // Every tool states it, true or false; the ones that change things are false.
+        for d in defs.as_array().unwrap() {
+            assert!(d["annotations"]["readOnlyHint"].is_boolean(), "{}", d["name"]);
+        }
+        for writes in ["flowcode_create_sandbox", "flowcode_destroy_sandbox", "flowcode_delegate_task", "flowcode_send_message", "flowcode_cancel_task", "flowcode_close_task", "flowcode_write_file"] {
+            let d = defs.as_array().unwrap().iter().find(|d| d["name"] == writes).unwrap();
+            assert_eq!(d["annotations"]["readOnlyHint"], false, "{writes}");
+        }
+    }
+
+    #[test]
+    fn old_names_are_aliases_and_descriptions_follow_the_rename() {
+        assert_eq!(canonical("flowcode_delegate_task"), Some("delegate_task"));
+        assert_eq!(canonical("delegate_task"), Some("delegate_task"));
+        for bad in ["", "flowcode_", "flowcode_flowcode_list_agents", "flowcode_rm_rf", "rm_rf", "FLOWCODE_list_agents", "list_agents "] {
+            assert_eq!(canonical(bad), None, "{bad:?}");
+        }
+        let defs = definitions();
+        let delegate = defs.as_array().unwrap().iter().find(|d| d["name"] == "flowcode_delegate_task").unwrap();
+        let text = delegate["description"].as_str().unwrap();
+        assert!(text.contains("flowcode_get_task_result"), "{text}");
+        assert!(text.contains("deprecated alias") && text.contains("`delegate_task`"));
+        // No tool is offered under an old name, and none is prefixed twice.
+        let json = defs.to_string();
+        assert!(!json.contains("\"name\":\"list_agents\"") && !json.contains("flowcode_flowcode_"));
     }
 }

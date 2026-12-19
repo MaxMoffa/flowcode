@@ -16,6 +16,9 @@ services:
       # FLOWCODE_PAIR: "1"   # print a pairing ticket at every start
       TZ: UTC
       # FLOWCODE_MCP_HTTP_TOKEN: ""   # fixed MCP token (default: generated, kept in the volume)
+      # PUID: "1000"                  # run as another uid than the image's 568 (a volume made by an older image)
+      # FLOW_SPACE_KEY: ""            # run as a Flow OS space: this key is asked for everywhere (and is the MCP
+      #                               # bearer); the host then listens on 3070, so publish "127.0.0.1:3070:3070"
     volumes:
       - flowcode-home:/home/flowcode
       # A named volume (not ./work): Docker would create a bind-mounted folder owned by root, which the

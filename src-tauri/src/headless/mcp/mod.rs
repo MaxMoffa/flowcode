@@ -17,11 +17,11 @@ use hyper::header::{HeaderValue, ALLOW, AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENT
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use super::space::{self, Early, SpaceConfig};
 use super::web::{self, Web};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
-const DEFAULT_ADDR: &str = "0.0.0.0:7777";
 const MAX_BODY: usize = 4 * 1024 * 1024;
 const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 const TOKEN_FILE: &str = "headless-mcp.token";
@@ -61,7 +61,7 @@ fn write_private(path: &std::path::Path, text: &str) -> Result<(), String> {
 }
 
 /// Equality that takes as long for any content of the same length.
-fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+pub(super) fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     let mut diff = a.len() ^ b.len();
     for i in 0..a.len().max(b.len()) {
         diff |= usize::from(a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0xff));
@@ -70,7 +70,7 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// Whether an `Authorization` header value is `Bearer <token>`.
-fn authorized(header: Option<&str>, token: &str) -> bool {
+pub(super) fn authorized(header: Option<&str>, token: &str) -> bool {
     let Some(value) = header else { return false };
     let Some((scheme, given)) = value.trim().split_once(' ') else { return false };
     scheme.eq_ignore_ascii_case("bearer") && ct_eq(given.trim().as_bytes(), token.as_bytes())
@@ -112,7 +112,7 @@ async fn handle_message(app: Option<&AppHandle>, msg: &Value) -> Option<(Value, 
                 "protocolVersion": version,
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "flowcode-host", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Flowcode headless host. Create a sandbox, delegate a task to a coding agent in it, wait for the result with get_task_result, read the files it produced, then destroy the sandbox."
+                "instructions": "Flowcode headless host. Create a sandbox, delegate a task to a coding agent in it, wait for the result with flowcode_get_task_result, read the files it produced, then destroy the sandbox."
             });
             return Some((rpc_result(id, result), true));
         }
@@ -120,10 +120,10 @@ async fn handle_message(app: Option<&AppHandle>, msg: &Value) -> Option<(Value, 
         "tools/list" => rpc_result(id, json!({ "tools": tools::definitions() })),
         "tools/call" => {
             let Some(name) = params.get("name").and_then(Value::as_str) else { return Some((rpc_error(id, -32602, "tools/call needs a tool `name`"), false)) };
-            let known = tools::definitions().as_array().is_some_and(|d| d.iter().any(|t| t["name"] == name));
-            if !known {
+            // The `flowcode_*` names, and the old ones as aliases.
+            let Some(name) = tools::canonical(name) else {
                 return Some((rpc_error(id, -32602, format!("unknown tool `{name}`")), false));
-            }
+            };
             let args = params.get("arguments").cloned().filter(|a| !a.is_null()).unwrap_or_else(|| json!({}));
             let outcome = match app {
                 Some(app) if args.is_object() => tools::call(app, name, &args).await,
@@ -185,8 +185,14 @@ fn plain(status: StatusCode, text: &'static str) -> Resp {
     resp
 }
 
-/// `/mcp` is the MCP endpoint (bearer token); anything else is the web UI (`web.rs`), when it is on.
-async fn route(app: AppHandle, token: Arc<String>, web: Arc<Web>, req: Request<Incoming>) -> Result<Response<web::Body>, Infallible> {
+/// `/health` and the `/flow/*` contract come first (`space`, which also asks for the space key when there is
+/// one); then `/mcp` is the MCP endpoint (bearer token); anything else is the web UI (`web.rs`), when it is on.
+async fn route(app: AppHandle, token: Arc<String>, web: Arc<Web>, space: Arc<SpaceConfig>, req: Request<Incoming>) -> Result<Response<web::Body>, Infallible> {
+    match space::early(&space, &req) {
+        Early::Respond(resp) => return Ok(resp),
+        Early::Flow(call) => return Ok(space::answer(&app, call).await),
+        Early::Pass => {}
+    }
     if req.uri().path() != "/mcp" {
         return Ok(web::handle(&web, &app, req).await);
     }
@@ -232,21 +238,34 @@ async fn route_mcp(app: AppHandle, token: Arc<String>, req: Request<Incoming>) -
 
 /// Starts the server and prints how to reach it. Ends only if it cannot start.
 pub async fn serve(app: AppHandle) {
-    let (token, path) = match load_token(&app) {
-        Ok(t) => t,
-        Err(e) => return eprintln!("Flowcode headless: MCP server not started: {e}"),
+    let space = SpaceConfig::from_env();
+    for warning in space.warnings() {
+        eprintln!("Flowcode headless: {warning}");
+    }
+    // With a space key, that key is the bearer too (Flow's `auth: {type: "flow"}`): no token of our own, and
+    // nothing secret to print.
+    let (token, path) = match space.key() {
+        Some(key) => (key.to_string(), None),
+        None => match load_token(&app) {
+            Ok(t) => t,
+            Err(e) => return eprintln!("Flowcode headless: MCP server not started: {e}"),
+        },
     };
-    let addr = std::env::var("FLOWCODE_MCP_HTTP_ADDR").ok().filter(|a| !a.trim().is_empty()).unwrap_or_else(|| DEFAULT_ADDR.to_string());
+    let addr = space.listen_addr(std::env::var("FLOWCODE_MCP_HTTP_ADDR").ok());
     let listener = match tokio::net::TcpListener::bind(&addr).await {
         Ok(l) => l,
         Err(e) => return eprintln!("Flowcode headless: MCP server not started: cannot listen on {addr}: {e}"),
     };
     let port = listener.local_addr().map_or(7777, |a| a.port());
     super::set_web_port(port);
-    println!("MCP: http://{addr}/mcp  token: {token}");
-    println!("MCP: claude mcp add --transport http flowcode-host http://localhost:{port}/mcp --header \"Authorization: Bearer {token}\"");
-    if let Some(path) = path {
-        println!("MCP: the token is kept in {}", path.display());
+    if space.has_key() {
+        println!("Space: id {}, manifest http://{addr}/flow/manifest, MCP http://{addr}/mcp (bearer: the space key)", space::SPACE_ID);
+    } else {
+        println!("MCP: http://{addr}/mcp  token: {token}");
+        println!("MCP: claude mcp add --transport http flowcode-host http://localhost:{port}/mcp --header \"Authorization: Bearer {token}\"");
+        if let Some(path) = path {
+            println!("MCP: the token is kept in {}", path.display());
+        }
     }
     let web = Arc::new(Web::load(&app));
     if web.enabled {
@@ -255,7 +274,7 @@ pub async fn serve(app: AppHandle) {
             eprintln!("Flowcode headless: the web UI build is missing in {} (set FLOWCODE_WEB_DIR)", web.dir.display());
         }
     }
-    let token = Arc::new(token);
+    let (token, space) = (Arc::new(token), Arc::new(space));
     // Open connections at once: past this, new ones wait in the listener's backlog.
     let slots = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
     loop {
@@ -264,10 +283,10 @@ pub async fn serve(app: AppHandle) {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             continue;
         };
-        let (app, token, web) = (app.clone(), Arc::clone(&token), Arc::clone(&web));
+        let (app, token, web, space) = (app.clone(), Arc::clone(&token), Arc::clone(&web), Arc::clone(&space));
         tauri::async_runtime::spawn(async move {
             let _permit = permit;
-            let service = service_fn(move |req| route(app.clone(), Arc::clone(&token), Arc::clone(&web), req));
+            let service = service_fn(move |req| route(app.clone(), Arc::clone(&token), Arc::clone(&web), Arc::clone(&space), req));
             let mut http = hyper::server::conn::http1::Builder::new();
             // A client that opens a socket and never finishes its request headers must not hold a slot.
             http.timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(std::time::Duration::from_secs(10));
@@ -335,6 +354,21 @@ mod tests {
         assert_eq!(run(r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#).body.unwrap()["result"], json!({}));
         let list = run(r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#).body.unwrap();
         assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 12);
+    }
+
+    #[test]
+    fn tools_are_listed_by_their_new_names_and_called_by_either() {
+        let list = run(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#).body.unwrap();
+        let names: Vec<_> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+        assert!(names.iter().all(|n| n.starts_with("flowcode_")), "{names:?}");
+        for name in ["flowcode_list_agents", "list_agents", "delegate_task", "flowcode_delegate_task"] {
+            // Known to the server (no host to run on here: the call fails as a tool error, not as an unknown tool).
+            let body = run(&format!(r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"{name}","arguments":{{}}}}}}"#)).body.unwrap();
+            assert!(body.get("error").is_none(), "{name}: {body}");
+            assert_eq!(body["result"]["isError"], true, "{name}");
+        }
+        let unknown = run(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"flowcode_rm_rf"}}"#).body.unwrap();
+        assert_eq!(unknown["error"]["code"], -32602);
     }
 
     #[test]

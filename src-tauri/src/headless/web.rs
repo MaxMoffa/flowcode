@@ -88,11 +88,11 @@ fn parse_hosts(list: &str) -> Vec<String> {
 
 // ---- responses ---------------------------------------------------------------------------------------------
 
-fn body_of(bytes: impl Into<Bytes>) -> Body {
+pub(super) fn body_of(bytes: impl Into<Bytes>) -> Body {
     Full::new(bytes.into()).map_err(|never| match never {}).boxed_unsync()
 }
 
-fn text(status: StatusCode, message: &'static str) -> Response<Body> {
+pub(super) fn text(status: StatusCode, message: &'static str) -> Response<Body> {
     let mut res = Response::new(body_of(Bytes::from_static(message.as_bytes())));
     *res.status_mut() = status;
     res.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
@@ -100,7 +100,7 @@ fn text(status: StatusCode, message: &'static str) -> Response<Body> {
     res
 }
 
-fn json(status: StatusCode, value: serde_json::Value) -> Response<Body> {
+pub(super) fn json(status: StatusCode, value: serde_json::Value) -> Response<Body> {
     let mut res = Response::new(body_of(value.to_string()));
     *res.status_mut() = status;
     res.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -399,7 +399,7 @@ fn websocket(app: &AppHandle, mut req: Request<Incoming>) -> Response<Body> {
 // ---- uploads -----------------------------------------------------------------------------------------------
 
 /// `application/x-www-form-urlencoded` pairs of a query string.
-fn parse_query(query: &str) -> HashMap<String, String> {
+pub(super) fn parse_query(query: &str) -> HashMap<String, String> {
     query
         .split('&')
         .filter(|p| !p.is_empty())
@@ -411,7 +411,7 @@ fn parse_query(query: &str) -> HashMap<String, String> {
 }
 
 /// Percent-decoding that never fails: bad escapes stay as they are, invalid UTF-8 becomes U+FFFD.
-fn percent_decode(text: &str, plus_is_space: bool) -> String {
+pub(super) fn percent_decode(text: &str, plus_is_space: bool) -> String {
     let bytes = text.as_bytes();
     let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
     let mut out = Vec::with_capacity(bytes.len());

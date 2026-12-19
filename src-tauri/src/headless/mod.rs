@@ -7,6 +7,7 @@ mod boot;
 mod config;
 mod mcp;
 mod publish;
+mod space;
 mod web;
 pub mod screen;
 
