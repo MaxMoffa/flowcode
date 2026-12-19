@@ -35,7 +35,10 @@ export default defineConfig(({ mode }) => ({
   // `vite build --mode web` (npm run build:web): the desktop frontend for a plain
   // browser, served by the Docker headless host. Every @tauri-apps module is
   // swapped for src/web/shim (see docs/design/docker-web-ui-plan.md).
+  // `base: "./"`: every asset address is relative to the page, so the build also works under the ticketed prefix
+  // of Flow's frame proxy (`/space/<id>/~<ticket>/`, space contract 6.1), not only at the root of the container.
   ...(mode === "web" && {
+    base: "./",
     build: {
       outDir: "dist-web",
       emptyOutDir: true,

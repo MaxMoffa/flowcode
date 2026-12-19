@@ -4,6 +4,7 @@
 // the desktop UI already listens to, and holds the cache `remote_host_cached` reads.
 import type { ClientMsg, ServerMsg } from "../../shared/remote-types";
 import type { HostInfo } from "../remoteHosts/remoteHosts";
+import { serviceWsUrl } from "./baseUrl";
 import { WEB_HOST_ID } from "./isWeb";
 import { emit } from "./shim/event";
 
@@ -308,7 +309,7 @@ let link: HostLink | null = null;
 export function hostLink(): HostLink {
   if (link) return link;
   const created = new HostLink({
-    url: () => `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws`,
+    url: () => serviceWsUrl("ws"),
     emit: (event, payload) => void emit(event, payload),
   });
   link = created;

@@ -24,15 +24,19 @@ const Root = isInstaller
 
 // The app windows only: the installer has no such command, the menu popup is not a window to watch.
 if (!isInstaller && !isMenuPopup && !isWeb) startDiagPing();
-// The browser build lives inside the container serving it: adopt it as the active host before anything renders.
-if (isWeb) void import("./web/boot").then((m) => m.bootWeb());
+function render() {
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      <I18nProvider>
+        <Suspense fallback={null}>
+          <Root />
+        </Suspense>
+      </I18nProvider>
+    </React.StrictMode>,
+  );
+}
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    <I18nProvider>
-      <Suspense fallback={null}>
-        <Root />
-      </Suspense>
-    </I18nProvider>
-  </React.StrictMode>,
-);
+// The browser build lives inside the container serving it: adopt it as the active host before anything renders (and,
+// inside Flow's frame, before Flow's theme and kept UI state are in: see web/boot.ts). Tauri renders at once.
+if (isWeb) void import("./web/boot").then((m) => m.bootWeb()).finally(render);
+else render();

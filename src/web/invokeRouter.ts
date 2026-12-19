@@ -4,6 +4,7 @@
 // (what "nothing there" looks like) or is refused with "unavailable in web".
 import type { ServerMsg } from "../../shared/remote-types";
 import type { HostLink } from "./hostLink";
+import { servicePath } from "./baseUrl";
 import { WEB_HOST_ID } from "./isWeb";
 
 const unavailable = (cmd: string) => new Error(`${cmd}: unavailable in web`);
@@ -73,7 +74,7 @@ let stagedSeq = 0;
 async function upload(args: { chatId: string; upload: string; name: string; mime: string }): Promise<string> {
   const file = staged.get(args.upload);
   if (!file) throw new Error("attachment gone");
-  const url = `/upload?chat=${encodeURIComponent(args.chatId)}&name=${encodeURIComponent(args.name)}&mime=${encodeURIComponent(args.mime)}`;
+  const url = servicePath(`upload?chat=${encodeURIComponent(args.chatId)}&name=${encodeURIComponent(args.name)}&mime=${encodeURIComponent(args.mime)}`);
   const res = await fetch(url, { method: "POST", body: file.bytes as BodyInit, headers: { "content-type": "application/octet-stream" } });
   let body: { id?: string; error?: string } | null = null;
   try {

@@ -9,6 +9,7 @@ import { basename } from "../lib/path";
 import type { BrowserTabPage, BrowserTabsSnapshot } from "../../shared/remote-types";
 import { nativeView, type NativeErrorKind } from "./nativeView";
 import { isWeb } from "../web/isWeb";
+import { openExternal } from "../web/openExternal";
 export { isPdfTarget, isPreviewableFile } from "../../shared/agentOpen";
 
 const BROWSER_OPEN_KEY = "flowcode.browserOpen";
@@ -122,7 +123,7 @@ const newId = () => `page-${++nextId}`;
 
 /** The web build has no native pages (they are a Tauri child webview): a link that would open in the Browser panel opens in a new browser tab instead. */
 function openInNewTab(url: string): string {
-  window.open(url, "_blank", "noopener");
+  openExternal(url);
   return "web";
 }
 

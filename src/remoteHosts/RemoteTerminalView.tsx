@@ -18,6 +18,7 @@ import { applyBrowserConsent, BROWSER_CONSENT_METHOD, type BrowserConsentInfo } 
 import { onHostMessages, sendToHost, setFrontRemoteTerminal, useHost, useHostLink, type RemoteTerminalHandle } from "./remoteHosts";
 import "@xterm/xterm/css/xterm.css";
 import "../terminal/terminal.css";
+import { flowOwnsKey } from "../web/flowSpace/flowState";
 import "./remote-hosts.css";
 
 /** The biggest grid taken from the host (a sanity bound on what the wire says). */
@@ -152,6 +153,8 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
 
     // Same keys as the local terminal: Ctrl+V pastes natively, Ctrl+C copies a selection.
     term.attachCustomKeyEventHandler((e) => {
+      // Inside Flow, Ctrl J / Ctrl K / Alt N belong to Flow: not a byte for the program.
+      if (flowOwnsKey(e)) return false;
       const key = e.key.toLowerCase();
       const ctrlOnly = e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
       if ((ctrlOnly && key === "v") || (e.key === "Insert" && e.shiftKey && !e.ctrlKey)) return false;

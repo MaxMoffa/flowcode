@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { canonicalCombo, eventToShortcutString, type ShortcutAction } from "./shortcuts";
 import { useShortcutsConfig } from "./ShortcutsContext";
+import { flowOwnsKey } from "../web/flowSpace/flowState";
 
 type Handlers = Partial<Record<ShortcutAction, () => void>>;
 
@@ -27,6 +28,8 @@ export function useShortcuts(handlers: Handlers) {
     }
 
     function onKeyDown(e: KeyboardEvent) {
+      // Inside Flow, Ctrl J / Ctrl K / Alt N are Flow's (its client forwards them): Flowcode binds none of them.
+      if (flowOwnsKey(e)) return;
       // Authentication can contain a password field or a provider-owned terminal.
       // Its keys must never create, close or switch the workspace behind the dialog.
       if (e.target instanceof Element && e.target.closest(".provider-auth-panel")) return;

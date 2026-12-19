@@ -1,5 +1,6 @@
 import { createContext, type ReactNode } from "react";
 import { createStore } from "../lib/externalStore";
+import { readString, removeKey, writeString } from "../lib/storage";
 
 const PINNED_KEY = "flowcode.agentPanel.pinned";
 
@@ -9,23 +10,16 @@ export const setAgentPopoverOpen = (open: boolean) => popover.set(open);
 export const toggleAgentPopover = () => popover.update((open) => !open);
 
 function readPinned(): boolean {
-  try {
-    return localStorage.getItem(PINNED_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return readString(PINNED_KEY) === "1";
 }
 
 const pinned = createStore(readPinned());
 export const useAgentPanelPinned = pinned.use;
 export const getAgentPanelPinned = () => pinned.get();
 export function setAgentPanelPinned(value: boolean) {
-  try {
-    if (value) localStorage.setItem(PINNED_KEY, "1");
-    else localStorage.removeItem(PINNED_KEY);
-  } catch {
-    // Storage unavailable: the choice lasts for the session only.
-  }
+  // Storage unavailable: the choice lasts for the session only.
+  if (value) writeString(PINNED_KEY, "1");
+  else removeKey(PINNED_KEY);
   pinned.set(value);
 }
 

@@ -16,6 +16,7 @@ import { RemoteNewTab } from "./RemoteNewTab";
 import { groupAttention, isTabColor } from "../tabs/tabGroups";
 import type { TabGroupInfo } from "../../shared/remote-types";
 import "../terminal/tabstrip.css";
+import { useNewTabRequest } from "../web/flowSpace/flowState";
 import "./remote-hosts.css";
 
 type Attention = "waiting" | "busy" | "idle";
@@ -65,6 +66,11 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
   const entries = remoteEntries(tabs, chats);
   const caps = host?.caps ?? [];
   const [newDialog, setNewDialog] = useState(false);
+  // Flow's "Nuova chat" / "Nuovo terminale" / "Apri cartella" intents open the same dialog as the "+" (hidden inside Flow).
+  const newRequest = useNewTabRequest();
+  useEffect(() => {
+    if (newRequest > 0) setNewDialog(true);
+  }, [newRequest]);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   // A group collapsed/expanded from here, until the other PC's next report says so.

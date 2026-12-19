@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSPropertie
 import { pushAgentMessagesConfig } from "./agents/agentToolsSettings";
 import { getVersion } from "@tauri-apps/api/app";
 import { isWeb, WEB_HOST_ID } from "./web/isWeb";
+import { FlowBridge } from "./web/flowSpace/useSpace";
 import { AgentPanelHostContext } from "./agents/agentPanelState";
 import { openFileInPreview, setBrowserOpen } from "./browser/browserStore";
 import { TabStrip } from "./terminal/TabStrip";
@@ -39,7 +40,7 @@ import { PluginMenu } from "./plugins/PluginMenu";
 import { PluginToast } from "./plugins/PluginToast";
 import { PluginDialog } from "./plugins/PluginDialog";
 import { hasSeenWelcome } from "./welcome/welcomeSeen";
-import { removeKey } from "./lib/storage";
+import { removeKey, storageKeys } from "./lib/storage";
 import { loadPluginNewTabs } from "./newtab/pluginLayouts";
 import { ProfilePicker } from "./profiles/ProfilePicker";
 import { ProviderAuthHost } from "./profiles/ProviderAuthHost";
@@ -118,12 +119,8 @@ function Shell() {
     loadPluginNewTabs().catch(() => {});
     // Per-plugin usage profiles used to be remembered here; now they follow
     // the active tab's profile, so the old keys are dead weight.
-    try {
-      for (const key of Object.keys(localStorage)) {
-        if (key.startsWith("flowcode.usageProfile.")) removeKey(key);
-      }
-    } catch {
-      /* storage unavailable */
+    for (const key of storageKeys()) {
+      if (key.startsWith("flowcode.usageProfile.")) removeKey(key);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -519,6 +516,7 @@ function Shell() {
         />
       )}
       {pluginToast && <PluginToast message={pluginToast} />}
+      {isWeb && <FlowBridge />}
       {!isWeb && pairingHost && <PairHostDialog onClose={() => setPairingHost(false)} />}
       {isMainWindow && !isWeb && <CrashReportDialog />}
       {!isWeb && <ReportProblemDialog />}

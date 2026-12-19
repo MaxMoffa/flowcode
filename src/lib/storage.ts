@@ -1,11 +1,92 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-/** localStorage access that never throws - storage can be unavailable
+/** Where the small per-device UI state (`flowcode.*` keys) lives. Standalone it is `localStorage`, exactly as
+ * ever. Inside Flow's frame there is no storage of the page's own (it is sandboxed), so Flow keeps it per device
+ * for us (`space.store`): `installSpaceStorage` swaps the backing for an in-memory copy, filled before the first
+ * render and written through to Flow. Every other module reads and writes through this file only. */
+interface StorageAdapter {
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+  remove(key: string): void;
+  keys(): string[];
+}
+
+const localAdapter: StorageAdapter = {
+  get: (key) => localStorage.getItem(key),
+  set: (key, value) => localStorage.setItem(key, value),
+  remove: (key) => localStorage.removeItem(key),
+  keys: () => Object.keys(localStorage),
+};
+
+let adapter: StorageAdapter = localAdapter;
+
+/** What the in-memory copy knows while Flow's store backs the storage. */
+interface SpaceState {
+  map: Map<string, string>;
+  /** Keys written or removed since install: a late hydration must not overwrite them. */
+  dirty: Set<string>;
+  /** `null` until Flow's store has positively answered: nothing is written through before that. */
+  persist: ((all: Record<string, string>) => void) | null;
+}
+let space: SpaceState | null = null;
+
+function saveSpace(state: SpaceState) {
+  state.persist?.(Object.fromEntries(state.map));
+}
+
+/** Inside Flow: serve reads from `initial` (what Flow kept) and hand every change, as the whole map, to `persist`
+ * (debounced by the caller). `persist` null: Flow's store did not answer, so the map works for the session only and
+ * nothing is written (it would overwrite what Flow holds) until `enableSpacePersist`. Returns a function that undoes
+ * it (tests). */
+export function installSpaceStorage(initial: Record<string, string>, persist: ((all: Record<string, string>) => void) | null): () => void {
+  const state: SpaceState = { map: new Map(Object.entries(initial)), dirty: new Set(), persist };
+  space = state;
+  adapter = {
+    get: (key) => state.map.get(key) ?? null,
+    set: (key, value) => {
+      if (state.map.get(key) === value) return;
+      state.map.set(key, value);
+      state.dirty.add(key);
+      saveSpace(state);
+    },
+    remove: (key) => {
+      if (!state.map.delete(key)) return;
+      state.dirty.add(key);
+      saveSpace(state);
+    },
+    keys: () => [...state.map.keys()],
+  };
+  return () => {
+    if (space === state) space = null;
+    adapter = localAdapter;
+  };
+}
+
+/** Flow's store answered after all (`late` is what it holds): its values go in under every key the user has not
+ * changed since boot, then writing through starts. */
+export function enableSpacePersist(late: Record<string, string>, persist: (all: Record<string, string>) => void) {
+  const state = space;
+  if (!state) return;
+  for (const [key, value] of Object.entries(late)) if (!state.dirty.has(key)) state.map.set(key, value);
+  state.persist = persist;
+  saveSpace(state);
+}
+
+/** The keys in storage, `[]` when it is unavailable. */
+export function storageKeys(): string[] {
+  try {
+    return adapter.keys();
+  } catch {
+    return [];
+  }
+}
+
+/** Storage access that never throws - storage can be unavailable
  * (blocked, private mode, plain browser dev) and every caller just wants the
  * fallback in that case, not an exception. */
 export function readString(key: string): string | null {
   try {
-    return localStorage.getItem(key);
+    return adapter.get(key);
   } catch {
     return null;
   }
@@ -13,7 +94,7 @@ export function readString(key: string): string | null {
 
 export function writeString(key: string, value: string) {
   try {
-    localStorage.setItem(key, value);
+    adapter.set(key, value);
   } catch {
     /* storage unavailable */
   }
@@ -26,7 +107,7 @@ export function writeJson(key: string, value: unknown) {
 
 export function removeKey(key: string) {
   try {
-    localStorage.removeItem(key);
+    adapter.remove(key);
   } catch {
     /* storage unavailable */
   }

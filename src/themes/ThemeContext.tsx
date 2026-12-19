@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { readEnum, readNumber, readString, removeKey, writeString } from "../lib/storage";
+import { useFlowScheme } from "../web/flowSpace/flowState";
 import { DEFAULT_CONTRAST, DEFAULT_PALETTE_ID, findPalette, resolvePalette } from "./palettes";
 
 export type Theme = "light" | "dark";
@@ -100,7 +101,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [contrast, setContrastState] = useState<number>(() => readNumber(CONTRAST_KEY, DEFAULT_CONTRAST, 0, 1));
   const [terminalPaletteId, setTerminalPaletteIdState] = useState<string | null>(readTerminalPaletteId);
 
-  const theme: Theme = mode === "auto" ? systemTheme : mode;
+  // Inside Flow its light/dark wins; elsewhere `flowScheme` is always null.
+  const flowScheme = useFlowScheme();
+  const theme: Theme = flowScheme ?? (mode === "auto" ? systemTheme : mode);
 
   const [glassOpacity, setGlassOpacityState] = useState<number>(() => getInitialGlassOpacity(theme));
 

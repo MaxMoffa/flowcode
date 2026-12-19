@@ -1,0 +1,43 @@
+/* Inside Flow's frame (loaded only there, see src/web/flowSpace/boot.ts): Flow's tokens (space contract 7.3, written on
+   :root by the page protocol's `theme` message) take over Flowcode's own chrome and surfaces, level 1 of the plan:
+   no hex is rewritten, the variables Flowcode already uses just point at Flow's. `!important` because the palette code
+   (ThemeContext) writes its own values inline on :root, which a plain rule cannot beat. Applied only once Flow's
+   tokens are really there (`data-flow-theme`, set by boot), so a missing token never blanks a colour.
+   Not touched on purpose: the terminal's ANSI palette and the diff editor keep their own colours. */
+
+:root[data-flow-theme] {
+  --surface: var(--sheet) !important;
+  --chrome: var(--frame) !important;
+  --bg-elevated: var(--sheet) !important;
+  --menu-surface: var(--sheet) !important;
+  --card-bg: var(--card) !important;
+  --fg: var(--ink) !important;
+  --fg-muted: var(--mute) !important;
+  --border: var(--line) !important;
+  --window-border: var(--line-strong, var(--line)) !important;
+  --accent: var(--acc) !important;
+  --accent-tint: var(--acc) !important;
+  --on-accent: var(--on-acc) !important;
+  --danger: var(--bad) !important;
+  --ctrl-fg: var(--ink) !important;
+  --ctrl-hover-bg: var(--frame-hover, var(--soft)) !important;
+  --sidebar-bg: var(--frame) !important;
+  --sidebar-hover: var(--frame-hover, var(--soft)) !important;
+  --sidebar-selected-bg: var(--acc-soft) !important;
+  --sidebar-selected-fg: var(--ink) !important;
+  /* The terminal keeps its own surface (opaque), not Flow's sheet. */
+  --term-bg: rgb(var(--surface-rgb)) !important;
+}
+
+html[data-flow-theme],
+html[data-flow-theme] body {
+  background: var(--sheet);
+}
+
+/* What Flow already gives (contract 6.6): its search is the only search bar and its "New" button the only new-tab
+   entry (the "+" of the strip and the history's own search box), so Flowcode's are hidden; the intents reach the
+   same dialog from Flow. Pickers (folder, model, agent) stay. Flowcode has no name/logo of its own in the column. */
+html[data-in-flow] .term-tab-new,
+html[data-in-flow] .agent-history-search {
+  display: none !important;
+}

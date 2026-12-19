@@ -54,6 +54,7 @@ import { onResume } from "../lib/resume";
 import "@xterm/xterm/css/xterm.css";
 import "./terminal.css";
 import { readTermColors } from "./termColors";
+import { flowOwnsKey } from "../web/flowSpace/flowState";
 import type { TerminalHandle, TerminalTransfer, PromptAnchor } from "./terminalTypes";
 export type { TerminalHandle, TerminalTransfer, PromptAnchor };
 
@@ -823,6 +824,8 @@ export const TerminalView = memo(forwardRef<TerminalHandle, TerminalViewProps>(
     // ESC+CR (Alt+Enter) instead - the sequence those CLIs read as "insert a
     // newline", and what VS Code's terminal setup maps Shift+Enter to.
     term.attachCustomKeyEventHandler((e) => {
+      // Inside Flow, Ctrl J / Ctrl K / Alt N belong to Flow: not a byte for the program.
+      if (flowOwnsKey(e)) return false;
       const key = e.key.toLowerCase();
       const ctrlOnly = e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
       // Ctrl+V / Shift+Insert: xterm would turn these into ^V / an escape
