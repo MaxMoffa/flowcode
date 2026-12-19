@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Esporta / importa configurazione · varianti</title>
+<style>
+  :root { --bg: #15110e; --surface: #1f1a16; --side: #1a1612; --menu: #262019; --fg: #ece4da; --fg-muted: #a39887; --border: rgba(236,228,218,.1); --hover: rgba(236,228,218,.07); --accent: #d9a35b; --on-accent: #1a140f; --red: #d9776b; --green: #8fb98a; --amber: #d9b35b; }
+  body.carta { --bg: #f3ece1; --surface: #fdf8f0; --side: #f6efe4; --menu: #fffaf2; --fg: #2b241d; --fg-muted: #7a6d5d; --border: rgba(43,36,29,.12); --hover: rgba(43,36,29,.06); --accent: #b07a2f; --on-accent: #fff; --red: #b9473a; --green: #4f8a49; --amber: #9a7520; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); padding: 28px 32px 60px; }
+  h1 { margin: 0 0 6px; font-size: 22px; }
+  header p { margin: 0 0 6px; color: var(--fg-muted); max-width: 1000px; }
+  .ctl { display: flex; gap: 6px; align-items: center; margin: 14px 0 22px; }
+  .ctl .lab { font-size: 12px; color: var(--fg-muted); margin-right: 4px; }
+  .ctl button { font: inherit; font-size: 12.5px; padding: 5px 11px; border-radius: 8px; border: 0; cursor: pointer; color: var(--fg-muted); background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .ctl button.on { color: var(--on-accent); background: var(--accent); }
+  .base { max-width: 1100px; padding: 14px 16px; margin-bottom: 30px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); font-size: 13px; }
+  .base ul { margin: 6px 0 0; padding-left: 18px; color: var(--fg-muted); }
+  .base b { color: var(--fg); }
+  section.v { margin-bottom: 56px; }
+  section.v > h2 { margin: 0 0 4px; font-size: 17px; }
+  .rec { font-size: 11px; font-weight: 700; color: var(--accent); margin-left: 8px; vertical-align: 2px; }
+  section.v > p { margin: 0 0 14px; color: var(--fg-muted); max-width: 1000px; font-size: 13px; }
+  .row { display: flex; gap: 26px; align-items: flex-start; flex-wrap: wrap; }
+  .cap { font-size: 11.5px; color: var(--fg-muted); margin: 0 0 6px; }
+  .pros { font-size: 12.5px; color: var(--fg-muted); max-width: 330px; padding-left: 18px; }
+  .pros li { margin-bottom: 4px; }
+  .pros b { color: var(--fg); }
+
+  /* settings window */
+  .win { width: 640px; height: 470px; border-radius: 12px; overflow: hidden; display: flex; background: var(--surface); box-shadow: 0 0 0 1px var(--border), 0 20px 50px -20px rgba(0,0,0,.6); font-size: 12.5px; position: relative; }
+  .nav { width: 150px; background: var(--side); border-right: 1px solid var(--border); padding: 10px 6px; }
+  .nav div { padding: 5px 9px; border-radius: 6px; color: var(--fg-muted); }
+  .nav div.on { background: var(--hover); color: var(--fg); }
+  .page { flex: 1; padding: 16px 20px; overflow: hidden; }
+  .grp { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-muted); margin: 14px 0 6px; }
+  .grp:first-child { margin-top: 0; }
+  .srow { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+  .srow .l { flex: 1; }
+  .srow .l .d { color: var(--fg-muted); font-size: 11.5px; }
+  .btn { height: 26px; padding: 0 11px; border-radius: 7px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; color: var(--fg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 16%, transparent); white-space: nowrap; }
+  .btn.pri { background: var(--accent); color: var(--on-accent); box-shadow: none; font-weight: 600; }
+  .ghost { opacity: .35; }
+  .ghost .bar { height: 7px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 20%, transparent); width: 60%; margin: 4px 0; }
+
+  /* modal */
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.45); display: grid; place-items: center; }
+  .modal { width: 430px; border-radius: 12px; background: var(--menu); box-shadow: 0 0 0 1px var(--border), 0 20px 50px rgba(0,0,0,.5); padding: 16px 18px; }
+  .modal h3 { margin: 0 0 4px; font-size: 15px; }
+  .modal .sub { color: var(--fg-muted); font-size: 11.5px; margin-bottom: 10px; }
+  .chk { display: flex; gap: 9px; align-items: flex-start; padding: 5px 0; }
+  .box { width: 14px; height: 14px; border-radius: 4px; flex: none; margin-top: 2px; box-shadow: inset 0 0 0 1.5px var(--fg-muted); display: grid; place-items: center; font-size: 10px; }
+  .box.on { background: var(--accent); box-shadow: none; color: var(--on-accent); }
+  .chk .t { flex: 1; }
+  .chk .n { font-size: 11px; color: var(--fg-muted); }
+  .chk .warn { color: var(--amber); }
+  .foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; align-items: center; }
+  .foot .sp { flex: 1; font-size: 11px; color: var(--fg-muted); }
+  .seg { display: inline-flex; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--border); overflow: hidden; font-size: 11.5px; }
+  .seg span { padding: 3px 10px; color: var(--fg-muted); }
+  .seg span.on { background: var(--hover); color: var(--fg); }
+  .note { font-size: 11px; color: var(--fg-muted); padding: 7px 9px; border-radius: 7px; background: var(--hover); margin-top: 8px; }
+  .note b { color: var(--fg); }
+  .lock { color: var(--fg-muted); font-size: 11px; display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+
+  /* cards variant */
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .card { padding: 9px 10px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--border); display: flex; gap: 8px; align-items: flex-start; }
+  .card.on { box-shadow: inset 0 0 0 1.5px var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .card .t b { display: block; font-size: 12px; }
+  .card .t span { font-size: 10.5px; color: var(--fg-muted); }
+  .last { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 9px; background: var(--hover); margin-bottom: 12px; }
+  .last .ic { width: 30px; height: 30px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 20%, transparent); display: grid; place-items: center; color: var(--accent); font-weight: 800; }
+  .last .t { flex: 1; } .last .t span { display: block; font-size: 11px; color: var(--fg-muted); }
+
+  /* wizard */
+  .steps { display: flex; gap: 6px; margin-bottom: 12px; font-size: 11px; }
+  .steps span { flex: 1; padding-top: 6px; border-top: 2px solid var(--border); color: var(--fg-muted); }
+  .steps span.on { border-color: var(--accent); color: var(--fg); }
+  .steps span.done { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+  .map { font: 11px ui-monospace, Consolas, monospace; padding: 6px 8px; border-radius: 6px; background: var(--hover); margin: 4px 0; }
+  .map .arr { color: var(--accent); }
+  .ok { color: var(--green); } .miss { color: var(--amber); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Esporta / importa configurazione</h1>
+  <p>Un file <code>flowcode-backup-AAAA-MM-GG.zip</code> con tutte le impostazioni dell'utente, da reimportare su un altro PC o dopo una reinstallazione. Funziona anche fuori da flow-os; lo stesso export servirà a <code>/flow/export</code>.</p>
+</header>
+<div class="ctl"><span class="lab">Tema</span><button class="on" data-t="">Scuro</button><button data-t="carta">Carta</button></div>
+
+<div class="base">
+  <b>Comune a tutte le varianti</b>
+  <ul>
+    <li><b>Dentro:</b> aspetto e lingua, terminale e avvio, browser, dettatura (il modello si riscarica), agenti e strumenti, notifiche, scorciatoie, pagina Nuova tab con lo sfondo, plugin Funzionalità e viste agente, preferiti, profili (nomi, colori, ordine account, cartelle di progetto), ibernazione.</li>
+    <li><b>Opzionale:</b> configurazione degli agenti nei profili (<code>settings.json</code>, <code>CLAUDE.md</code>, comandi, skill, agenti) - senza credenziali; cronologia comandi; accelerazione GPU.</li>
+    <li><b>Mai:</b> login e chiavi degli agenti, dispositivi associati e chiave del PC (il telefono va riassociato), token MCP, cookie del browser interno, sessione aperta, cache e log, approvazioni dei comandi dei plugin (vanno riconfermate).</li>
+    <li><b>Import:</b> prima salva in automatico un backup dello stato attuale; i percorsi della vecchia home vengono riscritti sulla nuova (<code>C:\Users\mario</code> → <code>C:\Users\max</code>) e quelli che non esistono vengono segnalati; shell sconosciute (es. <code>wsl:Ubuntu</code> senza WSL) tornano a "Sistema". Alla fine Flowcode si riavvia (le tab vengono ripristinate).</li>
+    <li>Impostazioni singole: sostituite. Liste (preferiti, plugin, profili): unite, chiede prima di sovrascrivere un elemento con lo stesso nome.</li>
+  </ul>
+</div>
+
+<section class="v">
+  <h2>A · Due pulsanti in Info › Backup + finestra con le categorie <span class="rec">CONSIGLIATA</span></h2>
+  <p>Gruppo "Backup" nella sezione Info, tra Diagnostica e Manutenzione. "Esporta…" e "Importa…" aprono la stessa finestra con le categorie spuntabili; all'import mostra cosa c'è nel file e cosa cambierà.</p>
+  <div class="row">
+    <div><div class="cap">Impostazioni › Info</div>
+      <div class="win">
+        <div class="nav"><div>Aspetto</div><div>Terminale</div><div>Agenti</div><div>Profili</div><div>Funzionalità</div><div class="on">Info</div></div>
+        <div class="page">
+          <div class="grp">Diagnostica</div>
+          <div class="srow ghost"><div class="l"><div class="bar"></div></div></div>
+          <div class="grp">Backup</div>
+          <div class="srow"><div class="l">Esporta configurazione<div class="d">Impostazioni, profili, plugin e preferiti in un file .zip. Senza login né chiavi.</div></div><span class="btn">Esporta…</span></div>
+          <div class="srow"><div class="l">Importa configurazione<div class="d">Da un backup di Flowcode. Prima salva lo stato attuale.</div></div><span class="btn">Importa…</span></div>
+          <div class="grp">Manutenzione</div>
+          <div class="srow ghost"><div class="l"><div class="bar"></div></div></div>
+        </div>
+      </div>
+    </div>
+    <div><div class="cap">Importa… → finestra</div>
+      <div class="win">
+        <div class="nav"><div>Aspetto</div><div class="on">Info</div></div>
+        <div class="page"></div>
+        <div class="scrim"><div class="modal">
+          <h3>Importa configurazione</h3>
+          <div class="sub">flowcode-backup-2026-12-19.zip · Flowcode 0.47.0 · da DESKTOP-MARIO</div>
+          <div class="chk"><span class="box on">✓</span><span class="t">Aspetto, terminale e browser<div class="n">tema Carta, palette Salvia, font 13</div></span></div>
+          <div class="chk"><span class="box on">✓</span><span class="t">Agenti e notifiche<div class="n">strumenti, rotazione account, ripresa automatica</div></span></div>
+          <div class="chk"><span class="box on">✓</span><span class="t">Scorciatoie e Nuova tab<div class="n">4 scorciatoie personalizzate, sfondo</div></span></div>
+          <div class="chk"><span class="box on">✓</span><span class="t">Profili<div class="n">Lavoro, Personale · <span class="warn">gli account andranno ricollegati</span></div></span></div>
+          <div class="chk"><span class="box on">✓</span><span class="t">Plugin e viste agente<div class="n">6 plugin, 1 vista · 2 già presenti: chiederà</div></span></div>
+          <div class="chk"><span class="box on">✓</span><span class="t">Preferiti<div class="n">12 cartelle · <span class="warn">2 non trovate su questo PC</span></div></span></div>
+          <div class="chk"><span class="box">&nbsp;</span><span class="t">Configurazione agenti nei profili<div class="n">CLAUDE.md, comandi, skill (senza credenziali)</div></span></div>
+          <div class="note">Percorsi: <b>C:\Users\mario</b> → <b>C:\Users\max</b></div>
+          <div class="foot"><span class="sp">Flowcode si riavvierà</span><span class="btn">Annulla</span><span class="btn pri">Importa e riavvia</span></div>
+        </div></div>
+      </div>
+    </div>
+    <ul class="pros">
+      <li><b>+</b> Dove sono già Diagnostica e Manutenzione: si trova facilmente.</li>
+      <li><b>+</b> Un'unica finestra per entrambe le direzioni; all'import vedi i conteggi e gli avvisi prima di confermare.</li>
+      <li><b>−</b> Nessuno storico dei backup.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="v">
+  <h2>B · Sezione dedicata "Backup"</h2>
+  <p>Nuova voce nel menu delle impostazioni. Le categorie sono card sempre visibili; in alto l'ultimo backup fatto. Utile se in futuro arriva un backup automatico periodico.</p>
+  <div class="row">
+    <div class="win">
+      <div class="nav"><div>Aspetto</div><div>Terminale</div><div>Agenti</div><div>Profili</div><div>Funzionalità</div><div class="on">Backup</div><div>Info</div></div>
+      <div class="page">
+        <div class="last"><span class="ic">⇩</span><span class="t">Ultimo backup: oggi 16:40<span>Documenti\Flowcode\flowcode-backup-2026-12-19.zip</span></span><span class="btn">Mostra</span></div>
+        <div class="grp">Cosa includere</div>
+        <div class="cards">
+          <div class="card on"><span class="box on">✓</span><span class="t"><b>Aspetto e terminale</b><span>tema, font, shell, avvio</span></span></div>
+          <div class="card on"><span class="box on">✓</span><span class="t"><b>Agenti</b><span>strumenti, notifiche, ibernazione</span></span></div>
+          <div class="card on"><span class="box on">✓</span><span class="t"><b>Scorciatoie e Nuova tab</b><span>con lo sfondo</span></span></div>
+          <div class="card on"><span class="box on">✓</span><span class="t"><b>Profili</b><span>senza login</span></span></div>
+          <div class="card on"><span class="box on">✓</span><span class="t"><b>Plugin</b><span>Funzionalità e viste</span></span></div>
+          <div class="card on"><span class="box on">✓</span><span class="t"><b>Preferiti</b><span>cartelle e "mai chiedere"</span></span></div>
+          <div class="card"><span class="box">&nbsp;</span><span class="t"><b>Config agenti</b><span>CLAUDE.md, skill, comandi</span></span></div>
+          <div class="card"><span class="box">&nbsp;</span><span class="t"><b>Cronologia comandi</b><span>può contenere token</span></span></div>
+        </div>
+        <div class="foot" style="justify-content:flex-start"><span class="btn pri">Esporta</span><span class="btn">Importa…</span></div>
+      </div>
+    </div>
+    <ul class="pros">
+      <li><b>+</b> Tutto visibile senza aprire finestre.</li>
+      <li><b>+</b> Spazio per un backup automatico futuro.</li>
+      <li><b>−</b> Una voce di menu in più per un'azione rara.</li>
+      <li><b>−</b> L'anteprima dell'import serve comunque in una finestra.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="v">
+  <h2>C · Procedura guidata d'importazione</h2>
+  <p>Export con un clic (tutto il consigliato). L'import è una procedura in 3 passi: scegli il file → controlla percorsi e shell → conferma. Più adatta a chi migra su un PC nuovo.</p>
+  <div class="row">
+    <div class="win">
+      <div class="nav"><div>Aspetto</div><div class="on">Info</div></div>
+      <div class="page"></div>
+      <div class="scrim"><div class="modal">
+        <div class="steps"><span class="done">1 · File</span><span class="on">2 · Percorsi</span><span>3 · Conferma</span></div>
+        <h3>Controlla i percorsi</h3>
+        <div class="sub">La home del vecchio PC è diversa: i percorsi sono stati adattati.</div>
+        <div class="map">C:\Users\mario\Progetti\flowcode <span class="arr">→</span> C:\Users\max\Progetti\flowcode <span class="ok">✓</span></div>
+        <div class="map">C:\Users\mario\Progetti\sito <span class="arr">→</span> C:\Users\max\Progetti\sito <span class="ok">✓</span></div>
+        <div class="map">D:\Clienti\acme <span class="miss">non trovata</span></div>
+        <div class="map">shell wsl:Ubuntu <span class="arr">→</span> Sistema <span class="miss">WSL assente</span></div>
+        <div class="chk" style="margin-top:6px"><span class="t">Cartelle non trovate</span><span class="seg"><span class="on">Tieni</span><span>Scarta</span></span></div>
+        <div class="foot"><span class="btn">Indietro</span><span class="btn pri">Avanti</span></div>
+      </div></div>
+    </div>
+    <ul class="pros">
+      <li><b>+</b> Massima chiarezza sui percorsi quando cambi PC.</li>
+      <li><b>−</b> Tre passi anche quando non c'è nulla da sistemare.</li>
+      <li><b>−</b> Più codice da mantenere.</li>
+    </ul>
+  </div>
+</section>
+
+<script>
+document.querySelectorAll('.ctl button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.ctl button').forEach(x => x.classList.toggle('on', x === b));
+  document.body.className = b.dataset.t;
+});
+</script>
+</body>
+</html>
