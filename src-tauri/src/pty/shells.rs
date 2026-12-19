@@ -129,6 +129,10 @@ pub struct ShellOption {
 /// launch. Same spawn shape as `wsl_default_distro` in system.rs.
 #[cfg(target_os = "windows")]
 pub(super) fn wsl_installed() -> bool {
+    // No registered distro: the inbox stub would open an installer window.
+    if !crate::util::wsl_present() {
+        return false;
+    }
     let mut cmd = std::process::Command::new("wsl.exe");
     cmd.args(["-l", "-q"]).stdin(std::process::Stdio::null());
     cmd.creation_flags(CREATE_NO_WINDOW);

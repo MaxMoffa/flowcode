@@ -403,6 +403,10 @@ const WSL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// `None` when it can't start or times out.
 pub(crate) fn run_wsl(mut cmd: std::process::Command) -> Option<std::process::Output> {
     use std::process::Stdio;
+    // Without a registered distro `wsl.exe` is an installer stub that opens its own window.
+    if !crate::util::wsl_present() {
+        return None;
+    }
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);

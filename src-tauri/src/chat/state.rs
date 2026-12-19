@@ -641,6 +641,9 @@ fn wsl_codex_cached(distro: Option<&str>) -> Option<String> {
     const WSL_CODEX_TTL: std::time::Duration = std::time::Duration::from_secs(600);
     type Seen = Mutex<HashMap<Option<String>, (std::time::Instant, String)>>;
     static SEEN: std::sync::OnceLock<Seen> = std::sync::OnceLock::new();
+    if !crate::util::wsl_present() {
+        return None;
+    }
     let key = distro.map(str::to_string);
     if let Some((at, path)) = lock(SEEN.get_or_init(Default::default)).get(&key) {
         if at.elapsed() < WSL_CODEX_TTL {
@@ -667,7 +670,11 @@ pub(super) fn spawn_agent(app: &AppHandle, agent: &str, cwd: &str, profile: Opti
     let (program, args) = launch_command(agent).ok_or_else(|| format!("unknown agent: {agent}"))?;
     #[cfg(target_os = "windows")]
     if let Some(wsl) = wsl {
-        let cached = (agent == "codex").then(|| wsl_codex_cached(wsl.distro.as_deref())).flatten();
+        // No registered distro: the inbox `wsl.exe` stub would open an installer window.
+        if !crate::util::wsl_present() {
+            return Err("WSL is not installed on this PC".to_string());
+        }
+        let cached =(agent == "codex").then(|| wsl_codex_cached(wsl.distro.as_deref())).flatten();
         let (script, line) = wsl_script_with(agent, cached.as_deref()).ok_or_else(|| format!("unknown agent: {agent}"))?;
         crate::acp_adapters::refresh_wsl_in_background(wsl.distro.clone(), agent);
         let mut cmd = Command::new("wsl.exe");
@@ -1012,6 +1019,8 @@ pub(super) fn handshake(chat: &Chat, cwd: &str, resume: Option<String>, strict: 
         Some(session_id) => {
             let mut loaded = Err(String::new());
             let t_load = std::time::Instant::now();
+            // The log's sequence before the load: what it gains is the history replayed (measure only).
+            let seq_before = lock(&chat.log).seq;
             // v2 replays through `session/resume` + `replayFrom`: its user messages are history until the answer.
             if v2 {
                 let mut run = lock(&chat.v2);
@@ -1033,7 +1042,8 @@ pub(super) fn handshake(chat: &Chat, cwd: &str, resume: Option<String>, strict: 
                     break;
                 }
             }
-            eprintln!("chat: timing {} session/load {} ms (ok: {})", chat.agent, t_load.elapsed().as_millis(), loaded.is_ok());
+            let replayed = lock(&chat.log).seq.saturating_sub(seq_before);
+            eprintln!("chat: timing {} session/load {} ms (ok: {}, {} events replayed)", chat.agent, t_load.elapsed().as_millis(), loaded.is_ok(), replayed);
             if v2 {
                 lock(&chat.v2).state.replaying = false;
             }

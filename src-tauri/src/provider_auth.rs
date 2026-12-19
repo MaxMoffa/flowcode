@@ -481,6 +481,8 @@ fn start(app: &AppHandle, owner: &str, mut state: AuthState, remote: bool, wsl: 
         #[cfg(target_os = "windows")]
         let mut command = match &wsl {
             // Cline's chat runs in the distro, so its sign-in is saved there too.
+            // No registered distro: the inbox `wsl.exe` stub would open an installer window.
+            Some(_) if !crate::util::wsl_present() => return Err("wsl_not_installed".into()),
             Some(distro) => { let mut cmd = CommandBuilder::new("wsl.exe"); if let Some(d) = distro { cmd.args(["-d", d]); } cmd.args(["--exec", "bash", "-lc", line]); cmd }
             None => { let mut cmd = CommandBuilder::new("cmd.exe"); cmd.args(["/D", "/C", line]); cmd }
         };

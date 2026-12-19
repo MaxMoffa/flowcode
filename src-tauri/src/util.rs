@@ -134,6 +134,63 @@ fn cached_lookup(cache: &Lookups, key: &str, lookup: impl FnOnce() -> Option<Str
     value
 }
 
+/// How long "is any distro registered" is trusted.
+const WSL_PRESENT_TTL: Duration = Duration::from_secs(30);
+
+/// Whether at least one WSL distro is registered (`false` off Windows). Read
+/// from the registry, no process: on a PC without WSL the inbox `wsl.exe` is a
+/// stub that opens its own console window offering to install it (even when
+/// our child is `CREATE_NO_WINDOW`), so `wsl.exe` must never run unless this
+/// is `true`. Cached for 30 s, so installing WSL later is picked up.
+pub(crate) fn wsl_present() -> bool {
+    static CACHE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    if !cfg!(windows) {
+        return false;
+    }
+    if let Some((at, answer)) = *lock(&CACHE) {
+        if at.elapsed() < WSL_PRESENT_TTL {
+            return answer;
+        }
+    }
+    let answer = wsl_distro_keys() > 0;
+    *lock(&CACHE) = Some((Instant::now(), answer));
+    answer
+}
+
+/// Number of distro subkeys (`{GUID}` names) under `HKCU\...\Lxss`; 0 when the key is missing. Other
+/// subkeys (`AppxInstallerCache`) are left over by WSL's installer and don't mean a distro exists.
+#[cfg(windows)]
+fn wsl_distro_keys() -> u32 {
+    use windows_sys::Win32::System::Registry::{RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ};
+    let path: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Lxss\0".encode_utf16().collect();
+    let mut key: HKEY = std::ptr::null_mut();
+    let mut count = 0;
+    // SAFETY: `path` is NUL-terminated; `name` is a buffer of `len` u16s; `key` is closed below once opened.
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_READ, &mut key) != 0 {
+            return 0;
+        }
+        let mut name = [0u16; 256];
+        for index in 0.. {
+            let mut len = name.len() as u32;
+            let status = RegEnumKeyExW(key, index, name.as_mut_ptr(), &mut len, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+            if status != 0 {
+                break;
+            }
+            if name[0] == u16::from(b'{') {
+                count += 1;
+            }
+        }
+        RegCloseKey(key);
+    }
+    count
+}
+
+#[cfg(not(windows))]
+fn wsl_distro_keys() -> u32 {
+    0
+}
+
 /// How long "is a distro running" is trusted.
 const WSL_RUNNING_TTL: Duration = Duration::from_secs(5);
 
@@ -147,7 +204,7 @@ pub(crate) fn wsl_running() -> bool {
         running: bool,
     }
     static STATE: Mutex<State> = Mutex::new(State { last: None, running: false });
-    if !cfg!(windows) {
+    if !wsl_present() {
         return false;
     }
     {

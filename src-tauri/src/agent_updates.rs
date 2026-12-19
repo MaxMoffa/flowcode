@@ -333,6 +333,10 @@ fn wsl_command(distro: Option<&str>, script: &str) -> Command {
 /// Probes `specs` inside the distro with ONE `wsl.exe` start: per installed
 /// agent a line `id<TAB>resolved path<TAB>first line of --version`.
 fn detect_wsl(specs: &[&Spec], distro: Option<&str>) -> Vec<(&'static str, Found)> {
+    // No registered distro: the inbox `wsl.exe` stub would open an installer window.
+    if !crate::util::wsl_present() {
+        return Vec::new();
+    }
     let script = specs
         .iter()
         .map(|s| {
@@ -654,6 +658,9 @@ pub async fn agent_update(app: AppHandle, id: String, wsl: bool, wsl_distro: Opt
         // The distro name is an argv entry, never shell text, but not an option.
         if distro.is_some_and(|d| d.starts_with('-') || d.contains(['\0', '\n'])) || (wsl && !cfg!(windows)) {
             return Err("invalid distro".to_string());
+        }
+        if wsl && !crate::util::wsl_present() {
+            return Err("WSL is not installed on this PC".to_string());
         }
         let _guard = RunGuard::take(format!("{}|{wsl}|{}", spec.id, distro.unwrap_or(""))).ok_or("busy")?;
         let before = evaluate(spec, wsl, distro);

@@ -348,6 +348,9 @@ pub(crate) fn refresh_wsl_in_background(distro: Option<String>, agent: &str) {
     #[cfg(target_os = "windows")]
     {
         let Some(pkg) = package(agent) else { return };
+        if !crate::util::wsl_present() {
+            return;
+        }
         let key = format!("wsl:{}:{agent}", distro.as_deref().unwrap_or(""));
         // Starting `wsl.exe` costs a bash login: throttle successful checks only.
         static LAST: OnceLock<Mutex<std::collections::HashMap<String, Instant>>> = OnceLock::new();
