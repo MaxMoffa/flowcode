@@ -41,3 +41,9 @@ html[data-in-flow] .term-tab-new,
 html[data-in-flow] .agent-history-search {
   display: none !important;
 }
+
+/* Flow's agent at work in the page (`data-flow-agent`, set by useAgentSpace): the front tab carries the SDK's agent
+   colour, nothing else turns violet. */
+:root[data-flow-agent] .term-tab.is-active {
+  box-shadow: inset 0 0 0 1.5px var(--agent, var(--acc, currentColor));
+}

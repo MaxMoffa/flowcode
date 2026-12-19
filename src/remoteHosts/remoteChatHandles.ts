@@ -23,3 +23,39 @@ export function requestRemoteChatClear(hostId: string, chatId: string): boolean 
   last();
   return true;
 }
+
+/** What a followed chat lets a surface outside its view do, through the very functions of its composer (the queue and
+ * its delivery, the model and mode switches) and read (its latest items, for what Flow's agent is told). */
+export interface RemoteChatApi {
+  send: (text: string) => void;
+  setModel?: (modelId: string) => void;
+  setMode?: (modeId: string) => void;
+  /** The conversation as the view shows it now. */
+  items: () => import("../chat/chatModel").ChatItem[];
+}
+
+const apis = new Map<string, RemoteChatApi>();
+const watchers = new Set<() => void>();
+
+/** Tells the watchers a followed chat appeared, went or changed. */
+export function touchRemoteChats() {
+  watchers.forEach((w) => w());
+}
+
+/** Calls `fn` whenever a followed chat appears, goes or changes; returns the unsubscribe. */
+export function watchRemoteChats(fn: () => void): () => void {
+  watchers.add(fn);
+  return () => void watchers.delete(fn);
+}
+
+export function registerRemoteChatApi(hostId: string, chatId: string, api: RemoteChatApi): () => void {
+  const key = keyOf(hostId, chatId);
+  apis.set(key, api);
+  touchRemoteChats();
+  return () => {
+    if (apis.get(key) === api) apis.delete(key);
+    touchRemoteChats();
+  };
+}
+
+export const remoteChatApi = (hostId: string, chatId: string): RemoteChatApi | undefined => apis.get(keyOf(hostId, chatId));

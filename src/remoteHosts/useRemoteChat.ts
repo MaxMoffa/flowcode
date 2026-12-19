@@ -5,7 +5,7 @@ import { eventsActivity } from "../chat/cacheWarning";
 import { forgetCacheWarning } from "../chat/useCacheWarning";
 import { applyLocalError, initialChat, isAgentBusy } from "../chat/chatModel";
 import { ECHO_TIMEOUT_MS, echoLanded, withEcho, type Echo } from "./optimisticEcho";
-import { registerRemoteChatClear } from "./remoteChatHandles";
+import { registerRemoteChatApi, registerRemoteChatClear, touchRemoteChats } from "./remoteChatHandles";
 import type { ChatSession } from "../chat/useChat";
 import { invoke } from "@tauri-apps/api/core";
 import type { ChatAttachment, ChatEvent } from "../chat/chatTypes";
@@ -535,6 +535,12 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
     setOpenError(null);
     setRetryTick((n) => n + 1);
   }, []);
+
+  // Flow's agent (the web UI inside Flow) sends and switches through these same functions, and reads the items.
+  const itemsRef = useRef(model.items);
+  itemsRef.current = model.items;
+  useEffect(() => registerRemoteChatApi(hostId, chatId, { send: (text) => send(text), setModel: canSetModel ? setModel : undefined, setMode, items: () => itemsRef.current }), [hostId, chatId, send, setModel, setMode, canSetModel]);
+  useEffect(() => touchRemoteChats(), [model.items]);
 
   return {
     openError,

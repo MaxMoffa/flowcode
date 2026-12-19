@@ -29,6 +29,9 @@ pub(super) const CAPABILITIES: &[Capability] = &[
     Capability { name: "cards", feature: Some("cards"), path: Some("cards") },
     Capability { name: "signals", feature: Some("signals"), path: Some("signals") },
     Capability { name: "needs", feature: Some("needs"), path: Some("needs") },
+    // Runs the coding-agent CLIs the user chose (contract 9.2): permission requests are Needs, starting a session and
+    // shell commands are `out` actions of the page (src/web/flowSpace/spaceAgent.ts), no account secret in `/flow/export`.
+    Capability { name: "agent-host", feature: None, path: None },
 ];
 
 /// The paths a capability answers besides its own: `signals/catalog` and the actions under `needs/`.
@@ -130,7 +133,7 @@ mod tests {
         // The widgets, none on the phone's launcher.
         assert_eq!(m["widgets"].as_array().unwrap().len(), 3);
         assert!(m["widgets"].as_array().unwrap().iter().all(|w| w["android"] == false));
-        assert_eq!(m["capabilities"], json!(["mcp", "embed", "search", "resolve", "cards", "signals", "needs"]));
+        assert_eq!(m["capabilities"], json!(["mcp", "embed", "search", "resolve", "cards", "signals", "needs", "agent-host"]));
         assert_eq!(m["features"], json!(["search", "resolve", "cards", "signals", "needs"]));
         // The page is the front page, and its WebSocket goes through Flow's frame; no node name unless FLOW_NAME says one.
         assert_eq!(m["ui"], "/");

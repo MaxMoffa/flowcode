@@ -8,6 +8,7 @@ import { remoteEntries } from "../../../shared/remoteEntries";
 import { serviceUrl } from "../baseUrl";
 import { WEB_HOST_ID } from "../isWeb";
 import { flowClient, requestNewTabDialog, useInFlow } from "./flowState";
+import { useFlowAgent, type PanelControls } from "./useAgentSpace";
 
 /** Intents of the manifest (`/new-chat`, ...): they open the dialog the hidden "+" of the strip would. */
 const INTENT_ROUTES = new Set(["/new-chat", "/new-terminal", "/open-folder"]);
@@ -175,12 +176,13 @@ export function useFlowBridge() {
   }, [client, summary.state, summary.label, summary.waiting]);
 }
 
-function Bridge(): null {
+function Bridge({ panels }: { panels?: PanelControls }): null {
   useFlowBridge();
+  useFlowAgent(panels);
   return null;
 }
 
 /** Mounts `useFlowBridge` only inside Flow (a hook cannot be conditional). */
-export function FlowBridge() {
-  return useInFlow() ? createElement(Bridge) : null;
+export function FlowBridge({ panels }: { panels?: PanelControls }) {
+  return useInFlow() ? createElement(Bridge, { panels }) : null;
 }

@@ -516,7 +516,7 @@ function Shell() {
         />
       )}
       {pluginToast && <PluginToast message={pluginToast} />}
-      {isWeb && <FlowBridge />}
+      {isWeb && <FlowBridge panels={{ sidebarVisible: sidebarState.sidebarVisible, sidebarTab: sidebarState.sidebarTab, setSidebarTab: sidebarState.setSidebarTab, toggleSidebar: () => togglePanel("sidebar"), browserOpen, toggleBrowser: () => togglePanel("browser") }} />}
       {!isWeb && pairingHost && <PairHostDialog onClose={() => setPairingHost(false)} />}
       {isMainWindow && !isWeb && <CrashReportDialog />}
       {!isWeb && <ReportProblemDialog />}
