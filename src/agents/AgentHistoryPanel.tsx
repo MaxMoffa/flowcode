@@ -252,6 +252,7 @@ ${projectCwd}`;
         profileId,
         currentProfileId,
         profilePicker: true,
+        accounts: true,
         onProfileChange: setProfileId,
         onNew: (cli, profile) => onNewSession(cli, projectCwd, profile),
       }}

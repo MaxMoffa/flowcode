@@ -1462,8 +1462,6 @@ export const en: Record<MessageKey, string> = {
   "autoResume.badge.title": "Resumes automatically at {time} - click to cancel",
   "settings.accountRotation.label": "Switch account at the limit",
   "settings.accountRotation.description": "When an account reaches its limit, the chat continues on the next account in the profile's rotation (even of another agent). If none is free, it resumes at the reset.",
-  "chat.account.title": "Profile account",
-  "chat.account.busy": "Available when the agent is done",
   "chat.rotation.limit": "↻ Continued with {to} — {from} at its limit until {time}",
   "chat.rotation.limitNoTime": "↻ Continued with {to} — {from} at its limit",
   "chat.rotation.manual": "↻ Switched to {to} — was {from}",

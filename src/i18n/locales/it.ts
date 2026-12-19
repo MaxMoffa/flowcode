@@ -1468,8 +1468,6 @@ export const it = {
   "autoResume.badge.title": "Riprende in automatico alle {time} - clic per annullare",
   "settings.accountRotation.label": "Cambia account al limite",
   "settings.accountRotation.description": "Quando un account raggiunge il limite, la chat continua sul prossimo account in rotazione del profilo (anche di un altro agente). Se nessuno è libero, riprende al reset.",
-  "chat.account.title": "Account del profilo",
-  "chat.account.busy": "Disponibile quando l'agente ha finito",
   "chat.rotation.limit": "↻ Continuato con {to} — {from} al limite fino alle {time}",
   "chat.rotation.limitNoTime": "↻ Continuato con {to} — {from} al limite",
   "chat.rotation.manual": "↻ Passato a {to} — era {from}",

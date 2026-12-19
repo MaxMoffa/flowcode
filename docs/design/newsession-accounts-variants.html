@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Account nel menu "Nuova sessione" · varianti</title>
+<style>
+  :root { --bg: #15110e; --surface: #1f1a16; --side: #1a1612; --menu: #262019; --fg: #ece4da; --fg-muted: #a39887; --border: rgba(236,228,218,.1); --hover: rgba(236,228,218,.07); --accent: #d9a35b; --on-accent: #1a140f; --red: #d9776b; --green: #8fb98a; }
+  body.carta { --bg: #f3ece1; --surface: #fdf8f0; --side: #f6efe4; --menu: #fffaf2; --fg: #2b241d; --fg-muted: #7a6d5d; --border: rgba(43,36,29,.12); --hover: rgba(43,36,29,.06); --accent: #b07a2f; --on-accent: #fff; --red: #b9473a; --green: #4f8a49; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); padding: 28px 32px 60px; }
+  h1 { margin: 0 0 6px; font-size: 22px; }
+  header p { margin: 0 0 6px; color: var(--fg-muted); max-width: 980px; }
+  .ctl { display: flex; gap: 6px; align-items: center; margin: 14px 0 22px; }
+  .ctl .lab { font-size: 12px; color: var(--fg-muted); margin-right: 4px; }
+  .ctl button { font: inherit; font-size: 12.5px; padding: 5px 11px; border-radius: 8px; border: 0; cursor: pointer; color: var(--fg-muted); background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .ctl button.on { color: var(--on-accent); background: var(--accent); }
+  .base { max-width: 1060px; padding: 14px 16px; margin-bottom: 30px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); font-size: 13px; }
+  .base ul { margin: 6px 0 0; padding-left: 18px; color: var(--fg-muted); }
+  .base b { color: var(--fg); }
+  section.v { margin-bottom: 52px; }
+  section.v > h2 { margin: 0 0 4px; font-size: 17px; }
+  .rec { font-size: 11px; font-weight: 700; color: var(--accent); margin-left: 8px; vertical-align: 2px; }
+  section.v > p { margin: 0 0 14px; color: var(--fg-muted); max-width: 980px; font-size: 13px; }
+  .row { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; }
+  .cap { font-size: 11.5px; color: var(--fg-muted); margin: 0 0 6px; }
+  .pros { font-size: 12.5px; color: var(--fg-muted); max-width: 360px; }
+  .pros li { margin-bottom: 4px; }
+  .pros b { color: var(--fg); }
+
+  /* agent badges */
+  .ag { flex: none; width: 14px; height: 14px; border-radius: 4px; display: inline-grid; place-items: center; font-size: 8.5px; font-weight: 800; color: #fff; background: #777; }
+  .ag.cl { background: #d97757; } .ag.cx { background: #5b5750; } .ag.ge { background: #4a7fd1; } .ag.oc { background: #3f8a74; } .ag.cn { background: #8a62c0; } .ag.vi { background: #c0762f; }
+
+  /* sidebar mock */
+  .side { position: relative; width: 280px; height: 470px; border-radius: 12px; overflow: hidden; background: var(--side); box-shadow: 0 0 0 1px var(--border), 0 20px 50px -20px rgba(0,0,0,.6); display: flex; flex-direction: column; font-size: 12px; }
+  .side-tabs { display: flex; gap: 2px; padding: 8px 8px 0; border-bottom: 1px solid var(--border); }
+  .side-tabs span { padding: 5px 10px; color: var(--fg-muted); font-size: 11.5px; }
+  .side-tabs span.on { color: var(--fg); box-shadow: inset 0 -2px 0 var(--accent); }
+  .search { margin: 8px; height: 26px; border-radius: 6px; background: var(--hover); }
+  .hist { flex: 1; padding: 0 8px; }
+  .grp { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-muted); padding: 6px 4px 4px; }
+  .hrow { display: flex; gap: 8px; align-items: center; padding: 5px 4px; }
+  .hrow .b { flex: 1; min-width: 0; }
+  .hrow .t { height: 7px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 22%, transparent); margin-bottom: 4px; }
+  .hrow .m { height: 5px; width: 40%; border-radius: 3px; background: color-mix(in srgb, var(--fg) 10%, transparent); }
+  .foot { position: relative; padding: 8px; border-top: 1px solid var(--border); }
+  .split { display: flex; height: 28px; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+  .split .new { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .split .caret { width: 26px; display: grid; place-items: center; border-left: 1px solid var(--border); color: var(--fg-muted); background: var(--hover); }
+
+  /* menu */
+  .menu { position: absolute; left: 8px; right: 8px; bottom: calc(100% - 4px); padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--menu); box-shadow: 0 8px 24px rgba(0,0,0,.3); z-index: 2; }
+  .mhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 6px; color: var(--fg-muted); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+  .psel { text-transform: none; letter-spacing: 0; font-size: 11px; color: var(--fg); padding: 2px 8px; border-radius: 5px; background: var(--hover); display: inline-flex; gap: 5px; align-items: center; }
+  .psel i { width: 7px; height: 7px; border-radius: 50%; background: #7fa7d9; display: inline-block; }
+  .it { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 8px; border-radius: 5px; cursor: pointer; }
+  .it:hover, .it.hov { background: var(--hover); }
+  .it .lbl { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+  .it .em { font-size: 10.5px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .it.two { min-height: 34px; }
+  .chk { color: var(--accent); font-size: 12px; margin-left: auto; }
+  .sub { padding-left: 30px; min-height: 22px; font-size: 11.5px; color: var(--fg-muted); }
+  .sub .em { font-size: 11.5px; }
+  .sub:hover, .sub.hov { color: var(--fg); }
+  .sub .pip { width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid currentColor; flex: none; }
+  .sub .pip.on { background: var(--accent); border-color: var(--accent); }
+  .cnt { font-size: 10px; color: var(--fg-muted); padding: 0 6px; border-radius: 8px; background: var(--hover); }
+  .arr { color: var(--fg-muted); font-size: 10px; }
+  .sep { height: 1px; background: var(--border); margin: 4px 2px; }
+  .off { opacity: .5; }
+  .tag { font-size: 9.5px; font-weight: 700; padding: 0 5px; border-radius: 4px; }
+  .tag.lim { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
+  .flyout { position: absolute; left: calc(100% + 4px); width: 210px; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--menu); box-shadow: 0 8px 24px rgba(0,0,0,.3); z-index: 3; }
+  .side.wide { overflow: visible; }
+
+  /* composer mock */
+  .comp { width: 520px; border-radius: 14px; padding: 10px 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--border); }
+  .comp .ta { height: 38px; color: var(--fg-muted); font-size: 13px; }
+  .acts { display: flex; align-items: center; gap: 8px; }
+  .seg { display: inline-flex; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--border); overflow: hidden; font-size: 11.5px; }
+  .seg span { padding: 4px 10px; color: var(--fg-muted); display: inline-flex; gap: 5px; align-items: center; }
+  .seg span + span { border-left: 1px solid var(--border); }
+  .seg .bad { color: var(--red); text-decoration: line-through; background: color-mix(in srgb, var(--red) 10%, transparent); }
+  .send { margin-left: auto; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Account nel menu "Nuova sessione"</h1>
+  <p>Il selettore account esce dal composer della chat (torna <b>+ · modalità · modello</b>) e va nel menu del triangolino accanto a <b>Nuova sessione</b>, nella barra laterale Cronologia. Lì scegli con quale account (e agente) parte la nuova sessione.</p>
+</header>
+<div class="ctl"><span class="lab">Tema</span><button class="on" data-t="">Scuro</button><button data-t="carta">Carta</button></div>
+
+<div class="base">
+  <b>Comune a tutte le varianti</b>
+  <ul>
+    <li>Composer: tolta la pill account (<code>ChatAccountSelect</code>). La rotazione automatica al limite resta, così come il divisore nella timeline.</li>
+    <li>Il selettore profilo in testa al menu resta: la lista account segue il profilo scelto.</li>
+    <li>Un agente con un solo account si comporta come oggi (una riga, niente email extra se non serve).</li>
+    <li>Account non connessi: non mostrati (come i chip del New tab). Il pulsante grande "Nuova sessione" usa l'account attivo dell'agente corrente.</li>
+  </ul>
+</div>
+
+<section class="v">
+  <h2>Composer: prima / dopo</h2>
+  <p>Si torna allo stato precedente al multi-account.</p>
+  <div class="row">
+    <div><div class="cap">Oggi</div>
+      <div class="comp"><div class="ta">Scrivi un messaggio…</div><div class="acts"><div class="seg"><span>+</span><span>Auto</span><span>Opus 5.5</span><span class="bad"><i class="ag cl">C</i>mario@…</span></div><div class="send"></div></div></div>
+    </div>
+    <div><div class="cap">Dopo</div>
+      <div class="comp"><div class="ta">Scrivi un messaggio…</div><div class="acts"><div class="seg"><span>+</span><span>Auto</span><span>Opus 5.5</span></div><div class="send"></div></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="v">
+  <h2>A · Account sotto l'agente <span class="rec">CONSIGLIATA</span></h2>
+  <p>Riga agente come oggi; se ha 2+ account, gli account compaiono rientrati sotto, con un pallino sull'account attivo. Click sulla riga agente = account attivo; click su un'email = quell'account.</p>
+  <div class="row">
+    <div class="side" id="sideA"></div>
+    <ul class="pros">
+      <li><b>+</b> Leggibile a colpo d'occhio, nessun livello extra.</li>
+      <li><b>+</b> Con un account per agente il menu è identico a oggi.</li>
+      <li><b>−</b> Il menu si allunga con molti account (scroll oltre ~10 righe).</li>
+    </ul>
+  </div>
+</section>
+
+<section class="v">
+  <h2>B · Lista piatta di account</h2>
+  <p>Una riga per account, come i chip del New tab: nome agente + email piccola sotto. Stesso ordine di Impostazioni › Profili.</p>
+  <div class="row">
+    <div class="side" id="sideB"></div>
+    <ul class="pros">
+      <li><b>+</b> Coerente con New tab e Profili (stesso ordine).</li>
+      <li><b>+</b> Un click, sempre esplicito su quale account.</li>
+      <li><b>−</b> Righe più alte anche per agenti con un solo account.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="v">
+  <h2>C · Sottomenu laterale</h2>
+  <p>Menu agenti invariato; gli agenti con più account hanno ▸ e il conteggio. Passando sopra si apre a destra un sottomenu con gli account.</p>
+  <div class="row">
+    <div class="side wide" id="sideC"></div>
+    <ul class="pros" style="margin-left:220px">
+      <li><b>+</b> Menu principale compatto, uguale a oggi.</li>
+      <li><b>−</b> Il sottomenu esce sopra il contenuto (la sidebar è stretta).</li>
+      <li><b>−</b> Account meno visibili, un passaggio in più.</li>
+    </ul>
+  </div>
+</section>
+
+<script>
+const shell = (menu) => `
+  <div class="side-tabs"><span>Esplora</span><span class="on">Agente</span></div>
+  <div class="search"></div>
+  <div class="hist"><div class="grp">Oggi</div>${'<div class="hrow"><i class="ag cl">C</i><div class="b"><div class="t"></div><div class="m"></div></div></div>'.repeat(3)}</div>
+  <div class="foot">${menu}<div class="split"><div class="new">+ Nuova sessione</div><div class="caret">▾</div></div></div>`;
+const head = `<div class="mhead"><span>Nuova con</span><span class="psel"><i></i>Lavoro ▾</span></div>`;
+const chk = '<span class="chk">✓</span>';
+
+const A = `<div class="menu">${head}
+  <div class="it"><i class="ag cl">C</i><span class="lbl">Claude Code</span>${chk}</div>
+  <div class="it sub"><span class="pip on"></span><span class="em">mario@studio.it</span></div>
+  <div class="it sub hov"><span class="pip"></span><span class="em">mario.rossi@gmail.com</span></div>
+  <div class="it sub"><span class="pip"></span><span class="em">sk-ant-…4f2a</span><span class="tag lim">limite</span></div>
+  <div class="it"><i class="ag cx">X</i><span class="lbl">Codex</span></div>
+  <div class="it sub"><span class="pip on"></span><span class="em">mario@studio.it</span></div>
+  <div class="it sub"><span class="pip"></span><span class="em">team@studio.it</span></div>
+  <div class="it"><i class="ag oc">O</i><span class="lbl">OpenCode</span></div>
+  <div class="it"><i class="ag cn">K</i><span class="lbl">Cline</span></div>
+</div>`;
+
+const B = `<div class="menu">${head}
+  <div class="it two"><i class="ag cl">C</i><span class="lbl">Claude Code<span class="em">mario@studio.it</span></span>${chk}</div>
+  <div class="it two hov"><i class="ag cl">C</i><span class="lbl">Claude Code<span class="em">mario.rossi@gmail.com</span></span></div>
+  <div class="it two"><i class="ag cl">C</i><span class="lbl">Claude Code<span class="em">sk-ant-…4f2a · <span style="color:var(--red)">limite</span></span></span></div>
+  <div class="it two"><i class="ag cx">X</i><span class="lbl">Codex<span class="em">mario@studio.it</span></span></div>
+  <div class="it two"><i class="ag cx">X</i><span class="lbl">Codex<span class="em">team@studio.it</span></span></div>
+  <div class="it two"><i class="ag oc">O</i><span class="lbl">OpenCode<span class="em">OpenRouter</span></span></div>
+  <div class="it two"><i class="ag cn">K</i><span class="lbl">Cline<span class="em">mario@studio.it</span></span></div>
+</div>`;
+
+const C = `<div class="menu">${head}
+  <div class="it hov" style="position:relative"><i class="ag cl">C</i><span class="lbl">Claude Code</span><span class="cnt">3</span><span class="arr">▸</span>
+    <div class="flyout" style="top:-5px">
+      <div class="mhead"><span>Account Claude</span></div>
+      <div class="it"><span class="lbl">mario@studio.it</span>${chk}</div>
+      <div class="it hov"><span class="lbl">mario.rossi@gmail.com</span></div>
+      <div class="it"><span class="lbl">sk-ant-…4f2a</span><span class="tag lim">limite</span></div>
+    </div>
+  </div>
+  <div class="it"><i class="ag cx">X</i><span class="lbl">Codex</span><span class="cnt">2</span><span class="arr">▸</span></div>
+  <div class="it"><i class="ag oc">O</i><span class="lbl">OpenCode</span></div>
+  <div class="it"><i class="ag cn">K</i><span class="lbl">Cline</span></div>
+</div>`;
+
+document.getElementById('sideA').innerHTML = shell(A);
+document.getElementById('sideB').innerHTML = shell(B);
+document.getElementById('sideC').innerHTML = shell(C);
+document.querySelectorAll('.ctl button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.ctl button').forEach(x => x.classList.toggle('on', x === b));
+  document.body.className = b.dataset.t;
+});
+</script>
+</body>
+</html>

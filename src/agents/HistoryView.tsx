@@ -6,6 +6,7 @@ import { seenRowKeys } from "./historyStore";
 import { filterRows, groupByDay, type HistoryRow } from "./historyRows";
 import { AGENT_CLIS, CLI_INFO, cliName, type AgentCli } from "./cliInfo";
 import { ProfileSelect } from "../profiles/ProfileSelect";
+import { accountText, baseProfileId, entriesOf, entryForRef, useProfiles } from "../profiles/profiles";
 import { useOutsideClose } from "../hooks/useOutsideClose";
 import type { DelegateChild } from "./delegateHistory";
 import { historyDot, TONE_LABEL, delegateTone } from "./delegateView";
@@ -77,6 +78,8 @@ export interface HistoryViewProps {
     currentProfileId: string | undefined;
     /** Shows the profile select in the menu. */
     profilePicker: boolean;
+    /** Lists every signed-in account of the profile (not just one row per agent). Local only. */
+    accounts?: boolean;
     onProfileChange?: (profileId: string | undefined) => void;
     onNew: (cli: AgentCli, profileId: string | undefined) => void;
     disabled?: boolean;
@@ -373,6 +376,16 @@ export function HistoryView({
   };
 
   const ns = newSession;
+  const profiles = useProfiles();
+  const acctEntries = ns.accounts ? entriesOf(profiles, baseProfileId(ns.profileId)).filter((e) => e.logged_in && ns.clis.includes(e.cli)) : [];
+  // Ticked only while the menu lists the profile the tab already runs under.
+  const acctCurrent = acctEntries.length > 0 && baseProfileId(ns.profileId) === baseProfileId(ns.currentProfileId) ? entryForRef(profiles, ns.currentProfileId, ns.currentCli) : undefined;
+  const checkIcon = (
+    <svg className="agent-history-newmenu-check" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.5 8.5l3 3 6-7" />
+    </svg>
+  );
+  const plainClis = ns.clis.filter((cli) => !acctEntries.some((e) => e.cli === cli));
   return (
     <div className="agent-history">
       <div className="agent-history-searchrow">
@@ -510,7 +523,26 @@ export function HistoryView({
               {ns.profilePicker && <ProfileSelect value={ns.profileId} onChange={(next) => ns.onProfileChange?.(next)} />}
             </div>
             {ns.clis.length === 0 && <div className="agent-history-newmenu-empty">{t("history.noAgents")}</div>}
-            {ns.clis.map((cli) => (
+            {acctEntries.map((e) => (
+              <button
+                key={`${e.cli}:${e.account}`}
+                type="button"
+                role="menuitem"
+                className="agent-history-newmenu-item is-two"
+                onClick={() => {
+                  setMenuOpen(false);
+                  ns.onNew(e.cli, e.ref ?? undefined);
+                }}
+              >
+                <span className="agent-history-newmenu-icon">{agentCliIcon(e.cli)}</span>
+                <span className="agent-history-newmenu-text">
+                  <span>{CLI_INFO[e.cli].label}</span>
+                  <span className="agent-history-newmenu-sub">{accountText(e.ident, t("profiles.apiKey"), false) ?? e.account}</span>
+                </span>
+                {acctCurrent && e.cli === acctCurrent.cli && e.account === acctCurrent.account && checkIcon}
+              </button>
+            ))}
+            {plainClis.map((cli) => (
               <button
                 key={cli}
                 type="button"
@@ -523,11 +555,7 @@ export function HistoryView({
               >
                 <span className="agent-history-newmenu-icon">{agentCliIcon(cli)}</span>
                 <span>{CLI_INFO[cli].label}</span>
-                {cli === ns.currentCli && ns.profileId === ns.currentProfileId && (
-                  <svg className="agent-history-newmenu-check" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M3.5 8.5l3 3 6-7" />
-                  </svg>
-                )}
+                {(acctEntries.length > 0 ? false : cli === ns.currentCli && ns.profileId === ns.currentProfileId) && checkIcon}
               </button>
             ))}
           </div>
