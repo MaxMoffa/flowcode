@@ -273,7 +273,7 @@ async fn open_chat(app: &AppHandle, req: NewChat) -> Result<String, String> {
         Some(p) => Some(p),
         None => crate::profiles::profile_for_path(app.clone(), cwd.clone()).await?,
     };
-    let started = crate::chat::start_headless_chat(app.clone(), req.cli.clone(), cwd, profile, cfg.shell, cfg.tools, cfg.acp_v2).await?;
+    let started = crate::chat::start_headless_chat(app.clone(), req.cli.clone(), cwd, profile, cfg.shell, cfg.tools, true).await?;
     // The session id is known from the start: the tab can be listed at once (a window learns it the same way).
     let chat_id = started.chat_id.clone();
     add(app, Tab::Chat { tab_id: uuid::Uuid::new_v4().to_string(), chat_id: started.chat_id, label: req.cli, session_id: started.session_id });

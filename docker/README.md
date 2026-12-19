@@ -40,7 +40,7 @@ Credentials land in the `flowcode-home` volume (`~/.claude`, `~/.codex`).
 One container, one directory per task under `/work` (the `flowcode-work` volume).
 Agents may run unattended inside the container; isolation is the container only.
 Headless settings: `~/.config/com.maxmoffa.flowcode/headless.json`
-(shell, tools, acpV2, permissions).
+(shell, tools, permissions).
 
 ## MCP for other agents
 The host also serves an MCP server (streamable HTTP, JSON responses) so another agent -- Claude Code

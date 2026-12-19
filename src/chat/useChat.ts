@@ -9,7 +9,6 @@ import { basename } from "../lib/path";
 import { addCall } from "../calls/callStore";
 import { t } from "../i18n";
 import { readAgentToolsConfig } from "../agents/agentToolsSettings";
-import { getExperimentalSettings } from "../settings/experimentalSettings";
 import { useConfirmDialog } from "../dialog/ConfirmDialogContext";
 import { readString, writeString } from "../lib/storage";
 import { getConfiguredShell } from "../terminal/TerminalSettingsContext";
@@ -342,8 +341,8 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
                 // What the agent may do through Flowcode's own tools, as the settings say now.
                 tools: await readAgentToolsConfig(),
                 diagnosis: diagnosisId ?? null,
-                // Read once per agent start: running chats keep the protocol they started with.
-                acpV2: getExperimentalSettings().acpV2,
+                // ACP v2 for the agents that offer it (Claude, Codex); the backend falls back to v1 if refused.
+                acpV2: true,
               });
           // Only a chat started here is this hook's to close.
           if (!attachChatId) startedId = started.chatId;

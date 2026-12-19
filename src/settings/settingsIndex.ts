@@ -148,7 +148,6 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { id: "remoteHosts", section: "remote", label: "remoteHosts.label", desc: "remoteHosts.desc", keywords: "altri pc other computers collega connect pair remoto remote host selettore selector disconnetti disconnect rimuovi remove" },
   { id: "features", section: "funzionalita", label: "settings.section.features", desc: "settings.section.features.desc", keywords: "plugin funzionalità features barra rapida quick bar shortcuts scorciatoie importa crea" },
   { id: "profiles", section: "profiles", label: "settings.section.profiles", desc: "settings.section.profiles.desc", keywords: "profili profiles account login accedi accesso multi utente claude codex vibe mistral cartella config" },
-  { id: "acpV2", section: "experimental", label: "settings.experimental.acpV2.label", desc: "settings.experimental.acpV2.desc", keywords: "sperimentale experimental acp protocollo protocol v2 claude codex stato state turno turn beta" },
   { id: "version", section: "info", label: "settings.group.version", desc: "settings.version.copyDesc", keywords: "versione version copia copy" },
   { id: "updates", section: "info", label: "settings.updates.label", desc: "settings.updates.desc", keywords: "aggiornamenti updates aggiorna upgrade" },
   { id: "reportProblem", section: "info", label: "settings.reportProblem.label", desc: "settings.reportProblem.desc", keywords: "segnala problema report bug issue blocco hang crash log dump diagnostica diagnostics pacchetto zip" },

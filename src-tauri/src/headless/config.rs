@@ -13,8 +13,6 @@ pub(crate) struct HeadlessConfig {
     pub shell: Option<String>,
     /// What agents may do through Flowcode's own tools (the "Agent tools" settings; all off by default).
     pub tools: ToolsConfig,
-    /// The experimental ACP v2 setting.
-    pub acp_v2: bool,
     /// What a chat's permission requests get when nobody is there to answer: `"auto"` (the default; the most
     /// permissive allow option) or `"ask"` (left pending for a connected client).
     pub permissions: Option<String>,
@@ -56,9 +54,9 @@ mod tests {
     fn missing_fields_take_defaults() {
         let cfg: HeadlessConfig = serde_json::from_str(r#"{ "shell": "bash", "acpV2": true }"#).unwrap();
         assert_eq!(cfg.shell.as_deref(), Some("bash"));
-        assert!(cfg.acp_v2 && !cfg.tools.enabled);
+        assert!(!cfg.tools.enabled);
         let cfg: HeadlessConfig = serde_json::from_str("{}").unwrap();
-        assert!(cfg.shell.is_none() && !cfg.acp_v2);
+        assert!(cfg.shell.is_none());
         assert!(cfg.auto_permissions());
         let cfg: HeadlessConfig = serde_json::from_str(r#"{ "permissions": "ask" }"#).unwrap();
         assert!(!cfg.auto_permissions());

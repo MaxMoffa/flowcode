@@ -17,7 +17,6 @@ import { NOTIFICATION_KINDS, setNotificationEnabled, useNotificationSettings } f
 import { setCallsEnabled, useCallsEnabled } from "../calls/callStore";
 import { setAutoResumeEnabled, setAutoResumeMessage, useAutoResumeSettings } from "../agents/autoResumeSettings";
 import { setAccountRotationEnabled, useAccountRotationSettings } from "../agents/accountRotationSettings";
-import { setAcpV2, useExperimentalSettings } from "./experimentalSettings";
 import { RemoteAccessSettings } from "./RemoteAccessSettings";
 import { RemoteHostsSettings } from "../remoteHosts/RemoteHostsSettings";
 import { ShellStartDirs } from "./ShellStartDirs";
@@ -153,7 +152,6 @@ export function SettingsPage({
   const callsEnabled = useCallsEnabled();
   const autoResume = useAutoResumeSettings();
   const accountRotation = useAccountRotationSettings();
-  const experimental = useExperimentalSettings();
   // One scroll container serves every section, so without this a section
   // opens at whatever depth the previous one was scrolled to - except when
   // arriving from a search result, which scrolls to its own row instead.
@@ -917,15 +915,17 @@ export function SettingsPage({
 
         {section === "experimental" && (
           <SettingsGroup title={t("settings.section.experimental")}>
-            <SettingRow id="acpV2" label={t("settings.experimental.acpV2.label")} desc={t("settings.experimental.acpV2.desc")}>
-              <Switch
-                checked={experimental.acpV2}
-                onChange={setAcpV2}
-                label={t("settings.experimental.acpV2.label")}
-                stateLabels={onOff}
-              />
-            </SettingRow>
-            <p className="settings-field-hint">{t("settings.experimental.acpV2.restart")}</p>
+            <div className="settings-empty-lab">
+              <svg className="settings-empty-lab-art" viewBox="0 0 96 96" aria-hidden>
+                <path className="lab-glass" d="M38 14h20M41 14v24L22 72a8 8 0 0 0 7 12h38a8 8 0 0 0 7-12L55 38V14" />
+                <path className="lab-line" d="M31 60h34" />
+                <circle className="lab-bubble b1" cx="44" cy="52" r="2.5" />
+                <circle className="lab-bubble b2" cx="52" cy="46" r="1.8" />
+                <circle className="lab-bubble b3" cx="48" cy="40" r="1.3" />
+              </svg>
+              <strong>{t("settings.experimental.empty.title")}</strong>
+              <p>{t("settings.experimental.empty.desc")}</p>
+            </div>
           </SettingsGroup>
         )}
 
