@@ -796,6 +796,47 @@ const COVERS = {
     for (const [x, y] of [[60, 34], [112, 28], [34, 40]]) firefly(c, x, y);
     return c;
   },
+  /** 0.48.0 "Into the lake": the frog leaps from its lily pad along a dotted
+   * arc into a big framed window on the right bank, Flow's home, whose grid of
+   * space tiles has one tile that is a tiny pond (Flowcode joining flow-os as a
+   * space). A few speed streaks behind the frog stand for faster chat start. */
+  "v0.48.0"() {
+    const c = nightPond(480);
+    wordmark(c, "0.48.0");
+    reeds(c, 8, 86, 26, 1); reeds(c, 16, 88, 18, -1);
+    // the frog mid-leap from its pad, with speed streaks behind it
+    lilyPad(c, 34, 82, 18, 5);
+    frog(c, 42, 52, { cols: 20, rows: 16 });
+    for (const [y, len] of [[56, 10], [60, 14], [64, 8]]) c.hline(40 - len, 38, y, C.rippleHi);
+    c.dots(curve(30, 78, 32, 66, 40, 62), 3, C.moss);
+    c.dots(curve(64, 52, 96, 26, 126, 52), 3, C.moss);
+    // Flow's home: a framed window with a 3x2 grid of space tiles
+    const L = 104, T = 28, Wd = 48, Ht = 40;
+    c.rect(L - 1, T - 1, Wd + 2, Ht + 2, C.shadow);
+    c.rect(L, T, Wd, Ht, C.screenEdge);
+    c.rect(L + 2, T + 5, Wd - 4, Ht - 7, C.screen);
+    c.hline(L + 2, L + Wd - 3, T + 2, "#e9dfcc");
+    for (const [x, col] of [[3, "#d2705f"], [5, C.amber], [7, C.prompt]]) c.set(L + x, T + 2, col);
+    const tiles = ["#6fb3d9", "#b48ad6", "#e0b45f", "#d2705f", null, "#9db984"];
+    tiles.forEach((col, i) => {
+      const tx = L + 4 + (i % 3) * 14, ty = T + 8 + Math.floor(i / 3) * 14;
+      c.rect(tx, ty, 12, 11, C.screenEdgeDark);
+      if (col) {
+        c.rect(tx + 2, ty + 2, 8, 2, col);
+        c.hline(tx + 2, tx + 7, ty + 6, C.inkDim);
+      } else {
+        // the new tile: a tiny pond with a lily pad, where the frog lands
+        c.rect(tx + 1, ty + 1, 10, 9, C.water[2]);
+        c.hline(tx + 2, tx + 9, ty + 8, C.rippleHi);
+        c.rect(tx + 3, ty + 4, 5, 2, C.padHi);
+        c.set(tx + 8, ty + 2, C.fly);
+      }
+    });
+    reeds(c, 152, 86, 14, -1);
+    c.hline(8, 40, 89, C.ripple); c.hline(58, 100, 88, C.rippleHi); c.hline(112, 150, 89, C.ripple);
+    for (const [x, y] of [[70, 30], [24, 36], [92, 62]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
