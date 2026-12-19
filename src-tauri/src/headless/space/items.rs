@@ -87,7 +87,7 @@ pub(super) fn folder_id(path: &str) -> String {
     out
 }
 
-fn base_name(path: &str) -> String {
+pub(super) fn base_name(path: &str) -> String {
     let norm = norm_path(path);
     norm.rsplit('/').find(|s| !s.is_empty()).map_or_else(|| norm.clone(), str::to_string)
 }

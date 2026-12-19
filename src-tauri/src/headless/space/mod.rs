@@ -6,15 +6,21 @@
 //! UI, the MCP token of `mcp`. The only additions are the two open endpoints, which hold no data.
 
 mod auth;
+mod cards;
+mod clock;
 mod items;
+mod live;
 mod manifest;
+mod needs;
+mod redact;
 mod resolve;
 mod search;
+mod signals;
 
 use hyper::header::{HeaderValue, LOCATION, SET_COOKIE, WWW_AUTHENTICATE};
 use hyper::{HeaderMap, Method, Request, Response, StatusCode};
 use serde_json::json;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use super::web::{self, Body};
 
@@ -48,6 +54,9 @@ pub(super) struct SpaceConfig {
     /// `FLOW_CONFIG`: same as `data`.
     #[allow(dead_code)]
     config: Option<String>,
+    /// `FLOW_PUBLIC_URL`: the address a device reaches this host at directly (a tailnet name), for what cannot go
+    /// through Flow's frame: previews of dev servers and chat files open there. Only an http(s) address counts.
+    public_url: Option<String>,
 }
 
 impl SpaceConfig {
@@ -74,6 +83,7 @@ impl SpaceConfig {
             home_url: get("FLOW_HOME_URL"),
             data: get("FLOW_DATA"),
             config: get("FLOW_CONFIG"),
+            public_url: get("FLOW_PUBLIC_URL").filter(|u| u.starts_with("http://") || u.starts_with("https://")).map(|u| u.trim_end_matches('/').to_string()),
         }
     }
 
@@ -85,6 +95,11 @@ impl SpaceConfig {
     /// The key, which is also the MCP bearer token while it is set.
     pub(super) fn key(&self) -> Option<&str> {
         self.key.as_deref()
+    }
+
+    /// `FLOW_PUBLIC_URL`, without a trailing slash.
+    pub(super) fn public_url(&self) -> Option<&str> {
+        self.public_url.as_deref()
     }
 
     /// The version the manifest and `/health` report.
@@ -123,6 +138,12 @@ pub(super) enum Early {
 pub(super) enum FlowCall {
     Search { query: String, limit: usize },
     Resolve { reference: String },
+    Cards { widget: String, size: Option<String> },
+    Signals,
+    SignalCatalog,
+    Needs,
+    /// A button of a Need (`POST /flow/needs/<id>/<action>`).
+    NeedAct { id: String, action: needs::Action },
 }
 
 /// The open endpoints, the `/flow/*` surface and the key gate, in that order. Pure: it reads the request's
@@ -142,20 +163,33 @@ pub(super) fn early<B>(space: &SpaceConfig, req: &Request<B>) -> Early {
         if !manifest::declared_path(flow_path) {
             return Early::Respond(web::json(StatusCode::NOT_FOUND, json!({ "error": "not found" })));
         }
-        let Some(_) = space.key() else {
+        let Some(key) = space.key() else {
             return Early::Respond(web::json(StatusCode::SERVICE_UNAVAILABLE, json!({ "error": "this host has no FLOW_SPACE_KEY: it does not answer Flow" })));
         };
         if let Some(refusal) = gate(space, req) {
             return Early::Respond(refusal);
         }
-        if *method != Method::GET {
-            return Early::Respond(web::json(StatusCode::METHOD_NOT_ALLOWED, json!({ "error": "GET only" })));
-        }
+        // What the answers must never show: the key (it is also the MCP bearer).
+        redact::remember_key(key);
         let params = web::parse_query(req.uri().query().unwrap_or_default());
-        return Early::Flow(match flow_path {
+        let call = match flow_path {
             "search" => FlowCall::Search { query: params.get("q").cloned().unwrap_or_default(), limit: search::clamp_limit(params.get("limit").map(String::as_str)) },
-            _ => FlowCall::Resolve { reference: params.get("ref").cloned().unwrap_or_default() },
-        });
+            "resolve" => FlowCall::Resolve { reference: params.get("ref").cloned().unwrap_or_default() },
+            "cards" => FlowCall::Cards { widget: params.get("widget").cloned().unwrap_or_default(), size: params.get("size").cloned() },
+            "signals" => FlowCall::Signals,
+            "signals/catalog" => FlowCall::SignalCatalog,
+            "needs" => FlowCall::Needs,
+            other => match needs::parse_action_path(other) {
+                Some((id, action)) => FlowCall::NeedAct { id, action },
+                None => return Early::Respond(web::json(StatusCode::NOT_FOUND, json!({ "error": "not found" }))),
+            },
+        };
+        // Everything is read with GET; the buttons of a Need are the one thing Flow does with POST.
+        let (wanted, allow) = if matches!(call, FlowCall::NeedAct { .. }) { (Method::POST, "POST only") } else { (Method::GET, "GET only") };
+        if *method != wanted {
+            return Early::Respond(web::json(StatusCode::METHOD_NOT_ALLOWED, json!({ "error": allow })));
+        }
+        return Early::Flow(call);
     }
     // `/mcp` checks its own bearer (the same key); everything else is the web UI.
     if path != "/mcp" {
@@ -195,12 +229,49 @@ fn start_session(key: &str, to: &str, headers: &HeaderMap) -> Response<Body> {
 
 /// The response of a `/flow/*` call.
 pub(super) async fn answer(app: &AppHandle, call: FlowCall) -> Response<Body> {
+    let secrets = redact::known();
     match call {
         FlowCall::Search { query, limit } => web::json(StatusCode::OK, search::run(&items::collect(app).await, &query, limit)),
         FlowCall::Resolve { reference } => match resolve::parse_ref(&reference) {
             Some(id) => web::json(StatusCode::OK, resolve::run(&items::collect(app).await, &id)),
             None => web::json(StatusCode::BAD_REQUEST, json!({ "error": "`ref` must be an ItemRef of this space (`{\"space\":\"flowcode\",\"id\":...}`) or its id" })),
         },
+        FlowCall::Cards { widget, size } => match cards::resolve(&widget, size.as_deref()) {
+            Err(cards::Refusal::Unknown) => web::json(StatusCode::NOT_FOUND, json!({ "error": "no such widget" })),
+            Err(cards::Refusal::BadRequest(why)) => web::json(StatusCode::BAD_REQUEST, json!({ "error": why })),
+            Ok((widget, size)) => {
+                let chats = live::chats(app);
+                let recent = if widget.id == "recent-sessions" { live::recent_chats(app, cards::RECENT_MAX).await } else { Vec::new() };
+                let usage = live::usage(app);
+                let input = cards::Inputs { chats: &chats, recent: &recent, usage: &usage, now: crate::util::now_ms() };
+                web::json(StatusCode::OK, cards::answer(widget, size, &input, &secrets))
+            }
+        },
+        FlowCall::Signals => web::json(StatusCode::OK, signals::build(&live::chats(app), &secrets)),
+        FlowCall::SignalCatalog => web::json(StatusCode::OK, signals::catalog()),
+        FlowCall::Needs => web::json(StatusCode::OK, needs::build(&live::chats(app), &secrets)),
+        FlowCall::NeedAct { id, action } => act(app, &id, action).await,
+    }
+}
+
+/// A button of a Need: finds the request it names among the ones still waiting and answers it through
+/// `ChatState::permission`, the call the chat's own permission card makes. Gone (answered in the chat, or the
+/// agent ended) is 404; a request that offers no one-time allow cannot be allowed from here (409).
+async fn act(app: &AppHandle, id: &str, action: needs::Action) -> Response<Body> {
+    let chats = live::chats(app);
+    let Some((chat, request)) = needs::find(&chats, id) else {
+        return web::json(StatusCode::NOT_FOUND, json!({ "error": "it is no longer here" }));
+    };
+    let option = match needs::option_for(request, action) {
+        Ok(option) => option,
+        Err(why) => return web::json(StatusCode::CONFLICT, json!({ "error": why })),
+    };
+    let (chat_id, request_id) = (chat.watch.chat_id.clone(), request.request_id.clone());
+    let app = app.clone();
+    match crate::blocking(move || app.state::<crate::chat::ChatState>().permission(&chat_id, &request_id, option.as_deref())).await {
+        Ok(()) => web::json(StatusCode::OK, json!({ "ok": true })),
+        Err(e) if e.starts_with("unknown") => web::json(StatusCode::NOT_FOUND, json!({ "error": "it is no longer here" })),
+        Err(e) => web::json(StatusCode::BAD_GATEWAY, json!({ "error": redact::clean(&e, 200, &redact::known()) })),
     }
 }
 
@@ -299,7 +370,10 @@ mod tests {
         // search/resolve need a key to be asked at all; unknown /flow paths are 404.
         assert_eq!(status(get(&space, "/flow/search?q=a", &[])), Some(StatusCode::SERVICE_UNAVAILABLE));
         assert_eq!(status(get(&space, "/flow/resolve?ref=x", &[])), Some(StatusCode::SERVICE_UNAVAILABLE));
-        assert_eq!(status(get(&space, "/flow/cards", &[])), Some(StatusCode::NOT_FOUND));
+        for path in ["/flow/cards?widget=agents-active", "/flow/signals", "/flow/signals/catalog", "/flow/needs"] {
+            assert_eq!(status(get(&space, path, &[])), Some(StatusCode::SERVICE_UNAVAILABLE), "{path}");
+        }
+        assert_eq!(status(get(&space, "/flow/export", &[])), Some(StatusCode::NOT_FOUND));
     }
 
     #[test]
@@ -318,8 +392,14 @@ mod tests {
             assert_eq!(status(get(&space, path, &[])), Some(StatusCode::UNAUTHORIZED), "{path}");
             assert!(matches!(get(&space, path, &bearer), Early::Flow(_)), "{path}");
         }
+        for path in ["/flow/cards?widget=agents-active", "/flow/signals", "/flow/signals/catalog", "/flow/needs"] {
+            assert_eq!(status(get(&space, path, &[])), Some(StatusCode::UNAUTHORIZED), "{path}");
+            assert!(matches!(get(&space, path, &bearer), Early::Flow(_)), "{path}");
+            assert!(matches!(get(&space, path, &wrong), Early::Respond(_)), "{path}");
+        }
         // Undeclared /flow paths are 404 even without the key.
-        assert_eq!(status(get(&space, "/flow/needs", &[])), Some(StatusCode::NOT_FOUND));
+        assert_eq!(status(get(&space, "/flow/export", &[])), Some(StatusCode::NOT_FOUND));
+        assert_eq!(status(get(&space, "/flow/needs/x", &[])), Some(StatusCode::NOT_FOUND));
         assert_eq!(status(get(&space, "/flow/", &[])), Some(StatusCode::NOT_FOUND));
         // Auth answers carry the scheme, and say nothing of the key.
         let Early::Respond(res) = get(&space, "/", &[]) else { panic!() };
@@ -384,5 +464,123 @@ mod tests {
         }
         let post = Request::builder().method(Method::POST).uri("/flow/search").header("authorization", "Bearer k").body(()).unwrap();
         assert_eq!(status(early(&space, &post)), Some(StatusCode::METHOD_NOT_ALLOWED));
+    }
+
+    fn post(space: &SpaceConfig, uri: &str, headers: &[(&str, &str)]) -> Early {
+        let mut builder = Request::builder().method(Method::POST).uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        early(space, &builder.body(()).unwrap())
+    }
+
+    #[test]
+    fn the_new_calls_carry_their_parameters() {
+        let space = env(&[("FLOW_SPACE_KEY", "k")]);
+        let auth = [("authorization", "Bearer k")];
+        match get(&space, "/flow/cards?widget=recent-sessions&size=m&account=x", &auth) {
+            Early::Flow(FlowCall::Cards { widget, size }) => assert_eq!((widget.as_str(), size.as_deref()), ("recent-sessions", Some("m"))),
+            _ => panic!("not cards"),
+        }
+        assert!(matches!(get(&space, "/flow/cards", &auth), Early::Flow(FlowCall::Cards { .. })));
+        assert!(matches!(get(&space, "/flow/signals", &auth), Early::Flow(FlowCall::Signals)));
+        assert!(matches!(get(&space, "/flow/signals/catalog", &auth), Early::Flow(FlowCall::SignalCatalog)));
+        assert!(matches!(get(&space, "/flow/needs", &auth), Early::Flow(FlowCall::Needs)));
+    }
+
+    #[test]
+    fn the_buttons_of_a_need_are_posts_behind_the_key() {
+        let space = env(&[("FLOW_SPACE_KEY", "k")]);
+        let auth = [("authorization", "Bearer k")];
+        let path = "/flow/needs/perm-0123456789abcdef/allow";
+        match post(&space, path, &auth) {
+            Early::Flow(FlowCall::NeedAct { id, action }) => assert_eq!((id.as_str(), action), ("perm-0123456789abcdef", needs::Action::Allow)),
+            _ => panic!("not an action"),
+        }
+        assert!(matches!(post(&space, "/flow/needs/x/deny", &auth), Early::Flow(FlowCall::NeedAct { action: needs::Action::Deny, .. })));
+        // No key, or a wrong one: never reaches the chat.
+        assert_eq!(status(post(&space, path, &[])), Some(StatusCode::UNAUTHORIZED));
+        assert_eq!(status(post(&space, path, &[("authorization", "Bearer nope")])), Some(StatusCode::UNAUTHORIZED));
+        // A GET does not press a button, and a POST does not read a list.
+        assert_eq!(status(get(&space, path, &auth)), Some(StatusCode::METHOD_NOT_ALLOWED));
+        for list in ["/flow/needs", "/flow/signals", "/flow/cards", "/flow/search", "/flow/signals/catalog"] {
+            assert_eq!(status(post(&space, list, &auth)), Some(StatusCode::METHOD_NOT_ALLOWED), "{list}");
+        }
+        // Not the shape of an action: 404 for everyone, key or not.
+        for bad in ["/flow/needs/x/maybe", "/flow/needs/x", "/flow/needs/x/allow/y", "/flow/needs//allow"] {
+            assert_eq!(status(post(&space, bad, &auth)), Some(StatusCode::NOT_FOUND), "{bad}");
+            assert_eq!(status(post(&space, bad, &[])), Some(StatusCode::NOT_FOUND), "{bad}");
+        }
+        // A standalone host does not answer them either.
+        assert_eq!(status(post(&env(&[]), path, &[])), Some(StatusCode::SERVICE_UNAVAILABLE));
+    }
+
+    /// 2.7: nothing secret leaves in the manifest, cards, signals, needs or catalog, whatever an agent wrote.
+    #[test]
+    fn no_secret_leaves_in_any_answer() {
+        use crate::chat::{CallNote, ChatStatus, ErrorNote};
+        use live::fake::{chat, permission};
+        use serde_json::Value;
+
+        let key = "s3cret-space-key-0f9e8d7c";
+        let mcp_token = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0";
+        let api_key = "sk-ant-api03-AbCdEfGhIjKlMnOpQrStUv1234567890";
+        let github = "ghp_16C7e42F292c6912E7710c838347Ae178B4a";
+        let bearer = "Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig";
+        let leaks = [key, mcp_token, api_key, github, "eyJhbGciOiJIUzI1NiJ9"];
+
+        let space = env(&[("FLOW_SPACE_KEY", key), ("FLOW_NAME", "nas"), ("FLOW_VERSION", "1.2.3"), ("FLOW_PUBLIC_URL", "https://nas.example.ts.net")]);
+        let secrets = [key];
+
+        // Chats whose every free-text field carries a secret: titles, folders, messages, errors, usage labels.
+        let mut waiting = chat("c1", "claude", &format!("/home/me/{api_key}/proj"), ChatStatus::Waiting);
+        waiting.watch.permissions = vec![permission(1, &format!("curl -H 'Authorization: {bearer}' --key {key} https://x?token={github}"), &["allow_once", "reject_once"])];
+        let mut calling = chat("c2", "codex", "/w/b", ChatStatus::Idle);
+        calling.watch.call = Some(CallNote { message: format!("Use {api_key} then {mcp_token}"), reason: "question".into(), at: 2000 });
+        let mut failed = chat("c3", "opencode", "/w/c", ChatStatus::Idle);
+        failed.watch.error = Some(ErrorNote { message: format!("401 for {bearer} and {github}"), limit: false, at: 3000 });
+        let mut limited = chat("c4", "claude", "/w/d", ChatStatus::Idle);
+        limited.watch.error = Some(ErrorNote { message: format!("limit, key {key}"), limit: true, at: 4000 });
+        let chats = vec![waiting, calling, failed, limited];
+        let saved = vec![items::Item {
+            kind: items::Kind::Chat,
+            id: "chat:claude:s1".into(),
+            title: format!("Fix {api_key}"),
+            detail: None,
+            route: "/chat/claude/s1".into(),
+            extra: vec![format!("/w/{mcp_token}"), "claude".into()],
+            at: 1,
+        }];
+        let usage = vec![flowcode_remote_proto::UsageItem {
+            plugin_id: "claude".into(),
+            label: format!("Claude {api_key}"),
+            profile: None,
+            profile_name: None,
+            profile_color: None,
+            metrics: vec![flowcode_remote_proto::UsageMetric { kind: "session".into(), label: None, percent: Some(0.5), resets: Some(format!("resets with {github}")), command: None, period: None, cost: None, tokens: None, sessions: None }],
+        }];
+        let input = cards::Inputs { chats: &chats, recent: &saved, usage: &usage, now: 1_700_000_000_000 };
+
+        let mut bodies: Vec<(String, Value)> = vec![
+            ("manifest".into(), manifest::build(&space)),
+            ("signals".into(), signals::build(&chats, &secrets)),
+            ("catalog".into(), signals::catalog()),
+            ("needs".into(), needs::build(&chats, &secrets)),
+        ];
+        for widget in cards::WIDGETS {
+            bodies.push((format!("card {}", widget.id), cards::answer(widget, widget.sizes[0], &input, &secrets)));
+        }
+        for (name, body) in &bodies {
+            let text = body.to_string();
+            for leak in leaks {
+                assert!(!text.contains(leak), "{name} leaks {leak}: {text}");
+            }
+        }
+        // The cleaning left the useful words and hid only the secrets.
+        let body = |name: &str| bodies.iter().find(|(n, _)| n == name).unwrap().1.to_string();
+        assert!(body("needs").contains("[hidden]") && body("needs").contains("curl"));
+        assert_eq!(bodies.iter().find(|(n, _)| n == "signals").unwrap().1["signals"].as_array().unwrap().len(), 4);
+        // Keys and endpoints carry hashes, never an id of the agent's.
+        assert!(!body("signals").contains(":c2") && !body("needs").contains("/c1/"));
     }
 }

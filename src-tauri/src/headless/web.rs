@@ -150,6 +150,20 @@ pub(super) fn origin_allowed(origin: Option<&str>, host: &str) -> bool {
     !authority.is_empty() && !authority.contains('/') && authority.eq_ignore_ascii_case(host.trim())
 }
 
+/// The Host and Origin defences of a request: `None` when the Host is refused, otherwise whether the request is
+/// same-origin (what `/ws`, `/upload` and unsafe methods on tunnels require). A request with the space key
+/// (`bearer`) passes both: a page that cannot read the key cannot forge it, and Flow's proxy may reach this
+/// host by any name and sends no usable Origin. Without the key (cookie, or no auth) nothing changes.
+pub(super) fn guards(bearer: bool, host: Option<&str>, origin: Option<&str>, extra: &[String]) -> Option<bool> {
+    if bearer {
+        return Some(true);
+    }
+    if !host_allowed(host, extra) {
+        return None;
+    }
+    Some(origin_allowed(origin, host.unwrap_or_default()))
+}
+
 fn header<'a>(headers: &'a HeaderMap, name: hyper::header::HeaderName) -> Option<&'a str> {
     headers.get(name).and_then(|v| v.to_str().ok())
 }
@@ -276,16 +290,19 @@ async fn tunnelled(app: &AppHandle, target: PreviewTarget, req: Request<Incoming
 // ---- routing -----------------------------------------------------------------------------------------------
 
 /// Answers a request that isn't `/mcp`. Everything here is the web UI: 404 when it is turned off.
-pub(super) async fn handle(web: &Web, app: &AppHandle, req: Request<Incoming>) -> Response<Body> {
+///
+/// `bearer`: the request carried the space key (Flow's frame proxy, which drops the page's Origin and cookies).
+/// The key itself is the proof the caller is Flow, so the Host and Origin defences, which only stand in for
+/// "who is this browser", do not apply (see `guards`).
+pub(super) async fn handle(web: &Web, app: &AppHandle, req: Request<Incoming>, bearer: bool) -> Response<Body> {
     if !web.enabled {
         return text(StatusCode::NOT_FOUND, "not found");
     }
     let host = header(req.headers(), HOST).map(str::to_string);
-    if !host_allowed(host.as_deref(), &web.hosts) {
+    let Some(same_origin) = guards(bearer, host.as_deref(), header(req.headers(), ORIGIN), &web.hosts) else {
         return text(StatusCode::FORBIDDEN, "host not allowed (set FLOWCODE_WEB_HOSTS to allow this name)");
-    }
+    };
     let host = host.unwrap_or_default();
-    let same_origin = origin_allowed(header(req.headers(), ORIGIN), &host);
     let path = req.uri().path().to_string();
     match path.as_str() {
         "/ws" => {
@@ -632,6 +649,22 @@ mod tests {
         assert_eq!(referer_path(Some("http://nas:1/assets/a.js?x=1"), "nas:1").as_deref(), Some("/assets/a.js"));
         assert_eq!(referer_path(Some("http://evil/assets/a.js"), "nas:1"), None);
         assert_eq!(route_of_prefix("/t/chat/c1").unwrap().target, PreviewTarget::ChatFiles("c1".into()));
+    }
+
+    #[test]
+    fn the_space_bearer_passes_the_host_and_origin_guards_and_nothing_else_does() {
+        let none: &[String] = &[];
+        // Flow's proxy: any host name, Origin absent or "null": accepted with the key.
+        assert_eq!(guards(true, Some("nas.example.com"), None, none), Some(true));
+        assert_eq!(guards(true, Some("nas:3070"), Some("null"), none), Some(true));
+        assert_eq!(guards(true, None, Some("http://evil.com"), none), Some(true));
+        // Without it the defences are as they were.
+        assert_eq!(guards(false, Some("nas:3070"), None, none), Some(true));
+        assert_eq!(guards(false, Some("nas:3070"), Some("http://nas:3070"), none), Some(true));
+        assert_eq!(guards(false, Some("nas:3070"), Some("null"), none), Some(false));
+        assert_eq!(guards(false, Some("nas:3070"), Some("http://evil.com"), none), Some(false));
+        assert_eq!(guards(false, Some("evil.example.com"), None, none), None);
+        assert_eq!(guards(false, None, None, none), None);
     }
 
     #[test]

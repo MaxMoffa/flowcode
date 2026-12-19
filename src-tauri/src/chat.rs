@@ -28,6 +28,7 @@ mod attachments;
 mod cline;
 mod commands;
 mod errors;
+mod flow_view;
 mod hibernate;
 mod launch;
 pub(crate) mod log;
@@ -39,6 +40,9 @@ mod state;
 use delegate::{Delegations, TaskLink};
 
 pub(crate) use attachments::*;
+pub(crate) use flow_view::{ChatWatch, PendingPermission};
+#[cfg(test)]
+pub(crate) use flow_view::{CallNote, ErrorNote, PermissionOption};
 pub use commands::*;
 use errors::*;
 use hibernate::*;

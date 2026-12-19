@@ -22,14 +22,41 @@ pub(super) struct Capability {
 /// answer fails the contract's check).
 pub(super) const CAPABILITIES: &[Capability] = &[
     Capability { name: "mcp", feature: None, path: None },
+    // The web UI (`dist-web`, built with relative paths) served at `ui`, speaking the page protocol.
+    Capability { name: "embed", feature: None, path: None },
     Capability { name: "search", feature: Some("search"), path: Some("search") },
     Capability { name: "resolve", feature: Some("resolve"), path: Some("resolve") },
+    Capability { name: "cards", feature: Some("cards"), path: Some("cards") },
+    Capability { name: "signals", feature: Some("signals"), path: Some("signals") },
+    Capability { name: "needs", feature: Some("needs"), path: Some("needs") },
 ];
+
+/// The paths a capability answers besides its own: `signals/catalog` and the actions under `needs/`.
+fn owner_of_subpath(path: &str) -> Option<&'static str> {
+    if path == "signals/catalog" {
+        Some("signals")
+    } else if super::needs::parse_action_path(path).is_some() {
+        Some("needs")
+    } else {
+        None
+    }
+}
 
 /// Whether `path` (after `/flow/`) is one the manifest declares: everything else under `/flow/` is a 404.
 /// The manifest itself is open and answered before this is asked.
 pub(super) fn declared_path(path: &str) -> bool {
-    CAPABILITIES.iter().any(|c| c.path == Some(path))
+    CAPABILITIES.iter().any(|c| c.path == Some(path)) || owner_of_subpath(path).is_some_and(has)
+}
+
+/// The entries of Flow's "New..." menu (contract 8.6): the first is the one that takes the place of "Nuova chat"
+/// in Flow's side panel while this space is on screen. The routes are the ones the page opens (the page's own
+/// router answers them).
+fn intents() -> Value {
+    json!([
+        { "id": "new-chat", "label": "Nuova chat", "icon": "chat", "route": "/new-chat", "primary": true },
+        { "id": "new-terminal", "label": "Nuovo terminale", "icon": "terminal", "route": "/new-terminal" },
+        { "id": "open-folder", "label": "Apri cartella", "icon": "folder", "route": "/open-folder" },
+    ])
 }
 
 fn has(capability: &str) -> bool {
@@ -53,6 +80,19 @@ pub(super) fn build(space: &SpaceConfig) -> Value {
     let fields = manifest.as_object_mut().expect("a JSON object");
     if has("mcp") {
         fields.insert("mcp".into(), json!("/mcp"));
+    }
+    if has("embed") {
+        // The page is the front page of the host; its `/ws` goes through Flow's frame proxy (contract 6.1).
+        fields.insert("ui".into(), json!("/"));
+        fields.insert("transports".into(), json!(["ws"]));
+    }
+    // Not part of the contract (unknown fields are ignored by the home): read by this host's own page.
+    if let Some(url) = space.public_url() {
+        fields.insert("publicUrl".into(), json!(url));
+    }
+    fields.insert("intents".into(), intents());
+    if has("cards") {
+        fields.insert("widgets".into(), super::cards::decls());
     }
     if let Some(node) = space.node.as_deref() {
         fields.insert("node".into(), json!(node));
@@ -80,11 +120,22 @@ mod tests {
         assert_eq!(m["display"], "full");
         assert_eq!(m["storage"], "own");
         assert_eq!(m["mcp"], "/mcp");
-        assert_eq!(m["capabilities"], json!(["mcp", "search", "resolve"]));
-        assert_eq!(m["features"], json!(["search", "resolve"]));
-        // No page yet, so no `embed`/`ui`; no node name unless FLOW_NAME says one.
-        assert!(m.get("ui").is_none() && m.get("node").is_none());
-        assert!(!m["capabilities"].as_array().unwrap().iter().any(|c| c == "embed"));
+        // The "New..." menu: one primary entry, ids and routes unique, routes of the page.
+        let intents = m["intents"].as_array().unwrap();
+        assert_eq!(intents.iter().map(|i| i["id"].as_str().unwrap()).collect::<Vec<_>>(), ["new-chat", "new-terminal", "open-folder"]);
+        assert_eq!(intents.iter().map(|i| i["route"].as_str().unwrap()).collect::<Vec<_>>(), ["/new-chat", "/new-terminal", "/open-folder"]);
+        assert_eq!(intents.iter().filter(|i| i["primary"] == true).count(), 1);
+        assert_eq!(intents[0]["primary"], true);
+        assert!(intents.iter().all(|i| i["label"].as_str().is_some_and(|l| !l.is_empty() && l.len() <= 80)));
+        // The widgets, none on the phone's launcher.
+        assert_eq!(m["widgets"].as_array().unwrap().len(), 3);
+        assert!(m["widgets"].as_array().unwrap().iter().all(|w| w["android"] == false));
+        assert_eq!(m["capabilities"], json!(["mcp", "embed", "search", "resolve", "cards", "signals", "needs"]));
+        assert_eq!(m["features"], json!(["search", "resolve", "cards", "signals", "needs"]));
+        // The page is the front page, and its WebSocket goes through Flow's frame; no node name unless FLOW_NAME says one.
+        assert_eq!(m["ui"], "/");
+        assert_eq!(m["transports"], json!(["ws"]));
+        assert!(m.get("node").is_none());
         // The id is [a-z0-9-]{1,64}.
         let id = m["id"].as_str().unwrap();
         assert!((1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'));
@@ -96,6 +147,16 @@ mod tests {
         assert_eq!(m["version"], "1.2.3");
         assert_eq!(m["node"], "nas");
         assert!(!m.to_string().contains("secret-key"));
+        assert!(m.get("publicUrl").is_none());
+    }
+
+    #[test]
+    fn the_public_url_is_published_only_when_it_is_an_http_address() {
+        let m = build(&space(&[("FLOW_PUBLIC_URL", " https://nas.tail1234.ts.net:3070/ ")]));
+        assert_eq!(m["publicUrl"], "https://nas.tail1234.ts.net:3070");
+        for bad in ["javascript:alert(1)", "nas.local", "ftp://x"] {
+            assert!(build(&space(&[("FLOW_PUBLIC_URL", bad)])).get("publicUrl").is_none(), "{bad}");
+        }
     }
 
     #[test]
@@ -105,8 +166,12 @@ mod tests {
                 assert!(declared_path(path), "{}", c.name);
             }
         }
-        for undeclared in ["", "cards", "signals", "needs", "export", "manifest", "search/", "../search"] {
+        for undeclared in ["", "export", "visit", "manifest", "search/", "../search", "cards/", "signals/", "signals/other", "needs/", "needs/x", "needs/x/maybe", "needs/x/allow/y"] {
             assert!(!declared_path(undeclared), "{undeclared:?}");
+        }
+        // The sub-paths belong to their capability.
+        for sub in ["signals/catalog", "needs/perm-0123456789abcdef/allow", "needs/perm-0123456789abcdef/deny"] {
+            assert!(declared_path(sub), "{sub}");
         }
         // Names are unique and features are only those the contract lists for them.
         let mut names: Vec<_> = CAPABILITIES.iter().map(|c| c.name).collect();

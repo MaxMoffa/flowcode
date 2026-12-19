@@ -194,7 +194,9 @@ async fn route(app: AppHandle, token: Arc<String>, web: Arc<Web>, space: Arc<Spa
         Early::Pass => {}
     }
     if req.uri().path() != "/mcp" {
-        return Ok(web::handle(&web, &app, req).await);
+        // The space key as bearer is Flow's proof of who it is (its frame proxy sends no Origin that could pass).
+        let bearer = space.key().is_some_and(|key| authorized(req.headers().get(AUTHORIZATION).and_then(|v| v.to_str().ok()), key));
+        return Ok(web::handle(&web, &app, req, bearer).await);
     }
     let resp = route_mcp(app, token, req).await?;
     Ok(resp.map(|body| body.map_err(|never| match never {}).boxed_unsync()))

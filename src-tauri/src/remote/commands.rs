@@ -47,6 +47,11 @@ pub async fn remote_pair_start(state: tauri::State<'_, RemoteState>, force: Opti
 }
 
 impl RemoteState {
+    /// The usage readings a frontend last published (nothing in a windowless host: only a page that polls them publishes).
+    pub(crate) fn usage_now(&self) -> Vec<UsageItem> {
+        self.0.usage.borrow().clone()
+    }
+
     /// `remote_pair_start`, for the headless host too.
     pub(crate) async fn pair_start(&self, force: bool) -> Result<PairStart, String> {
         let shared = Arc::clone(&self.0);

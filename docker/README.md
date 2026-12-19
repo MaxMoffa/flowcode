@@ -80,6 +80,16 @@ The port becomes 3070 (`FLOW_PORT` picks another; without either it stays 7777).
 `http://host:3070/?key=<key>` once: it sets an HttpOnly cookie and redirects to `/` without the key.
 Without `FLOW_SPACE_KEY` nothing changes: no login, the token of the section above.
 
+Also behind the key: `/flow/cards` (widgets "Agenti attivi", "Sessioni recenti", "Limiti e uso"; none for
+the Android launcher), `/flow/signals` (+ `/flow/signals/catalog`: an agent waits for a permission, usage
+limit reached, `call_user`, a chat ended in error) and `/flow/needs` (a pending permission request, with
+`allow` / `deny` buttons as `POST /flow/needs/<id>/<action>`). The buttons answer the request through the
+same code as the chat's own permission card, and only ever pick the one-time options.
+**Needs only appear when `headless.json` has `"permissions": "ask"`.** With the default `"auto"` the host
+allows every request itself, so nothing waits and the list stays empty (signals for limits, `call_user` and
+errors still work). The usage widget shows the quotas a web UI page published; a host with no page open has
+none and says so.
+
 Other variables: `FLOW_NAME` (node name), `FLOW_VERSION` (the image sets it), `FLOW_HOME_URL`;
 `FLOW_DATA=/data` and `FLOW_CONFIG=/config` are read but the host still keeps its data in the home volume.
 The image runs as uid 568. A volume made for the old uid 1000 is handed over (`chown`) at start; set
