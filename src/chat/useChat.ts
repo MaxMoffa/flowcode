@@ -17,6 +17,7 @@ import { NO_ACTIVITY, resumedActivity, trackActivity, type ChatActivity } from "
 import { applyEvents, applyLocalError, delegatesOf, forceCancels, initialChat, isAgentBusy, isAgentExited, liveModels, liveThought, mergeReplay, settleAttached, settleChat, type ChatModelState, type GoalAction } from "./chatModel";
 import { discardAttachment, releasePreview } from "./attachmentRelease";
 import { prefetchChatBody } from "../agentViews/builtins";
+import { acquireStart, type StartSlot } from "./startQueue";
 import type { ChatAttachment, ChatEvent, ChatModels, ChatModes, ChatStartResult, ChatStatus, ChatThought } from "./chatTypes";
 import { isProviderAuthError } from "../../shared/providerAuth";
 import { forgetGoalChat } from "./GoalChip";
@@ -108,6 +109,13 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
   openTabIdRef.current = openTabId;
   const [model, setModelState] = useState<ChatModelState>(initialChat);
   const [phase, setPhase] = useState<ChatPhase>("starting");
+  const phaseRef = useRef<ChatPhase>(phase);
+  phaseRef.current = phase;
+  // The start's place in the queue of agent starts (a tab in front goes first); null outside a start.
+  const startSlotRef = useRef<StartSlot | null>(null);
+  useEffect(() => {
+    startSlotRef.current?.setVisible(!hidden);
+  }, [hidden]);
   const [error, setError] = useState<string | null>(null);
   const [modes, setModes] = useState<ChatModes | null>(null);
   // The models announced at the start; the live list and current one come from the conversation's events (`model.models`).
@@ -203,6 +211,10 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
 
   useEffect(() => {
     let cancelled = false;
+    const t0 = performance.now();
+    // The chat view's code loads while the agent starts, not after.
+    prefetchChatBody();
+    let slot: StartSlot | null = null;
     activityRef.current = NO_ACTIVITY;
     let unlisten: (() => void) | null = null;
     let startedId: string | null = null;
@@ -309,6 +321,13 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
         try {
           await teardownRef.current;
           if (cancelled) return;
+          // A tab in front starts at once; hidden ones (a restored session) wait their turn so they don't slow it down.
+          if (!attachChatId) {
+            slot = acquireStart(!hiddenRef.current);
+            startSlotRef.current = slot;
+            await slot.ready;
+            if (cancelled) return;
+          }
           // Attach mode joins a running chat instead of starting one; its id and distro are known already.
           const started: ChatStartResult = attachChatId
             ? { chatId: attachChatId, sessionId: "", modes: null, models: null, thought: null, loaded: false, wslDistro: attachWslDistro ?? null }
@@ -328,9 +347,11 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
               });
           // Only a chat started here is this hook's to close.
           if (!attachChatId) startedId = started.chatId;
+          // The agent is up: the next waiting chat may start.
+          slot?.release();
           // Cancelled meanwhile: the cleanup closes it (it waits for this start).
           if (cancelled) return;
-          prefetchChatBody();
+          const tStarted = performance.now() - t0;
           chatIdRef.current = started.chatId;
           if (!attachChatId) unregisterControl = registerControlOwner({ owner: { kind: "chat", id: started.chatId }, hostId: started.chatId, tabId: openTabIdRef.current, agent, label: basename(cwd) || agent });
           if (!attachChatId) sessionIdRef.current = started.sessionId;
@@ -409,7 +430,9 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
           setPreviewing(false);
           setModelState(settled);
           setPhase("ready");
+          console.debug("chat: timing", { agent, chatStartMs: Math.round(tStarted), readyMs: Math.round(performance.now() - t0), loaded: started.loaded, events: events.length, hidden: hiddenRef.current });
         } catch (err) {
+          slot?.release();
           if (cancelled) return;
           const msg = String(err);
           if (isNetworkError(msg) || !isOnline()) {
@@ -428,6 +451,9 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      // A start still waiting for its turn (or running) gives its place up.
+      slot?.release();
+      if (startSlotRef.current === slot) startSlotRef.current = null;
       flushLiveRef.current = null;
       if (frame) cancelAnimationFrame(frame);
       if (flushTimer) clearTimeout(flushTimer);
@@ -499,7 +525,13 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
       if (authRequiredRef.current || providerAuthRequired(agent, profileId)) return;
       authQueuePausedRef.current = false;
       const trimmed = text.trim();
-      if ((!trimmed && attachments.length === 0) || (!chatIdRef.current && !closedRef.current)) return;
+      const starting = phaseRef.current === "starting";
+      if ((!trimmed && attachments.length === 0) || (!chatIdRef.current && !closedRef.current && !starting)) return;
+      // The agent is still starting: the message waits in the queue and goes out once the chat is ready (the idle effect below).
+      if (starting && !chatIdRef.current) {
+        setQueued((q) => [...q, { id: newQueueId(), text: trimmed, attachments }]);
+        return;
+      }
       // Offline, messages wait in the queue and go out when the network is back.
       if (!onlineRef.current) {
         setQueued((q) => [...q, { id: newQueueId(), text: trimmed, attachments }]);
@@ -515,6 +547,8 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
   // The turn is over: send the next queued message.
   useEffect(() => {
     if (model.status !== "idle") return;
+    // Still starting (a saved preview can show "idle"): nothing to send to yet.
+    if (phase !== "ready") return;
     if (!online) return;
     if (authRequired || providerAuthRequired(agent, profileId)) return;
     if (authQueuePausedRef.current) return;

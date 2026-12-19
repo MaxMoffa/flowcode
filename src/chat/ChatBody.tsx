@@ -5,7 +5,6 @@ import { autoResumeMessage, useAutoResumeSettings } from "../agents/autoResumeSe
 import { hasCap } from "../../shared/agentRegistry";
 import ChatModeSelect from "./ChatModeSelect";
 import ChatModelSelect from "./ChatModelSelect";
-import { ChatAccountSelect } from "./ChatAccountSelect";
 import { RotationDivider } from "./RotationDivider";
 import { useAccountRotation } from "./useAccountRotation";
 import type { RotationMarker } from "../tabs/types";
@@ -938,9 +937,11 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
 
   function submit() {
     autoSendRef.current = false;
-    if (phase !== "ready" || chat.authRequired) return;
+    // While the agent starts the message waits in the queue (`chat.send`) and goes out once it is ready.
+    if ((phase !== "ready" && phase !== "starting") || chat.authRequired) return;
     if (!draft.trim() && attachments.length === 0 && !pickedCommand) return;
     const isClear = pickedCommand ? pickedCommand.kind === "flowcode" && pickedCommand.command.name === "clear" : draft.trim() === "/clear";
+    if (phase === "starting" && isClear) return;
     if (chat.clear && attachments.length === 0 && isClear) {
       runClear();
       return;
@@ -999,7 +1000,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
       return true;
     }
     if (!e.repeat) spaceHeldRef.current = false;
-    if (!dictation.supported || phase !== "ready" || menuOpen) return false;
+    if (!dictation.supported || (phase !== "ready" && phase !== "starting") || menuOpen) return false;
     const session = spaceRef.current;
     if (dictation.state === "listening" && session?.mode === "tap" && spaceShortcuts.tap) {
       e.preventDefault();
@@ -1699,7 +1700,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                         : t("chat.composer.placeholder")
                   }
                   value={draft}
-                  disabled={phase !== "ready"}
+                  disabled={phase !== "ready" && phase !== "starting"}
                   onChange={(e) => {
                     setDraft(e.target.value);
                     setChipSelected(false);
@@ -1714,7 +1715,6 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                   {chat.canAttach && <ChatAttachMenu disabled={phase !== "ready"} onPickFile={() => fileInputRef.current?.click()} onPasteImage={() => void pasteImage()} extraItems={connectorsRow} />}
                   <ChatModeSelect chat={chat} agent={agent} />
                   <ChatModelSelect chat={chat} agent={agent} />
-                  {!sub && !attached && onSwitchAccount && onHandoffAgent && <ChatAccountSelect agent={agent} profileId={chat.profileId} disabled={phase !== "ready" || working || rotation.holdAutoResume} onPick={rotation.pick} />}
                 </div>
                 <span className="chat-actions-spacer" />
                 {chat.canAttach && (
@@ -1743,7 +1743,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                     aria-label={t("chat.dictate.label")}
                     aria-pressed={listening}
                     aria-busy={transcribing}
-                    disabled={phase !== "ready"}
+                    disabled={phase !== "ready" && phase !== "starting"}
                     onClick={dictation.toggle}
                   >
                     <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1779,7 +1779,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                     className="chat-icon-btn is-send"
                     title={t("chat.send")}
                     aria-label={t("chat.send")}
-                    disabled={phase !== "ready" || chat.authRequired || (!draft.trim() && attachments.length === 0 && !pickedCommand)}
+                    disabled={(phase !== "ready" && phase !== "starting") || chat.authRequired || (!draft.trim() && attachments.length === 0 && !pickedCommand)}
                     onClick={submit}
                   >
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

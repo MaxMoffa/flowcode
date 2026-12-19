@@ -5,13 +5,18 @@ import { readAgentToolsConfig, toolsConfig, type AgentToolsSettings } from "./ag
 const defaults: AgentToolsSettings = { enabled: true, open: true, openAutoAllow: true, call: true, delegate: true, delegateAgents: null, maxParallel: 3, shellIntegration: true, messages: true, messagesAccept: "ask" };
 
 describe("agent tools config", () => {
-  it("checks installed CLIs before passing the default list to a new chat", async () => {
+  it("never waits for the CLI checks: the first chat gets every agent, the next the checked list", async () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k) });
     const probe = vi.spyOn(cliInfo, "defaultCliStatus").mockImplementation(async (cli) => ({ installed: cli !== "codex", logged_in: cli === "claude" }));
     try {
-      expect((await readAgentToolsConfig()).delegateAgents).toEqual(["claude"]);
+      expect((await readAgentToolsConfig()).delegateAgents).toEqual([...cliInfo.AGENT_CLIS]);
       expect(probe).toHaveBeenCalledTimes(cliInfo.AGENT_CLIS.length);
+      await new Promise((r) => setTimeout(r, 0));
+      expect((await readAgentToolsConfig()).delegateAgents).toEqual(["claude"]);
     } finally {
       probe.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
   it("allows every agent by default", () => {

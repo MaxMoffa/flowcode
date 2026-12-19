@@ -33,7 +33,19 @@ export function useSessionRestore(S: ShellCtx) {
       const settingsLabel = t("settings.title");
       const changelogLabel = t("changelog.title");
       const whatsNewLabel = t("whatsNew.title");
-      for (const t of saved.tabs) {
+      // The folder checks of every tab run at once (each is a round trip to the backend); the tabs are built in saved order below.
+      const dirOf = (t: SavedWindow["tabs"][number]): Promise<string | undefined> => {
+        if (t.kind === "terminal") {
+          const wslDistro = wslDistroOfShell(t.shell);
+          return !!t.cwd && (wslDistro !== undefined || !t.cwd.startsWith("\\\\"))
+            ? firstExistingDir(wslDistro !== undefined ? [t.cwd] : cmdTitlePathCandidates(t.cwd))
+            : Promise.resolve(undefined);
+        }
+        if (t.kind === "chat") return firstExistingDir([t.cwd]);
+        return Promise.resolve(undefined);
+      };
+      const dirs = await Promise.all(saved.tabs.map(dirOf));
+      for (const [index, t] of saved.tabs.entries()) {
         const before = restored.length;
         if (t.kind === "terminal") {
           // A folder deleted since, or a `\\wsl.localhost\...` path a
@@ -47,10 +59,7 @@ export function useSessionRestore(S: ShellCtx) {
           // `cmdTitlePathCandidates`) - the real folder is recovered from
           // it rather than dropping the tab back to the start folder.
           const wslDistro = wslDistroOfShell(t.shell);
-          const cwd =
-            !!t.cwd && (wslDistro !== undefined || !t.cwd.startsWith("\\\\"))
-              ? ((await firstExistingDir(wslDistro !== undefined ? [t.cwd] : cmdTitlePathCandidates(t.cwd))) ?? "")
-              : "";
+          const cwd = dirs[index] ?? "";
           const id = newTabId("tab");
           restoredTabIdsRef.current.add(id);
           if (t.content && restoreContentRef.current) restoredContentRef.current.set(id, t.content);
@@ -70,7 +79,7 @@ export function useSessionRestore(S: ShellCtx) {
           });
         } else if (t.kind === "chat") {
           // A folder deleted since can't host the agent: the tab is dropped.
-          if (await firstExistingDir([t.cwd])) {
+          if (dirs[index]) {
             const keepChat = restoreContentRef.current;
             restored.push({
               kind: "chat",

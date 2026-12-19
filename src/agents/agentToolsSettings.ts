@@ -118,8 +118,26 @@ export function toolsConfig(s: AgentToolsSettings, available: readonly AgentCli[
 export async function readAgentToolsConfig(): Promise<AgentToolsConfig> {
   const s = store.get();
   if (!s.enabled || !s.delegate || s.delegateAgents !== null) return toolsConfig(s);
-  const ok = await Promise.all(AGENT_CLIS.map((cli) => defaultCliStatus(cli).then((st) => (st ? st.installed && st.logged_in : true), () => true)));
-  return toolsConfig(s, AGENT_CLIS.filter((_, i) => ok[i]));
+  // The probes (`claude auth status`, `codex login status`...) can take seconds at boot: a chat never waits for them.
+  // It starts with the list the last probe found (every agent the first time - the backend checks each at delegation), and the probe refreshes the list for the next start.
+  const cached = readJson<AgentCli[] | null>(AVAILABLE_KEY, (v): v is AgentCli[] | null => v === null || isAgentList(v), null);
+  refreshAvailableAgents();
+  return toolsConfig(s, cached ?? AGENT_CLIS);
+}
+
+const AVAILABLE_KEY = "flowcode.agentTools.availableCache";
+let probing = false;
+
+/** Probes every CLI in the background and saves which are installed and signed in (a failed check counts as available). */
+function refreshAvailableAgents() {
+  if (probing) return;
+  probing = true;
+  void Promise.all(AGENT_CLIS.map((cli) => defaultCliStatus(cli).then((st) => (st ? st.installed && st.logged_in : true), () => true)))
+    .then((ok) => writeJson(AVAILABLE_KEY, AGENT_CLIS.filter((_, i) => ok[i])))
+    .catch(() => {})
+    .finally(() => {
+      probing = false;
+    });
 }
 
 /** What a terminal tab starting now gets: no delegation there yet, so no need to check which agents are signed in. */
