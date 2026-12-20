@@ -201,13 +201,24 @@ pub(crate) fn resolve_shell(id: Option<&str>) -> String {
         // A remembered pick (recent terminal, favorite, setting) can outlive
         // the install - Windows PowerShell is what's left then.
         Some("pwsh") => if on_path("pwsh.exe") { "pwsh.exe".into() } else { "powershell.exe".into() },
-        Some("wsl") => "wsl.exe".into(),
-        Some(id) if id.starts_with("wsl:") => "wsl.exe".into(),
+        // Same for WSL, removed after the pick was saved (or a restored tab):
+        // without a registered distro `wsl.exe` is the installer stub, which
+        // would fill the terminal with its "press a key to install" prompt.
+        Some(id) if is_wsl_id(id) => if crate::util::wsl_present() { "wsl.exe".into() } else { default_shell() },
         Some("zsh") => "zsh".into(),
         Some("bash") => "bash".into(),
         Some("sh") => "sh".into(),
         Some(other) => other.to_string(),
     }
+}
+
+/// `wsl`, `wsl:<distro>`, or the program itself (`wsl.exe`, a full path to it).
+fn is_wsl_id(id: &str) -> bool {
+    if id == "wsl" || id.starts_with("wsl:") {
+        return true;
+    }
+    let stem = std::path::Path::new(id).file_name().and_then(|n| n.to_str()).unwrap_or(id).to_ascii_lowercase();
+    stem == "wsl.exe"
 }
 
 /// `\\wsl.localhost\Ubuntu\home\me` (or the older `\\wsl$\...` form) ->
@@ -227,4 +238,27 @@ pub(crate) fn split_wsl_unc(path: &str) -> Option<(String, String)> {
     }
     let tail = tail.trim_end_matches('\\').replace('\\', "/");
     Some((distro.to_string(), format!("/{tail}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wsl_ids_are_recognized_in_every_form() {
+        for id in ["wsl", "wsl:Ubuntu", "wsl.exe", "WSL.EXE", r"C:\Windows\System32\wsl.exe"] {
+            assert!(is_wsl_id(id), "{id}");
+        }
+        for id in ["cmd", "powershell", "wslg.exe", "bash", "pwsh"] {
+            assert!(!is_wsl_id(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_wsl_pick_without_wsl_is_the_default_shell() {
+        if !crate::util::wsl_present() {
+            assert_eq!(resolve_shell(Some("wsl:Ubuntu")), default_shell());
+            assert_eq!(resolve_shell(Some("wsl")), default_shell());
+        }
+    }
 }

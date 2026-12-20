@@ -589,6 +589,8 @@ pub(crate) fn spawn(app: AppHandle, owner: String, opts: SpawnOpts, on_event: Op
     let wsl_unc = if shell_stem == "wsl" { cwd.as_deref().and_then(split_wsl_unc) } else { None };
     let wsl_distro = match &wsl_unc {
         Some((distro, _)) => Some(distro.clone()),
+        // A `wsl:<distro>` pick that fell back to another shell (WSL gone) takes no `-d`.
+        None if shell_stem != "wsl" => None,
         None => shell
             .as_deref()
             .and_then(|id| id.strip_prefix("wsl:"))
