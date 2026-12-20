@@ -457,6 +457,8 @@ struct Entry {
     size: u64,
     mode: u32,
     mtime: u64,
+    /// The modification time in nanoseconds: what "nothing changed since" is judged by.
+    stamp: u128,
     target: Option<String>,
 }
 
@@ -476,6 +478,12 @@ struct Estimate {
     symlink_issues: Vec<String>,
     name_issues: Vec<String>,
     excluded_files: u64,
+    /// Sockets, pipes and devices: never copied, so a move must not delete the folder that holds one.
+    #[serde(default)]
+    special: u64,
+    /// Hash of every copied entry's path, size and modification time: `delete_source` compares it.
+    #[serde(default)]
+    fingerprint: String,
 }
 
 fn push_example(list: &mut Vec<String>, text: String) {
@@ -536,6 +544,10 @@ fn meta_mode(meta: &std::fs::Metadata) -> u32 {
 
 fn meta_mtime(meta: &std::fs::Metadata) -> u64 {
     meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs())
+}
+
+fn meta_stamp(meta: &std::fs::Metadata) -> u128 {
+    meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos())
 }
 
 /// How many files a folder holds (links and special files not followed): what the exclusions left out.
@@ -612,21 +624,23 @@ impl Walker<'_> {
                 match target {
                     Some(target) if symlink_target_ok(&target, depth) => {
                         self.est.files += 1;
-                        visit(&Entry { rel: child_rel, abs: child_abs, kind: Kind::Link, size: 0, mode: 0o777, mtime: meta_mtime(&meta), target: Some(target) })?;
+                        visit(&Entry { rel: child_rel, abs: child_abs, kind: Kind::Link, size: 0, mode: 0o777, mtime: meta_mtime(&meta), stamp: meta_stamp(&meta), target: Some(target) })?;
                     }
                     _ => push_example(&mut self.est.symlink_issues, child_rel),
                 }
             } else if is_reparse_point(&meta) {
                 push_example(&mut self.est.symlink_issues, child_rel);
             } else if ft.is_dir() {
-                visit(&Entry { rel: child_rel.clone(), abs: child_abs.clone(), kind: Kind::Dir, size: 0, mode: meta_mode(&meta), mtime: meta_mtime(&meta), target: None })?;
+                visit(&Entry { rel: child_rel.clone(), abs: child_abs.clone(), kind: Kind::Dir, size: 0, mode: meta_mode(&meta), mtime: meta_mtime(&meta), stamp: 0, target: None })?;
                 self.walk(&child_abs, &child_rel, depth + 1, visit)?;
             } else if ft.is_file() {
                 self.est.files += 1;
                 self.est.bytes += meta.len();
-                visit(&Entry { rel: child_rel, abs: child_abs, kind: Kind::File, size: meta.len(), mode: meta_mode(&meta), mtime: meta_mtime(&meta), target: None })?;
+                visit(&Entry { rel: child_rel, abs: child_abs, kind: Kind::File, size: meta.len(), mode: meta_mode(&meta), mtime: meta_mtime(&meta), stamp: meta_stamp(&meta), target: None })?;
+            } else {
+                // Sockets, pipes and devices are not copied.
+                self.est.special += 1;
             }
-            // Sockets, pipes and devices are not copied.
         }
         Ok(())
     }
@@ -644,11 +658,82 @@ fn scan(root: &Path, opts: ScanOpts, count_excluded: bool, cancel: &AtomicBool, 
     Ok(walker.est)
 }
 
+/// Folds what makes an entry "the same file" - its path, size and modification time - into `h`.
+fn fingerprint_add(h: &mut blake3::Hasher, e: &Entry) {
+    let (tag, size, stamp): (u8, u64, u128) = match e.kind {
+        // A folder's own time moves whenever something in it is made or removed; the entries say that already.
+        Kind::Dir => (b'D', 0, 0),
+        Kind::File => (b'F', e.size, e.stamp),
+        Kind::Link => (b'L', 0, e.stamp),
+    };
+    h.update(&[tag]);
+    h.update(&(e.rel.len() as u64).to_le_bytes());
+    h.update(e.rel.as_bytes());
+    h.update(&size.to_le_bytes());
+    h.update(&stamp.to_le_bytes());
+    if let Some(target) = &e.target {
+        h.update(blake3::hash(target.as_bytes()).as_bytes());
+    }
+}
+
+/// `scan` that also returns the fingerprint of what it walked.
+fn scan_fingerprint(root: &Path, opts: ScanOpts, count_excluded: bool, cancel: &AtomicBool) -> Result<Estimate, String> {
+    let mut h = blake3::Hasher::new();
+    let mut est = scan(root, opts, count_excluded, cancel, &mut |e| {
+        fingerprint_add(&mut h, e);
+        Ok(())
+    })?;
+    est.fingerprint = h.finalize().to_hex().to_string();
+    Ok(est)
+}
+
 /// What a copy of `root` would send.
 fn estimate(root: &Path, opts: ScanOpts, cancel: &AtomicBool) -> Result<Estimate, String> {
-    let mut est = scan(root, opts, true, cancel, &mut |_| Ok(()))?;
+    let mut est = scan_fingerprint(root, opts, true, cancel)?;
     est.dirty = est.has_git && git_dirty(root);
     Ok(est)
+}
+
+/// A folder a move must never delete: a filesystem root, the account's home, a folder that holds it (`/home`,
+/// `C:\Users`) or its `~/progetti`.
+fn protected_root(root: &Path, home: Option<&Path>, projects: Option<&Path>) -> Result<(), String> {
+    let plain = plain_path(root);
+    let same = |a: &Path, b: &Path| plain_path(a) == plain_path(b) || a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(x, y)| x == y);
+    let bad = plain.parent().is_none()
+        || plain.file_name().is_none()
+        || home.is_some_and(|h| same(&plain, h) || h.starts_with(&plain))
+        || projects.is_some_and(|p| same(&plain, p));
+    if bad {
+        return Err(tr("Questa cartella non può essere eliminata", "This folder cannot be deleted"));
+    }
+    Ok(())
+}
+
+/// Deletes the source folder of a move, but only if it is exactly what was packed: walked again with the same
+/// options, it must give the same fingerprint, and nothing may have been left out of the copy.
+fn delete_source(root: &Path, opts: ScanOpts, expect: &str, home: Option<&Path>, projects: Option<&Path>) -> Result<(), String> {
+    protected_root(root, home, projects)?;
+    // Files left out of the copy (git-ignored: .env, node_modules...) would be lost with the folder.
+    if opts.exclude {
+        return Err(tr(
+            "Alcuni file (ignorati da git) non sono stati copiati: la cartella originale resta dov'è",
+            "Some files (ignored by git) were not copied: the original folder is left where it is",
+        ));
+    }
+    let est = scan_fingerprint(root, opts, false, &AtomicBool::new(false))?;
+    if !est.symlink_issues.is_empty() || !est.name_issues.is_empty() || est.special > 0 {
+        return Err(tr(
+            "Alcuni elementi non sono stati copiati (collegamenti, nomi non validi o file speciali): la cartella originale resta dov'è",
+            "Some items were not copied (links, invalid names or special files): the original folder is left where it is",
+        ));
+    }
+    if expect.is_empty() || est.fingerprint != expect {
+        return Err(tr(
+            "Dei file sono cambiati dopo l'inizio della copia: la cartella originale resta dov'è",
+            "Files changed after the copy started: the original folder is left where it is",
+        ));
+    }
+    std::fs::remove_dir_all(long_path(root)).map_err(|e| e.to_string())
 }
 
 // ---- packing ------------------------------------------------------------------------------------------------
@@ -955,12 +1040,51 @@ struct Job {
 
 static JOBS: LazyLock<Mutex<HashMap<String, Job>>> = LazyLock::new(Mutex::default);
 
+/// What `DeleteSource` needs of a folder that was packed, by the pack job's token. It outlives the pack job (which
+/// ends with the stream) until the source is deleted, released (`Cancel`) or too old.
+struct Source {
+    owner: Option<String>,
+    created: Instant,
+    run_as: Option<RunAs>,
+    root: PathBuf,
+    opts: ScanOpts,
+    fingerprint: String,
+    /// The whole folder was written to the stream.
+    packed: bool,
+}
+
+static SOURCES: LazyLock<Mutex<HashMap<String, Source>>> = LazyLock::new(Mutex::default);
+
+fn sources() -> MutexGuard<'static, HashMap<String, Source>> {
+    SOURCES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// An archive of chats being read (`ExportHistory`) or collected (`ImportHistory`), by token.
+struct HistoryBuf {
+    owner: Option<String>,
+    created: Instant,
+    data: Vec<u8>,
+    /// An upload for this folder; `None` for an export.
+    upload_for: Option<String>,
+}
+
+static HISTORY: LazyLock<Mutex<HashMap<String, HistoryBuf>>> = LazyLock::new(Mutex::default);
+
+fn history_bufs() -> MutexGuard<'static, HashMap<String, HistoryBuf>> {
+    HISTORY.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Raw bytes of one `HistoryChunk` (base64 makes it a third bigger: still far below the control frame limit).
+const HISTORY_CHUNK: usize = 384 * 1024;
+
 fn jobs() -> MutexGuard<'static, HashMap<String, Job>> {
     JOBS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Drops jobs nobody finished; their staging folders are deleted in the background.
 fn prune_jobs() {
+    sources().retain(|_, s| s.created.elapsed() <= JOB_TTL);
+    history_bufs().retain(|_, h| h.created.elapsed() <= Duration::from_secs(30 * 60));
     let expired: Vec<(Option<RunAs>, PathBuf)> = {
         let mut all = jobs();
         let old: Vec<String> = all.iter().filter(|(_, j)| j.created.elapsed() > JOB_TTL && !matches!(&j.kind, JobKind::Unpack { state: UState::Running, .. })).map(|(k, _)| k.clone()).collect();
@@ -1101,6 +1225,10 @@ pub(crate) async fn handle(ctx: &Ctx, op: MoveOp) -> Result<MoveResult, String> 
         MoveOp::Prepare { dest_name, bytes, files, dest_dir } => op_prepare(ctx, &dest_name, bytes, files, dest_dir.as_deref()).await,
         MoveOp::Finish { token, manifest_hash } => op_finish(ctx, &token, &manifest_hash).await,
         MoveOp::Cancel { token } => op_cancel(ctx, &token).await,
+        MoveOp::DeleteSource { token } => op_delete_source(ctx, &token).await,
+        MoveOp::ExportHistory { path } => op_export_history(ctx, &path).await,
+        MoveOp::HistoryChunk { token, offset } => op_history_chunk(ctx, &token, offset),
+        MoveOp::ImportHistory { new_path, token, data, last } => op_import_history(ctx, &new_path, token, &data, last).await,
     }
 }
 
@@ -1118,6 +1246,7 @@ async fn op_estimate(ctx: &Ctx, path: &str, exclude: bool, target_os: Option<&st
         }
     };
     let token = new_token();
+    sources().insert(token.clone(), Source { owner: ctx.owner.clone(), created: Instant::now(), run_as: ctx.run_as.clone(), root: root.clone(), opts, fingerprint: est.fingerprint.clone(), packed: false });
     jobs().insert(
         token.clone(),
         Job { owner: ctx.owner.clone(), created: Instant::now(), cancel: Arc::default(), run_as: ctx.run_as.clone(), progress: ctx.progress.clone(), kind: JobKind::Pack { root, opts, started: false } },
@@ -1198,6 +1327,12 @@ async fn op_finish(ctx: &Ctx, token: &str, manifest_hash: &str) -> Result<MoveRe
 }
 
 async fn op_cancel(ctx: &Ctx, token: &str) -> Result<MoveResult, String> {
+    {
+        let mut all = sources();
+        if all.get(token).is_some_and(|s| s.owner == ctx.owner) {
+            all.remove(token);
+        }
+    }
     let job = {
         let mut all = jobs();
         match all.get(token) {
@@ -1215,6 +1350,134 @@ async fn op_cancel(ctx: &Ctx, token: &str) -> Result<MoveResult, String> {
         }
     }
     Ok(MoveResult::Cancelled)
+}
+
+// ---- deleting the source (move) -----------------------------------------------------------------------------
+
+async fn op_delete_source(ctx: &Ctx, token: &str) -> Result<MoveResult, String> {
+    let (root, opts, fingerprint, run_as) = {
+        let all = sources();
+        let source = all.get(token).filter(|s| s.owner == ctx.owner).ok_or_else(|| tr("Trasferimento non trovato", "Transfer not found"))?;
+        if !source.packed {
+            return Err(tr("La copia non è completa: l'originale non viene eliminato", "The copy is not complete: the original is not deleted"));
+        }
+        (source.root.clone(), source.opts, source.fingerprint.clone(), source.run_as.clone())
+    };
+    match &run_as {
+        Some(run_as) => {
+            let args = serde_json::json!({ "root": root, "exclude": opts.exclude, "windowsTarget": opts.windows_target, "fingerprint": fingerprint, "home": run_as.home });
+            child_output(run_as, "deletesource", args).await?;
+        }
+        None => {
+            let home = crate::fs::user_home();
+            crate::blocking(move || delete_source(&root, opts, &fingerprint, home.as_deref(), None)).await?;
+        }
+    }
+    sources().remove(token);
+    Ok(MoveResult::SourceDeleted)
+}
+
+// ---- chats --------------------------------------------------------------------------------------------------
+
+/// Where the agents of this connection's account (or of this PC) keep their chats.
+fn history_dirs(ctx: &Ctx) -> Result<crate::agents::history_move::Dirs, String> {
+    use crate::agents::history_move::Dirs;
+    match &ctx.run_as {
+        Some(run_as) => Ok(Dirs::of_home(&run_as.home)),
+        None => crate::profiles::default_dirs().map(|d| Dirs { claude: d.claude, codex: d.codex }).ok_or_else(|| tr("Cartella utente non trovata", "Home folder not found")),
+    }
+}
+
+/// Runs a child to completion with `input` on its stdin; its stdout is the answer.
+async fn child_io(run_as: &RunAs, mode: &str, args: serde_json::Value, input: Vec<u8>) -> Result<Vec<u8>, String> {
+    let mut cmd = child_command(run_as, mode, &args)?;
+    cmd.stdin(std::process::Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let mut stdin = child.stdin.take().ok_or("no input")?;
+    let feed = async move {
+        let _ = stdin.write_all(&input).await;
+        let _ = stdin.shutdown().await;
+    };
+    let (_, out) = tokio::join!(feed, child.wait_with_output());
+    let out = out.map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(out.stdout)
+    } else {
+        Err(first_line(&out.stderr))
+    }
+}
+
+async fn op_export_history(ctx: &Ctx, path: &str) -> Result<MoveResult, String> {
+    ctx.guard(path)?;
+    // What the child (as the account) writes: the number of chats (u64, big endian), then the archive.
+    let (sessions, bytes) = match &ctx.run_as {
+        Some(run_as) => {
+            let out = child_io(run_as, "historyexport", serde_json::json!({ "home": run_as.home, "cwd": path }), Vec::new()).await?;
+            if out.len() < 8 {
+                return Err(tr("Risposta non valida", "Invalid answer"));
+            }
+            (u64::from_be_bytes(out[..8].try_into().unwrap_or_default()), out[8..].to_vec())
+        }
+        None => {
+            let (dirs, cwd) = (history_dirs(ctx)?, path.to_string());
+            let exported = crate::blocking(move || crate::agents::history_move::export(&dirs, &cwd)).await?;
+            (exported.sessions, exported.bytes)
+        }
+    };
+    let token = new_token();
+    let len = bytes.len() as u64;
+    history_bufs().insert(token.clone(), HistoryBuf { owner: ctx.owner.clone(), created: Instant::now(), data: bytes, upload_for: None });
+    Ok(MoveResult::HistoryReady { token, bytes: len, sessions })
+}
+
+fn op_history_chunk(ctx: &Ctx, token: &str, offset: u64) -> Result<MoveResult, String> {
+    use base64::Engine;
+    let mut all = history_bufs();
+    let buf = all.get(token).filter(|b| b.owner == ctx.owner && b.upload_for.is_none()).ok_or_else(|| tr("Trasferimento non trovato", "Transfer not found"))?;
+    let start = usize::try_from(offset).unwrap_or(usize::MAX).min(buf.data.len());
+    let end = (start + HISTORY_CHUNK).min(buf.data.len());
+    let data = base64::engine::general_purpose::STANDARD.encode(&buf.data[start..end]);
+    let done = end >= buf.data.len();
+    if done {
+        all.remove(token);
+    }
+    Ok(MoveResult::HistoryData { data, done })
+}
+
+async fn op_import_history(ctx: &Ctx, new_path: &str, token: Option<String>, data: &str, last: bool) -> Result<MoveResult, String> {
+    use base64::Engine;
+    ctx.guard(new_path)?;
+    let piece = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| tr("Dati non validi", "Invalid data"))?;
+    let token = token.unwrap_or_else(new_token);
+    let bytes = {
+        let mut all = history_bufs();
+        let buf = all.entry(token.clone()).or_insert_with(|| HistoryBuf { owner: ctx.owner.clone(), created: Instant::now(), data: Vec::new(), upload_for: Some(new_path.to_string()) });
+        if buf.owner != ctx.owner || buf.upload_for.as_deref() != Some(new_path) {
+            return Err(tr("Trasferimento non trovato", "Transfer not found"));
+        }
+        if buf.data.len() + piece.len() > crate::agents::history_move::MAX_ARCHIVE_BYTES {
+            all.remove(&token);
+            return Err(tr("Le chat sono troppo grandi per essere spostate", "The chats are too big to move"));
+        }
+        buf.data.extend_from_slice(&piece);
+        if !last {
+            return Ok(MoveResult::HistoryImported { token, done: false, imported: 0, skipped: 0 });
+        }
+        all.remove(&token).map(|b| b.data).unwrap_or_default()
+    };
+    let (imported, skipped) = match &ctx.run_as {
+        Some(run_as) => {
+            let out = child_io(run_as, "historyimport", serde_json::json!({ "home": run_as.home, "newCwd": new_path }), bytes).await?;
+            let report: serde_json::Value = serde_json::from_slice(&out).map_err(|e| e.to_string())?;
+            (report["imported"].as_u64().unwrap_or(0), report["skipped"].as_u64().unwrap_or(0))
+        }
+        None => {
+            let (dirs, cwd) = (history_dirs(ctx)?, new_path.to_string());
+            let report = crate::blocking(move || crate::agents::history_move::import(&dirs, &cwd, &bytes)).await?;
+            (report.imported, report.skipped)
+        }
+    };
+    Ok(MoveResult::HistoryImported { token, done: true, imported, skipped })
 }
 
 // ---- the streams --------------------------------------------------------------------------------------------
@@ -1295,6 +1558,11 @@ pub(crate) async fn pack_to<W: AsyncWrite + Unpin + Send>(ctx: &Ctx, token: &str
         }
     };
     jobs().remove(token);
+    if result.is_ok() {
+        if let Some(source) = sources().get_mut(token) {
+            source.packed = true;
+        }
+    }
     result
 }
 
@@ -1435,6 +1703,14 @@ struct ChildArgs {
     to: PathBuf,
     #[serde(default)]
     path: PathBuf,
+    #[serde(default)]
+    fingerprint: String,
+    #[serde(default)]
+    home: PathBuf,
+    #[serde(default)]
+    cwd: String,
+    #[serde(default)]
+    new_cwd: String,
 }
 
 /// `flowcode --project-move-child <mode> <json>`: one filesystem step of a copy, run as the account the host
@@ -1474,6 +1750,24 @@ fn child_main(mode: &str, json: &str) -> Result<(), String> {
             Ok(())
         }
         "rename" => rename_no_replace(&args.from, &args.to),
+        "deletesource" => {
+            let projects = args.home.join("progetti");
+            delete_source(&args.root, ScanOpts { exclude: args.exclude, windows_target: args.windows_target }, &args.fingerprint, Some(&args.home), Some(&projects))
+        }
+        "historyexport" => {
+            use crate::agents::history_move as hm;
+            let exported = hm::export(&hm::Dirs::of_home(&args.home), &args.cwd)?;
+            let mut out = io::stdout().lock();
+            out.write_all(&exported.sessions.to_be_bytes()).and_then(|()| out.write_all(&exported.bytes)).and_then(|()| out.flush()).map_err(|e| e.to_string())
+        }
+        "historyimport" => {
+            use crate::agents::history_move as hm;
+            let mut archive = Vec::new();
+            io::stdin().lock().read_to_end(&mut archive).map_err(|e| e.to_string())?;
+            let report = hm::import(&hm::Dirs::of_home(&args.home), &args.new_cwd, &archive)?;
+            println!("{}", serde_json::json!({ "imported": report.imported, "skipped": report.skipped }));
+            Ok(())
+        }
         "remove" => {
             if !args.path.to_string_lossy().ends_with(STAGING_SUFFIX) {
                 return Err("not a staging folder".into());
@@ -1861,6 +2155,141 @@ mod tests {
             assert!(matches!(handle(&ctx, MoveOp::Cancel { token: token.clone() }).await, Ok(MoveResult::Cancelled)));
             assert!(handle(&ctx, MoveOp::Finish { token, manifest_hash: String::new() }).await.is_err());
         });
+    }
+
+    fn touch_later(path: &Path) {
+        let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        file.set_modified(std::time::SystemTime::now() + Duration::from_secs(60)).unwrap();
+    }
+
+    #[test]
+    fn the_source_is_deleted_only_when_it_is_exactly_what_was_estimated() {
+        let tmp = Tmp::new();
+        let src = tmp.path("project");
+        sample_project(&src);
+        let fingerprint = |exclude: bool| estimate(&src, opts(exclude), &AtomicBool::new(false)).unwrap().fingerprint;
+        let before = fingerprint(false);
+        assert_eq!(before, fingerprint(false), "the same folder gives the same fingerprint");
+
+        // A file that grew, one that only got a newer time, a new file, a removed one: all refuse.
+        write(&src.join("README.md"), "hello world, and more");
+        assert!(delete_source(&src, opts(false), &before, None, None).is_err());
+        let before = fingerprint(false);
+        touch_later(&src.join("src/main.rs"));
+        assert!(delete_source(&src, opts(false), &before, None, None).is_err());
+        let before = fingerprint(false);
+        write(&src.join("src/new.rs"), "x");
+        assert!(delete_source(&src, opts(false), &before, None, None).is_err());
+        let before = fingerprint(false);
+        std::fs::remove_file(src.join("README.md")).unwrap();
+        assert!(delete_source(&src, opts(false), &before, None, None).is_err());
+        assert!(delete_source(&src, opts(false), "", None, None).is_err(), "no fingerprint, no deletion");
+        assert!(src.join("src/main.rs").exists(), "nothing was deleted by a refusal");
+
+        // A copy that left ignored files out never allows the delete, whatever the fingerprint says.
+        let before = fingerprint(true);
+        assert!(delete_source(&src, opts(true), &before, None, None).is_err());
+        assert!(src.join("node_modules/dep/index.js").exists());
+
+        // Everything copied and untouched since the estimate.
+        let before = fingerprint(false);
+        delete_source(&src, opts(false), &before, None, None).unwrap();
+        assert!(!src.exists());
+    }
+
+    #[test]
+    fn a_folder_that_must_not_go_is_never_deleted() {
+        let tmp = Tmp::new();
+        let home = tmp.path("home");
+        let project = home.join("progetti").join("app");
+        write(&project.join("a.txt"), "1");
+        let fp = |p: &Path| estimate(p, opts(false), &AtomicBool::new(false)).unwrap().fingerprint;
+        // The home, the folder that holds it, and `~/progetti` itself.
+        for root in [home.clone(), tmp.0.clone(), home.join("progetti")] {
+            let err = delete_source(&root, opts(false), &fp(&root), Some(&home), Some(&home.join("progetti")));
+            assert!(err.is_err(), "{}", root.display());
+            assert!(project.join("a.txt").exists());
+        }
+        delete_source(&project, opts(false), &fp(&project), Some(&home), Some(&home.join("progetti"))).unwrap();
+        assert!(!project.exists() && home.join("progetti").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_with_things_that_were_not_copied_is_kept() {
+        let tmp = Tmp::new();
+        let src = tmp.path("project");
+        write(&src.join("a.txt"), "1");
+        std::os::unix::fs::symlink("/etc/passwd", src.join("outside")).unwrap();
+        let est = estimate(&src, opts(false), &AtomicBool::new(false)).unwrap();
+        assert_eq!(est.symlink_issues.len(), 1);
+        assert!(delete_source(&src, opts(false), &est.fingerprint, None, None).is_err());
+        assert!(src.join("a.txt").exists());
+    }
+
+    #[test]
+    fn delete_source_needs_a_finished_pack_of_the_same_owner() {
+        let tmp = Tmp::new();
+        let src = tmp.path("project");
+        sample_project(&src);
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        rt.block_on(async {
+            let ctx = Ctx::local();
+            let path = src.to_string_lossy().into_owned();
+            let MoveResult::Estimate { token, .. } = handle(&ctx, MoveOp::Estimate { path, exclude: false, target_os: None }).await.unwrap() else { panic!("estimate") };
+            // Packing has not happened: the original stays.
+            assert!(handle(&ctx, MoveOp::DeleteSource { token: token.clone() }).await.is_err());
+            assert!(src.exists());
+            let (_r, mut w) = tokio::io::duplex(4 * 1024 * 1024);
+            pack_to(&ctx, &token, &mut w).await.unwrap();
+            // Somebody else's job (another account) is not found.
+            let other = Ctx { run_as: None, roots: None, owner: Some("someone".into()), progress: None };
+            assert!(handle(&other, MoveOp::DeleteSource { token: token.clone() }).await.is_err());
+            assert!(src.exists());
+            // A file that changed after the estimate keeps the folder.
+            touch_later(&src.join("README.md"));
+            let err = handle(&ctx, MoveOp::DeleteSource { token: token.clone() }).await.unwrap_err();
+            assert!(!err.is_empty() && src.exists());
+            // Released (or cancelled): the token is gone.
+            assert!(matches!(handle(&ctx, MoveOp::Cancel { token: token.clone() }).await, Ok(MoveResult::Cancelled)));
+            assert!(handle(&ctx, MoveOp::DeleteSource { token }).await.is_err());
+            // A pack that left ignored files out can never delete the original.
+            let MoveResult::Estimate { token, .. } = handle(&ctx, MoveOp::Estimate { path: src.to_string_lossy().into_owned(), exclude: true, target_os: None }).await.unwrap() else { panic!("estimate") };
+            let (_r3, mut w3) = tokio::io::duplex(4 * 1024 * 1024);
+            pack_to(&ctx, &token, &mut w3).await.unwrap();
+            assert!(handle(&ctx, MoveOp::DeleteSource { token }).await.is_err());
+            assert!(src.join("node_modules/dep/index.js").exists());
+            // A clean run: estimate, pack, delete.
+            let MoveResult::Estimate { token, .. } = handle(&ctx, MoveOp::Estimate { path: src.to_string_lossy().into_owned(), exclude: false, target_os: None }).await.unwrap() else { panic!("estimate") };
+            let (_r2, mut w2) = tokio::io::duplex(4 * 1024 * 1024);
+            pack_to(&ctx, &token, &mut w2).await.unwrap();
+            assert!(matches!(handle(&ctx, MoveOp::DeleteSource { token: token.clone() }).await, Ok(MoveResult::SourceDeleted)));
+            assert!(!src.exists());
+            assert!(handle(&ctx, MoveOp::DeleteSource { token }).await.is_err());
+        });
+    }
+
+    #[test]
+    fn a_history_archive_is_read_back_in_pieces_and_only_by_its_owner() {
+        let data: Vec<u8> = (0..(HISTORY_CHUNK * 2 + 17)).map(|i| (i % 251) as u8).collect();
+        history_bufs().insert("t-hist".into(), HistoryBuf { owner: None, created: Instant::now(), data: data.clone(), upload_for: None });
+        let stranger = Ctx { run_as: None, roots: None, owner: Some("x".into()), progress: None };
+        assert!(op_history_chunk(&stranger, "t-hist", 0).is_err());
+        let ctx = Ctx::local();
+        let mut got = Vec::new();
+        let mut offset = 0u64;
+        loop {
+            let Ok(MoveResult::HistoryData { data: piece, done }) = op_history_chunk(&ctx, "t-hist", offset) else { panic!("chunk") };
+            use base64::Engine;
+            let raw = base64::engine::general_purpose::STANDARD.decode(piece).unwrap();
+            offset += raw.len() as u64;
+            got.extend(raw);
+            if done {
+                break;
+            }
+        }
+        assert_eq!(got, data);
+        assert!(op_history_chunk(&ctx, "t-hist", 0).is_err(), "gone after the last piece");
     }
 
     #[cfg(unix)]

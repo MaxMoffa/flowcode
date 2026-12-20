@@ -510,8 +510,29 @@ pub enum MoveOp {
     /// After the unpack stream ended: compares the manifest hash of what was written with the sender's, and
     /// only then moves the staging folder into place.
     Finish { token: String, manifest_hash: String },
-    /// Drops a job; an unpack job's staging folder is deleted.
+    /// Drops a job; an unpack job's staging folder is deleted. For a pack job's token it also forgets what
+    /// `DeleteSource` needs.
     Cancel { token: String },
+    /// Deletes the folder a pack job (the `token` of `Estimate`) packed, and only that folder, and only when it
+    /// was packed whole and nothing in it changed since the estimate (the host walks it again and compares).
+    /// The caller has verified the copy first (`Finish`); the host cannot know.
+    DeleteSource { token: String },
+    /// Reads the saved Claude and Codex chats of the project at `path` into an archive the host keeps for
+    /// `HistoryChunk` reads (at most 32 MiB compressed). Other agents' chats are not included.
+    ExportHistory { path: String },
+    /// One piece (up to 384 KiB, base64) of an archive `ExportHistory` made, from byte `offset`.
+    HistoryChunk { token: String, offset: u64 },
+    /// Uploads an archive in pieces and, with `last`, writes its chats for the project now at `new_path`
+    /// (the first piece has no `token`; the answer names it). The `cwd` of every line is rewritten to
+    /// `new_path`; a chat whose id already exists there is left alone.
+    ImportHistory {
+        new_path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<String>,
+        data: String,
+        #[serde(default)]
+        last: bool,
+    },
 }
 
 fn yes() -> bool {
@@ -537,6 +558,13 @@ pub enum MoveResult {
     Prepare { token: String, dest_path: String, dest_name: String },
     Finish { verified: bool, dest_path: String, manifest_hash: String },
     Cancelled,
+    /// The source folder is gone.
+    SourceDeleted,
+    /// An archive is ready for `HistoryChunk` reads: `bytes` long, holding `sessions` chats.
+    HistoryReady { token: String, bytes: u64, sessions: u64 },
+    HistoryData { data: String, done: bool },
+    /// `done` is false until the last piece arrived; then `imported` / `skipped` (already there) count chats.
+    HistoryImported { token: String, done: bool, imported: u64, skipped: u64 },
 }
 
 /// The account of a connection to a host with accounts (`ServerMsg::Ready`).
@@ -1579,6 +1607,16 @@ mod tests {
         assert_eq!(serde_json::to_value(&prepare).unwrap(), serde_json::json!({ "t": "move", "requestId": "m2", "op": { "op": "prepare", "destName": "app", "bytes": 5, "files": 2 } }));
         let finish: ClientMsg = serde_json::from_value(serde_json::json!({ "t": "move", "requestId": "m3", "op": { "op": "finish", "token": "t", "manifestHash": "ab" } })).unwrap();
         assert_eq!(finish, ClientMsg::Move { request_id: "m3".into(), op: MoveOp::Finish { token: "t".into(), manifest_hash: "ab".into() } });
+        let import = ClientMsg::Move { request_id: "m4".into(), op: MoveOp::ImportHistory { new_path: "/h/app".into(), token: None, data: "QQ==".into(), last: true } };
+        let json = serde_json::to_value(&import).unwrap();
+        assert_eq!(json["op"]["op"], "importHistory");
+        assert_eq!(json["op"]["newPath"], "/h/app");
+        assert!(json["op"].get("token").is_none());
+        assert_eq!(serde_json::from_value::<ClientMsg>(json).unwrap(), import);
+        let delete = ClientMsg::Move { request_id: "m5".into(), op: MoveOp::DeleteSource { token: "t".into() } };
+        assert_eq!(serde_json::from_value::<ClientMsg>(serde_json::to_value(&delete).unwrap()).unwrap(), delete);
+        let chunk = ServerMsg::Move { request_id: "m6".into(), result: Some(MoveResult::HistoryImported { token: "t".into(), done: true, imported: 2, skipped: 1 }), error: None };
+        assert_eq!(serde_json::to_value(&chunk).unwrap()["result"]["kind"], "historyImported");
         let reply = ServerMsg::Move { request_id: "m1".into(), result: Some(MoveResult::Finish { verified: true, dest_path: "/h/app".into(), manifest_hash: "ab".into() }), error: None };
         assert_eq!(serde_json::to_value(&reply).unwrap(), serde_json::json!({ "t": "move", "requestId": "m1", "result": { "kind": "finish", "verified": true, "destPath": "/h/app", "manifestHash": "ab" } }));
         assert_eq!(serde_json::to_value(ServerMsg::MoveProgress { token: "t".into(), bytes: 1, files: 2 }).unwrap(), serde_json::json!({ "t": "moveprogress", "token": "t", "bytes": 1, "files": 2 }));

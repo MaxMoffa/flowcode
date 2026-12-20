@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { basename } from "../lib/path";
+import { basename, comparablePath } from "../lib/path";
 import { LOCAL_HOST, type HostInfo } from "./remoteHosts";
 
 /** The backend's name for this PC. */
@@ -25,7 +25,7 @@ export interface MoveEstimate {
   excludedFiles: number;
 }
 
-export type MovePhase = "estimate" | "prepare" | "copy" | "verify";
+export type MovePhase = "estimate" | "prepare" | "copy" | "verify" | "history";
 
 export interface MoveProgress {
   transferId: string;
@@ -36,12 +36,24 @@ export interface MoveProgress {
   phase: MovePhase;
 }
 
+/** How carrying the Claude / Codex chats along went; a failure never fails the copy. */
+export interface MoveHistory {
+  sessions: number;
+  imported: number;
+  /** Chats the target already had (never overwritten). */
+  skipped: number;
+  error?: string | null;
+}
+
 export interface MoveDone {
   transferId: string;
   destPath: string;
   target: string;
   files: number;
   bytes: number;
+  /** A move: what `deleteSourceFolder` / `releaseSource` take. */
+  sourceToken?: string | null;
+  history?: MoveHistory | null;
 }
 
 export interface MoveFailed {
@@ -81,9 +93,15 @@ export function useProjectMoveRequest(): ProjectMoveRequest | null {
 
 export const estimateProject = (source: string, path: string, exclude: boolean, target: string) => invoke<MoveEstimate>("remote_project_estimate", { source, path, exclude, target });
 
-/** Starts the copy; the caller picks `transferId` so it can listen to the events first. */
-export const copyProject = (source: string, path: string, target: string, destName: string, exclude: boolean, transferId: string) =>
-  invoke<string>("remote_project_copy", { source, path, target, destName, exclude, transferId });
+/** Starts the copy; the caller picks `transferId` so it can listen to the events first. `keepSource` (a move) keeps what the delete needs, `withHistory` brings the Claude / Codex chats. */
+export const copyProject = (source: string, path: string, target: string, destName: string, exclude: boolean, transferId: string, opts: { keepSource?: boolean; withHistory?: boolean } = {}) =>
+  invoke<string>("remote_project_copy", { source, path, target, destName, exclude, transferId, keepSource: !!opts.keepSource, withHistory: !!opts.withHistory });
+
+/** Deletes the original of a verified move. The computer it is on refuses when anything in the folder changed since the copy started or something was not copied. */
+export const deleteSourceFolder = (source: string, token: string) => invoke<void>("remote_project_delete_source", { source, token });
+
+/** The original is kept: lets the computer forget what the delete needed. */
+export const releaseSource = (source: string, token: string) => invoke<void>("remote_project_release_source", { source, token }).catch(() => {});
 
 export const cancelProject = (transferId: string) => invoke("remote_project_cancel", { transferId }).catch(() => {});
 
@@ -147,4 +165,28 @@ export function validDestName(name: string): boolean {
 export function progressPercent(p: Pick<MoveProgress, "bytes" | "totalBytes" | "files" | "totalFiles">): number {
   const ratio = p.totalBytes > 0 ? p.bytes / p.totalBytes : p.totalFiles > 0 ? p.files / p.totalFiles : 0;
   return Math.max(0, Math.min(100, Math.round(ratio * 100)));
+}
+
+/** A tab as the move dialog needs it: what it is called and the folder it works in. */
+export interface OpenTab {
+  label: string;
+  cwd: string;
+}
+
+/** `cwd` is `folder` or inside it (either path form, Windows ignoring case). */
+export function isInsideFolder(cwd: string, folder: string): boolean {
+  const flat = (p: string) => comparablePath(p).replace(/\\/g, "/");
+  const [c, f] = [flat(cwd), flat(folder)];
+  return !!f && (c === f || c.startsWith(f.endsWith("/") ? f : `${f}/`));
+}
+
+/** The chat and terminal tabs working in `folder`, which a move must not leave behind. */
+export const tabsInFolder = <T extends OpenTab>(tabs: readonly T[], folder: string): T[] => tabs.filter((t) => !!t.cwd && isInsideFolder(t.cwd, folder));
+
+/** Why "Move" is not offered, or `null` when it is. */
+export function moveBlocker(input: { sourceCan: boolean; openTabs: number; symlinkIssues: number; nameIssues: number }): "unsupported" | "tabs" | "issues" | null {
+  if (!input.sourceCan) return "unsupported";
+  if (input.openTabs > 0) return "tabs";
+  if (input.symlinkIssues > 0 || input.nameIssues > 0) return "issues";
+  return null;
 }

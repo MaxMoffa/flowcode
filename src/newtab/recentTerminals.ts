@@ -70,3 +70,9 @@ export function listRecentTerminals(): RecentTerminal[] {
 }
 
 export const subscribeRecentTerminals = store.subscribe;
+
+/** Forgets every entry (any shell) of the folder `cwd`: it was moved away or deleted. */
+export function forgetRecentFolder(cwd: string) {
+  const target = comparablePath(cwd);
+  store.set(store.get().filter((r) => comparablePath(r.cwd) !== target));
+}

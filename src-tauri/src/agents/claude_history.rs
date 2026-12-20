@@ -58,7 +58,7 @@ struct Transcript {
 
 /// Claude's folder name for a working directory: every character that isn't
 /// ASCII alphanumeric becomes `-`.
-fn encode_cwd(cwd: &str) -> String {
+pub(super) fn encode_cwd(cwd: &str) -> String {
     cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
 }
 

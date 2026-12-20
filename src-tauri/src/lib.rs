@@ -503,6 +503,8 @@ pub fn run() {
             remote_client::project_move::remote_project_estimate,
             remote_client::project_move::remote_project_copy,
             remote_client::project_move::remote_project_cancel,
+            remote_client::project_move::remote_project_delete_source,
+            remote_client::project_move::remote_project_release_source,
         ])
         .build({
             // The `devtools` cargo feature (browser_view.rs) enables devtools on

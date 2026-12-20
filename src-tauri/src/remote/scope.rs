@@ -104,7 +104,9 @@ pub(super) fn check(msg: &ClientMsg, scope: &dyn Scope) -> Verdict {
         ClientMsg::Move { op, .. } => match op {
             MoveOp::Estimate { path, .. } => within(path_ok(path)),
             MoveOp::Prepare { dest_dir, .. } => within(dest_dir.as_deref().is_none_or(|d| d.trim().is_empty() || path_ok(d))),
-            MoveOp::Finish { .. } | MoveOp::Cancel { .. } => Verdict::Allow,
+            MoveOp::ExportHistory { path } => within(path_ok(path)),
+            MoveOp::ImportHistory { new_path, .. } => within(path_ok(new_path)),
+            MoveOp::Finish { .. } | MoveOp::Cancel { .. } | MoveOp::DeleteSource { .. } | MoveOp::HistoryChunk { .. } => Verdict::Allow,
         },
         ClientMsg::Resume { cwd, .. } | ClientMsg::History { cwd, .. } => within(path_ok(cwd)),
         ClientMsg::Git { request, .. } => {

@@ -47,6 +47,12 @@ export function recordRemoteRecent(hostId: string, cwd: string) {
   store.set([{ cwd, name: basename(cwd) || cwd, command: "", at: Date.now() }, ...store.get().filter((r) => !sameFolder(r.cwd, cwd))]);
 }
 
+/** Forgets a folder of this PC's recents (it was moved to another computer). */
+export function forgetRemoteRecent(hostId: string, cwd: string) {
+  const store = recentsStore(hostId);
+  store.set(store.get().filter((r) => !sameFolder(r.cwd, cwd)));
+}
+
 /** The agents a PC offers: the ones it advertises (the older three are always there). */
 export function agentsForCaps(caps: readonly string[]): AgentCli[] {
   return AGENT_CLIS.filter((cli) => (cli === "gemini" || cli === "opencode" || cli === "cline" ? caps.includes(cli) : true));

@@ -406,18 +406,28 @@ export type MoveOp =
   | { op: "estimate"; path: string; exclude?: boolean; targetOs?: string }
   | { op: "prepare"; destName: string; bytes: number; files?: number; destDir?: string }
   | { op: "finish"; token: string; manifestHash: string }
-  | { op: "cancel"; token: string };
+  | { op: "cancel"; token: string }
+  | { op: "deleteSource"; token: string }
+  | { op: "exportHistory"; path: string }
+  | { op: "historyChunk"; token: string; offset: number }
+  | { op: "importHistory"; newPath: string; token?: string; data: string; last?: boolean };
 
 /** The answer to a `MoveOp`. `symlinkIssues` / `nameIssues` hold up to 50 example paths each. */
 export type MoveResult =
   | { kind: "estimate"; token: string; files: number; bytes: number; hasGit: boolean; dirty: boolean; symlinkIssues: string[]; nameIssues: string[]; excludedFiles: number }
   | { kind: "prepare"; token: string; destPath: string; destName: string }
   | { kind: "finish"; verified: boolean; destPath: string; manifestHash: string }
-  | { kind: "cancelled" };
+  | { kind: "cancelled" }
+  | { kind: "sourceDeleted" }
+  | { kind: "historyReady"; token: string; bytes: number; sessions: number }
+  | { kind: "historyData"; data: string; done: boolean }
+  | { kind: "historyImported"; token: string; done: boolean; imported: number; skipped: number };
 
 export type RemoteCap =
   /** Copying a project folder to / from this host: `move`, the `projectpack` / `projectunpack` streams. */
   | "projectMove"
+  /** `move` also takes `deleteSource` and the history ops (`exportHistory`, `historyChunk`, `importHistory`). */
+  | "projectMoveHistory"
   /** The host has accounts: `ready.user` names the logged-in one, `/auth/*` exists on its web server. */
   | "users"
   | "fileExplorer"

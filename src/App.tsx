@@ -536,7 +536,7 @@ function Shell() {
       {isWeb && <FlowBridge panels={{ sidebarVisible: sidebarState.sidebarVisible, sidebarTab: sidebarState.sidebarTab, setSidebarTab: sidebarState.setSidebarTab, toggleSidebar: () => togglePanel("sidebar"), browserOpen, toggleBrowser: () => togglePanel("browser") }} />}
       {!isWeb && pairingHost && <PairHostDialog onClose={() => setPairingHost(false)} />}
       {!isWeb && <RemoteLoginHost />}
-      {!isWeb && <ProjectMoveHost onOpenLocal={(path) => addTab(path)} />}
+      {!isWeb && <ProjectMoveHost onOpenLocal={(path) => addTab(path)} localTabs={tabs.flatMap((x) => ((x.kind === "terminal" && !x.newTab) || x.kind === "chat") && x.cwd ? [{ label: x.label, cwd: x.cwd }] : [])} />}
       {isMainWindow && !isWeb && <CrashReportDialog />}
       {!isWeb && <ReportProblemDialog />}
       {pluginDialog && (

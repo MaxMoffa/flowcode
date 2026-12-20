@@ -108,6 +108,14 @@ impl End {
         Ok(())
     }
 
+    /// Whether this end takes the moving operations (delete the source, chats): this PC always does.
+    fn has_history_cap(&self, clients: &RemoteClients) -> bool {
+        match self {
+            End::Local => true,
+            End::Host(id) => clients.lock().get(id).is_some_and(|c| c.info.caps.iter().any(|cap| cap == "projectMoveHistory")),
+        }
+    }
+
     /// One step of a copy on this end.
     async fn op(&self, clients: &RemoteClients, op: MoveOp) -> Result<MoveResult, String> {
         match self {
@@ -183,6 +191,20 @@ struct DoneEvent<'a> {
     target: &'a str,
     files: u64,
     bytes: u64,
+    /// A move: the token `remote_project_delete_source` / `remote_project_release_source` take.
+    source_token: Option<String>,
+    /// What happened to the chats, when they were asked for.
+    history: Option<HistoryOut>,
+}
+
+/// How carrying the chats along went; a failure here never fails the copy.
+#[derive(Serialize, Clone, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct HistoryOut {
+    sessions: u64,
+    imported: u64,
+    skipped: u64,
+    error: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -260,15 +282,58 @@ struct Outcome {
     dest_path: String,
     files: u64,
     bytes: u64,
+    source_token: Option<String>,
+    history: Option<HistoryOut>,
+}
+
+/// Raw length of a base64 text.
+fn base64_len(text: &str) -> u64 {
+    let pad = text.bytes().rev().take_while(|b| *b == b'=').count();
+    (text.len() / 4 * 3).saturating_sub(pad) as u64
+}
+
+/// Carries the Claude and Codex chats of `path` on `src` over to `new_path` on `dst`, piece by piece (each piece
+/// is one control message). Everything is reported in the result: the folder is already copied by now.
+async fn move_history(clients: &RemoteClients, src: &End, path: &str, dst: &End, new_path: &str) -> HistoryOut {
+    if !src.has_history_cap(clients) || !dst.has_history_cap(clients) {
+        return HistoryOut { error: Some("that computer's Flowcode is too old to move chats (update it)".into()), ..HistoryOut::default() };
+    }
+    let run = async {
+        let MoveResult::HistoryReady { token, sessions, .. } = src.op(clients, MoveOp::ExportHistory { path: path.to_string() }).await? else { return Err("unexpected answer".to_string()) };
+        if sessions == 0 {
+            return Ok(HistoryOut::default());
+        }
+        let (mut offset, mut upload) = (0u64, None::<String>);
+        loop {
+            let MoveResult::HistoryData { data, done } = src.op(clients, MoveOp::HistoryChunk { token: token.clone(), offset }).await? else { return Err("unexpected answer".to_string()) };
+            offset += base64_len(&data);
+            let MoveResult::HistoryImported { token: up, done: finished, imported, skipped } =
+                dst.op(clients, MoveOp::ImportHistory { new_path: new_path.to_string(), token: upload.clone(), data, last: done }).await?
+            else {
+                return Err("unexpected answer".to_string());
+            };
+            upload = Some(up);
+            if finished {
+                return Ok(HistoryOut { sessions, imported, skipped, error: None });
+            }
+            if done {
+                return Err("the other computer did not finish the chats".to_string());
+            }
+        }
+    };
+    run.await.unwrap_or_else(|error| HistoryOut { error: Some(error), ..HistoryOut::default() })
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn transfer(app: &AppHandle, clients: &Arc<RemoteClients>, tid: &str, src: &End, path: &str, dst: &End, dest_name: &str, exclude: bool, jobs: &Mutex<Jobs>) -> Result<Outcome, String> {
+async fn transfer(app: &AppHandle, clients: &Arc<RemoteClients>, tid: &str, src: &End, path: &str, dst: &End, dest_name: &str, exclude: bool, keep_source: bool, with_history: bool, jobs: &Mutex<Jobs>) -> Result<Outcome, String> {
     let emit = |phase: &str, bytes: u64, total_bytes: u64, files: u64, total_files: u64| {
         let _ = app.emit(EVT_PROGRESS, ProgressEvent { transfer_id: tid, bytes, total_bytes, files, total_files, phase });
     };
     src.require_cap(clients)?;
     dst.require_cap(clients)?;
+    if keep_source && !src.has_history_cap(clients) {
+        return Err("that computer's Flowcode is too old to move projects (update it)".into());
+    }
     emit("estimate", 0, 0, 0, 0);
     let target_os = dst.os(clients).await;
     let MoveResult::Estimate { token: pack_token, files: total_files, bytes: total_bytes, .. } = src.op(clients, MoveOp::Estimate { path: path.to_string(), exclude, target_os }).await? else {
@@ -309,14 +374,31 @@ async fn transfer(app: &AppHandle, clients: &Arc<RemoteClients>, tid: &str, src:
     jobs.lock().unwrap_or_else(|e| e.into_inner()).unpack = None;
     jobs.lock().unwrap_or_else(|e| e.into_inner()).pack = None;
     if !verified {
+        // The copy is gone; the original is not to be deleted.
+        let _ = src.op(clients, MoveOp::Cancel { token: pack_token }).await;
         return Err("the copy did not match the original and was discarded".into());
     }
-    Ok(Outcome { dest_path: if final_path.is_empty() { dest_path } else { final_path }, files: summary.files, bytes: summary.bytes })
+    let dest_path = if final_path.is_empty() { dest_path } else { final_path };
+    let history = if with_history {
+        emit("history", summary.bytes, total_bytes, summary.files, total_files);
+        Some(move_history(clients, src, path, dst, &dest_path).await)
+    } else {
+        None
+    };
+    // A copy lets go of what a delete would need; a move keeps it for the confirmation.
+    let source_token = if keep_source {
+        Some(pack_token)
+    } else {
+        let _ = src.op(clients, MoveOp::Cancel { token: pack_token }).await;
+        None
+    };
+    Ok(Outcome { dest_path, files: summary.files, bytes: summary.bytes, source_token, history })
 }
 
 /// Starts copying the folder `path` of `source` to `target` as `dest_name` (made unique there); returns the
 /// transfer id. Progress, the end and any failure arrive as `remote-project://progress|done|error` events.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn remote_project_copy(
     app: AppHandle,
     clients: State<'_, Arc<RemoteClients>>,
@@ -325,6 +407,8 @@ pub async fn remote_project_copy(
     target: String,
     dest_name: String,
     exclude: bool,
+    keep_source: Option<bool>,
+    with_history: Option<bool>,
     transfer_id: Option<String>,
 ) -> Result<String, String> {
     if source == target {
@@ -343,12 +427,12 @@ pub async fn remote_project_copy(
         let (src, dst) = (End::parse(&source), End::parse(&target));
         let jobs = Mutex::new(Jobs::default());
         let outcome = tokio::select! {
-            r = transfer(&app, &clients, &id, &src, &path, &dst, &dest_name, exclude, &jobs) => r,
+            r = transfer(&app, &clients, &id, &src, &path, &dst, &dest_name, exclude, keep_source.unwrap_or(false), with_history.unwrap_or(false), &jobs) => r,
             _ = wait_cancel(&cancel) => Err("cancelled".to_string()),
         };
         match outcome {
             Ok(done) => {
-                let _ = app.emit(EVT_DONE, DoneEvent { transfer_id: &id, dest_path: done.dest_path, target: &target, files: done.files, bytes: done.bytes });
+                let _ = app.emit(EVT_DONE, DoneEvent { transfer_id: &id, dest_path: done.dest_path, target: &target, files: done.files, bytes: done.bytes, source_token: done.source_token, history: done.history });
             }
             Err(message) => {
                 // Drop what the ends still hold: a staging folder never stays behind.
@@ -377,6 +461,28 @@ async fn wait_cancel(flag: &AtomicBool) {
     }
 }
 
+/// Deletes the original folder of a verified move, on the computer it is on. `token` is the one the done event
+/// carried: the host deletes exactly the folder it packed and refuses when anything in it changed since.
+#[tauri::command]
+pub async fn remote_project_delete_source(clients: State<'_, Arc<RemoteClients>>, source: String, token: String) -> Result<(), String> {
+    let src = End::parse(&source);
+    src.require_cap(&clients)?;
+    if !src.has_history_cap(&clients) {
+        return Err("that computer's Flowcode is too old to move projects (update it)".into());
+    }
+    match src.op(&clients, MoveOp::DeleteSource { token }).await? {
+        MoveResult::SourceDeleted => Ok(()),
+        _ => Err("unexpected answer".into()),
+    }
+}
+
+/// The person kept the original: lets go of what a delete would have needed.
+#[tauri::command]
+pub async fn remote_project_release_source(clients: State<'_, Arc<RemoteClients>>, source: String, token: String) -> Result<(), String> {
+    let _ = End::parse(&source).op(&clients, MoveOp::Cancel { token }).await;
+    Ok(())
+}
+
 /// Stops a copy; its partial files are deleted on both ends.
 #[tauri::command]
 pub fn remote_project_cancel(transfer_id: String) {
@@ -394,6 +500,15 @@ mod tests {
         assert_eq!(End::parse("local"), End::Local);
         assert_eq!(End::parse(""), End::Local);
         assert_eq!(End::parse("abc"), End::Host("abc".into()));
+    }
+
+    #[test]
+    fn base64_pieces_are_measured_without_decoding() {
+        use base64::Engine;
+        for n in [0usize, 1, 2, 3, 4, 5, 383, 384 * 1024] {
+            let raw = vec![7u8; n];
+            assert_eq!(base64_len(&base64::engine::general_purpose::STANDARD.encode(&raw)), n as u64, "{n}");
+        }
     }
 
     #[test]

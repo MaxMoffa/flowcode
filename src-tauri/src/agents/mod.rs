@@ -26,6 +26,7 @@ pub use self::claude_history::*;
 mod codex;
 pub use self::codex::*;
 mod history_delete;
+pub(crate) mod history_move;
 pub use self::history_delete::*;
 mod history_titles;
 pub use self::history_titles::*;

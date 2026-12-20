@@ -241,7 +241,7 @@ fn env_dir(var: &str) -> Option<PathBuf> {
 }
 
 /// The CLIs' own folders, as they would resolve for Flowcode's process.
-fn default_dirs() -> Option<ProfileDirs> {
+pub(crate) fn default_dirs() -> Option<ProfileDirs> {
     let home = crate::fs::user_home()?;
     // OpenCode follows the XDG base dirs on Linux/macOS; on Windows it uses the
     // home-relative layout regardless.
