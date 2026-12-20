@@ -837,6 +837,27 @@ const COVERS = {
     for (const [x, y] of [[70, 30], [24, 36], [92, 62]]) firefly(c, x, y);
     return c;
   },
+  "v0.49.0"() {
+    const c = nightPond(490);
+    wordmark(c, "0.49.0");
+    reeds(c, 6, 86, 24, 1); reeds(c, 154, 86, 20, -1);
+    // three frogs, each on its own pad: one host, many people
+    for (const [x, y] of [[28, 82], [74, 85], [118, 82]]) lilyPad(c, x, y, 22, 5);
+    frog(c, 19, 64, { cols: 18, rows: 14 });
+    frog(c, 65, 67, { cols: 18, rows: 14 });
+    frog(c, 109, 64, { cols: 18, rows: 14 });
+    // a little folder hopping from the first pad to the last: projects move with you
+    c.dots(curve(36, 62, 73, 38, 110, 62), 3, C.moss);
+    const fx = 67, fy = 40;
+    c.rect(fx - 1, fy - 1, 14, 11, C.shadow);
+    c.rect(fx, fy, 5, 2, C.amber);
+    c.rect(fx, fy + 1, 12, 8, C.amber);
+    c.hline(fx + 1, fx + 10, fy + 3, "#f2cf86");
+    c.hline(fx + 2, fx + 9, fy + 6, C.inkDim);
+    c.hline(10, 44, 90, C.ripple); c.hline(56, 96, 90, C.rippleHi); c.hline(104, 146, 90, C.ripple);
+    for (const [x, y] of [[20, 40], [146, 44], [96, 34]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
