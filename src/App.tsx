@@ -7,6 +7,8 @@ import { AgentPanelHostContext } from "./agents/agentPanelState";
 import { openFileInPreview, setBrowserOpen } from "./browser/browserStore";
 import { TabStrip } from "./terminal/TabStrip";
 import { HostSelector } from "./remoteHosts/HostSelector";
+import { UserPill } from "./web/auth/UserPill";
+import { RemoteLoginHost } from "./remoteHosts/RemoteLoginDialog";
 import { PairHostDialog } from "./remoteHosts/PairHostDialog";
 import { CrashReportDialog } from "./crash/CrashReportDialog";
 import { ReportProblemDialog } from "./diagnostics/ReportProblemDialog";
@@ -40,6 +42,7 @@ import { PluginMenu } from "./plugins/PluginMenu";
 import { PluginToast } from "./plugins/PluginToast";
 import { PluginDialog } from "./plugins/PluginDialog";
 import { hasSeenWelcome } from "./welcome/welcomeSeen";
+import { welcomeRequested } from "./web/auth/authStore";
 import { removeKey, storageKeys } from "./lib/storage";
 import { loadPluginNewTabs } from "./newtab/pluginLayouts";
 import { ProfilePicker } from "./profiles/ProfilePicker";
@@ -333,15 +336,28 @@ function Shell() {
     <div className={`app-shell${isNarrow ? " is-narrow" : ""}${isMaximized ? " maximized" : ""}${isEdgeFlush ? " edge-flush" : ""}`}>
       <header className="app-headerbar" data-tauri-drag-region>
         {!isNarrow && sidebarToggle}
-        <HostSelector
-          isNarrow={isNarrow}
-          onManage={() => {
-            // Settings is a local tab: bring the local PC back in front first.
-            setActiveHost(LOCAL_HOST);
-            setSettingsSection("remote");
-            openSettings();
-          }}
-        />
+        {isWeb ? (
+          // The web build shows who is signed in, not which machine: the machine's name is in the pill's menu.
+          <UserPill
+            isNarrow={isNarrow}
+            onOpenSettings={(section) => {
+              // Settings is a local tab: bring the local side back in front first.
+              setActiveHost(LOCAL_HOST);
+              setSettingsSection(section);
+              openSettings();
+            }}
+          />
+        ) : (
+          <HostSelector
+            isNarrow={isNarrow}
+            onManage={() => {
+              // Settings is a local tab: bring the local PC back in front first.
+              setActiveHost(LOCAL_HOST);
+              setSettingsSection("remote");
+              openSettings();
+            }}
+          />
+        )}
         {activeHost !== LOCAL_HOST ? (
           <RemoteTabStrip hostId={activeHost} />
         ) : (
@@ -518,6 +534,7 @@ function Shell() {
       {pluginToast && <PluginToast message={pluginToast} />}
       {isWeb && <FlowBridge panels={{ sidebarVisible: sidebarState.sidebarVisible, sidebarTab: sidebarState.sidebarTab, setSidebarTab: sidebarState.setSidebarTab, toggleSidebar: () => togglePanel("sidebar"), browserOpen, toggleBrowser: () => togglePanel("browser") }} />}
       {!isWeb && pairingHost && <PairHostDialog onClose={() => setPairingHost(false)} />}
+      {!isWeb && <RemoteLoginHost />}
       {isMainWindow && !isWeb && <CrashReportDialog />}
       {!isWeb && <ReportProblemDialog />}
       {pluginDialog && (
@@ -532,9 +549,9 @@ function Shell() {
 export default function App() {
   return (
     <ThemeProvider>
-      {!isWeb && !hasSeenWelcome() && (
+      {(isWeb ? welcomeRequested() : !hasSeenWelcome()) && (
         <Suspense fallback={null}>
-          <WelcomeFlow />
+          <WelcomeFlow forceOpen={isWeb} />
         </Suspense>
       )}
       <TerminalSettingsProvider>

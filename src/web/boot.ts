@@ -14,6 +14,13 @@ export async function bootWeb() {
       // Flow's side failed: carry on as a standalone page.
     }
   }
+}
+
+let hostStarted = false;
+/** Connects the page to its container once the user is known (the gate calls it after sign-in; the socket needs the session). */
+export function startWebHost() {
+  if (hostStarted) return;
+  hostStarted = true;
   const link = hostLink();
   // Listening first: frames that arrive before the first view mounts must not be lost.
   ensureRemoteHosts();

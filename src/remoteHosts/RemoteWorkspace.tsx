@@ -11,6 +11,7 @@ import { TextFileBackendContext } from "../editor/textFileBackend";
 import type { EditorHandle } from "../editor/EditorView";
 import { RemoteDiffViewer } from "./RemoteDiffViewer";
 import { RemoteLinks } from "./RemoteLinks";
+import { ProjectLauncher, useFolderFirst } from "./ProjectLauncher";
 import { useRemoteBrowserMirror } from "./remoteBrowserMirror";
 import "./remote-hosts.css";
 
@@ -21,6 +22,7 @@ const EditorView = lazy(() => import("../editor/EditorView").then((m) => ({ defa
 export function RemoteWorkspace({ hostId }: { hostId: string }) {
   useI18n();
   const host = useHost(hostId);
+  const folderFirst = useFolderFirst(hostId);
   useRemoteBrowserMirror(hostId);
   const { tabs, chats, activeKey, pendingTab } = useHostState(hostId);
   const entries = remoteEntries(tabs, chats);
@@ -111,7 +113,8 @@ export function RemoteWorkspace({ hostId }: { hostId: string }) {
         ))}
       </TextFileBackendContext.Provider>
       <RemoteDiffViewer hostId={hostId} />
-      {!activeKey && !editors.front && !pendingTab && (
+      {!activeKey && !editors.front && !pendingTab && folderFirst && host?.status === "online" && <ProjectLauncher hostId={hostId} variant="page" />}
+      {!activeKey && !editors.front && !pendingTab && !(folderFirst && host?.status === "online") && (
         <div className="remote-empty">
           {host?.status === "online" ? t("remoteHosts.noTabs", { name: host.hostName }) : host?.status === "connecting" ? t("remoteHosts.status.connectingDots") : t("remoteHosts.offlineEmpty", { name: host?.hostName ?? "" })}
         </div>

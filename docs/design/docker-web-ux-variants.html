@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Web UI Docker · nessuna scheda, nome host, account · varianti</title>
+<style>
+  :root { --bg: #15110e; --surface: #1f1a16; --side: #1a1612; --menu: #262019; --fg: #ece4da; --fg-muted: #a39887; --border: rgba(236,228,218,.1); --hover: rgba(236,228,218,.07); --accent: #d9a35b; --on-accent: #1a140f; --red: #d9776b; --green: #8fb98a; --amber: #d9b35b; --water: #2b4a4a; }
+  body.carta { --bg: #f3ece1; --surface: #fdf8f0; --side: #f6efe4; --menu: #fffaf2; --fg: #2b241d; --fg-muted: #7a6d5d; --border: rgba(43,36,29,.12); --hover: rgba(43,36,29,.06); --accent: #b07a2f; --on-accent: #fff; --red: #b9473a; --green: #4f8a49; --amber: #9a7520; --water: #cfe0da; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); padding: 28px 32px 60px; }
+  h1 { margin: 0 0 6px; font-size: 22px; }
+  header p { margin: 0 0 6px; color: var(--fg-muted); max-width: 1000px; }
+  .ctl { display: flex; gap: 6px; align-items: center; margin: 14px 0 22px; }
+  .ctl .lab { font-size: 12px; color: var(--fg-muted); margin-right: 4px; }
+  .ctl button { font: inherit; font-size: 12.5px; padding: 5px 11px; border-radius: 8px; border: 0; cursor: pointer; color: var(--fg-muted); background: color-mix(in srgb, var(--fg) 7%, transparent); }
+  .ctl button.on { color: var(--on-accent); background: var(--accent); }
+  .base { max-width: 1100px; padding: 14px 16px; margin-bottom: 30px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); font-size: 13px; }
+  .base ul { margin: 6px 0 0; padding-left: 18px; color: var(--fg-muted); }
+  .base b { color: var(--fg); }
+  h2.part { font-size: 19px; margin: 40px 0 4px; padding-top: 18px; border-top: 1px solid var(--border); }
+  h2.part + p { color: var(--fg-muted); margin: 0 0 22px; font-size: 13px; max-width: 1000px; }
+  section.v { margin-bottom: 48px; }
+  section.v > h3 { margin: 0 0 4px; font-size: 16px; }
+  .rec { font-size: 11px; font-weight: 700; color: var(--accent); margin-left: 8px; vertical-align: 2px; }
+  section.v > p { margin: 0 0 14px; color: var(--fg-muted); max-width: 1000px; font-size: 13px; }
+  .row { display: flex; gap: 26px; align-items: flex-start; flex-wrap: wrap; }
+  .cap { font-size: 11.5px; color: var(--fg-muted); margin: 0 0 6px; }
+  .pros { font-size: 12.5px; color: var(--fg-muted); max-width: 300px; padding-left: 18px; }
+  .pros li { margin-bottom: 4px; }
+  .pros b { color: var(--fg); }
+
+  /* app window (web UI) */
+  .app { width: 760px; height: 470px; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; background: var(--surface); box-shadow: 0 0 0 1px var(--border), 0 20px 50px -20px rgba(0,0,0,.6); font-size: 12.5px; position: relative; }
+  .app.sm { width: 520px; height: 340px; }
+  .top { height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--side); border-bottom: 1px solid var(--border); flex: none; }
+  .host { display: inline-flex; align-items: center; gap: 7px; padding: 3px 9px 3px 7px; border-radius: 8px; background: var(--hover); font-weight: 600; white-space: nowrap; }
+  .host .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+  .host .id { font-weight: 400; color: var(--fg-muted); font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
+  .tabs { display: flex; gap: 4px; flex: 1; align-items: center; min-width: 0; }
+  .tab { padding: 4px 10px; border-radius: 7px; color: var(--fg-muted); white-space: nowrap; }
+  .tab.on { background: var(--surface); color: var(--fg); box-shadow: 0 0 0 1px var(--border); }
+  .plus { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; color: var(--fg-muted); }
+  .plus.glow { color: var(--on-accent); background: var(--accent); }
+  .me { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 11px; background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--fg); flex: none; }
+  .body { flex: 1; display: flex; min-height: 0; }
+  .side { width: 170px; background: var(--side); border-right: 1px solid var(--border); padding: 10px 8px; flex: none; }
+  .side .h { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-muted); margin: 0 4px 6px; }
+  .side .f { padding: 3px 6px; border-radius: 5px; color: var(--fg-muted); }
+  .main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; min-width: 0; position: relative; }
+  .muted { color: var(--fg-muted); }
+  .small { font-size: 11px; }
+  .btn { height: 28px; padding: 0 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 7px; font-size: 12px; cursor: pointer; color: var(--fg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 16%, transparent); white-space: nowrap; }
+  .btn.pri { background: var(--accent); color: var(--on-accent); box-shadow: none; font-weight: 600; }
+  kbd { font: 10.5px ui-monospace, Consolas, monospace; padding: 1px 5px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--border); color: var(--fg-muted); }
+  .ag { width: 9px; height: 9px; border-radius: 3px; display: inline-block; flex: none; }
+  .c1 { background: #d97757; } .c2 { background: #7aa2f7; } .c3 { background: #9ece6a; } .c4 { background: #bb9af7; } .c5 { background: #e0af68; }
+
+  /* A launcher */
+  .launch { width: 400px; }
+  .launch h4 { margin: 0 0 2px; font-size: 16px; }
+  .agents { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 12px; }
+  .agent { padding: 10px; border-radius: 10px; background: var(--hover); display: flex; flex-direction: column; gap: 6px; }
+  .agent .n { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .agent .s { font-size: 10.5px; color: var(--fg-muted); }
+  .agent.off { opacity: .5; }
+  .recent { border-top: 1px solid var(--border); padding-top: 10px; }
+  .recent .r { display: flex; gap: 8px; align-items: center; padding: 4px 4px; border-radius: 6px; }
+  .recent .r .p { flex: 1; font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--fg-muted); }
+
+  /* B pond */
+  .pond { width: 230px; height: 110px; position: relative; margin-bottom: 14px; }
+  .pond .water { position: absolute; left: 0; right: 0; bottom: 0; height: 46px; border-radius: 50%; background: radial-gradient(ellipse at center, color-mix(in srgb, var(--water) 90%, transparent), color-mix(in srgb, var(--water) 30%, transparent) 70%, transparent 72%); }
+  .pond .pad { position: absolute; bottom: 16px; left: 82px; width: 70px; height: 22px; border-radius: 50%; background: #5d8a4f; }
+  .pond .frog { position: absolute; bottom: 28px; left: 98px; width: 38px; height: 28px; border-radius: 50% 50% 40% 40%; background: #8fb98a; }
+  .pond .frog::before, .pond .frog::after { content: ""; position: absolute; top: -6px; width: 12px; height: 12px; border-radius: 50%; background: #8fb98a; box-shadow: inset 0 0 0 3px #8fb98a, inset 0 0 0 6px #1a140f; }
+  .pond .frog::before { left: 3px; } .pond .frog::after { right: 3px; }
+  .pond .z { position: absolute; left: 140px; bottom: 60px; color: var(--fg-muted); font-size: 12px; font-style: italic; }
+  .acts { display: flex; gap: 8px; margin-top: 14px; }
+
+  /* C dashboard */
+  .dash { width: 100%; height: 100%; display: grid; grid-template-columns: 1.2fr 1fr; grid-template-rows: auto 1fr; gap: 10px; align-self: stretch; }
+  .card { border-radius: 10px; background: var(--hover); padding: 10px 12px; min-height: 0; overflow: hidden; }
+  .card .t { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-muted); margin-bottom: 6px; }
+  .card.hero { grid-column: 1 / 3; display: flex; align-items: center; gap: 14px; }
+  .card.hero .nm { font-size: 16px; font-weight: 700; }
+  .meter { height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 10%, transparent); overflow: hidden; width: 90px; }
+  .meter i { display: block; height: 100%; background: var(--accent); }
+  .stat { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--fg-muted); }
+  .li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+  .li:last-child { border-bottom: 0; }
+  .li .x { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* states strip */
+  .states { display: flex; gap: 14px; }
+  .state { width: 240px; height: 120px; border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--border); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 12px; text-align: center; padding: 10px; }
+  .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); }
+
+  /* login */
+  .auth { width: 760px; height: 470px; border-radius: 12px; overflow: hidden; display: flex; background: var(--bg); box-shadow: 0 0 0 1px var(--border), 0 20px 50px -20px rgba(0,0,0,.6); font-size: 12.5px; }
+  .auth .center { flex: 1; display: grid; place-items: center; }
+  .lcard { width: 300px; padding: 22px 22px 18px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--border); }
+  .lcard h4 { margin: 0 0 2px; font-size: 17px; }
+  .field { margin-top: 12px; }
+  .field label { display: block; font-size: 11px; color: var(--fg-muted); margin-bottom: 4px; }
+  .input { height: 32px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--border); background: var(--side); padding: 0 10px; display: flex; align-items: center; color: var(--fg-muted); }
+  .input.val { color: var(--fg); }
+  .lcard .btn.pri { width: 100%; justify-content: center; height: 32px; margin-top: 16px; }
+  .brand { width: 300px; background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 22%, var(--side)), var(--side)); padding: 26px; display: flex; flex-direction: column; justify-content: space-between; border-right: 1px solid var(--border); }
+  .brand .logo { font-weight: 800; font-size: 18px; }
+  .brand .hostline { display: flex; flex-direction: column; gap: 2px; }
+  .steps { display: flex; gap: 6px; margin-bottom: 14px; }
+  .steps i { flex: 1; height: 3px; border-radius: 2px; background: var(--border); }
+  .steps i.on { background: var(--accent); }
+  .note { margin-top: 10px; font-size: 11px; color: var(--fg-muted); }
+  .err { margin-top: 10px; font-size: 11px; color: var(--red); }
+
+  /* menu + settings */
+  .pop { position: absolute; top: 40px; right: 8px; width: 230px; border-radius: 12px; background: var(--menu); box-shadow: 0 0 0 1px var(--border), 0 16px 40px rgba(0,0,0,.45); padding: 6px; z-index: 2; }
+  .pop .who { display: flex; gap: 10px; align-items: center; padding: 8px; }
+  .pop .who .me { width: 34px; height: 34px; font-size: 13px; }
+  .pop .mi { padding: 6px 8px; border-radius: 7px; display: flex; justify-content: space-between; }
+  .pop .mi:hover { background: var(--hover); }
+  .pop .sep { height: 1px; background: var(--border); margin: 4px 0; }
+  .badge { font-size: 10px; padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); font-weight: 700; }
+  .badge.gray { background: var(--hover); color: var(--fg-muted); }
+  .win { width: 760px; height: 470px; border-radius: 12px; overflow: hidden; display: flex; background: var(--surface); box-shadow: 0 0 0 1px var(--border), 0 20px 50px -20px rgba(0,0,0,.6); font-size: 12.5px; position: relative; }
+  .nav { width: 160px; background: var(--side); border-right: 1px solid var(--border); padding: 10px 6px; }
+  .nav div { padding: 5px 9px; border-radius: 6px; color: var(--fg-muted); }
+  .nav div.on { background: var(--hover); color: var(--fg); }
+  .nav .g { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; padding: 10px 9px 4px; }
+  .page { flex: 1; padding: 16px 20px; overflow: hidden; }
+  .grp { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-muted); margin: 14px 0 6px; display: flex; align-items: center; }
+  .grp:first-child { margin-top: 0; }
+  .grp .sp { flex: 1; }
+  .urow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .urow .l { flex: 1; min-width: 0; }
+  .urow .l .d { color: var(--fg-muted); font-size: 11px; }
+  .urow.off { opacity: .55; }
+  .kebab { color: var(--fg-muted); padding: 0 6px; }
+  .srow { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+  .srow .l { flex: 1; }
+  .srow .l .d { color: var(--fg-muted); font-size: 11px; }
+
+  /* round 2: folder-first */
+  .ff { width: 470px; }
+  .ff h4 { margin: 0 0 2px; font-size: 16px; }
+  .search { height: 32px; border-radius: 9px; background: var(--side); box-shadow: inset 0 0 0 1px var(--border); display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--fg-muted); margin: 12px 0 10px; }
+  .search kbd { margin-left: auto; }
+  .proj { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .pc { border-radius: 10px; background: var(--hover); padding: 9px 10px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .pc.sel { box-shadow: inset 0 0 0 1.5px var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .pc .n { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .pc .d { font-size: 10.5px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pc.new { align-items: center; justify-content: center; color: var(--fg-muted); border: 1px dashed color-mix(in srgb, var(--fg) 20%, transparent); background: transparent; }
+  .fold { width: 14px; height: 11px; border-radius: 2px 3px 3px 3px; background: var(--accent); opacity: .75; position: relative; flex: none; }
+  .fold::before { content: ""; position: absolute; top: -3px; left: 0; width: 6px; height: 3px; border-radius: 2px 2px 0 0; background: inherit; }
+  .go { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .go .sp { flex: 1; }
+  .crumb { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--fg-muted); }
+  .lst .r { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; }
+  .lst .r.sel { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .lst .r .x { flex: 1; min-width: 0; }
+  .lst .r .x .d { font-size: 10.5px; color: var(--fg-muted); }
+  .chip { font-size: 10px; padding: 1px 6px; border-radius: 6px; background: var(--hover); color: var(--fg-muted); white-space: nowrap; }
+  .user { display: inline-flex; align-items: center; gap: 7px; padding: 2px 9px 2px 3px; border-radius: 99px; background: var(--hover); font-weight: 600; white-space: nowrap; }
+  .user .me { width: 22px; height: 22px; font-size: 10px; }
+  .user .at { font-weight: 400; color: var(--fg-muted); font-size: 11px; }
+  /* flowkit-like wizard */
+  .fk { width: 260px; height: 470px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--border), 0 20px 50px -20px rgba(0,0,0,.6); display: flex; flex-direction: column; padding: 20px 18px 16px; font-size: 12.5px; flex: none; }
+  .fk .dots { display: flex; gap: 5px; justify-content: center; margin-bottom: 18px; }
+  .fk .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
+  .fk .dots i.on { background: var(--accent); width: 16px; border-radius: 3px; }
+  .fk .img { font-size: 34px; text-align: center; margin: 6px 0 10px; }
+  .fk h4 { margin: 0; text-align: center; font-size: 16px; }
+  .fk .sub { text-align: center; color: var(--fg-muted); font-size: 12px; margin: 4px 0 6px; }
+  .fk .grow { flex: 1; }
+  .fk .nav2 { display: flex; justify-content: space-between; align-items: center; }
+  .fk .opt { padding: 9px 10px; border-radius: 9px; background: var(--hover); margin-top: 7px; display: flex; gap: 8px; align-items: center; }
+  .fk .opt.sel { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .fk .rv { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+  .fk .rv span:first-child { color: var(--fg-muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Web UI Docker · varianti, round 2</h1>
+  <p>Aggiornato dopo le scelte del 2026-12-20: la nuova scheda parte dalla cartella, senza scelta dell'agente; ogni utente ha la sua identità, come su un PC; il primo avvio è un flow flowkit, come installer e benvenuto; l'accesso è split.</p>
+</header>
+<div class="ctl"><span class="lab">Tema</span><button class="on" onclick="setT(this,'')">Scuro</button><button onclick="setT(this,'carta')">Carta</button></div>
+
+<div class="base">
+  <b>Deciso:</b>
+  <ul>
+    <li><b>Un account = un utente del PC</b>: ognuno ha la sua home in una sandbox separata (<code>/home/&lt;utente&gt;</code>, utente Linux con il suo uid). Dentro ci sono progetti, chat, cronologia e configurazione degli agenti. Agenti e terminali girano con l'uid dell'utente, quindi nessuno vede i file degli altri.</li>
+    <li><b>Conseguenza:</b> anche le credenziali degli agenti (<code>~/.claude</code>, <code>~/.codex</code>…) sono per utente, e ognuno accede col suo abbonamento.</li>
+    <li><b>In alto a sinistra</b> c'è l'utente (nome e avatar), non più l'host. Il nome della macchina resta nella schermata di accesso e in Impostazioni › Server.</li>
+    <li><b>Nuova scheda</b>: prima si sceglie la cartella; l'agente non si sceglie. La chat parte con l'agente predefinito dell'utente (Impostazioni › Agenti).</li>
+    <li><b>Primo avvio</b>: flow flowkit, con lo stesso motore e tema di installer e benvenuto. <b>Accesso</b>: variante B split.</li>
+    <li>Utente + password (argon2, cookie HttpOnly); l'admin gestisce gli utenti dalle Impostazioni.</li>
+  </ul>
+</div>
+
+<!-- ============ PART 1 ============ -->
+<h2 class="part">1 · Nuova scheda e nessuna scheda aperta: prima la cartella</h2>
+<p>La stessa vista compare in due posti: riempie l'area vuota quando non ci sono schede e si apre con <kbd>＋</kbd> o <kbd>Ctrl</kbd> <kbd>T</kbd>. Scegli la cartella, poi cosa aprirci: <b>Chat</b>, con l'agente predefinito, oppure <b>Terminale</b>. Le cartelle sono quelle in <code>~/progetti</code> dell'utente. Ci sono due layout, entrambi nello stile della A.</p>
+
+<section class="v">
+  <h3>A1 · Griglia di progetti <span class="rec">CONSIGLIATA</span></h3>
+  <p>Una card per progetto, con l'ultima attività. Un clic seleziona; doppio clic o Invio apre la chat. L'ultima card crea una cartella o clona un repository.</p>
+  <div class="row">
+    <div>
+      <div class="cap">Nessuna scheda aperta</div>
+      <div class="app">
+        <div class="top"><span class="user"><span class="me">MM</span>Massimo</span><div class="tabs"></div><span class="plus">＋</span></div>
+        <div class="body">
+          <div class="side"><div class="h">Esplora</div><div class="muted small" style="padding:0 6px">Scegli una cartella per vederne i file</div></div>
+          <div class="main">
+            <div class="ff">
+              <h4>Su cosa lavoriamo, Massimo?</h4>
+              <div class="muted small">I tuoi progetti in <span class="crumb">~/progetti</span></div>
+              <div class="search">⌕ Cerca o incolla un percorso…<kbd>/</kbd></div>
+              <div class="proj">
+                <div class="pc sel"><span class="n"><span class="fold"></span>flowcode</span><span class="d">Fix login Docker · 2 h fa</span><span class="d">main · 3 modifiche</span></div>
+                <div class="pc"><span class="n"><span class="fold"></span>sito</span><span class="d">Pagina prezzi · ieri</span><span class="d">main</span></div>
+                <div class="pc"><span class="n"><span class="fold"></span>appunti</span><span class="d">Riordino note · 3 g fa</span><span class="d">nessun git</span></div>
+                <div class="pc"><span class="n"><span class="fold"></span>nas-scripts</span><span class="d">mai aperto</span><span class="d">dev</span></div>
+                <div class="pc"><span class="n"><span class="fold"></span>tesi</span><span class="d">2 settimane fa</span><span class="d">main</span></div>
+                <div class="pc new">＋ Nuova cartella<span class="d">o clona da Git</span></div>
+              </div>
+              <div class="go"><span class="crumb">~/progetti/flowcode</span><span class="sp"></span><span class="btn">⌨ Terminale</span><span class="btn pri">Apri chat ↵</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <ul class="pros">
+      <li><b>La cartella viene prima</b>: chat e terminale sono azioni sulla cartella.</li>
+      <li>Nessun agente da scegliere: si usa quello predefinito, che si cambia solo in Impostazioni.</li>
+      <li>Card come la pagina "Progetti" di un IDE: va bene fino a circa 12 cartelle, poi serve la ricerca.</li>
+      <li>La sidebar Esplora resta vuota finché non scegli una cartella, così non si vedono file "di nessuno".</li>
+    </ul>
+  </div>
+</section>
+
+<section class="v">
+  <h3>A2 · Lista con ricerca</h3>
+  <p>Lista compatta, ordinata per uso recente, che mostra le chat aperte in ogni cartella. Va meglio con tante cartelle e sul telefono.</p>
+  <div class="row">
+    <div>
+      <div class="cap">Nuova scheda (<kbd>Ctrl</kbd> <kbd>T</kbd>) con altre schede aperte</div>
+      <div class="app">
+        <div class="top"><span class="user"><span class="me">MM</span>Massimo</span><div class="tabs"><span class="tab">Fix login</span><span class="tab on">Nuova scheda</span></div><span class="plus">＋</span></div>
+        <div class="body">
+          <div class="main">
+            <div class="ff" style="width:480px">
+              <h4>Apri una cartella</h4>
+              <div class="search">⌕ flo<kbd>Esc</kbd></div>
+              <div class="lst">
+                <div class="r sel"><span class="fold"></span><div class="x"><b>flowcode</b><div class="d">~/progetti/flowcode · main · 2 h fa</div></div><span class="chip">1 chat aperta</span></div>
+                <div class="r"><span class="fold"></span><div class="x"><b>flowcode-site</b><div class="d">~/progetti/flowcode-site · 5 g fa</div></div></div>
+                <div class="r"><span class="fold"></span><div class="x"><b>flow-os</b><div class="d">~/progetti/flow-os · mai aperto</div></div></div>
+                <div class="r"><span class="muted">＋</span><div class="x muted">Crea “flo” in ~/progetti</div></div>
+              </div>
+              <div class="go"><span class="muted small"><kbd>↵</kbd> chat · <kbd>Ctrl</kbd> <kbd>↵</kbd> terminale</span><span class="sp"></span><span class="btn">⌨ Terminale</span><span class="btn pri">Apri chat</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <ul class="pros">
+      <li><b>Pensata per la tastiera</b>: scrivi, premi Invio e sei dentro.</li>
+      <li>Regge decine di cartelle; sul telefono diventa una lista a schermo intero.</li>
+      <li>Contro: come pagina vuota è meno accogliente della griglia.</li>
+      <li>Si possono combinare: griglia A1 quando non ci sono schede, lista A2 con <kbd>Ctrl</kbd> <kbd>T</kbd>.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="v">
+  <h3>Primo accesso di un utente (home vuota)</h3>
+  <div class="row">
+    <div class="app sm">
+      <div class="top"><span class="user"><span class="me" style="background:color-mix(in srgb,#7aa2f7 30%,transparent)">GR</span>Giulia</span><div class="tabs"></div><span class="plus">＋</span></div>
+      <div class="main">
+        <div style="font-size:15px;font-weight:600">Ancora nessun progetto</div>
+        <div class="muted" style="text-align:center;max-width:320px">I tuoi progetti stanno in ~/progetti e solo tu puoi vederli.</div>
+        <div class="acts"><span class="btn pri">＋ Nuova cartella</span><span class="btn">Clona da Git</span><span class="btn">Carica file</span></div>
+      </div>
+    </div>
+    <ul class="pros"><li>Tre modi per riempire la home: creare una cartella, clonare un repository, caricare file con l'upload web che esiste già.</li></ul>
+  </div>
+</section>
+
+<section class="v">
+  <h3>Stati di contorno</h3>
+  <div class="states">
+    <div class="state"><div class="spin"></div><b>Connessione…</b><span class="muted small">Al primo avvio può servire qualche secondo</span></div>
+    <div class="state"><b style="color:var(--red)">Server non raggiungibile</b><span class="muted small">Nuovo tentativo tra 4 s</span><span class="btn">Riprova ora</span></div>
+    <div class="state"><b>Sessione scaduta</b><span class="muted small">Le tue schede restano sul server</span><span class="btn pri">Accedi di nuovo</span></div>
+  </div>
+</section>
+
+<!-- ============ PART 2 ============ -->
+<h2 class="part">2 · Identità: l'utente al posto dell'host</h2>
+<p>Come su un PC, in alto vedi chi sei, non il nome della macchina. Il pill apre anche il menu account. Ci sono due modi di mostrare la macchina.</p>
+
+<section class="v">
+  <h3>A · Solo utente <span class="rec">CONSIGLIATA</span></h3>
+  <div class="row">
+    <div>
+      <div class="app sm" style="height:260px">
+        <div class="top"><span class="user"><span class="me">MM</span>Massimo</span><div class="tabs"><span class="tab on">Fix login</span><span class="tab">bash</span></div><span class="plus">＋</span></div>
+        <div class="pop" style="left:8px;right:auto">
+          <div class="who"><span class="me">MM</span><div><b>Massimo</b> <span class="badge">ADMIN</span><div class="muted small">massimo · su NAS di casa</div></div></div>
+          <div class="sep"></div>
+          <div class="mi">Account e password</div>
+          <div class="mi">Gestisci utenti <span class="muted small">2</span></div>
+          <div class="mi">Impostazioni</div>
+          <div class="sep"></div>
+          <div class="mi">Esci</div>
+        </div>
+        <div class="body"><div class="main"></div></div>
+      </div>
+    </div>
+    <ul class="pros"><li>Più pulita; la macchina compare nel menu ("su NAS di casa").</li><li>Il pill prende il posto sia dell'host sia dell'avatar a destra.</li></ul>
+  </div>
+</section>
+
+<section class="v">
+  <h3>B · utente@macchina</h3>
+  <div class="row">
+    <div>
+      <div class="app sm" style="height:120px">
+        <div class="top"><span class="user"><span class="me">MM</span>Massimo<span class="at">@ NAS di casa</span></span><div class="tabs"><span class="tab on">Fix login</span><span class="tab">bash</span></div><span class="plus">＋</span></div>
+        <div class="main muted small">Stile prompt Unix.</div>
+      </div>
+    </div>
+    <ul class="pros"><li>Utile se usi più server Docker nello stesso browser.</li><li>Contro: toglie spazio alla barra delle schede.</li></ul>
+  </div>
+</section>
+
+<!-- ============ PART 3 ============ -->
+<h2 class="part">3 · Primo avvio (flow) e accesso (split)</h2>
+<p>Il primo avvio usa <b>flowkit</b> con <code>flowcodeFlowTheme</code>, come <code>WelcomeFlow</code> e <code>InstallerFlow</code>: card 9:16, puntini di avanzamento, emoji, titolo e sottotitolo, riepilogo e conferma. Lo vede solo il primo browser che apre il container, quando non esiste ancora nessun utente.</p>
+
+<section class="v">
+  <h3>Flow del primo avvio · 5 passi</h3>
+  <div class="row" style="gap:14px">
+    <div><div class="cap">1 · intro</div><div class="fk">
+      <div class="dots"><i class="on"></i><i></i><i></i><i></i><i></i></div>
+      <div class="grow"></div><div class="img">🐸</div><h4>Benvenuto in Flowcode</h4><div class="sub">Questo server è nuovo. Bastano due minuti per prepararlo: nome, il tuo account e gli agenti.</div><div class="grow"></div>
+      <div class="nav2"><span></span><span class="btn pri">Iniziamo</span></div></div></div>
+    <div><div class="cap">2 · nome della macchina</div><div class="fk">
+      <div class="dots"><i></i><i class="on"></i><i></i><i></i><i></i></div>
+      <div class="img">🖥️</div><h4>Come chiamiamo questo server?</h4><div class="sub">Lo vedi all'accesso e nell'app desktop.</div>
+      <div class="field"><div class="input val">NAS di casa</div></div><div class="note">Container a3f9c2 · Docker</div>
+      <div class="grow"></div><div class="nav2"><span class="muted">Indietro</span><span class="btn pri">Avanti</span></div></div></div>
+    <div><div class="cap">3 · il tuo account (admin)</div><div class="fk">
+      <div class="dots"><i></i><i></i><i class="on"></i><i></i><i></i></div>
+      <div class="img">👤</div><h4>Crea il tuo account</h4><div class="sub">Sarai l'amministratore. Gli altri utenti li aggiungi dopo.</div>
+      <div class="field"><label>Nome</label><div class="input val">Massimo</div></div>
+      <div class="field"><label>Utente</label><div class="input val">massimo</div></div>
+      <div class="field"><label>Password</label><div class="input val">••••••••••••</div></div>
+      <div class="grow"></div><div class="nav2"><span class="muted">Indietro</span><span class="btn pri">Avanti</span></div></div></div>
+    <div><div class="cap">4 · agente predefinito</div><div class="fk">
+      <div class="dots"><i></i><i></i><i></i><i class="on"></i><i></i></div>
+      <div class="img">✨</div><h4>Con quale agente lavori?</h4><div class="sub">Parte in ogni nuova chat. L'accesso all'agente lo fai al primo uso.</div>
+      <div class="opt sel"><span class="ag c1"></span>Claude</div><div class="opt"><span class="ag c2"></span>Codex</div><div class="opt"><span class="ag c3"></span>OpenCode</div><div class="opt"><span class="ag c4"></span>Cline</div>
+      <div class="grow"></div><div class="nav2"><span class="muted">Indietro</span><span class="btn pri">Avanti</span></div></div></div>
+    <div><div class="cap">5 · riepilogo e conferma</div><div class="fk">
+      <div class="dots"><i></i><i></i><i></i><i></i><i class="on"></i></div>
+      <div class="img">✅</div><h4>Tutto pronto</h4><div class="sub">Controlla e crea.</div>
+      <div class="rv"><span>Server</span><span>NAS di casa</span></div>
+      <div class="rv"><span>Admin</span><span>Massimo (massimo)</span></div>
+      <div class="rv"><span>Agente</span><span>Claude</span></div>
+      <div class="rv"><span>Progetti</span><span>~/progetti</span></div>
+      <div class="note">Le chat e i file già presenti nel container passano al tuo account.</div>
+      <div class="grow"></div><div class="nav2"><span class="muted">Indietro</span><span class="btn pri">Crea ed entra</span></div></div></div>
+  </div>
+  <ul class="pros" style="max-width:900px;margin-top:14px">
+    <li>Il passo 4 è il posto giusto per l'agente predefinito, ora che la nuova scheda non lo chiede più.</li>
+    <li>Ogni nuovo utente, al primo accesso, vede un flow più corto: cambio della password temporanea, scelta dell'agente predefinito, poi il benvenuto che esiste già (tema ecc.).</li>
+  </ul>
+</section>
+
+<section class="v">
+  <h3>Accesso · split</h3>
+  <p>A sinistra la macchina, a destra il form. Sul telefono la colonna diventa una fascia in alto.</p>
+  <div class="row">
+    <div class="auth">
+      <div class="brand">
+        <div class="logo">flowcode</div>
+        <div class="hostline"><b style="font-size:16px">NAS di casa</b><span class="muted small">Docker · v0.48.0 · a3f9c2</span><span class="small" style="color:var(--green)">● online · 2 utenti</span></div>
+      </div>
+      <div class="center"><div class="lcard" style="box-shadow:none;background:transparent">
+        <h4>Accedi</h4><div class="muted small">Con l'account che ti ha dato l'amministratore</div>
+        <div class="field"><label>Utente</label><div class="input val">giulia</div></div>
+        <div class="field"><label>Password</label><div class="input val">••••••••</div></div>
+        <div class="err">Utente o password errati.</div>
+        <span class="btn pri">Accedi</span>
+        <div class="note">Password dimenticata? Chiedi all'amministratore, oppure da terminale: <code>flowcode user reset giulia</code></div>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PART 4 ============ -->
+<h2 class="part">4 · Impostazioni › Utenti (admin)</h2>
+<p>Come nel round 1, con in più la home per utente.</p>
+<section class="v">
+  <div class="row">
+    <div class="win">
+      <div class="nav"><div>Aspetto</div><div>Agenti</div><div>Terminale</div><div class="g">Server</div><div>Server</div><div class="on">Utenti</div><div class="g">Personale</div><div>Account</div></div>
+      <div class="page">
+        <div class="grp">Utenti<span class="sp"></span><span class="btn pri" style="text-transform:none;letter-spacing:0">＋ Nuovo utente</span></div>
+        <div class="urow"><span class="me">MM</span><div class="l"><b>Massimo</b> <span class="badge">ADMIN</span><div class="d">/home/massimo · tu · attivo ora · 2.1 GB</div></div><span class="kebab">⋯</span></div>
+        <div class="urow"><span class="me" style="background:color-mix(in srgb,#7aa2f7 30%,transparent)">GR</span><div class="l"><b>Giulia</b> <span class="badge gray">UTENTE</span><div class="d">/home/giulia · 3 chat aperte · ieri · 640 MB</div></div><span class="kebab">⋯</span></div>
+        <div class="urow off"><span class="me">LB</span><div class="l"><b>Luca</b> <span class="badge gray">DISATTIVATO</span><div class="d">/home/luca · 12 nov</div></div><span class="kebab">⋯</span></div>
+        <div class="grp">Menu ⋯</div>
+        <div class="muted small">Reimposta password · Rendi admin / utente · Disattiva (chiude sessioni, chat e terminali) · Elimina (con o senza la home)</div>
+        <div class="grp">Sessioni attive</div>
+        <div class="srow"><div class="l">Massimo · Chrome su Windows<div class="d">100.64.1.12 · questa sessione</div></div></div>
+        <div class="srow"><div class="l">Giulia · Safari su iPhone<div class="d">100.64.1.30 · 2 h fa</div></div><span class="btn">Chiudi</span></div>
+      </div>
+    </div>
+    <ul class="pros">
+      <li>Dall'interfaccia l'admin <b>non</b> legge le home degli altri (la sandbox è vera): vede solo uso del disco e sessioni.</li>
+      <li>Nuovo utente: nome, utente, password temporanea.</li>
+    </ul>
+  </div>
+</section>
+
+<script>
+function setT(b, c) { document.body.className = c; document.querySelectorAll('.ctl button').forEach(x => x.classList.toggle('on', x === b)); }
+</script>
+</body>
+</html>

@@ -85,6 +85,7 @@ export class HostLink {
   private started = false;
   private backoff = BACKOFF_MIN_MS;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryAtMs = 0;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private watchdog: ReturnType<typeof setInterval> | null = null;
   private lastRx = 0;
@@ -101,6 +102,11 @@ export class HostLink {
 
   hostInfo(): HostInfo {
     return { ...this.info, caps: [...this.info.caps] };
+  }
+
+  /** When the next redial happens (epoch ms), for the "retrying in N s" countdown; 0 while connected or connecting. */
+  retryAt(): number {
+    return this.info.status === "offline" ? this.retryAtMs : 0;
   }
 
   cached(): ServerMsg[] {
@@ -299,6 +305,7 @@ export class HostLink {
     const wait = this.backoff;
     this.backoff = Math.min(this.backoff * 2, BACKOFF_MAX_MS);
     if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryAtMs = this.now() + wait;
     this.retryTimer = setTimeout(() => this.connect(), wait);
   }
 }

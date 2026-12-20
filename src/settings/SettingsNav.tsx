@@ -4,6 +4,7 @@ import { SECTIONS, SECTION_SHORT_KEYS, SECTION_TITLE_KEYS, SETTINGS_INDEX, type 
 import { SectionIcon } from "./SectionIcons";
 import { useI18n } from "../i18n";
 import { useAgentUpdateBadge } from "../agents/useAgentUpdates";
+import { useAuthUser } from "../web/auth/authStore";
 import "./settings-nav.css";
 
 /** Lowercase and accent-free, so "funzionalita" finds "Funzionalità". */
@@ -16,6 +17,9 @@ export function SettingsNav() {
   const { section, setSection, goToSetting } = useSettingsSection();
   const [query, setQuery] = useState("");
   const updateCount = useAgentUpdateBadge();
+  // The users page is the admin's.
+  const isAdmin = useAuthUser()?.role === "admin";
+  const visibleSections = SECTIONS.filter((id) => id !== "users" || isAdmin);
 
   const terms = normalize(query).split(/\s+/).filter(Boolean);
 
@@ -24,7 +28,7 @@ export function SettingsNav() {
     if (terms.length === 0) return [];
     const scored: { entry: SettingEntry; score: number }[] = [];
     for (const entry of SETTINGS_INDEX) {
-      if (!SECTIONS.includes(entry.section)) continue;
+      if (!visibleSections.includes(entry.section)) continue;
       const label = normalize(t(entry.label));
       const rest = normalize(
         [entry.desc ? t(entry.desc) : "", t(SECTION_TITLE_KEYS[entry.section]), entry.keywords ?? ""].join(" "),
@@ -84,7 +88,7 @@ export function SettingsNav() {
         </div>
       ) : (
         <div className="settings-nav-list">
-          {SECTIONS.map((id) => (
+          {visibleSections.map((id) => (
             <button
               key={id}
               type="button"

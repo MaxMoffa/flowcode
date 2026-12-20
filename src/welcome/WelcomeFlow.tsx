@@ -21,8 +21,8 @@ import { useI18n } from "../i18n";
  * ThemeProvider (see App.tsx) so it can both read the app's current theme
  * and apply the user's pick from the "theme" step live, via
  * useTheme().setMode - the same store the Settings page itself writes to. */
-export function WelcomeFlow() {
-  const [open, setOpen] = useState(() => !hasSeenWelcome());
+export function WelcomeFlow({ forceOpen = false }: { forceOpen?: boolean }) {
+  const [open, setOpen] = useState(() => forceOpen || !hasSeenWelcome());
   const { theme, setMode, paletteId, contrast } = useTheme();
   const { t, language } = useI18n();
   const flowTheme = useMemo(() => flowThemeForPalette(paletteId, contrast), [paletteId, contrast]);

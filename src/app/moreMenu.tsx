@@ -1,4 +1,5 @@
 import { MonitorIcon, openHostMenu } from "../remoteHosts/HostSelector";
+import { isWeb } from "../web/isWeb";
 import type { ThemeMode } from "../themes/ThemeContext";
 import type { ContextMenuItem } from "../context-menu/ContextMenuContext";
 import { StarIcon, favoritesMenuItem } from "../favorites/FavoritesButton";
@@ -26,9 +27,12 @@ export function moreMenuItems(S: ShellCtx): ContextMenuItem[] {
     },
     { separator: true, label: "sep-zoom" },
     { label: t("menu.newTerminal"), icon: Icons.newTerminal, onSelect: () => openNewTab() },
-    ...(noPairedHosts
-      ? [{ label: t("remoteHosts.connectAnother"), icon: <MonitorIcon size={14} />, onSelect: () => setPairingHost(true) }]
-      : [{ label: t("remoteHosts.switchPc"), icon: <MonitorIcon size={14} />, onSelect: openHostMenu }]),
+    // The web build has one machine and no pairing: nothing to switch to.
+    ...(isWeb
+      ? []
+      : noPairedHosts
+        ? [{ label: t("remoteHosts.connectAnother"), icon: <MonitorIcon size={14} />, onSelect: () => setPairingHost(true) }]
+        : [{ label: t("remoteHosts.switchPc"), icon: <MonitorIcon size={14} />, onSelect: openHostMenu }]),
     {
       label: isFullscreen ? t("menu.exitFullscreen") : t("menu.fullscreen"),
       icon: isFullscreen ? Icons.fullscreenExit : Icons.fullscreen,

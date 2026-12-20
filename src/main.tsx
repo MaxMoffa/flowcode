@@ -16,7 +16,10 @@ const isInstaller = window.location.hash === "#installer";
 // The window context menus are drawn in (see context-menu/menuPopupClient.ts).
 const isMenuPopup = window.location.hash === "#menu-popup";
 // Each entry point is its own chunk, so neither binary loads the other's code.
-const Root = isInstaller
+// The browser build opens through the account gate (src/web/auth), which boots the app once the user is known.
+const Root = isWeb
+  ? lazy(() => import("./web/auth/AuthGate").then((m) => ({ default: m.AuthGate })))
+  : isInstaller
   ? lazy(() => import("./installer/InstallerFlow").then((m) => ({ default: m.InstallerFlow })))
   : isMenuPopup
     ? lazy(() => import("./context-menu/MenuPopupRoot").then((m) => ({ default: m.MenuPopupRoot })))
@@ -36,7 +39,7 @@ function render() {
   );
 }
 
-// The browser build lives inside the container serving it: adopt it as the active host before anything renders (and,
-// inside Flow's frame, before Flow's theme and kept UI state are in: see web/boot.ts). Tauri renders at once.
+// The browser build lives inside the container serving it: inside Flow's frame the page first hears from Flow (theme and
+// kept UI state, see web/boot.ts); the container becomes the active host once the gate has a user. Tauri renders at once.
 if (isWeb) void import("./web/boot").then((m) => m.bootWeb()).finally(render);
 else render();

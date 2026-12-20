@@ -1,0 +1,229 @@
+/* Identity of the Docker web UI: avatar, header pill, account menu, dialogs and the account / users settings pages. */
+
+.user-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  font-weight: 700;
+  color: var(--fg);
+  line-height: 1;
+  user-select: none;
+}
+
+.user-pill {
+  -webkit-app-region: no-drag;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 220px;
+  height: 28px;
+  padding: 0 10px 0 3px;
+  border: 0;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.user-pill:hover {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+.user-pill:has(.user-pill-name:only-child),
+.user-pill:not(:has(.user-pill-name)) {
+  padding-right: 3px;
+}
+
+.user-pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-menu-who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 220px;
+  padding: 8px 8px 6px;
+}
+
+.account-menu-text {
+  min-width: 0;
+}
+
+.account-menu-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.account-menu-sub {
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.account-badge.is-gray {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg-muted);
+}
+
+/* Dialogs (pair desktop, new user, temporary password). */
+.account-dialog {
+  --modal-w: 420px;
+  --modal-pad: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.account-dialog-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.account-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.account-secret {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.account-secret small {
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+
+.account-secret-value {
+  max-width: 100%;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  user-select: all;
+}
+
+.account-secret-value.is-wrap {
+  overflow-wrap: anywhere;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--card-bg);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.account-secret-value.is-code {
+  font-size: 18px;
+  letter-spacing: 0.08em;
+}
+
+/* Settings pages. */
+.account-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 320px;
+}
+
+.account-form .settings-text-input {
+  max-width: none;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.account-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.account-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px 4px;
+}
+
+.account-problem {
+  padding: 4px 14px;
+}
+
+.account-empty {
+  padding: 14px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+}
+
+.account-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+}
+
+.account-row + .account-row {
+  border-top: 1px solid var(--border);
+}
+
+.account-row.is-off {
+  opacity: 0.55;
+}
+
+.account-row-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.account-row-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.account-row-sub {
+  margin-top: 1px;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-kebab {
+  width: 30px;
+  padding: 0;
+}

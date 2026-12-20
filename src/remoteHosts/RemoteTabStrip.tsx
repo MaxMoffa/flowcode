@@ -13,6 +13,7 @@ import { closeRemoteEntry, connectHost, remoteCallTabId, remoteEntries, selectRe
 import { statusLabel } from "./HostSelector";
 import { closeRemoteEditor, showRemoteEditor, useRemoteEditors } from "./remoteFiles";
 import { RemoteNewTab } from "./RemoteNewTab";
+import { ProjectLauncher, useFolderFirst } from "./ProjectLauncher";
 import { groupAttention, isTabColor } from "../tabs/tabGroups";
 import type { TabGroupInfo } from "../../shared/remote-types";
 import "../terminal/tabstrip.css";
@@ -66,6 +67,7 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
   const entries = remoteEntries(tabs, chats);
   const caps = host?.caps ?? [];
   const [newDialog, setNewDialog] = useState(false);
+  const folderFirst = useFolderFirst(hostId);
   // Flow's "Nuova chat" / "Nuovo terminale" / "Apri cartella" intents open the same dialog as the "+" (hidden inside Flow).
   const newRequest = useNewTabRequest();
   useEffect(() => {
@@ -359,7 +361,7 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
           <line x1="5" y1="12" x2="19" y2="12" />
         </svg>
       </button>
-      {newDialog && <RemoteNewTab hostId={hostId} frontCwd={frontCwd} onClose={() => setNewDialog(false)} />}
+      {newDialog && (folderFirst ? <ProjectLauncher hostId={hostId} variant="dialog" onClose={() => setNewDialog(false)} /> : <RemoteNewTab hostId={hostId} frontCwd={frontCwd} onClose={() => setNewDialog(false)} />)}
       {host && !online && (
         <span className={"host-chip is-" + host.status} title={host.error ?? statusLabel(host)}>
           {host.status === "connecting" ? (host.error ? t("remoteHosts.status.retrying", { error: host.error }) : t("remoteHosts.status.connectingDots")) : host.error ? t("remoteHosts.status.refused", { error: host.error }) : t("remoteHosts.status.offlineDash")}

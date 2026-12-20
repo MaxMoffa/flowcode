@@ -19,6 +19,8 @@ export const SECTION_TITLE_KEYS: Record<SettingsSection, MessageKey> = {
   profiles: "settings.section.profiles",
   experimental: "settings.section.experimental",
   info: "settings.section.info",
+  account: "settings.section.account",
+  users: "settings.section.users",
 };
 
 export const SECTION_DESCRIPTION_KEYS: Record<SettingsSection, MessageKey> = {
@@ -37,6 +39,8 @@ export const SECTION_DESCRIPTION_KEYS: Record<SettingsSection, MessageKey> = {
   profiles: "settings.section.profiles.desc",
   experimental: "settings.section.experimental.desc",
   info: "settings.section.info.desc",
+  account: "settings.section.account.desc",
+  users: "settings.section.users.desc",
 };
 
 export const SECTION_SHORT_KEYS: Record<SettingsSection, MessageKey> = {
@@ -55,12 +59,16 @@ export const SECTION_SHORT_KEYS: Record<SettingsSection, MessageKey> = {
   profiles: "settings.section.profiles.short",
   experimental: "settings.section.experimental.short",
   info: "settings.section.info.short",
+  account: "settings.section.account.short",
+  users: "settings.section.users.short",
 };
 
 /** The web build keeps what lives in the browser's own storage; the rest configures this machine's backend (shells, models, updates, remote access). */
-const WEB_SECTIONS: readonly SettingsSection[] = ["appearance", "terminal", "shortcuts"];
+const WEB_SECTIONS: readonly SettingsSection[] = ["appearance", "terminal", "shortcuts", "account", "users"];
+/** Account pages exist only where there are accounts: the Docker web build. ("users" is further limited to admins by the nav and the page.) */
+const WEB_ONLY_SECTIONS: readonly SettingsSection[] = ["account", "users"];
 
-export const SECTIONS = (Object.keys(SECTION_TITLE_KEYS) as SettingsSection[]).filter((s) => !isWeb || WEB_SECTIONS.includes(s));
+export const SECTIONS = (Object.keys(SECTION_TITLE_KEYS) as SettingsSection[]).filter((s) => (isWeb ? WEB_SECTIONS.includes(s) : !WEB_ONLY_SECTIONS.includes(s)));
 
 export interface SettingEntry {
   /** Matches the `id` of the row rendered by SettingsPage. */
@@ -98,6 +106,9 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { id: "restoreContent", section: "startup", label: "settings.restoreContent.label", desc: "settings.restoreContent.desc", keywords: "ripristina restore contenuto content testo text chat conversazione cronologia history pulito clean" },
   { id: "sidebarMode", section: "explorer", label: "settings.explorer.label", desc: "settings.explorer.fieldDesc", keywords: "sidebar pannello panel fissato flottante docked floating" },
   { id: "explorerOpen", section: "explorer", label: "settings.explorerOpen.label", desc: "settings.explorerOpen.desc", keywords: "click doppio singolo double single cartelle folders" },
+  { id: "accountDisplay", section: "account", label: "account.display.label", keywords: "account nome name utente user profilo profile" },
+  { id: "accountAgent", section: "account", label: "account.agent.label", desc: "account.agent.desc", keywords: "account agente agent predefinito default chat claude codex" },
+  { id: "accountPassword", section: "account", label: "account.password.label", keywords: "account password cambia change sicurezza security" },
   { id: "versions", section: "agents", label: "settings.group.versions", desc: "settings.group.versions.desc", keywords: "aggiornamenti updates versione version versioni versions aggiorna update npm codex claude gemini opencode cline vibe wsl cli installato installed" },
   { id: "agentUpdates", section: "agents", label: "agentUpdates.row.label", desc: "agentUpdates.check", keywords: "aggiornamenti updates controlla check versione version ultima latest nuova new aggiorna tutti update all" },
   { id: "agentAutoUpdate", section: "agents", label: "agentUpdates.auto.label", desc: "agentUpdates.auto.desc", keywords: "aggiornamento automatico automatic update auto aggiorna da solo npm nativo native claude codex" },

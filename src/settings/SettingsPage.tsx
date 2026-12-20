@@ -19,6 +19,8 @@ import { setAutoResumeEnabled, setAutoResumeMessage, useAutoResumeSettings } fro
 import { setAccountRotationEnabled, useAccountRotationSettings } from "../agents/accountRotationSettings";
 import { RemoteAccessSettings } from "./RemoteAccessSettings";
 import { RemoteHostsSettings } from "../remoteHosts/RemoteHostsSettings";
+import { AccountSettings } from "../web/auth/AccountSettings";
+import { UsersSettings } from "../web/auth/UsersSettings";
 import { ShellStartDirs } from "./ShellStartDirs";
 import { PalettePicker } from "./PalettePicker";
 import type { AgentCli } from "../agents/cliInfo";
@@ -896,6 +898,10 @@ export function SettingsPage({
             <RemoteHostsSettings />
           </>
         )}
+
+        {section === "account" && <AccountSettings />}
+
+        {section === "users" && <UsersSettings />}
 
         {section === "shortcuts" && <ShortcutsSettings onOpenGuide={onOpenShortcutsGuide} />}
 

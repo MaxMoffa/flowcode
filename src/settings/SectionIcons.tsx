@@ -77,6 +77,20 @@ const PATHS: Record<SettingsSection, ReactNode> = {
       <path d="M7.8 15h8.4" />
     </>
   ),
+  account: (
+    <>
+      <circle cx="12" cy="8.5" r="3.5" />
+      <path d="M5 20a7 7 0 0 1 14 0" />
+    </>
+  ),
+  users: (
+    <>
+      <circle cx="9" cy="8.5" r="3" />
+      <path d="M3 19.5a6 6 0 0 1 12 0" />
+      <circle cx="17" cy="9.5" r="2.4" />
+      <path d="M16.5 14.2a5 5 0 0 1 4.5 5" />
+    </>
+  ),
   info: (
     <>
       <circle cx="12" cy="12" r="8.5" />
