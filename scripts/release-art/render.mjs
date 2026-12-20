@@ -858,6 +858,39 @@ const COVERS = {
     for (const [x, y] of [[20, 40], [146, 44], [96, 34]]) firefly(c, x, y);
     return c;
   },
+  /** 0.49.1 "Window with a view": the frog on its pad looks up at a window split in
+   * two, a chat on the left and the new Browser panel on the right showing a page
+   * with a little pond on it (artifacts and dev servers in the Docker web UI, and
+   * the Flowcode space that finally opens inside Flow). */
+  "v0.49.1"() {
+    const c = nightPond(491);
+    wordmark(c, "0.49.1");
+    reeds(c, 6, 86, 22, 1); reeds(c, 154, 86, 18, -1);
+    lilyPad(c, 30, 83, 22, 5);
+    frog(c, 21, 64, { cols: 18, rows: 14 });
+    c.dots(curve(40, 64, 60, 50, 78, 52), 3, C.moss);
+    // the window: title bar, chat column, browser panel
+    const L = 82, T = 30, Wd = 72, Ht = 46;
+    c.rect(L - 1, T - 1, Wd + 2, Ht + 2, C.shadow);
+    c.rect(L, T, Wd, Ht, C.screenEdge);
+    c.hline(L + 2, L + Wd - 3, T + 2, "#e9dfcc");
+    for (const [x, col] of [[3, "#d2705f"], [5, C.amber], [7, C.prompt]]) c.set(L + x, T + 2, col);
+    c.rect(L + 2, T + 5, 30, Ht - 7, C.screen);
+    for (const [y, w, col] of [[9, 18, C.ink], [13, 22, C.inkDim], [17, 14, C.inkDim], [23, 20, C.prompt], [27, 12, C.inkDim]]) c.hline(L + 5, L + 5 + w, T + y, col);
+    const P = L + 34, PW = Wd - 36;
+    c.rect(P, T + 5, PW, Ht - 7, "#f3ead6");
+    c.rect(P + 2, T + 7, PW - 4, 3, "#d9ccb2");
+    c.set(P + 4, T + 8, C.screenEdgeDark); c.set(P + 6, T + 8, C.screenEdgeDark);
+    // the page: a tiny pond with a pad and a firefly
+    c.rect(P + 4, T + 14, PW - 8, 20, C.water[2]);
+    c.hline(P + 6, P + PW - 7, T + 30, C.rippleHi);
+    c.rect(P + 10, T + 22, 11, 3, C.padHi);
+    c.rect(P + 11, T + 25, 9, 1, C.padDark);
+    c.set(P + 26, T + 18, C.fly);
+    c.hline(8, 44, 90, C.ripple); c.hline(56, 100, 89, C.rippleHi); c.hline(110, 150, 90, C.ripple);
+    for (const [x, y] of [[18, 40], [60, 62], [154, 26]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
