@@ -58,6 +58,24 @@ describe("the view", () => {
     expect(JSON.stringify(buildView(deps))).not.toContain("ghp_16C7");
   });
 
+  it("calls the real timers unbound (a browser's setTimeout throws when `this` is not the window)", () => {
+    const strict = function (this: unknown, fn: () => void) {
+      if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+      fn();
+      return 0;
+    };
+    vi.stubGlobal("setTimeout", strict);
+    try {
+      const push = vi.fn();
+      const p = createViewPusher(push, 300);
+      p.schedule();
+      expect(() => p.schedule()).not.toThrow();
+      expect(push).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("is pushed at once, then debounced, and at once after a route", () => {
     vi.useFakeTimers();
     const push = vi.fn();

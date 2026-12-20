@@ -5,6 +5,7 @@ import "./themes/themes.css";
 import { I18nProvider } from "./i18n";
 import { startDiagPing } from "./diagPing";
 import { isWeb } from "./web/isWeb";
+import { WebErrorBoundary } from "./web/WebErrorBoundary";
 
 // A separate root, not a route inside <App/>: the installer boots before
 // Flowcode itself is set up, so it must never mount the main shell's own
@@ -31,9 +32,17 @@ function render() {
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
       <I18nProvider>
-        <Suspense fallback={null}>
-          <Root />
-        </Suspense>
+        {isWeb ? (
+          <WebErrorBoundary>
+            <Suspense fallback={null}>
+              <Root />
+            </Suspense>
+          </WebErrorBoundary>
+        ) : (
+          <Suspense fallback={null}>
+            <Root />
+          </Suspense>
+        )}
       </I18nProvider>
     </React.StrictMode>,
   );

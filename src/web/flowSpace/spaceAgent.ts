@@ -249,7 +249,15 @@ export function actionsWithinLimits(list: NamedAction[]): boolean {
 
 /** Pushes the view whenever asked, but at most once per `ms` after the first (which goes at once, so Flow has a view
  * as soon as the page is up). `now()` pushes right away (a route changed). */
-export function createViewPusher(push: () => void, ms = 300, timers: { set: typeof setTimeout; clear: typeof clearTimeout } = { set: setTimeout, clear: clearTimeout }) {
+// The default timers are wrapped, not `{ set: setTimeout }`: called as `timers.set(...)` the browser's setTimeout gets
+// `this === timers` and throws "Illegal invocation", which unmounted the whole app inside Flow.
+const DEFAULT_TIMERS = { set: (fn: () => void, ms: number) => setTimeout(fn, ms), clear: (t: ReturnType<typeof setTimeout>) => clearTimeout(t) };
+
+export function createViewPusher(
+  push: () => void,
+  ms = 300,
+  timers: { set: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>; clear: (t: ReturnType<typeof setTimeout>) => void } = DEFAULT_TIMERS,
+) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let first = true;
   const now = () => {

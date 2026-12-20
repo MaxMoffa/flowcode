@@ -76,7 +76,7 @@ export function SetupFlow({ host }: { host: HostBrief }) {
           onSubmitError={(e: unknown) => (e instanceof Error ? e.message : t("auth.setup.failed"))}
           onStepChange={onStep}
           initialAnswers={{ machine: host.name, agent: "claude" }}
-          presentation="dialog"
+          presentation="fullscreen"
           dismissible={false}
           showCloseButton={false}
           ariaLabel={t("auth.setup.title")}
@@ -118,7 +118,7 @@ export function FirstLoginFlow({ user, onDone }: { user: AuthUser; onDone: () =>
           onSubmitError={(e: unknown) => (e instanceof Error ? e.message : t("auth.setup.failed"))}
           onStepChange={onStep}
           initialAnswers={{ agent: user.defaultAgent ?? "claude" }}
-          presentation="dialog"
+          presentation="fullscreen"
           dismissible={false}
           showCloseButton={false}
           ariaLabel={t("auth.first.title")}

@@ -29,6 +29,15 @@
   --term-bg: rgb(var(--surface-rgb)) !important;
 }
 
+/* Flow's tokens arrive as `light-dark(<light>, <dark>)`: they pick their side from `color-scheme`, so it must follow
+   the scheme Flow sent (`data-theme`), or a dark Flow gets light ink on Flowcode's dark surfaces. */
+:root[data-flow-theme][data-theme="dark"] {
+  color-scheme: dark;
+}
+:root[data-flow-theme][data-theme="light"] {
+  color-scheme: light;
+}
+
 html[data-flow-theme],
 html[data-flow-theme] body {
   background: var(--sheet);
