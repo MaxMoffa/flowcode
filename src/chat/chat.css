@@ -400,7 +400,9 @@
      message can show in the gap. Not a mask or clip-path: either on the scroller
      or an ancestor stops the dock's backdrop-filter blurring. */
   --chat-footer-pb: 20px;
-  --chat-column-cut: var(--chat-footer-pb);
+  /* 2px of the gap stay inside the scroller: the dock's ring is a box-shadow
+     drawn 1-1.5px outside it, and the scroller's overflow clipped its bottom edge. */
+  --chat-column-cut: calc(var(--chat-footer-pb) - 2px);
   margin-bottom: var(--chat-column-cut);
   /* Its own stacking context (isolation keeps the blur working, unlike a mask). */
   isolation: isolate;
