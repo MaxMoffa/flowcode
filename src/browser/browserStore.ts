@@ -10,6 +10,7 @@ import type { BrowserTabPage, BrowserTabsSnapshot } from "../../shared/remote-ty
 import { nativeView, type NativeErrorKind } from "./nativeView";
 import { isWeb } from "../web/isWeb";
 import { openExternal } from "../web/openExternal";
+import { frameSrc } from "../web/framePreview";
 export { isPdfTarget, isPreviewableFile } from "../../shared/agentOpen";
 
 const BROWSER_OPEN_KEY = "flowcode.browserOpen";
@@ -121,14 +122,13 @@ function native(call: () => Promise<unknown>) {
 let nextId = 0;
 const newId = () => `page-${++nextId}`;
 
-/** The web build has no native pages (they are a Tauri child webview): a link that would open in the Browser panel opens in a new browser tab instead. */
+/** The web build has no native pages (they are a Tauri child webview): an outside site that would open in the Browser panel opens in a new browser tab instead. */
 function openInNewTab(url: string): string {
   openExternal(url);
   return "web";
 }
 
 export function setBrowserOpen(open: boolean | ((prev: boolean) => boolean)) {
-  if (isWeb) return;
   const next = typeof open === "function" ? open(store.get().open) : open;
   writeBool(BROWSER_OPEN_KEY, next);
   store.update((s) => ({ ...s, open: next }));
@@ -311,7 +311,7 @@ export function browserTabsSnapshot(state: BrowserState): BrowserTabsSnapshot {
 }
 
 function openPdfInPreview(src: string, fromTabId?: string): string {
-  if (isWeb) return openInNewTab(src);
+  if (isWeb && frameSrc(src) === null) return openInNewTab(src);
   const id = addOrFindPage({ kind: "pdf", src });
   showPage(id, fromTabId);
   return id;
@@ -328,7 +328,8 @@ export function convertPageToPdf(id: string, url: string) {
 
 /** `fromTabId`: the tab this is opened for, when not the user's own action on screen. Returns the page's id. */
 export function openUrlInPreview(url: string, fromTabId?: string): string {
-  if (isWeb) return openInNewTab(url);
+  // The web build frames only what the host serves (its dev servers, chat and page files); other sites refuse frames.
+  if (isWeb && frameSrc(url) === null) return openInNewTab(url);
   if (isPdfTarget(url)) return openPdfInPreview(url, fromTabId);
   const id = addOrFindPage({ kind: "url", url });
   // Opening again a page that failed tries it again: otherwise the old error page came back and nothing

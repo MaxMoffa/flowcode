@@ -19,7 +19,11 @@ import { useChatCalls } from "../calls/useChatCalls";
 import type { ConsentChoice } from "../browser/controlPolicy";
 import { cliName, type AgentCli } from "../agents/cliInfo";
 import { useConfirmDialog } from "../dialog/ConfirmDialogContext";
-import { loopbackPort, tunnelUrl } from "./remoteTunnel";
+import { chatFileUrl, loopbackPort, tunnelUrl } from "./remoteTunnel";
+import { relativeToFolder } from "./RemoteLinks";
+import { openUrlInPreview } from "../browser/browserStore";
+import { getBrowserSettings } from "../browser/browserSettings";
+import { isWeb } from "../web/isWeb";
 import { newQueueId } from "../chat/useChat";
 import { cancelExpectedTab, chatLike, claimBusyRefusal, expectNewTab, onHostMessages, remoteCallTabId, sendToHost, setPromptInFlight, showRemoteNotice, useHost, useHostLink, useHostState } from "./remoteHosts";
 
@@ -303,9 +307,16 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
                 addCall({ tabId: callTab, agent: agent as AgentCli | undefined, label, key: `call:${callTab}`, kind: "custom", title: t("calls.title.call", { agent: cliName(agent ?? "") }), detail: call.message });
               }
               const open = trackOpenRef.current(ev as ChatEvent);
-              // Files stay on that PC: only addresses can be shown here.
-              if (!open || !/^https?:\/\//i.test(open.target)) continue;
-              const shown = loopbackPort(open.target) !== null ? tunnelUrl(hostId, open.target) : Promise.resolve(open.target);
+              if (!open) continue;
+              if (!/^https?:\/\//i.test(open.target)) {
+                // Files stay on that PC: a desktop shows only addresses. The web build is served by that PC, so a file
+                // in the chat's folder opens in its Browser panel through the host (`/t/chat`), like an artifact.
+                const rel = isWeb && (open.direct || getBrowserSettings().artifacts === "app") ? relativeToFolder(open.target, open.cwd) : null;
+                if (rel) void chatFileUrl(hostId, chatId, rel).then((url) => openUrlInPreview(url, callTab), () => {});
+                continue;
+              }
+              // The web build keeps `localhost:<port>` (still a local address for the settings): its panel maps it to the host's tunnel.
+              const shown = !isWeb && loopbackPort(open.target) !== null ? tunnelUrl(hostId, open.target) : Promise.resolve(open.target);
               void shown.then((target) => routeAgentOpen({ ...open, target }, null, confirmOpenRef.current), () => {});
             }
           }

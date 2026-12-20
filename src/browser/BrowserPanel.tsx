@@ -52,6 +52,9 @@ import { DownloadsBar, DownloadsButton, DownloadsPopover, useDownloads } from ".
 import { toHostUrl } from "./mirrorUrl";
 import { setNativeViewLive } from "./nativeLive";
 import { prewarmMenuPopup } from "../context-menu/menuPopupClient";
+import { isWeb } from "../web/isWeb";
+import { directOf, displayOf, frameSrc, isPortPage, pageUrlOf } from "../web/framePreview";
+import { openExternal as openWebExternal } from "../web/openExternal";
 import "./browser-panel.css";
 import "./browser-control.css";
 
@@ -202,8 +205,11 @@ function describePage(page: PreviewPage): { bold: string; muted: string; full: s
   if (page.kind === "file") return { bold: basename(page.path), muted: parentPath(page.path), full: page.path };
   if (page.kind === "pdf" && !/^https?:\/\//i.test(page.src)) return { bold: basename(page.src), muted: parentPath(page.src), full: page.src };
   const url = page.kind === "pdf" ? page.src : page.url;
+  // Web build: a file of the host's tunnels shows as its path, a dev server as `localhost:<port>`.
+  const shown = isWeb ? displayOf(url) : url;
+  if (shown !== url && !/^https?:\/\//i.test(shown)) return { bold: basename(shown), muted: shown.includes("/") ? parentPath(shown) : "", full: url };
   try {
-    const u = new URL(url);
+    const u = new URL(shown);
     return { bold: u.host, muted: u.pathname + u.search + u.hash, full: url };
   } catch {
     return { bold: url, muted: "", full: url };
@@ -216,6 +222,10 @@ function tabLabel(page: PreviewPage): string {
   if (page.kind === "url" && page.title) return page.title;
   if (page.kind === "pdf" && !/^https?:\/\//i.test(page.src)) return basename(page.src);
   const url = page.kind === "pdf" ? page.src : page.url;
+  if (isWeb) {
+    const shown = displayOf(url);
+    if (shown !== url && !/^https?:\/\//i.test(shown)) return basename(shown);
+  }
   try {
     const u = new URL(url);
     const site = isLocalUrl(url) ? `localhost:${u.port}` : u.hostname.replace(/^www\./, "");
@@ -233,6 +243,8 @@ const TabBadge = memo(function TabBadge({ page }: { page: PreviewPage }) {
   const url = page.kind === "pdf" ? page.src : page.url;
   if (page.kind === "pdf" && !/^https?:\/\//i.test(url)) return <span className="browser-tabs-badge is-icon"><PdfIcon /></span>;
   if (isLocalUrl(url)) return <span className="browser-tabs-badge is-local"><ServerIcon /></span>;
+  // Web build: a chat's or page's file served by the host.
+  if (isWeb && frameSrc(url) !== null && !isPortPage(url)) return <span className="browser-tabs-badge is-icon"><FileIcon /></span>;
   if (page.kind === "url" && page.favicon) {
     return (
       <span className="browser-tabs-badge is-fav">
@@ -362,6 +374,14 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   // Pages whose address passed the PDF check (a web page is shown only after it).
   const [checked, setChecked] = useState<string[]>([]);
   const [suspended, setSuspended] = useState(false);
+  // Web build: no native views, the page loads in an iframe. What it loads, a reload counter, and where it last
+  // said it is (a navigation inside the page is already on screen: it must not be loaded again).
+  const [webReload, setWebReload] = useState(0);
+  const [webSrc, setWebSrc] = useState<string | null>(null);
+  /** The page (and reload) the frame was mounted for. */
+  const webMount = useRef<{ id: string; reload: number } | null>(null);
+  const webFrameRef = useRef<HTMLIFrameElement>(null);
+  const webAt = useRef<{ id: string; src: string } | null>(null);
   /** The snapshot standing in for the native view, and the viewport size it was taken at (kept during a resize drag). */
   const [freeze, setFreeze] = useState<{ src: string | null; width: number | null; height: number | null } | null>(null);
   const coverSeq = useRef(0);
@@ -578,7 +598,7 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   const portsRef = useRef<number[]>([]);
   portsRef.current = servers.map((s) => s.port);
   useEffect(() => {
-    if (!hasServers) return;
+    if (!hasServers || isWeb) return;
     const probe = () => {
       for (const port of portsRef.current) {
         void invoke<boolean>("preview_probe_port", { port }).then((alive) => setServerAlive(port, alive), () => {});
@@ -591,6 +611,11 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
 
   const reload = () => {
     if (!page) return;
+    if (page.kind === "url" && isWeb) {
+      webAt.current = null;
+      setWebReload((n) => n + 1);
+      return;
+    }
     if (page.kind === "url") {
       // An error page may have no live view (evicted): retryFailedPage recreates it when the reload fails.
       if (page.error) retryFailedPage(page.id);
@@ -604,6 +629,7 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   const openExternal = () => {
     if (!page) return;
     const target = page.kind === "url" ? page.url : page.kind === "pdf" ? page.src : page.path;
+    if (isWeb) return openWebExternal(target);
     invoke("open_in_system_browser", { target }).catch((e) => setOpenError(String(e)));
   };
 
@@ -629,7 +655,10 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
     const typed = normalizeTypedUrl(draft);
     if (!typed) return;
     const url = isLocalUrl(typed) ? normalizeLocalUrl(typed) : typed;
-    if (!newTab && page?.kind === "url" && !isPdfTarget(url)) navigatePage(page.id, url);
+    // Web build: an outside site cannot be framed, it opens in a new browser tab.
+    if (isWeb && frameSrc(url) === null) return openWebExternal(url);
+    // Web build: the frame cannot always say where it went (a sandboxed file page), so the address moves at once.
+    if (!newTab && page?.kind === "url" && !isPdfTarget(url)) (isWeb ? syncPageUrl : navigatePage)(page.id, url);
     else if (!openUrlOnMirrorHost(url)) openUrlInPreview(url);
   };
 
@@ -671,6 +700,50 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   const urlPage = page?.kind === "url" ? page : null;
   const urlId = urlPage?.id ?? null;
   const requestedUrl = urlPage?.requestedUrl ?? null;
+  const webTarget = isWeb && urlPage ? frameSrc(urlPage.requestedUrl ?? urlPage.url) : null;
+  // The frame is mounted once per page (and per reload) with its first address; later moves (back, forward, a typed
+  // address) navigate the mounted frame, unless it is already there (a link followed inside it).
+  useEffect(() => {
+    if (!isWeb) return;
+    const mounted = webMount.current;
+    if (!webTarget || !urlId) {
+      webMount.current = null;
+      webAt.current = null;
+      setWebSrc(null);
+      return;
+    }
+    if (!mounted || mounted.id !== urlId || mounted.reload !== webReload) {
+      webMount.current = { id: urlId, reload: webReload };
+      webAt.current = null;
+      setWebSrc(webTarget);
+      setLoading(NATIVE_LOADING);
+      return;
+    }
+    const at = webAt.current;
+    if (at?.id === urlId && at.src === webTarget) return;
+    const frame = webFrameRef.current;
+    if (!frame) return;
+    webAt.current = null;
+    frame.src = webTarget;
+    setLoading(NATIVE_LOADING);
+  }, [webTarget, urlId, webReload]);
+  const onWebLoad = () => {
+    setLoading((prev) => (prev === NATIVE_LOADING ? null : prev));
+    if (!urlId) return;
+    try {
+      // A dev server's page shares our origin: follow it. A file page is sandboxed (opaque) and throws here.
+      const win = webFrameRef.current?.contentWindow;
+      const href = win?.location.href;
+      if (!win || !href || href === "about:blank") return;
+      const url = pageUrlOf(href);
+      const src = frameSrc(url);
+      if (src) webAt.current = { id: urlId, src };
+      syncPageUrl(urlId, url);
+      if (win.document.title) setPageTitle(urlId, win.document.title);
+    } catch {
+      /* not readable from here */
+    }
+  };
   const checkedRef = useRef(checked);
   checkedRef.current = checked;
   const urlUrlRef = useRef<string | null>(null);
@@ -687,7 +760,8 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   useEffect(() => {
     if (!urlId || !requestedUrl) return;
     const markChecked = () => setChecked((c) => (c.includes(urlId) ? c : [...c, urlId]));
-    if (isLocalUrl(requestedUrl)) {
+    // The web build frames only the host's own pages: no check to make (and no backend to make it).
+    if (isWeb || isLocalUrl(requestedUrl)) {
       markChecked();
       return;
     }
@@ -733,7 +807,7 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   const nativeUrl = urlPage && (checked.includes(urlPage.id) || isLocalUrl(urlPage.requestedUrl)) ? urlPage.requestedUrl : null;
   // A failed page is shown by us instead: the native view stays hidden until a load works again.
   // Sliding in, the native view would sit at its final place over a card still on its way: it waits for the end.
-  const nativeLive = !!urlPage && visible && motion !== "entering" && !!nativeUrl && !urlPage.error;
+  const nativeLive = !isWeb && !!urlPage && visible && motion !== "entering" && !!nativeUrl && !urlPage.error;
   // Told to the context menu, which then opens in a popup window instead of the DOM (not needed
   // with the page under the interface: DOM menus show over it).
   useEffect(() => {
@@ -910,7 +984,7 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   }, [freeze, coverNow]);
 
   const copyAddress = () => {
-    if (info) void navigator.clipboard.writeText(info.full).catch(() => {});
+    if (info) void navigator.clipboard.writeText(isWeb ? directOf(info.full) : info.full).catch(() => {});
   };
   const clearSession = () => {
     if (!urlId) return;
@@ -976,7 +1050,7 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
           />
         ) : (
           <button type="button" className="browser-panel-url" onClick={startEditing} title={info?.full ?? t("browser.address")} aria-label={t("browser.address")}>
-            {page?.kind === "file" ? isImagePath(page.path) ? <ImageIcon /> : <FileIcon /> : page?.kind === "pdf" ? <PdfIcon /> : <GlobeIcon />}
+            {page?.kind === "file" ? isImagePath(page.path) ? <ImageIcon /> : <FileIcon /> : page?.kind === "pdf" ? <PdfIcon /> : isWeb && urlPage && frameSrc(urlPage.url) !== null && !isPortPage(urlPage.url) ? <FileIcon /> : <GlobeIcon />}
             {info ? (
               <>
                 <span className="browser-panel-url-host">{info.bold}</span>
@@ -1041,7 +1115,21 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
 
       <div ref={viewportRef} className={"browser-panel-viewport" + (dragging ? " is-dragging" : "") + (page ? " has-page" : "") + (underlayActive ? " is-underlay" : "")}>
         {loading && <div className="browser-panel-loadbar" data-underlay-keep />}
-        <iframe key={hostUrl} ref={frameRef} className="browser-panel-frame" src={hostUrl} title={t("browser.title")} />
+        {!isWeb && <iframe key={hostUrl} ref={frameRef} className="browser-panel-frame" src={hostUrl} title={t("browser.title")} />}
+        {isWeb && urlPage && webSrc && (
+          <iframe
+            key={`${urlPage.id}:${webReload}`}
+            ref={webFrameRef}
+            className="browser-panel-frame"
+            src={webSrc}
+            title={info?.full ?? t("browser.title")}
+            // A dev server needs its origin (cookies, root-absolute modules: the accepted risk in headless/web.rs);
+            // files of a chat or a page stay sandboxed, scripts only when the artifact setting allows them.
+            sandbox={isPortPage(urlPage.requestedUrl ?? urlPage.url) ? "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-same-origin" : `${artifactScripts ? "allow-scripts " : ""}allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads`}
+            allow="clipboard-read; clipboard-write; fullscreen"
+            onLoad={onWebLoad}
+          />
+        )}
         {page?.kind === "pdf" && (
           <Suspense fallback={null}>
             <PdfViewer src={page.src} reloadNonce={reloadNonce} onLoading={(busy) => setLoading(busy ? PDF_LOADING : null)} onOpenExternal={openExternal} />
@@ -1130,7 +1218,7 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
             <CopyIcon />
             {t("browser.menu.copy")}
           </button>
-          {controlSetting !== "off" && (
+          {controlSetting !== "off" && !isWeb && (
             <>
               {urlPage?.control ? (
                 <button type="button" role="menuitem" className="browser-menu-item" onClick={() => { setMenuOpen(false); if (urlId) releasePage(urlId); }}>
@@ -1168,36 +1256,41 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
               )}
             </>
           )}
-          <div className="browser-tabs-sep" />
-          <button type="button" role="menuitem" className="browser-menu-item" disabled={!urlPage} onClick={() => { setMenuOpen(false); if (urlId) void nativeView.devtools(urlId).catch(() => {}); }}>
-            <DevToolsIcon />
-            {t("browser.menu.devtools")}
-            <span className="browser-menu-key">F12</span>
-          </button>
-          <button type="button" role="menuitem" className="browser-menu-item" disabled={!urlPage} onClick={() => { setMenuOpen(false); if (urlId) void nativeView.reload(urlId, true).catch(() => {}); }}>
-            <ReloadIcon />
-            {t("browser.menu.hardReload")}
-            <span className="browser-menu-key">Ctrl+Shift+R</span>
-          </button>
-          <div className="browser-tabs-sep" />
-          <div className="browser-tabs-heading">{t("browser.menu.session")}</div>
-          {confirmClear ? (
+          {/* DevTools, hard reload and the session belong to the native view: the web build has none. */}
+          {!isWeb && (
             <>
-              <button type="button" role="menuitem" className="browser-menu-item is-danger is-confirm" onClick={() => { setMenuOpen(false); clearSession(); }}>
-                <TrashIcon />
-                {t("browser.menu.clearConfirm")}
-              </button>
-              <button type="button" role="menuitem" className="browser-menu-item is-plain" onClick={() => setConfirmClear(false)}>
-                {t("common.cancel")}
-              </button>
-            </>
-          ) : (
-            <button type="button" role="menuitem" className="browser-menu-item is-danger" disabled={!urlPage} onClick={() => setConfirmClear(true)}>
-              <TrashIcon />
-              {t("browser.menu.clear")}
+            <div className="browser-tabs-sep" />
+            <button type="button" role="menuitem" className="browser-menu-item" disabled={!urlPage} onClick={() => { setMenuOpen(false); if (urlId) void nativeView.devtools(urlId).catch(() => {}); }}>
+              <DevToolsIcon />
+              {t("browser.menu.devtools")}
+              <span className="browser-menu-key">F12</span>
             </button>
+            <button type="button" role="menuitem" className="browser-menu-item" disabled={!urlPage} onClick={() => { setMenuOpen(false); if (urlId) void nativeView.reload(urlId, true).catch(() => {}); }}>
+              <ReloadIcon />
+              {t("browser.menu.hardReload")}
+              <span className="browser-menu-key">Ctrl+Shift+R</span>
+            </button>
+            <div className="browser-tabs-sep" />
+            <div className="browser-tabs-heading">{t("browser.menu.session")}</div>
+            {confirmClear ? (
+              <>
+                <button type="button" role="menuitem" className="browser-menu-item is-danger is-confirm" onClick={() => { setMenuOpen(false); clearSession(); }}>
+                  <TrashIcon />
+                  {t("browser.menu.clearConfirm")}
+                </button>
+                <button type="button" role="menuitem" className="browser-menu-item is-plain" onClick={() => setConfirmClear(false)}>
+                  {t("common.cancel")}
+                </button>
+              </>
+            ) : (
+              <button type="button" role="menuitem" className="browser-menu-item is-danger" disabled={!urlPage} onClick={() => setConfirmClear(true)}>
+                <TrashIcon />
+                {t("browser.menu.clear")}
+              </button>
+            )}
+            <div className="browser-menu-note">{t("browser.menu.sessionNote")}</div>
+            </>
           )}
-          <div className="browser-menu-note">{t("browser.menu.sessionNote")}</div>
         </div>
       )}
 
