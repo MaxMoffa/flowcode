@@ -16,6 +16,7 @@ export function ComputerSwitcher({ hostName, onAdd, pill, open: openProp, onOpen
   const open = openProp ?? ownOpen;
   const setOpen = onOpenChange ?? setOwnOpen;
   const status = useRemoteSelector((s) => s.status);
+  const account = useRemoteSelector((s) => s.user?.display || s.user?.name);
   const [list, setList] = useState<Computer[] | null>(null);
   const close = useCallback(() => setOpen(false), [setOpen]);
   const drawer = useRef<HTMLElement>(null);
@@ -112,6 +113,7 @@ export function ComputerSwitcher({ hostName, onAdd, pill, open: openProp, onOpen
               <small>
                 <i className="dot on" />
                 {t("onlineShort")}
+                {account && ` · ${account}`}
               </small>
             )}
           </span>

@@ -1,0 +1,85 @@
+/* The sign-in for a host with accounts (LoginScreen.tsx): the machine in a glass band on top, the form under it. */
+
+.pair.login {
+  gap: 18px;
+  justify-content: flex-start;
+  padding-top: calc(var(--safe-t) + 20px);
+}
+
+.lg-band {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--glass);
+  border: 1px solid var(--border-strong);
+}
+
+.lg-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  flex: none;
+}
+
+.lg-host {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lg-host b {
+  font-size: 17px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lg-host small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.lg-online {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.lg-form {
+  animation: lg-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes lg-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.lg-head h1 {
+  font-size: 26px;
+  margin: 6px 0 4px;
+}
+
+.lg-head p {
+  margin: 0;
+}
+
+.lg-note {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lg-form {
+    animation: none;
+  }
+}

@@ -6,12 +6,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { setLanguage, t } from "./i18n";
 import { createStore, safeStorage } from "./store";
+import { LOGIN_REQUIRED } from "./loginErrors";
 import { hostInfoFrom, supports, type HostInfo } from "./compatCheck";
 import { normalizeDesktopUpdate } from "./desktopUpdate";
 import { listenForNetworkRecovery } from "./connectionRecovery";
 import { normalizeAccounts, normalizeEntries, normalizeLoggedIn, normalizeProfiles, normalizeSettings } from "./settingsModel";
 
-import type { Action, ChatInfo, BrowserOp, BrowserTabPage, BrowserTabsSnapshot, ClientMsg, DesktopUpdate, RemoteCap, MirroredSettings, ProfileAccounts, ProfileAction, ProfileCli, ProfileEntryWire, ProfileInfo, ServerMsg, SettingKey, Tab, UsageItem } from "../../shared/remote-types";
+import type { Action, ChatInfo, BrowserOp, BrowserTabPage, BrowserTabsSnapshot, ClientMsg, DesktopUpdate, RemoteCap, MirroredSettings, ProfileAccounts, ProfileAction, ProfileCli, ProfileEntryWire, ProfileInfo, RemoteUser, ServerMsg, SettingKey, Tab, UsageItem } from "../../shared/remote-types";
 
 // The wire types live in shared/ (also used by the desktop); screens keep importing them from here.
 export type { Action, ChatInfo, ChatRotation, LsEntry, MirroredSettings, ProfileAccounts, ProfileCli, ProfileEntryWire, ProfileInfo, Tab, UsageItem, UsageMetric } from "../../shared/remote-types";
@@ -56,6 +57,8 @@ interface Snapshot {
   defaultEntries: ProfileEntryWire[] | null;
   /** What the connected desktop said about itself in `ready`; null before the first one. */
   host: HostInfo | null;
+  /** Who the connection is on a host with accounts (`ready.user`); null elsewhere and before the first `ready`. */
+  user: RemoteUser | null;
   /** The "older desktop" banner was closed for this connection. */
   compatDismissed: boolean;
   /** Last terminal the user opened: the Files screen starts there. */
@@ -101,7 +104,7 @@ export function resetSettingsCache() {
   store.set({ settings: null });
 }
 
-const store = createStore<Snapshot>({ status: "loading", wasOnline: false, pairing: false, firstConnect: false, tabs: null, chats: null, usage: [], actions: [], settings: loadSettings(), browserTabs: null, profiles: null, desktopUpdate: null, defaultLoggedIn: null, defaultAccounts: {}, defaultEntries: null, host: null, compatDismissed: false, lastOpened: null, openTab: null, toast: null });
+const store = createStore<Snapshot>({ status: "loading", wasOnline: false, pairing: false, firstConnect: false, tabs: null, chats: null, usage: [], actions: [], settings: loadSettings(), browserTabs: null, profiles: null, desktopUpdate: null, defaultLoggedIn: null, defaultAccounts: {}, defaultEntries: null, host: null, user: null, compatDismissed: false, lastOpened: null, openTab: null, toast: null });
 const msgListeners = new Set<(m: ServerMsg) => void>();
 const set = store.set;
 
@@ -166,7 +169,7 @@ function handleMsg(m: ServerMsg) {
       const host = hostInfoFrom(m);
       const prev = store.get().host;
       const same = !!prev && prev.appVersion === host.appVersion && prev.proto === host.proto && prev.caps.join(",") === host.caps.join(",");
-      set(same ? { host } : { host, compatDismissed: false });
+      set(same ? { host, user: m.user ?? null } : { host, user: m.user ?? null, compatDismissed: false });
       break;
     }
     case "tabs":
@@ -268,14 +271,14 @@ async function wire(): Promise<void> {
     const { status, hostName, error, phase, attempt, retryAt } = e.payload;
     // Cached data belongs to the old pairing/connection; a reconnect refreshes it.
     if (status === "unpaired") { saveSettings(null); pending.clear(); }
-    set({ status, hostName, error, phase, attempt, retryAt, ...(status === "online" ? { wasOnline: true, firstConnect: false } : {}), ...(status === "offline" ? { firstConnect: false, browserTabs: null } : {}), ...(status === "unpaired" ? { wasOnline: false, firstConnect: false, pairing: false, tabs: null, chats: null, usage: [], actions: [], settings: null, browserTabs: null, profiles: null, desktopUpdate: null, defaultLoggedIn: null, defaultAccounts: {}, defaultEntries: null, host: null, compatDismissed: false, lastOpened: null, openTab: null } : {}) });
+    set({ status, hostName, error, phase, attempt, retryAt, ...(status === "online" ? { wasOnline: true, firstConnect: false } : {}), ...(status === "offline" ? { firstConnect: false, browserTabs: null } : {}), ...(status === "unpaired" ? { wasOnline: false, firstConnect: false, pairing: false, tabs: null, chats: null, usage: [], actions: [], settings: null, browserTabs: null, profiles: null, desktopUpdate: null, defaultLoggedIn: null, defaultAccounts: {}, defaultEntries: null, host: null, user: null, compatDismissed: false, lastOpened: null, openTab: null } : {}) });
   }));
   // Another desktop became the active one: what is shown belongs to the old one.
   unlisteners.push(await listen("remote://computer", () => {
     saveSettings(null);
     pending.clear();
     shownChatTabs.clear();
-    set({ wasOnline: false, firstConnect: true, tabs: null, chats: null, usage: [], actions: [], settings: null, browserTabs: null, profiles: null, desktopUpdate: null, defaultLoggedIn: null, defaultAccounts: {}, defaultEntries: null, host: null, compatDismissed: false, lastOpened: null, openTab: null });
+    set({ wasOnline: false, firstConnect: true, tabs: null, chats: null, usage: [], actions: [], settings: null, browserTabs: null, profiles: null, desktopUpdate: null, defaultLoggedIn: null, defaultAccounts: {}, defaultEntries: null, host: null, user: null, compatDismissed: false, lastOpened: null, openTab: null });
   }));
   // The active desktop refused this phone for good; the core already moved to another saved one.
   unlisteners.push(await listen<{ host: string; message: string }>("remote://revoked", (e) => showToast(t("computerRevoked", { host: e.payload.host, message: e.payload.message }))));
@@ -296,6 +299,20 @@ async function wire(): Promise<void> {
 export const platform = (): Promise<"mobile" | "desktop"> => invoke("platform");
 export const takePendingLink = (): Promise<string | null> => invoke("take_pending_link");
 export const pair = (ticket: string, deviceName: string): Promise<void> => invoke("pair", { ticket, deviceName });
+/** Trades an account's name and password for this host's device token (a host with accounts that answered `login_required`); the link then connects. Rejects with the host's `invalid`, `disabled` or `rate:<secs>`. */
+export async function login(user: string, password: string): Promise<void> {
+  markFirstConnect(true);
+  try {
+    await invoke("login", { user, password });
+  } catch (e) {
+    markFirstConnect(false);
+    throw e;
+  }
+}
+/** The host has accounts and wants this phone to log in: the connection is offline with `login_required`. */
+export const useNeedsLogin = (): boolean => store.useSelector((s) => s.status === "offline" && s.error === LOGIN_REQUIRED);
+/** Who the connection is on a host with accounts. */
+export const useRemoteUser = (): RemoteUser | null => store.useSelector((s) => s.user);
 /** Who a pairing ticket points at; null when the core can't tell (older build). */
 export const inspectTicket = (ticket: string): Promise<{ hostName: string; fingerprint: string } | null> =>
   invoke<{ hostName: string; fingerprint: string }>("inspect_ticket", { ticket }).catch(() => null);

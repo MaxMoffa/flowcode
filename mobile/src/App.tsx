@@ -14,9 +14,10 @@ import { NewChatWatcher, clearOpenRequest, consumeClear, requestOpenChat, resetC
 import { checkCompat } from "./compatCheck";
 import { Reconnect } from "./Reconnect";
 import { LinkScreen } from "./LinkScreen";
+import { LoginScreen } from "./LoginScreen";
 import { useLinkDown } from "./linkDown";
 import { WidgetSync, useWidgetActions } from "./widgets";
-import { clearOpenTab, onDeepLink, resetSettingsCache, setBackgroundTexts, setLastOpened, start, takePendingLink, useRemoteSelector } from "./remote";
+import { clearOpenTab, onDeepLink, resetSettingsCache, setBackgroundTexts, setLastOpened, start, takePendingLink, useNeedsLogin, useRemoteSelector } from "./remote";
 import { FilesScreen } from "./Files";
 import { UpdateSheet } from "./UpdatesUi";
 import { autoCheckForUpdates, updates } from "./updates";
@@ -162,6 +163,7 @@ function AppContent() {
   const openTab = useRemoteSelector((s) => s.openTab);
   const error = useRemoteSelector((s) => s.error);
   const host = useRemoteSelector((s) => s.host);
+  const needsLogin = useNeedsLogin();
   const compatDismissed = useRemoteSelector((s) => s.compatDismissed);
   const compat = checkCompat(host);
   const [page, setPage] = useState<Page>("agents");
@@ -342,6 +344,9 @@ function AppContent() {
   } else if (status === "unpaired" || pairing || adding) {
     // Unpaired, adding another computer, or mid-pairing (so a failure keeps its message on screen).
     content = <PairingScreen initialError={adding ? undefined : error} initialLink={link} onClose={adding ? closeAdding : undefined} />;
+  } else if (needsLogin) {
+    // A host with accounts wants this phone to sign in; the pairing is kept.
+    content = <LoginScreen hostName={hostName} onAddComputer={() => setAdding(true)} />;
   } else if (status === "loading") {
     content = <div className="screen" />;
   } else if (compat.level === "blocked" && host) {

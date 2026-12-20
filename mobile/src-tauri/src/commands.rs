@@ -93,6 +93,13 @@ pub async fn pair(app: AppHandle, remote: State<'_, Arc<Remote>>, ticket: String
     if let store::PairingLoad::Unreadable(e) = store::load_pairing(&remote.pairing_path(), &remote.codec) {
         return Err(format!("cannot read the current pairing: {e}"));
     }
+    // A link with no code (a host with accounts, where the account logs in instead): remembered as it is, and the
+    // first connection answers `login_required` (see `login`).
+    if parsed.code.is_empty() {
+        let pairing = Pairing { node: parsed.node, token: String::new(), host_name: parsed.host, device_name };
+        remote.log.push("pairing without a code: the host will ask to log in");
+        return commit_pairing(&app, &remote, pairing, None);
+    }
     // The running connection (if any) stays up until the new pairing exists.
     let running = remote.lock().task.is_some();
     if !running {
@@ -135,26 +142,62 @@ pub async fn pair(app: AppHandle, remote: State<'_, Arc<Remote>>, ticket: String
         host_name: session.host_name.clone(),
         device_name: session.device_name.clone(),
     };
+    match commit_pairing(&app, &remote, pairing, Some(session)) {
+        Ok(()) => Ok(()),
+        Err(e) => failed(e),
+    }
+}
+
+/// Stores `pairing` as the active computer (the one in use stays among the saved ones) and starts its connection.
+/// `session` is the one the pairing's handshake already opened; none for a ticket without a code (the host then asks to log in).
+fn commit_pairing(app: &AppHandle, remote: &Arc<Remote>, pairing: Pairing, session: Option<link::Session>) -> Result<(), String> {
     // Pairing another desktop keeps the one in use among the saved computers.
     let new_id = link::computer_id(&pairing.node);
     match store::load_pairing(&remote.pairing_path(), &remote.codec) {
-        store::PairingLoad::Found(current) if link::computer_id(&current.node) != new_id => {
-            if let Err(e) = remote.stash(current) {
-                return failed(e);
-            }
-        }
-        store::PairingLoad::Unreadable(e) => return failed(format!("cannot read the current pairing: {e}")),
+        store::PairingLoad::Found(current) if link::computer_id(&current.node) != new_id => remote.stash(current)?,
+        store::PairingLoad::Unreadable(e) => return Err(format!("cannot read the current pairing: {e}")),
         _ => {}
     }
-    if let Err(e) = store::save_pairing(&remote.pairing_path(), &pairing, &remote.codec) {
-        return failed(e);
-    }
+    store::save_pairing(&remote.pairing_path(), &pairing, &remote.codec)?;
     // Paired again with a saved desktop: it is the active one now.
     if let Err(e) = remote.unstash(&new_id) {
         remote.log.push(e);
     }
     // Before the loop starts: the webview drops the old desktop's data first.
     let _ = app.emit("remote://computer", ());
+    remote.start_task(app, session);
+    remote.rearm_with(true);
+    Ok(())
+}
+
+/// Logs in to the stored host, which has accounts and answered `login_required`: the account's name and password are
+/// traded for a device token, saved as `pair` saves one. Rejects with the host's `invalid`, `disabled` or `rate:<seconds>`.
+#[tauri::command]
+pub async fn login(app: AppHandle, remote: State<'_, Arc<Remote>>, user: String, password: String) -> Result<(), String> {
+    let remote = Arc::clone(&remote);
+    if remote.pairing.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return Err("a pairing is already in progress".into());
+    }
+    let _guard = PairGuard(&remote.pairing);
+    let current = match store::load_pairing(&remote.pairing_path(), &remote.codec) {
+        store::PairingLoad::Found(p) => p,
+        store::PairingLoad::Unreadable(e) => return Err(format!("cannot read the current pairing: {e}")),
+        _ => return Err("not paired".into()),
+    };
+    let user = user.trim().to_lowercase();
+    if user.is_empty() || password.is_empty() {
+        return Err("invalid".into());
+    }
+    let endpoint = remote.endpoint().await?;
+    remote.log.push("login started");
+    let login = ClientMsg::Login { user, password, device_name: current.device_name.clone() };
+    let session = link::handshake_with(&endpoint, &current.node, link::DIAL_TIMEOUT, login, || {}, |line| remote.log.push(line))
+        .await
+        .map_err(|e| e.message().to_string())?;
+    let token = session.token.clone().ok_or_else(|| "the host did not issue a token".to_string())?;
+    let pairing = Pairing { node: current.node, token, host_name: session.host_name.clone(), device_name: session.device_name.clone() };
+    store::save_pairing(&remote.pairing_path(), &pairing, &remote.codec)?;
+    remote.log.push(format!("logged in on {}", pairing.host_name));
     remote.start_task(&app, Some(session));
     remote.rearm_with(true);
     Ok(())

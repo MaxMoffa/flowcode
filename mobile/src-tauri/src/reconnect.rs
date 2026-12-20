@@ -186,6 +186,10 @@ async fn connection_run(app: &AppHandle, remote: &Arc<Remote>, mut initial: Opti
             Some(s) => s,
             None => match connect_once(app, remote, &pairing, failures).await {
                 Ok(s) => s,
+                Err(LinkError::Fatal(message)) if message == LOGIN_REQUIRED => {
+                    needs_login(app, remote, &pairing.host_name);
+                    return;
+                }
                 Err(LinkError::Fatal(message)) => {
                     remote.log.push(format!("refused for good, pairing forgotten: {message}"));
                     forget(app, remote, &pairing.host_name, message);
@@ -208,6 +212,7 @@ async fn connection_run(app: &AppHandle, remote: &Arc<Remote>, mut initial: Opti
         };
         hidden_offline_since = None;
         let host_name = session.host_name.clone();
+        let user = session.user.clone();
         let _ = app.emit(
             "remote://msgs",
             [ServerMsg::Ready {
@@ -216,13 +221,17 @@ async fn connection_run(app: &AppHandle, remote: &Arc<Remote>, mut initial: Opti
                 app_version: session.app_version.clone(),
                 proto: session.proto,
                 caps: session.caps.clone(),
-                user: None,
+                user: user.clone(),
             }],
         );
         remote.set_state(app, Status::Online, Some(host_name.clone()), None);
         remote.log.push(format!("online with {host_name}"));
         let online_since = Instant::now();
         match serve(app, remote, session).await {
+            Exit::Fatal(message) if message == LOGIN_REQUIRED => {
+                needs_login(app, remote, &host_name);
+                return;
+            }
             Exit::Fatal(message) => {
                 remote.log.push(format!("desktop sent a fatal error, pairing forgotten: {message}"));
                 forget(app, remote, &host_name, message);
@@ -245,6 +254,16 @@ async fn connection_run(app: &AppHandle, remote: &Arc<Remote>, mut initial: Opti
             }
         }
     }
+}
+
+/// What a host with accounts answers a connection that has no valid device token (or whose account was turned off):
+/// the pairing is kept, and the phone asks for the account's name and password (`login`).
+pub(crate) const LOGIN_REQUIRED: &str = "login_required";
+
+/// Stops the loop and tells the webview to show the login: offline, with `login_required` as the error.
+fn needs_login(app: &AppHandle, remote: &Arc<Remote>, host_name: &str) {
+    remote.log.push("the host has accounts: login required");
+    remote.set_state(app, Status::Offline, Some(host_name.to_string()), Some(LOGIN_REQUIRED.into()));
 }
 
 /// Tells the webview which desktop refused this phone and switched away.
