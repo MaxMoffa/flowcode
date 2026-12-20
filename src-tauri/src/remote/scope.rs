@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use flowcode_remote_proto::{BrowserOp, BrowserRoot, ClientMsg, FsRequest, FsResponse, FsRoot, GitRequest, ServerMsg, TabTarget};
+use flowcode_remote_proto::{BrowserOp, BrowserRoot, ClientMsg, FsRequest, FsResponse, FsRoot, GitRequest, MoveOp, ServerMsg, TabTarget};
 
 use super::*;
 
@@ -99,6 +99,13 @@ pub(super) fn check(msg: &ClientMsg, scope: &dyn Scope) -> Verdict {
             _ => NOT_ALLOWED,
         },
         ClientMsg::NewTab { cwd, .. } | ClientMsg::NewChat { cwd, .. } => within(cwd.as_deref().is_none_or(|c| c.trim().is_empty() || path_ok(c))),
+        // The folder to read has to be the account's; the destination is always its own `~/progetti`, and the
+        // jobs (finish / cancel) are looked up by token and owner inside `project_move`.
+        ClientMsg::Move { op, .. } => match op {
+            MoveOp::Estimate { path, .. } => within(path_ok(path)),
+            MoveOp::Prepare { dest_dir, .. } => within(dest_dir.as_deref().is_none_or(|d| d.trim().is_empty() || path_ok(d))),
+            MoveOp::Finish { .. } | MoveOp::Cancel { .. } => Verdict::Allow,
+        },
         ClientMsg::Resume { cwd, .. } | ClientMsg::History { cwd, .. } => within(path_ok(cwd)),
         ClientMsg::Git { request, .. } => {
             let dir = match request {
@@ -131,7 +138,9 @@ pub(super) fn check(msg: &ClientMsg, scope: &dyn Scope) -> Verdict {
             | FsRequest::Search { path, .. } => within(path_ok(path)),
             FsRequest::Move { path, destination } => within(path_ok(path) && path_ok(destination)),
         },
-        // Host-wide: what is changed here changes it for everybody, so only an administrator may.
+        // Host-wide: what is changed here changes it for everybody, so only an administrator may. (The profiles an
+        // account *sees* are its own - `Conn::feed_profiles` - but changing them has no handler on a host without a
+        // window, and the agents' versions are the host's binaries.)
         ClientMsg::Set { .. } | ClientMsg::Profile { .. } | ClientMsg::UpdateCheck | ClientMsg::UpdateInstall => {
             if scope.is_admin() {
                 Verdict::Allow
@@ -139,8 +148,8 @@ pub(super) fn check(msg: &ClientMsg, scope: &dyn Scope) -> Verdict {
                 NOT_ALLOWED
             }
         }
-        // The saved sessions are listed from the host's own home, not an account's: deleting from there is not theirs to do.
-        ClientMsg::HistoryDelete { .. } => NOT_ALLOWED,
+        // The saved sessions are the account's own (its home, see `homectx`); the ids are checked where they are used.
+        ClientMsg::HistoryDelete { .. } => Verdict::Allow,
         // The rest names nothing that belongs to an account (handshake frames, pings, lists the host filters itself,
         // dictation of this connection, host facts, plugin views, link previews).
         ClientMsg::ProviderAuth { .. }
@@ -210,6 +219,26 @@ impl Conn {
         }
         let user = self.user.as_deref().and_then(|name| crate::headless::users::get()?.find(name))?;
         Some(HostScope { user })
+    }
+
+    /// The home this connection's requests read (see `homectx`): its account's on a host with accounts, else none.
+    pub(super) fn home(&self) -> Option<PathBuf> {
+        self.scope().map(|s| s.user.home())
+    }
+
+    /// A host with accounts does not hand every connection the host-wide profiles (they are one account's sign-ins):
+    /// each gets its own account's, now and every minute (the login state lives in the agents' files).
+    pub(super) fn feed_profiles(&self) {
+        let Some(home) = self.home() else { return };
+        let (app, out) = (self.shared.app.clone(), self.out_tx.clone());
+        self.spawn_task(async move {
+            loop {
+                if let Some(msg) = crate::headless::profiles_for(&app, home.clone()).await.and_then(|p| super::commands::profiles_msg(&p)) {
+                    let _ = out.try_send(msg);
+                }
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            }
+        });
     }
 
     /// Whether this connection's account was turned off or removed (it is then hung up on).
@@ -299,7 +328,9 @@ mod tests {
     }
 
     fn fake(admin: bool) -> (Fake, PathBuf, PathBuf) {
-        let base = std::env::temp_dir().join(format!("flowcode-scope-{}-{}", std::process::id(), admin));
+        static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let base = std::env::temp_dir().join(format!("flowcode-scope-{}-{}-{}", std::process::id(), admin, n));
         let _ = std::fs::remove_dir_all(&base);
         let (mine, theirs) = (base.join("max"), base.join("pal"));
         std::fs::create_dir_all(&mine).unwrap();
@@ -347,7 +378,7 @@ mod tests {
         let set = C::Set { key: "theme".into(), value: serde_json::json!(1) };
         assert!(!allowed(check(&set, &user)));
         assert!(allowed(check(&set, &admin)));
-        assert!(!allowed(check(&C::HistoryDelete { request_id: "r".into(), items: Vec::new() }, &admin)));
+        assert!(allowed(check(&C::HistoryDelete { request_id: "r".into(), items: Vec::new() }, &user)));
         assert!(allowed(check(&C::Ping, &user)));
     }
 }

@@ -52,6 +52,8 @@ pub struct Session {
     pub app_version: Option<String>,
     pub proto: Option<u32>,
     pub caps: Vec<String>,
+    /// Who the connection is on a host with accounts (`ready.user`).
+    pub user: Option<flowcode_remote_proto::ReadyUser>,
     /// Set only when this handshake was a `pair`.
     pub token: Option<String>,
 }
@@ -150,7 +152,7 @@ pub async fn handshake_with(
 
     let mut token = None;
     let mut device_name = String::new();
-    let mut info = (None, None, Vec::new());
+    let mut info = (None, None, Vec::new(), None);
     let host_name = tokio::time::timeout(timeout, async {
         loop {
             let msg = match read_frame::<_, ServerMsg>(&mut recv).await {
@@ -167,8 +169,8 @@ pub async fn handshake_with(
                     token = Some(t);
                     device_name = d;
                 }
-                ServerMsg::Ready { device_name: d, host_name, app_version, proto, caps, .. } => {
-                    info = (app_version, proto, caps);
+                ServerMsg::Ready { device_name: d, host_name, app_version, proto, caps, user } => {
+                    info = (app_version, proto, caps, user);
                     if device_name.is_empty() {
                         device_name = d;
                     }
@@ -194,8 +196,8 @@ pub async fn handshake_with(
         Ok(Ok(host)) => host,
     };
     log(format!("handshake ok in {} ms", handshake_started.elapsed().as_millis()));
-    let (app_version, proto, caps) = info;
-    Ok(Session { _guard: guard, conn, send, recv, host_name, device_name, app_version, proto, caps, token })
+    let (app_version, proto, caps, user) = info;
+    Ok(Session { _guard: guard, conn, send, recv, host_name, device_name, app_version, proto, caps, user, token })
 }
 
 fn frame_err(e: FrameError) -> LinkError {

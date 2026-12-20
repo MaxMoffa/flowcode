@@ -35,7 +35,7 @@ pub const PROTOCOL_VERSION: u32 = 2;
 /// Features this desktop supports, sent in `ready` as `caps`, so the phone
 /// can hide what an older desktop lacks. Keep in step with `RemoteCap` in
 /// shared/remote-types.ts and docs/remote-protocol.md.
-pub const CAPABILITIES: &[&str] = &["fileExplorer", "rename", "profiles", "profileLogin", "providerAuth", "profileAgents", "newTabProfile", "background", "gemini", "opencode", "cline", "closeTab", "chat", "agentViews", "linkPreview", "compress", "terminalChat", "typedAgent", "chatRename", "chatCloseTab", "chatModel", "chatThought", "chatGoal", "chatClear", "chatImage", "chatWebImages", "desktopUpdate", "preview", "chatPreview", "agentInsight", "chatPromptAck", "chatImageRequestId", "chatCacheInfo", "git", "history", "resume", "tabOps", "chatAttach", "mcpIcon", "stats", "dictation", "chatResume", "browserTabs", "chatPaging", "agentMessages", "browserConsent", "resized", "historyDelete", "newTabShell", "fsSearch", "hostInfo", "fsExtra", "chatConnectors", "profileAccounts"];
+pub const CAPABILITIES: &[&str] = &["fileExplorer", "rename", "profiles", "profileLogin", "providerAuth", "profileAgents", "newTabProfile", "background", "gemini", "opencode", "cline", "closeTab", "chat", "agentViews", "linkPreview", "compress", "terminalChat", "typedAgent", "chatRename", "chatCloseTab", "chatModel", "chatThought", "chatGoal", "chatClear", "chatImage", "chatWebImages", "desktopUpdate", "preview", "chatPreview", "agentInsight", "chatPromptAck", "chatImageRequestId", "chatCacheInfo", "git", "history", "resume", "tabOps", "chatAttach", "mcpIcon", "stats", "dictation", "chatResume", "browserTabs", "chatPaging", "agentMessages", "browserConsent", "resized", "historyDelete", "newTabShell", "fsSearch", "hostInfo", "fsExtra", "chatConnectors", "profileAccounts", "projectMove"];
 
 /// What a preview stream is pointed at. After `auth`, the phone opens one extra
 /// bidirectional stream per HTTP connection of its in-app browser. The first
@@ -64,6 +64,11 @@ pub enum PreviewTarget {
     /// Files next to a desktop browser page (`BrowserTabs` `pages[].id`), served by
     /// the same confined file server; requires `browserTabs`.
     BrowserPage(String),
+    /// Reads a project folder as framed tar+zstd (token of `MoveOp::Estimate`); requires `projectMove`.
+    ProjectPack(String),
+    /// Writes a framed tar+zstd body into a staging folder (token of `MoveOp::Prepare`), answers one JSON line
+    /// when the body ended; requires `projectMove`.
+    ProjectUnpack(String),
 }
 
 /// Whether `host` (a hostname without port, IPv6 with or without brackets,
@@ -133,6 +138,8 @@ pub fn preview_header(target: &PreviewTarget) -> String {
         PreviewTarget::ChatUpload(chat_id) => format!("chatupload {chat_id}\n"),
         PreviewTarget::DictAudio(session) => format!("dictaudio {session}\n"),
         PreviewTarget::BrowserPage(id) => format!("browserpage {id}\n"),
+        PreviewTarget::ProjectPack(token) => format!("projectpack {token}\n"),
+        PreviewTarget::ProjectUnpack(token) => format!("projectunpack {token}\n"),
     }
 }
 
@@ -148,6 +155,8 @@ pub fn parse_preview_header(line: &str) -> Option<PreviewTarget> {
         "chatupload" if !rest.is_empty() && !rest.contains(char::is_whitespace) => Some(PreviewTarget::ChatUpload(rest.to_string())),
         "dictaudio" if !rest.is_empty() && !rest.contains(char::is_whitespace) => Some(PreviewTarget::DictAudio(rest.to_string())),
         "browserpage" if !rest.is_empty() && !rest.contains(char::is_whitespace) => Some(PreviewTarget::BrowserPage(rest.to_string())),
+        "projectpack" if !rest.is_empty() && !rest.contains(char::is_whitespace) => Some(PreviewTarget::ProjectPack(rest.to_string())),
+        "projectunpack" if !rest.is_empty() && !rest.contains(char::is_whitespace) => Some(PreviewTarget::ProjectUnpack(rest.to_string())),
         _ => None,
     }
 }
@@ -171,11 +180,11 @@ mod tests {
 
     #[test]
     fn preview_headers_round_trip_and_refuse_junk() {
-        for target in [PreviewTarget::Port(5173), PreviewTarget::PortProbe(5173), PreviewTarget::Files("pty-1".into()), PreviewTarget::ChatFiles("chat-1".into()), PreviewTarget::ChatUpload("chat-1".into()), PreviewTarget::DictAudio("d-1".into()), PreviewTarget::BrowserPage("pg-1".into())] {
+        for target in [PreviewTarget::Port(5173), PreviewTarget::PortProbe(5173), PreviewTarget::Files("pty-1".into()), PreviewTarget::ChatFiles("chat-1".into()), PreviewTarget::ChatUpload("chat-1".into()), PreviewTarget::DictAudio("d-1".into()), PreviewTarget::BrowserPage("pg-1".into()), PreviewTarget::ProjectPack("t-1".into()), PreviewTarget::ProjectUnpack("t-2".into())] {
             assert_eq!(parse_preview_header(&preview_header(&target)), Some(target));
         }
         assert_eq!(parse_preview_header("port 80\r\n"), Some(PreviewTarget::Port(80)));
-        for bad in ["", "port", "port 0", "port 70000", "port x", "portprobe 0", "portprobe", "files", "files a b", "chatfiles", "chatfiles ", "chatfiles a b", "chatupload", "chatupload a b", "dictaudio", "dictaudio a b", "browserpage", "browserpage ", "browserpage a b", "ftp 1", "GET / HTTP/1.1"] {
+        for bad in ["", "port", "port 0", "port 70000", "port x", "portprobe 0", "portprobe", "files", "files a b", "chatfiles", "chatfiles ", "chatfiles a b", "chatupload", "chatupload a b", "dictaudio", "dictaudio a b", "browserpage", "browserpage ", "browserpage a b", "projectpack", "projectpack a b", "projectunpack ", "ftp 1", "GET / HTTP/1.1"] {
             assert_eq!(parse_preview_header(bad), None, "{bad:?}");
         }
     }

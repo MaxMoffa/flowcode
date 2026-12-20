@@ -153,6 +153,44 @@ async fn serve_stream(shared: &Shared, conn_id: u64, mut send: iroh::endpoint::S
             let _ = tokio::io::AsyncWriteExt::write_all(&mut send, line.as_bytes()).await;
             let _ = send.finish();
         }
+        PreviewTarget::ProjectPack(token) => {
+            // The folder, as frames: any failure resets the stream (the frames carry the reason when they can).
+            let user = shared.conn_user(conn_id);
+            let outcome = match super::project_move::Ctx::for_conn(user.as_deref(), None) {
+                Ok(ctx) => super::project_move::pack_to(&ctx, &token, &mut send).await,
+                Err(e) => Err(e),
+            };
+            match outcome {
+                Ok(()) => {
+                    let _ = send.finish();
+                }
+                Err(e) => {
+                    // The reason travels in a frame (a reset could drop it); the missing trailer fails the copy anyway.
+                    shared.log.line(&format!("preview: project pack failed: {e}"));
+                    let _ = tokio::io::AsyncWriteExt::write_all(&mut send, &super::project_move::error_frame(&e)).await;
+                    let _ = send.finish();
+                }
+            }
+        }
+        PreviewTarget::ProjectUnpack(token) => {
+            // One JSON line answers once the body ended: what was written, or why not.
+            let user = shared.conn_user(conn_id);
+            let outcome = match super::project_move::Ctx::for_conn(user.as_deref(), None) {
+                Ok(ctx) => super::project_move::unpack_from(&ctx, &token, &mut recv).await,
+                Err(e) => Err(e),
+            };
+            let reply = match outcome {
+                Ok(s) => serde_json::json!({ "ok": true, "files": s.files, "bytes": s.bytes, "hash": s.hash, "trailer": s.trailer }),
+                Err(e) => {
+                    shared.log.line(&format!("preview: project unpack failed: {e}"));
+                    serde_json::json!({ "error": e })
+                }
+            };
+            let mut line = reply.to_string();
+            line.push('\n');
+            let _ = tokio::io::AsyncWriteExt::write_all(&mut send, line.as_bytes()).await;
+            let _ = send.finish();
+        }
         PreviewTarget::DictAudio(session) => {
             // No reply: the session's own messages carry the outcome. A refused
             // stream is reset, which the phone sees as a failed write.

@@ -445,7 +445,7 @@ fn recent_files(dir: &Path, depth: u8, wanted: fn(&str) -> bool, since: u64, out
     if depth == 0 {
         return;
     }
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = crate::homectx::read_dir(dir) else { return };
     for entry in entries.filter_map(|e| e.ok()) {
         let path = entry.path();
         let Ok(meta) = entry.metadata() else { continue };

@@ -28,7 +28,7 @@ fn messages_path(home: &Path, id: &str) -> PathBuf {
 
 fn open(home: &Path) -> Option<Connection> {
     let db = db_path(home);
-    if !db.is_file() {
+    if !db.is_file() || !crate::homectx::plain(&db) {
         return None;
     }
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
@@ -137,6 +137,9 @@ fn top_level_sessions(home: &Path, limit: usize) -> Vec<SessionRow> {
 fn read_messages(home: &Path, id: &str) -> Option<serde_json::Value> {
     const MAX: u64 = 128 * 1024 * 1024;
     let path = messages_path(home, id);
+    if !crate::homectx::plain(&path) {
+        return None;
+    }
     if std::fs::metadata(&path).ok()?.len() > MAX {
         return None;
     }

@@ -664,7 +664,7 @@ fn delegation_call(app: &AppHandle, state: &ChatState, ctx: &ParentCtx, tool: &s
 
 /// Opens `target` where the user's settings say, by telling the app (`_flowcode/open`).
 fn open_in_browser(chat: &Chat, args: &Value) -> Result<String, String> {
-    let mut homes: Vec<String> = crate::fs::user_home().map(|p| p.to_string_lossy().into_owned()).into_iter().collect();
+    let mut homes: Vec<String> = crate::homectx::run(crate::headless::home_for_cwd(&chat.cwd), crate::fs::user_home).map(|p| p.to_string_lossy().into_owned()).into_iter().collect();
     if chat.wsl {
         homes.extend(homes.clone().iter().filter_map(|home| super::to_wsl_path(home)));
         if let Some(home) = chat.wsl_distro.as_deref().and_then(crate::util::wsl_home) {

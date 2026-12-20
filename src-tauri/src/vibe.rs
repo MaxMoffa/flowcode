@@ -36,7 +36,8 @@ const LARGE_4_CONTEXT: i64 = 1_000_000;
 /// Vibe's home folder: `$VIBE_HOME`, else `~/.vibe` - the same lookup as
 /// Vibe's own `get_vibe_home`.
 pub(crate) fn vibe_home() -> Option<PathBuf> {
-    if let Some(home) = std::env::var_os("VIBE_HOME").filter(|v| !v.is_empty()) {
+    // An account of a headless host has its own home, whatever the host's environment says.
+    if let Some(home) = std::env::var_os("VIBE_HOME").filter(|v| !v.is_empty()).filter(|_| !crate::homectx::active()) {
         return Some(PathBuf::from(home));
     }
     Some(crate::fs::user_home()?.join(".vibe"))
@@ -77,7 +78,7 @@ fn read_meta(dir: &Path) -> Option<SessionMeta> {
             return meta.clone();
         }
     }
-    let meta = std::fs::read_to_string(&path)
+    let meta = crate::homectx::read_to_string(&path)
         .ok()
         .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
         .and_then(|value| parse_meta(&value, dir.to_path_buf(), updated_at));
@@ -171,7 +172,7 @@ fn session_dirs(root: &Path) -> Dirs {
         }
     }
 
-    let mut dirs: Vec<(PathBuf, Option<u64>)> = match std::fs::read_dir(root) {
+    let mut dirs: Vec<(PathBuf, Option<u64>)> = match crate::homectx::read_dir(root) {
         Ok(entries) => entries
             .filter_map(|e| e.ok())
             .map(|e| e.path())

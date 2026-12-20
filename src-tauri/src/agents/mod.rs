@@ -443,7 +443,7 @@ pub async fn agent_session_saved(app: tauri::AppHandle, cli: String, session_id:
     let Some(dirs) = crate::profiles::dirs(&app, profile.as_deref()) else { return Ok(true) };
     crate::blocking(move || {
         Ok(match cli.as_str() {
-            "claude" => std::fs::read_dir(dirs.claude.join("projects"))
+            "claude" => crate::homectx::read_dir(&dirs.claude.join("projects"))
                 .map(|folders| folders.flatten().any(|f| f.path().join(format!("{session_id}.jsonl")).is_file()))
                 .unwrap_or(false),
             "codex" => codex::find_codex_rollout(&dirs.codex.join("sessions"), &session_id).is_some_and(|path| codex::rollout_has_turn(&path)),
@@ -470,11 +470,24 @@ pub(crate) async fn collect_agent_sessions(app: &tauri::AppHandle) -> Result<Vec
         .iter()
         .map(|(pty_id, _)| (pty_id.clone(), crate::pty::profile_of(&pty_state, pty_id)))
         .collect();
-    let homes = ProfileHomes::of(app);
+    // On a host with accounts each terminal's agent keeps its files in its account's home: the tabs are looked
+    // through per home (one group, the process's own, anywhere else).
+    let mut by_home: Vec<(Option<PathBuf>, Vec<(String, u32)>)> = Vec::new();
+    for tab in shell_pids {
+        let home = crate::headless::pty_home(&tab.0);
+        match by_home.iter_mut().find(|(h, _)| *h == home) {
+            Some((_, group)) => group.push(tab),
+            None => by_home.push((home, vec![tab])),
+        }
+    }
     // Threads a chat owns are not a terminal tab's.
     let chat_ids = app.state::<crate::chat::ChatState>().live_session_ids();
+    let app = app.clone();
     let mut sessions = crate::blocking(move || {
-        let detected = find_agent_sessions(shell_pids, &homes, &profiles, &chat_ids);
+        let mut detected = Vec::new();
+        for (home, group) in by_home {
+            detected.extend(crate::homectx::run(home, || find_agent_sessions(group, &ProfileHomes::of(&app), &profiles, &chat_ids)));
+        }
         Ok(tracker::apply(detected, &live_ptys))
     })
     .await?;

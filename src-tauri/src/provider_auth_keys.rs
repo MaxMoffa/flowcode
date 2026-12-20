@@ -49,6 +49,9 @@ fn dir(app: &AppHandle, cli: &str, profile: Option<&str>) -> Result<PathBuf, Str
 fn read_record(dir: &Path) -> Option<AuthRecord> {
     // The record is tiny. Refuse unexpectedly large or externally replaced files.
     let path = dir.join(RECORD_NAME);
+    if !crate::homectx::plain(&path) {
+        return None;
+    }
     if fs::metadata(&path).ok()?.len() > (MAX_KEY_BYTES + 1024) as u64 {
         return None;
     }
@@ -174,7 +177,35 @@ fn validate_key(cli: &str, key: &str) -> Result<(), String> {
     }
 }
 
+/// The account whose home the current request has, on a host with accounts: the credential files of its folders
+/// are then made, written and removed by a process that is that account (see `remote::asuser`), never by the host
+/// itself, which could be led out of the home by a link the account swaps in meanwhile.
+fn scoped_user() -> Option<crate::headless::RunAs> {
+    crate::homectx::scoped_run_as()
+}
+
+/// `op` run as `run_as`, its failure as an I/O error.
+fn as_user(run_as: &crate::headless::RunAs, op: &crate::remote::asuser::Op) -> std::io::Result<serde_json::Value> {
+    crate::remote::asuser::call_as(run_as, op).map_err(std::io::Error::other)
+}
+
 fn ensure_dir(dir: &Path) -> std::io::Result<()> {
+    match scoped_user() {
+        Some(run_as) => as_user(&run_as, &crate::remote::asuser::Op::EnsureDir { path: dir.to_path_buf() }).map(drop),
+        None => ensure_dir_here(dir),
+    }
+}
+
+fn remove_file(path: &Path) -> std::io::Result<()> {
+    match scoped_user() {
+        Some(run_as) => as_user(&run_as, &crate::remote::asuser::Op::RemoveFile { path: path.to_path_buf() }).and_then(|found| {
+            if found == serde_json::Value::Bool(true) { Ok(()) } else { Err(std::io::ErrorKind::NotFound.into()) }
+        }),
+        None => fs::remove_file(path),
+    }
+}
+
+pub(crate) fn ensure_dir_here(dir: &Path) -> std::io::Result<()> {
     let existed = dir.exists();
     fs::create_dir_all(dir)?;
     #[cfg(unix)]
@@ -190,6 +221,13 @@ fn ensure_dir(dir: &Path) -> std::io::Result<()> {
 /// The temporary file is private before the first credential byte is written.
 /// The old record survives a failed write, flush, or rename.
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    match scoped_user() {
+        Some(run_as) => as_user(&run_as, &crate::remote::asuser::Op::WriteFile { path: path.to_path_buf(), bytes: bytes.to_vec() }).map(drop),
+        None => write_private_here(path, bytes),
+    }
+}
+
+pub(crate) fn write_private_here(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "credential link refused"));
     }
@@ -260,6 +298,10 @@ fn gemini_settings(raw: Option<&[u8]>, selected_type: &str) -> Result<Vec<u8>, S
 }
 
 fn snapshot(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    if let Some(run_as) = scoped_user() {
+        let value = as_user(&run_as, &crate::remote::asuser::Op::ReadFile { path: path.to_path_buf() }).map_err(|_| "key_storage_failed")?;
+        return serde_json::from_value(value).map_err(|_| "key_storage_failed".into());
+    }
     match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -270,7 +312,7 @@ fn snapshot(path: &Path) -> Result<Option<Vec<u8>>, String> {
 fn restore(path: &Path, old: Option<&[u8]>) -> Result<(), String> {
     match old {
         Some(bytes) => write_private(path, bytes).map_err(|_| "key_storage_failed".into()),
-        None => match fs::remove_file(path) {
+        None => match remove_file(path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(_) => Err("key_storage_failed".into()),
@@ -286,6 +328,8 @@ pub struct BrowserSettingsGuard {
     previous: Option<Vec<u8>>,
     prepared: Vec<u8>,
     committed: bool,
+    /// The account's home when it was made: the rollback may run on a thread that has none.
+    home: Option<PathBuf>,
 }
 
 impl BrowserSettingsGuard {
@@ -304,7 +348,7 @@ impl Drop for BrowserSettingsGuard {
         let _guard = crate::util::lock(&STORE_LOCK);
         // Drop cannot report an error; leaving the CLI's new preferences is
         // preferable to replacing a file that became unreadable or malformed.
-        let _ = rollback_gemini_selection(&self.path, self.previous.as_deref(), &self.prepared);
+        let _ = crate::homectx::run(self.home.clone(), || rollback_gemini_selection(&self.path, self.previous.as_deref(), &self.prepared));
     }
 }
 
@@ -355,7 +399,7 @@ pub fn prepare_browser(app: &AppHandle, cli: &str, profile: Option<&str>) -> Res
     let previous = snapshot(&path)?;
     let prepared = gemini_settings(previous.as_deref(), "oauth-personal")?;
     write_private(&path, &prepared).map_err(|_| "key_storage_failed")?;
-    Ok(Some(BrowserSettingsGuard { path, previous, prepared, committed: false }))
+    Ok(Some(BrowserSettingsGuard { path, previous, prepared, committed: false, home: crate::homectx::current() }))
 }
 
 fn codex_login(dir: &Path, key: &str) -> Result<(), String> {
@@ -375,7 +419,13 @@ fn codex_login(dir: &Path, key: &str) -> Result<(), String> {
         command.args(["-lc", "exec codex login --with-api-key"]);
         command
     };
-    let mut child = command.current_dir(dir).env("CODEX_HOME", dir)
+    command.current_dir(dir).env("CODEX_HOME", dir);
+    // As the account on a host with accounts: the login writes its folder.
+    let mut command = match scoped_user() {
+        Some(run_as) => crate::headless::confine::wrap_std(&command, &run_as),
+        None => command,
+    };
+    let mut child = command
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().map_err(|_| "auth_setup_failed")?;
     let Some(mut input) = child.stdin.take() else {
@@ -477,7 +527,7 @@ pub fn save_browser(app: &AppHandle, cli: &str, profile: Option<&str>) -> Result
 pub fn clear(app: &AppHandle, cli: &str, profile: Option<&str>) -> Result<(), String> {
     let path = dir(app, cli, profile)?.join(RECORD_NAME);
     let _guard = crate::util::lock(&STORE_LOCK);
-    match fs::remove_file(path) {
+    match remove_file(&path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(_) => Err("key_storage_failed".into()),
@@ -595,10 +645,10 @@ mod tests {
         let path = temporary.0.join("settings.json");
         let prepared = gemini_settings(None, "oauth-personal").unwrap();
         write_private(&path, &prepared).unwrap();
-        drop(BrowserSettingsGuard { path: path.clone(), previous: None, prepared: prepared.clone(), committed: false });
+        drop(BrowserSettingsGuard { path: path.clone(), previous: None, prepared: prepared.clone(), committed: false, home: None });
         assert!(!path.exists());
         write_private(&path, &prepared).unwrap();
-        BrowserSettingsGuard { path: path.clone(), previous: None, prepared: prepared.clone(), committed: false }.commit();
+        BrowserSettingsGuard { path: path.clone(), previous: None, prepared: prepared.clone(), committed: false, home: None }.commit();
         assert_eq!(fs::read(&path).unwrap(), prepared);
     }
 

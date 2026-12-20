@@ -74,7 +74,7 @@ fn vibe_root(dirs: &ProfileDirs, wsl: Option<&str>) -> Result<PathBuf, String> {
 /// `<claude>/projects/<folder>/<id>.jsonl` and its `<folder>`.
 fn claude_transcript(claude: &Path, id: &str) -> Result<(PathBuf, PathBuf), String> {
     let projects = claude.join("projects");
-    for entry in std::fs::read_dir(&projects).map_err(|_| not_found())?.flatten() {
+    for entry in crate::homectx::read_dir(&projects).map_err(|_| not_found())?.flatten() {
         let file = entry.path().join(format!("{id}.jsonl"));
         if file.is_file() {
             within(&file, claude)?;
@@ -207,10 +207,20 @@ pub async fn history_session_path(app: tauri::AppHandle, cli: String, session_id
 /// reported per session id and the rest still go through.
 #[tauri::command]
 pub async fn history_delete_sessions(app: tauri::AppHandle, items: Vec<HistoryItem>) -> Result<DeleteReport, String> {
+    history_delete_for(app, items, None).await
+}
+
+/// `history_delete_sessions` for an account of a headless host: the folders are the account's (the work runs in its
+/// `homectx`) and the files are removed by a process that is the account's own, so a link it left in its home
+/// cannot make the host delete anything of somebody else's.
+pub(crate) async fn history_delete_for(app: tauri::AppHandle, items: Vec<HistoryItem>, as_user: Option<crate::headless::RunAs>) -> Result<DeleteReport, String> {
     crate::blocking(move || {
         let mut report = DeleteReport { deleted: Vec::new(), failed: Vec::new() };
         for item in items {
-            let result = profile_dirs(&app, item.profile.as_deref()).and_then(|dirs| delete(&dirs, &item.cli, &item.session_id, item.wsl_distro.as_deref()));
+            let result = profile_dirs(&app, item.profile.as_deref()).and_then(|dirs| match &as_user {
+                Some(run_as) => delete_as(run_as, dirs, &item),
+                None => delete(&dirs, &item.cli, &item.session_id, item.wsl_distro.as_deref()),
+            });
             match result {
                 Ok(()) => report.deleted.push(item.session_id),
                 Err(error) => report.failed.push(DeleteFailure { session_id: item.session_id, error }),
@@ -219,6 +229,28 @@ pub async fn history_delete_sessions(app: tauri::AppHandle, items: Vec<HistoryIt
         Ok(report)
     })
     .await
+}
+
+/// One chat removed by a process running as `run_as` (see `remote::asuser`).
+#[cfg(unix)]
+fn delete_as(run_as: &crate::headless::RunAs, dirs: ProfileDirs, item: &HistoryItem) -> Result<(), String> {
+    // The host's own memory of where a Codex rollout was is dropped once it is gone.
+    let codex = (item.cli == "codex").then(|| codex_root(&dirs, item.wsl_distro.as_deref()).ok()).flatten();
+    crate::remote::asuser::call(run_as, &crate::remote::asuser::Op::HistoryDelete { dirs, cli: item.cli.clone(), session_id: item.session_id.clone(), wsl_distro: item.wsl_distro.clone() })?;
+    if let Some(root) = codex {
+        forget_codex_rollout(&root, &item.session_id);
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn delete_as(_run_as: &crate::headless::RunAs, _dirs: ProfileDirs, _item: &HistoryItem) -> Result<(), String> {
+    Err("accounts need a Linux host".to_string())
+}
+
+/// What the child process runs: `delete` of one chat.
+pub(crate) fn delete_one(dirs: &ProfileDirs, cli: &str, id: &str, wsl: Option<&str>) -> Result<(), String> {
+    delete(dirs, cli, id, wsl)
 }
 
 #[cfg(test)]

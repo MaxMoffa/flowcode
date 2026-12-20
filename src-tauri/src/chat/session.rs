@@ -700,7 +700,7 @@ impl Chat {
         }
         let Some(session_id) = lock(&self.session_id).clone() else { return };
         let distro = if self.wsl { self.wsl_distro.as_deref() } else { None };
-        let read = goal::read(&self.app, &self.agent, &session_id, self.profile.as_deref(), distro);
+        let read = crate::homectx::run(crate::headless::home_for_cwd(&self.cwd), || goal::read(&self.app, &self.agent, &session_id, self.profile.as_deref(), distro));
         let next = take(&mut lock(&self.goal), read);
         if let Some(next) = next {
             self.emit_goal(next.as_ref());

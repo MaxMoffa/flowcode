@@ -241,7 +241,7 @@ const STATUS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 /// it is pointed at an account profile's own folders - killed after
 /// `STATUS_TIMEOUT`.
 fn run_status_command(command: &str, envs: &[(String, String)]) -> std::io::Result<std::process::Output> {
-    flowcode_shared::run_command_blocking_timeout(command, envs, STATUS_TIMEOUT)
+    crate::homectx::run_command(command, envs, STATUS_TIMEOUT, None)
 }
 
 /// Checked before a "runCommand" shortcut for a known CLI (Claude Code,

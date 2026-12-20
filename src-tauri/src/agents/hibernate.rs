@@ -271,7 +271,12 @@ fn collect_procs(shell: u32) -> Vec<Proc> {
     })
 }
 
+/// `gather_in` with the home of the terminal's account (see `homectx`).
 async fn gather(app: &tauri::AppHandle, pty_id: &str) -> Result<Gathered, String> {
+    crate::homectx::scope(crate::headless::pty_home(pty_id), gather_in(app, pty_id)).await
+}
+
+async fn gather_in(app: &tauri::AppHandle, pty_id: &str) -> Result<Gathered, String> {
     let pty_state = app.state::<PtyState>();
     let local_shell = pty_state.is_local_shell(pty_id);
     let shell_pid = pty_state.shell_pids().into_iter().find(|(id, _)| id == pty_id).map(|(_, pid)| pid);

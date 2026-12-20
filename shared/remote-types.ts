@@ -401,7 +401,23 @@ export type ChatConnector = {
 /** Who a connection to a host with accounts is (`ready.user`). */
 export type RemoteUser = { name: string; display: string; defaultAgent: string | null; home: string; role: "admin" | "user" };
 
+/** One step of copying a project folder between computers (`move`, needs the "projectMove" cap). The folder itself travels on the `projectpack` / `projectunpack` streams. */
+export type MoveOp =
+  | { op: "estimate"; path: string; exclude?: boolean; targetOs?: string }
+  | { op: "prepare"; destName: string; bytes: number; files?: number; destDir?: string }
+  | { op: "finish"; token: string; manifestHash: string }
+  | { op: "cancel"; token: string };
+
+/** The answer to a `MoveOp`. `symlinkIssues` / `nameIssues` hold up to 50 example paths each. */
+export type MoveResult =
+  | { kind: "estimate"; token: string; files: number; bytes: number; hasGit: boolean; dirty: boolean; symlinkIssues: string[]; nameIssues: string[]; excludedFiles: number }
+  | { kind: "prepare"; token: string; destPath: string; destName: string }
+  | { kind: "finish"; verified: boolean; destPath: string; manifestHash: string }
+  | { kind: "cancelled" };
+
 export type RemoteCap =
+  /** Copying a project folder to / from this host: `move`, the `projectpack` / `projectunpack` streams. */
+  | "projectMove"
   /** The host has accounts: `ready.user` names the logged-in one, `/auth/*` exists on its web server. */
   | "users"
   | "fileExplorer"
@@ -503,6 +519,10 @@ export type ServerMsg =
   | { t: "stats"; requestId: string; result?: ActivityStats; error?: string }
   | { t: "shells"; requestId: string; result?: HostShellOption[]; error?: string }
   | { t: "hostinfo"; requestId: string; result?: HostSystemInfo; error?: string }
+  /** Reply to `move`. */
+  | { t: "move"; requestId: string; result?: MoveResult; error?: string }
+  /** Raw bytes and files a pack or unpack job has done so far, about twice a second. */
+  | { t: "moveprogress"; token: string; bytes: number; files: number }
   | { t: "chatpromptack"; chatId: string; requestId: string; message?: string }
   | { t: "ready"; deviceName: string; hostName: string; appVersion?: string; proto?: number; caps?: string[]; user?: RemoteUser }
   /** `chatId`: the refusal concerns that chat (a failed `chatopen`: too many open chats, not found...); absent on hosts older than that. */
@@ -599,6 +619,7 @@ export type ClientMsg =
     }
   | { t: "shells"; requestId: string }
   | { t: "hostinfo"; requestId: string }
+  | { t: "move"; requestId: string; op: MoveOp }
   /** Follows a chat: the desktop answers with its events after `afterSeq`, then streams new ones. */
   | { t: "chatopen"; chatId: string; afterSeq: number; /** Needs "chatPaging": with `afterSeq` 0 only the newest page of the log is sent, older ones come with `chatolder`. */ paged?: boolean }
   /** Needs "chatPaging": the page of a followed chat's log before `beforeSeq`, answered with `chatolder`. */

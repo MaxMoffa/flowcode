@@ -66,7 +66,7 @@ fn parse_json_output(stdout: &[u8]) -> Result<serde_json::Value, String> {
 fn neutral_cwd() -> std::path::PathBuf { std::env::temp_dir() }
 
 fn list_json(envs: &[(String, String)], standalone: bool, timeout: Duration) -> Result<serde_json::Value, String> {
-    let out = flowcode_shared::run_command_blocking_timeout_in(&command_line(standalone, "auth list --format json"), envs, timeout, Some(&neutral_cwd()))
+    let out = crate::homectx::run_command(&command_line(standalone, "auth list --format json"), envs, timeout, Some(&neutral_cwd()))
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
@@ -90,7 +90,7 @@ pub fn logout(envs: &[(String, String)], standalone: bool, timeout: Duration) ->
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
             return Err(format!("unexpected integration id: {id}"));
         }
-        let out = flowcode_shared::run_command_blocking_timeout_in(&command_line(standalone, &format!("auth logout {id}")), envs, timeout, Some(&neutral_cwd()))
+        let out = crate::homectx::run_command(&command_line(standalone, &format!("auth logout {id}")), envs, timeout, Some(&neutral_cwd()))
             .map_err(|e| e.to_string())?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
@@ -165,7 +165,7 @@ pub async fn opencode_console(app: tauri::AppHandle, profile: Option<String>) ->
     crate::blocking(move || {
         let envs = crate::profiles::env_for_cli(&app, profile.as_deref(), "opencode");
         let line = command_line(profile.is_some(), "api get /api/experimental/usage/limits");
-        let out = flowcode_shared::run_command_blocking_timeout(&line, &envs, Duration::from_secs(15)).map_err(|e| e.to_string())?;
+        let out = crate::homectx::run_command(&line, &envs, Duration::from_secs(15), None).map_err(|e| e.to_string())?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
             return Err(if err.is_empty() { "`opencode api` failed".into() } else { err });

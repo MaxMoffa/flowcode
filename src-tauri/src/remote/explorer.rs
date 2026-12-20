@@ -153,17 +153,18 @@ pub(super) fn run(request: FsRequest, config: Option<&Path>) -> Result<FsRespons
     run_for(request, config, None)
 }
 
-/// `run_for` as an account of a host with accounts: what the host makes or rewrites for it is handed to its uid
-/// (the host process is not that uid, see `headless::confine`).
+/// `run_for` as an account of a host with accounts: the request runs in a process that is that account (see
+/// `asuser`), so what it reads, makes or rewrites is exactly what the account itself could, links included. A
+/// search stays here (its cancellable walk lives in this process) and so do the roots (nothing is touched).
 pub(super) fn run_for_user(request: FsRequest, config: Option<&Path>, slot: Option<(String, u64)>, as_user: Option<&crate::headless::RunAs>) -> Result<FsResponse, String> {
-    let response = run_for(request, config, slot)?;
     #[cfg(unix)]
-    if let (Some(run_as), FsResponse::Done { path }) = (as_user, &response) {
-        crate::headless::confine::chown_tree(Path::new(path), run_as.uid, run_as.gid);
+    if let Some(run_as) = as_user.filter(|_| !matches!(request, FsRequest::Search { .. } | FsRequest::Roots)) {
+        let op = super::asuser::Op::Fs { request, config: config.map(Path::to_path_buf) };
+        return serde_json::from_value(super::asuser::call(run_as, &op)?).map_err(|e| e.to_string());
     }
     #[cfg(not(unix))]
     let _ = as_user;
-    Ok(response)
+    run_for(request, config, slot)
 }
 
 /// `run`, with the claimed generation for a `Search` (`begin_search`); without one the search gets a counter of its own.

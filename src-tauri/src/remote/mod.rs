@@ -12,6 +12,7 @@
 
 
 mod accept;
+pub(crate) mod asuser;
 mod auth;
 mod chat;
 mod commands;
@@ -26,6 +27,7 @@ mod hex;
 pub(crate) mod keystore;
 mod lifecycle;
 mod preview;
+pub(crate) mod project_move;
 mod prompts;
 mod replies;
 mod sizes;
@@ -389,6 +391,7 @@ pub struct SizeInfo {
 }
 
 
+pub use asuser::run_fs_op_if_requested;
 pub use commands::*;
 pub use web::{serve_web_socket, tunnel, upload_slot, web_upload, WebBody, WS_MAX_MESSAGE};
 use accept::*;

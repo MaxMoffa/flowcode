@@ -13,9 +13,12 @@ import { useHost } from "./remoteHosts";
 import { changeCount, cloneCommand, filterProjects, homeRelative, lastChatOf, projectsRoot, typedPath, validFolderName, PROJECTS_DIR } from "./launcherHelpers";
 import type { HistoryEntries } from "../agents/historyRows";
 import { isAgentCli, type AgentCli } from "../../shared/agentRegistry";
+import { useOpenContextMenu } from "../context-menu/ContextMenuContext";
+import { openProjectMove } from "./projectMove";
 import "../dialog/modal.css";
 import "../settings/settings-page.css";
 import "./project-launcher.css";
+import "./project-move.css";
 
 /** Whether a host gets the folder-first new tab: the web build (one Docker host with accounts), or a host that reports accounts. */
 export function useFolderFirst(hostId: string): boolean {
@@ -33,8 +36,9 @@ interface Project {
 
 /** The folder everything is relative to: the signed-in user's home on the web, the host's first root otherwise. */
 function useHome(hostId: string): string | null {
-  const user = useAuthUser();
+  const authUser = useAuthUser();
   const host = useHost(hostId);
+  const user = authUser ?? host?.user ?? null;
   const [home, setHome] = useState<string | null>(null);
   const online = host?.status === "online";
   useEffect(() => {
@@ -136,7 +140,9 @@ type Mode = null | "folder" | "clone";
 export function ProjectLauncher({ hostId, variant, onClose }: { hostId: string; variant: "page" | "dialog"; onClose?: () => void }) {
   useI18n();
   const host = useHost(hostId);
-  const user = useAuthUser();
+  // The web build knows its one signed-in user; the desktop app takes it from what each host said in `ready`.
+  const authUser = useAuthUser();
+  const user = authUser ?? host?.user ?? null;
   const caps = useMemo(() => host?.caps ?? [], [host?.caps]);
   const home = useHome(hostId);
   const root = home ? projectsRoot(home) : null;
@@ -150,6 +156,7 @@ export function ProjectLauncher({ hostId, variant, onClose }: { hostId: string; 
   const [busy, setBusy] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const exitRef = useExitGhost<HTMLDivElement>();
+  const openMenu = useOpenContextMenu();
 
   const shown = useMemo(() => filterProjects(projects ?? [], query), [projects, query]);
   const typed = home ? typedPath(query, home) : null;
@@ -294,8 +301,8 @@ export function ProjectLauncher({ hostId, variant, onClose }: { hostId: string; 
           <div className="pl-grid" role="listbox" aria-label={t("launcher.subtitle")} onKeyDown={onGridKey}>
             {!loaded && <div className="pl-loading">{t("launcher.loading")}</div>}
             {shown.map((p) => (
+              <div key={p.path} className="pl-card-wrap">
               <button
-                key={p.path}
                 type="button"
                 role="option"
                 aria-selected={p.path === selected}
@@ -319,6 +326,18 @@ export function ProjectLauncher({ hostId, variant, onClose }: { hostId: string; 
                 <span className="pl-card-line">{p.last === undefined ? "…" : p.last ? [p.last.title, relative(p.last.at)].filter(Boolean).join(" · ") : t("launcher.neverOpened")}</span>
                 {p.git !== undefined && <span className="pl-card-line">{p.git ? [p.git.branch ?? t("launcher.detached"), p.git.changes > 0 ? t("launcher.changes", { n: p.git.changes }) : ""].filter(Boolean).join(" · ") : t("launcher.noGit")}</span>}
               </button>
+              {!isWeb && (
+                <button
+                  type="button"
+                  className="pl-card-more"
+                  aria-label={t("projectMove.menu")}
+                  title={t("projectMove.menu")}
+                  onClick={(e) => openMenu(e, [{ label: t("projectMove.menu"), disabled: !caps.includes("projectMove"), onSelect: () => openProjectMove({ source: hostId, path: p.path }) }])}
+                >
+                  ⋯
+                </button>
+              )}
+              </div>
             ))}
             {loaded && (
               <button type="button" className="pl-card is-new" onClick={() => setMode((m) => (m ? null : "folder"))}>

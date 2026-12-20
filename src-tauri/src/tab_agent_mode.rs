@@ -23,6 +23,11 @@ pub(crate) struct TabAgent {
 
 /// Looks the tab's agent up. Slow (a process scan and a transcript read): call it only for a delegation.
 pub(crate) fn of_tab(app: &AppHandle, pty_id: &str) -> TabAgent {
+    // On a host with accounts the agent's files are in its account's home.
+    crate::homectx::run(crate::headless::pty_home(pty_id), || of_tab_in(app, pty_id))
+}
+
+fn of_tab_in(app: &AppHandle, pty_id: &str) -> TabAgent {
     let sessions = tauri::async_runtime::block_on(crate::agents::collect_agent_sessions(app)).unwrap_or_default();
     let Some(session) = sessions.into_iter().find(|s| s.pty_id == pty_id) else { return TabAgent::default() };
     let cli = session.cli.clone();

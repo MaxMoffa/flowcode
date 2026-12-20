@@ -59,7 +59,7 @@ pub(super) fn claude_registry_entry(pid: u32, claude_dirs: &[(Option<String>, Pa
 /// Whether a Claude folder (any profile's) has at least one session registry file -
 /// `claude agents` is only worth running for it then.
 pub(super) fn has_claude_sessions(claude_dir: &Path) -> bool {
-    std::fs::read_dir(claude_dir.join("sessions"))
+    crate::homectx::read_dir(&claude_dir.join("sessions"))
         .map(|entries| {
             entries.filter_map(|e| e.ok()).any(|e| e.path().extension().is_some_and(|x| x == "json"))
         })
@@ -117,10 +117,12 @@ pub(super) struct AgentsRun {
 /// one, overlapping polls) callers get the last answer instead of starting
 /// another. The command is killed after `CLAUDE_AGENTS_TIMEOUT`.
 pub(super) fn claude_agents_for(profile: &Option<String>, dir: &Path) -> Result<Vec<ClaudeAgentEntry>, String> {
-    static RUNS: LazyLock<Mutex<HashMap<Option<String>, AgentsRun>>> = LazyLock::new(Default::default);
+    // Per account too: on a host with accounts each one's agents are its own.
+    static RUNS: LazyLock<Mutex<HashMap<(Option<PathBuf>, Option<String>), AgentsRun>>> = LazyLock::new(Default::default);
+    let key = (crate::homectx::current(), profile.clone());
     {
         let mut runs = lock(&RUNS);
-        let run = runs.entry(profile.clone()).or_default();
+        let run = runs.entry(key.clone()).or_default();
         if let Some((at, entries)) = &run.last {
             if at.elapsed() < CLAUDE_AGENTS_TTL {
                 return Ok(entries.clone());
@@ -137,7 +139,7 @@ pub(super) fn claude_agents_for(profile: &Option<String>, dir: &Path) -> Result<
     };
     // `Ok(None)`: no fresh answer (timed out) - nothing to cache.
     let result: Result<Option<Vec<ClaudeAgentEntry>>, String> =
-        match flowcode_shared::run_command_blocking_timeout("claude agents --json", &envs, CLAUDE_AGENTS_TIMEOUT) {
+        match crate::homectx::run_command("claude agents --json", &envs, CLAUDE_AGENTS_TIMEOUT, None) {
             // Not installed, not on PATH, or an old version without this
             // subcommand - all read the same to the frontend: no data, not an
             // error to surface (the usage popover already has its own separate
@@ -148,7 +150,7 @@ pub(super) fn claude_agents_for(profile: &Option<String>, dir: &Path) -> Result<
             Err(e) => Err(e.to_string()),
         };
     let mut runs = lock(&RUNS);
-    let run = runs.entry(profile.clone()).or_default();
+    let run = runs.entry(key.clone()).or_default();
     run.running = false;
     match result {
         Ok(Some(entries)) => {
@@ -253,6 +255,11 @@ pub async fn run_claude_usage_probe(
         // broke the usage popover: the probe "succeeded" with zero output.
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
+    // As the account on a host with accounts (the stdio is set again: a wrapped command starts afresh).
+    if let Some(run_as) = crate::homectx::scoped_run_as() {
+        cmd = crate::headless::confine::wrap_std(&cmd, &run_as);
+        cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    }
     #[cfg(target_os = "windows")]
     // `claude` resolves to a .cmd shim, which Rust runs via a hidden
     // cmd.exe - without this it flashes a console window open/closed on

@@ -16,7 +16,7 @@ use crate::util::{lock, same_dir};
 
 /// Opens the database read-only; `None` when it doesn't exist or can't be opened.
 fn open(db: &Path) -> Option<Connection> {
-    if !db.is_file() {
+    if !db.is_file() || !crate::homectx::plain(db) {
         return None;
     }
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;

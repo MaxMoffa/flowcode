@@ -127,8 +127,13 @@ pub(super) async fn run_link(
     if let Some(msg) = update_msg(&update_rx.borrow_and_update(), allowed) {
         conn.send(msg);
     }
-    if let Some(msg) = profiles_msg(&profiles_rx.borrow_and_update()) {
-        conn.send(msg);
+    let host_profiles = !crate::headless::users_mode();
+    let published = profiles_msg(&profiles_rx.borrow_and_update());
+    match (host_profiles, published) {
+        (true, Some(msg)) => conn.send(msg),
+        (true, None) => {}
+        // A host with accounts: this account's own, not the host's.
+        (false, _) => conn.feed_profiles(),
     }
     // Tabs right behind `Ready`, so the phone needn't wait for a `list` round
     // trip (an older phone asks anyway and gets the same list again). A list
@@ -150,7 +155,10 @@ pub(super) async fn run_link(
     loop {
         tokio::select! {
             msg = in_rx.recv() => match msg {
-                Some(msg) => conn.handle(msg).await,
+                Some(msg) => {
+                    let home = conn.home();
+                    crate::homectx::scope(home, conn.handle(msg)).await
+                }
                 None => {
                     // The reader ended (it dropped the input queue): it says why.
                     if let Ok(reason) = (&mut reader).await {
@@ -218,7 +226,7 @@ pub(super) async fn run_link(
             }
             Ok(()) = profiles_rx.changed() => {
                 let msg = profiles_msg(&profiles_rx.borrow_and_update());
-                if let Some(msg) = msg.filter(|_| !conn.background) {
+                if let Some(msg) = msg.filter(|_| !conn.background && host_profiles) {
                     conn.send(msg);
                 }
             }
@@ -378,7 +386,8 @@ impl Conn {
     where
         F: std::future::Future<Output = ()> + Send + 'static,
     {
-        let handle = tokio::spawn(fut).abort_handle();
+        // The work of an account's request reads that account's home (see `homectx`).
+        let handle = tokio::spawn(crate::homectx::scope(crate::homectx::current(), fut)).abort_handle();
         let mut handles = self.tasks.handles.lock().unwrap_or_else(|e| e.into_inner());
         handles.retain(|h| !h.is_finished());
         handles.push(handle);
@@ -493,7 +502,7 @@ impl Conn {
         let alive = Arc::clone(&self.auth_alive);
         let count = Arc::clone(&self.auth_requests);
         let out = self.out_tx.clone();
-        tauri::async_runtime::spawn(async move {
+        crate::homectx::spawn(async move {
             let result = crate::blocking(move || {
                 if !alive.load(Ordering::Acquire) {
                     return Err("Connection closed".to_string());
@@ -597,7 +606,7 @@ impl Conn {
         if let Some(msg) = update_msg(&self.shared.update.borrow(), allowed) {
             self.send(msg);
         }
-        if let Some(msg) = profiles_msg(&self.shared.profiles.borrow()) {
+        if let Some(msg) = profiles_msg(&self.shared.profiles.borrow()).filter(|_| !crate::headless::users_mode()) {
             self.send(msg);
         }
     }

@@ -227,6 +227,7 @@ export class HostLink {
       deviceName: msg.deviceName || this.info.deviceName,
       appVersion: msg.appVersion,
       caps: msg.caps ?? [],
+      user: msg.user,
       status: "online",
       error: undefined,
       link: this.info.link + 1,

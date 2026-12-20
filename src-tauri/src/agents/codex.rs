@@ -140,7 +140,7 @@ pub(super) fn host_live_threads(homes: &[(Option<String>, PathBuf)]) -> Vec<Live
 }
 
 pub(super) fn host_live_threads_in(home: &Path, profile: &Option<String>) -> Vec<LiveThread> {
-    let Ok(locks) = std::fs::read_dir(home.join("thread-writer-locks")) else { return Vec::new() };
+    let Ok(locks) = crate::homectx::read_dir(&home.join("thread-writer-locks")) else { return Vec::new() };
     let held: Vec<String> = locks
         .filter_map(|e| e.ok())
         .map(|e| e.path())
@@ -226,6 +226,9 @@ pub(super) fn codex_thread_names(sessions_root: &Path) -> HashMap<String, String
     let Some(index) = sessions_root.parent().map(|home| home.join("session_index.jsonl")) else {
         return HashMap::new();
     };
+    if !crate::homectx::plain(&index) {
+        return HashMap::new();
+    }
     let Ok(file) = std::fs::File::open(index) else { return HashMap::new() };
     let mut names = HashMap::new();
     for line in BufReader::new(file).lines().map_while(Result::ok) {
@@ -255,7 +258,7 @@ pub(super) fn is_rollout_name(name: &str) -> bool {
 /// The entries of `dir` by name, descending: Codex lays sessions out as
 /// `YYYY/MM/DD/rollout-<timestamp>-<id>.jsonl`, so that is newest first.
 pub(super) fn entries_newest_first(dir: &Path) -> Vec<std::fs::DirEntry> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let Ok(entries) = crate::homectx::read_dir(dir) else { return Vec::new() };
     let mut entries: Vec<_> = entries.filter_map(|e| e.ok()).collect();
     entries.sort_by_key(|e| std::cmp::Reverse(e.file_name()));
     entries

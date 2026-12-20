@@ -1,0 +1,209 @@
+/* Copy a project to another computer (ProjectMoveDialog.tsx). Colours come from the theme variables, so every palette (Carta light included) follows. */
+.pm-panel {
+  --modal-w: 460px;
+  --modal-pad: 20px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+
+.pm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--fg);
+}
+
+.pm-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.pm-muted {
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.pm-targets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pm-target {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--card-bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pm-target:hover {
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+}
+
+.pm-target.is-selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.pm-target:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.pm-target-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-muted);
+  flex: none;
+}
+
+.pm-target.is-selected .pm-target-dot {
+  background: var(--accent);
+}
+
+.pm-target-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-estimate {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.pm-size {
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.pm-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pm-warn {
+  font-size: 12px;
+  color: var(--warn, #c9871b);
+}
+
+.pm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.pm-path {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--card-bg);
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.pm-bar {
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+
+.pm-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--dur-1, 120ms) linear;
+}
+
+.pm-bar > i.is-indeterminate {
+  width: 35% !important;
+  animation: pm-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes pm-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pm-bar > i.is-indeterminate {
+    animation: none;
+  }
+}
+
+.pm-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.pm-spacer {
+  flex: 1;
+}
+
+.pm-actions .settings-choice:first-child:not(:last-child) {
+  margin-right: auto;
+}
+
+/* The ⋯ button of a project card (ProjectLauncher). */
+.pl-card-wrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.pl-card-wrap > .pl-card {
+  flex: 1;
+}
+
+.pl-card-more {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.pl-card-wrap:hover .pl-card-more,
+.pl-card-more:focus-visible,
+.pl-card-wrap:focus-within .pl-card-more {
+  opacity: 1;
+}
+
+.pl-card-more:hover {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+  color: var(--fg);
+}

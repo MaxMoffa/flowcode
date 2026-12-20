@@ -7,7 +7,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { ChatInfo, ClientMsg, MirroredSettings, ProfileAccounts, ProfileCli, ProfileEntryWire, ProfileInfo, ServerMsg, Tab } from "../../shared/remote-types";
+import type { ChatInfo, ClientMsg, MirroredSettings, ProfileAccounts, ProfileCli, ProfileEntryWire, ProfileInfo, RemoteUser, ServerMsg, Tab } from "../../shared/remote-types";
 import { remoteEntries, type RemoteEntry } from "../../shared/remoteEntries";
 import { isAgentBusy, isAgentExited } from "../chat/chatModel";
 import { t } from "../i18n";
@@ -23,6 +23,8 @@ export interface HostInfo {
   error?: string;
   caps: string[];
   appVersion?: string;
+  /** Who this app is signed in as on a host with accounts (`ready.user`); absent on a host without. */
+  user?: RemoteUser;
   /** Counts the links to this PC that became usable: a new number means every stream opened over the old one is gone. */
   link: number;
 }

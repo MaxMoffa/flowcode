@@ -97,7 +97,7 @@ fn prefix_of(target: &PreviewTarget) -> String {
         PreviewTarget::ChatFiles(chat_id) => format!("/c/{chat_id}"),
         PreviewTarget::BrowserPage(page_id) => format!("/b/{page_id}"),
         // The browser never routes here.
-        PreviewTarget::Port(_) | PreviewTarget::PortProbe(_) | PreviewTarget::ChatUpload(_) | PreviewTarget::DictAudio(_) => String::new(),
+        PreviewTarget::Port(_) | PreviewTarget::PortProbe(_) | PreviewTarget::ChatUpload(_) | PreviewTarget::DictAudio(_) | PreviewTarget::ProjectPack(_) | PreviewTarget::ProjectUnpack(_) => String::new(),
     }
 }
 

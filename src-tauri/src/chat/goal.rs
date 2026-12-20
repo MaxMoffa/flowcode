@@ -237,7 +237,7 @@ fn claude_goal_from_tail(text: &str) -> Option<Option<Goal>> {
 /// The newest `goals_<n>.sqlite` in a Codex home.
 fn goals_db(dir: &Path) -> Option<PathBuf> {
     let mut best: Option<(u64, PathBuf)> = None;
-    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+    for entry in crate::homectx::read_dir(dir).ok()?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Some(n) = name.strip_prefix("goals_").and_then(|r| r.strip_suffix(".sqlite")).and_then(|n| n.parse::<u64>().ok()) else { continue };
         if best.as_ref().is_none_or(|(b, _)| n > *b) {

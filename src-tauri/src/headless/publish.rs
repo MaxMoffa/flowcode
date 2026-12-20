@@ -62,6 +62,13 @@ fn settings() -> Value {
     })
 }
 
+/// What `remote_publish_profiles` takes, for the account whose home is `home`: its own profiles and sign-ins, not
+/// the host's (a host with accounts sends each connection its own, see `remote::Conn::feed_profiles`).
+pub(crate) async fn profiles_for(app: &AppHandle, home: std::path::PathBuf) -> Option<Value> {
+    let (list, default) = crate::homectx::scope(Some(home), profiles(app)).await.ok()?;
+    Some(json!({ "profiles": list, "defaultLoggedIn": default }))
+}
+
 /// The profile list and the default profile's login state, shaped as the frontend's bridge sends them.
 async fn profiles(app: &AppHandle) -> Result<(Value, Value), String> {
     let state = crate::profiles::profiles_list(app.clone()).await?;

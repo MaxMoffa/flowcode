@@ -59,7 +59,12 @@ fn map_exists_error(e: std::io::Error) -> String {
 
 /// `$HOME`, falling back to `%USERPROFILE%` (Windows has no `HOME` unless a
 /// POSIX layer like Git Bash set one).
+///
+/// On a host with accounts, the home of the account whose request this is (see `homectx`).
 pub(crate) fn user_home() -> Option<PathBuf> {
+    if let Some(home) = crate::homectx::current() {
+        return Some(home);
+    }
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)

@@ -19,6 +19,7 @@ pub mod users;
 pub use boot::start;
 pub(crate) use boot::set_config_dir;
 pub use confine::RunAs;
+pub(crate) use publish::profiles_for;
 
 /// Whether this host has accounts: headless, with the account store opened at start. The desktop app never does,
 /// and nothing of what depends on it changes there.
@@ -131,6 +132,28 @@ pub fn owner_of_pty(pty_id: &str) -> Option<String> {
     })
 }
 
+/// The account whose home is exactly `home`, when it is an enabled one.
+pub(crate) fn run_as_of_home(home: &std::path::Path) -> Option<RunAs> {
+    if !users_mode() {
+        return None;
+    }
+    let run_as = confine::home_owner(&home.to_string_lossy()).and_then(|name| run_as_of(&name))?;
+    (run_as.home == home).then_some(run_as)
+}
+
+/// The home of the account whose folder `cwd` is in (what its children run with); `None` without accounts.
+pub(crate) fn home_for_cwd(cwd: &str) -> Option<std::path::PathBuf> {
+    child_identity(cwd).map(|r| r.home)
+}
+
+/// The home a terminal's account has (see `homectx`): `None` without accounts.
+pub(crate) fn pty_home(pty_id: &str) -> Option<std::path::PathBuf> {
+    if !users_mode() {
+        return None;
+    }
+    owner_of_pty(pty_id).and_then(|name| run_as_of(&name)).map(|r| r.home)
+}
+
 /// The account a chat belongs to.
 pub fn owner_of_chat(chat_id: &str) -> Option<String> {
     lock(&TABS).iter().find_map(|t| match t {
@@ -161,6 +184,11 @@ fn owner_and_identity(user: Option<&str>) -> Result<(String, Option<RunAs>), Str
         Some(run_as) => Ok((owner, Some(run_as))),
         None => Err(tr("account non disponibile", "account not available").to_string()),
     }
+}
+
+/// The home the work for `user` (or, with none, the default owner) reads: its account's (see `homectx`).
+fn owner_home(user: Option<&str>) -> Option<std::path::PathBuf> {
+    owner_and_identity(user).ok().and_then(|(_, run_as)| run_as).map(|r| r.home)
 }
 
 /// Publishes the tab list as a window would, and wakes the remote server so clients see the change at once.
@@ -225,9 +253,10 @@ struct NewTab {
 pub fn new_tab(app: &AppHandle, user: Option<&str>, payload: serde_json::Value) {
     let Ok(req) = serde_json::from_value::<NewTab>(payload) else { return };
     let (app, user) = (app.clone(), user.map(str::to_string));
+    let home = owner_home(user.as_deref());
     // Spawning a shell and waiting for its prompt block: not on the connection loop.
     std::thread::spawn(move || {
-        if let Err(e) = open_terminal(&app, user.as_deref(), req) {
+        if let Err(e) = crate::homectx::run(home, || open_terminal(&app, user.as_deref(), req)) {
             eprintln!("headless: {}: {e}", tr("nuova scheda non aperta", "new tab not opened"));
         }
     });
@@ -342,11 +371,12 @@ struct NewChat {
 pub fn new_chat(app: &AppHandle, user: Option<&str>, payload: serde_json::Value) {
     let Ok(req) = serde_json::from_value::<NewChat>(payload) else { return };
     let (app, user) = (app.clone(), user.map(str::to_string));
-    tauri::async_runtime::spawn(async move {
+    let home = owner_home(user.as_deref());
+    tauri::async_runtime::spawn(crate::homectx::scope(home, async move {
         if let Err(e) = open_chat(&app, user.as_deref(), req).await {
             eprintln!("headless: {}: {e}", tr("nuova chat non aperta", "new chat not opened"));
         }
-    });
+    }));
 }
 
 /// Whether the host answers a chat's permission requests itself (`permissions` in headless.json).
@@ -356,7 +386,7 @@ pub(crate) fn auto_permissions(app: &AppHandle) -> bool {
 
 /// Opens a chat tab of agent `cli` in `cwd` for the MCP server; the chat's id.
 async fn open_chat_tab(app: &AppHandle, cli: &str, cwd: String) -> Result<String, String> {
-    open_chat(app, None, NewChat { cwd: Some(cwd), cli: cli.to_string(), profile: None }).await
+    crate::homectx::scope(owner_home(None), open_chat(app, None, NewChat { cwd: Some(cwd), cli: cli.to_string(), profile: None })).await
 }
 
 /// Closes the chat `chat_id` and its tab, whoever opened it.

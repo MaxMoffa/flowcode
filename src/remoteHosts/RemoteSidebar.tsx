@@ -6,6 +6,7 @@ import { SegmentedSwitch } from "../lib/SegmentedSwitch";
 import { useI18n } from "../i18n";
 import { dropGhost, expectNewTab, remoteEntries, sendToHost, terminalLike, useHost, useHostState } from "./remoteHosts";
 import { FileTree } from "../sidebar/FileTree";
+import { isWeb } from "../web/isWeb";
 import { FsBackendContext } from "../sidebar/fsBackend";
 import { remoteFsBackend } from "./remoteFs";
 import { FavoritesContext } from "../favorites/favoritesContext";
@@ -99,6 +100,7 @@ export function RemoteSidebar({ hostId, tab, onTabChange }: { hostId: string; ta
                   <FavoritesContext.Provider value={favorites}>
                   <FileTree
                     favorites
+                    projectMoveSource={isWeb ? undefined : hostId}
                     gitDecor={gitDecor}
                     cwd={path}
                     onNavigate={setPath}

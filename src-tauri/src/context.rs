@@ -209,7 +209,7 @@ pub(crate) fn plain_id(id: &str) -> bool {
 /// project folder rather than re-deriving how Claude Code encodes the cwd.
 pub(crate) fn find_claude_transcript(claude_dir: &Path, id: &str) -> Option<PathBuf> {
     let name = format!("{id}.jsonl");
-    std::fs::read_dir(claude_dir.join("projects"))
+    crate::homectx::read_dir(&claude_dir.join("projects"))
         .ok()?
         .filter_map(|e| e.ok())
         .map(|e| e.path().join(&name))

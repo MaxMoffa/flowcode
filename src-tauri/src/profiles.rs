@@ -82,7 +82,7 @@ fn valid_account_id(acc: &str) -> bool {
 /// The three folders a profile's CLIs use. For the default profile they are the
 /// CLIs' own defaults, honouring CLAUDE_CONFIG_DIR / CODEX_HOME / VIBE_HOME if
 /// Flowcode's own process env has them (same lookups as spend.rs / vibe.rs).
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct ProfileDirs {
     pub claude: PathBuf,
     pub codex: PathBuf,
@@ -178,8 +178,13 @@ pub struct ProfilesState {
     pub default_entries: Vec<EntryInfo>,
 }
 
+/// Where the profiles live: the app's config folder, or - for an account of a headless host - a folder of its own in
+/// its home (profiles are per account there, see `homectx`).
 fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().app_config_dir().map_err(|e| e.to_string())
+    match crate::homectx::current() {
+        Some(home) => crate::homectx::confined(&home.join(".config").join("flowcode")).ok_or_else(|| "path outside your folder".to_string()),
+        None => app.path().app_config_dir().map_err(|e| e.to_string()),
+    }
 }
 
 fn store_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -195,7 +200,7 @@ fn profiles_root(app: &AppHandle) -> Result<PathBuf, String> {
 static STORE_LOCK: Mutex<()> = Mutex::new(());
 
 /// The store as last read, with the file's mtime then.
-static LOADED: Mutex<Option<(Option<SystemTime>, Store)>> = Mutex::new(None);
+static LOADED: Mutex<Option<(PathBuf, Option<SystemTime>, Store)>> = Mutex::new(None);
 
 /// Read on every call (other modules call in from anywhere, polling), but
 /// parsed again only when the file's mtime changed: a missing or corrupt file
@@ -203,8 +208,8 @@ static LOADED: Mutex<Option<(Option<SystemTime>, Store)>> = Mutex::new(None);
 fn load(app: &AppHandle) -> Store {
     let Ok(path) = store_path(app) else { return Store::default() };
     let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-    if let Some((at, store)) = lock(&LOADED).as_ref() {
-        if mtime.is_some() && *at == mtime {
+    if let Some((from, at, store)) = lock(&LOADED).as_ref() {
+        if mtime.is_some() && *at == mtime && *from == path {
             return store.clone();
         }
     }
@@ -212,7 +217,7 @@ fn load(app: &AppHandle) -> Store {
         .ok()
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default();
-    *lock(&LOADED) = Some((mtime, store.clone()));
+    *lock(&LOADED) = Some((path, mtime, store.clone()));
     store
 }
 
@@ -231,7 +236,8 @@ fn save(app: &AppHandle, store: &Store) -> Result<(), String> {
 }
 
 fn env_dir(var: &str) -> Option<PathBuf> {
-    std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from)
+    // An account of a headless host has its own folders, whatever the host's environment says.
+    std::env::var_os(var).filter(|v| !v.is_empty()).filter(|_| !crate::homectx::active()).map(PathBuf::from)
 }
 
 /// The CLIs' own folders, as they would resolve for Flowcode's process.
@@ -253,6 +259,19 @@ fn default_dirs() -> Option<ProfileDirs> {
         cline: env_dir("CLINE_DIR").unwrap_or_else(|| home.join(".cline")),
         gemini: env_dir("GEMINI_CLI_HOME").unwrap_or(home),
     })
+}
+
+/// `d` as an account of a headless host may have it: a folder that leads out of its home (a link it made to
+/// somebody else's) is replaced by one that is not there, so nothing reads through it. Unchanged anywhere else.
+fn held(mut d: ProfileDirs) -> ProfileDirs {
+    let Some(home) = crate::homectx::current() else { return d };
+    let nowhere = home.join(".flowcode-unreachable");
+    for dir in [&mut d.claude, &mut d.codex, &mut d.vibe, &mut d.gemini, &mut d.opencode_config, &mut d.opencode_db, &mut d.cline] {
+        if crate::homectx::confined(dir).is_none() {
+            *dir = nowhere.clone();
+        }
+    }
+    d
 }
 
 fn profile_dirs(root: &Path, id: &str) -> ProfileDirs {
@@ -304,6 +323,10 @@ fn store_entries_mut<'a>(store: &'a mut Store, base: Option<&str>) -> Result<&'a
 /// the home folder can't be found, the id is unknown, or the ref names an
 /// account that has no entry in the store.
 pub fn dirs(app: &AppHandle, profile: Option<&str>) -> Option<ProfileDirs> {
+    dirs_unheld(app, profile).map(held)
+}
+
+fn dirs_unheld(app: &AppHandle, profile: Option<&str>) -> Option<ProfileDirs> {
     let (base, acc) = parse_ref(profile);
     let store = load(app);
     let root = profiles_root(app).ok();
@@ -381,11 +404,11 @@ pub fn env_for_cli(app: &AppHandle, profile: Option<&str>, cli: &str) -> Vec<(St
 pub fn all_dirs(app: &AppHandle) -> Vec<(Option<String>, ProfileDirs)> {
     let mut out = Vec::new();
     if let Some(d) = default_dirs() {
-        out.push((None, d));
+        out.push((None, held(d)));
     }
     if let Ok(root) = profiles_root(app) {
         for p in load(app).profiles {
-            let d = profile_dirs(&root, &p.id);
+            let d = held(profile_dirs(&root, &p.id));
             out.push((Some(p.id), d));
         }
     }
@@ -568,6 +591,9 @@ fn claude_global_json(d: &ProfileDirs, profile: Option<&str>) -> PathBuf {
 }
 
 fn read_json(path: &Path) -> Option<serde_json::Value> {
+    if !crate::homectx::plain(path) {
+        return None;
+    }
     if std::fs::metadata(path).ok()?.len() > 1024 * 1024 {
         return None;
     }
@@ -1061,7 +1087,7 @@ pub async fn profiles_list(app: AppHandle) -> Result<ProfilesState, String> {
             .profiles
             .into_iter()
             .map(|p| {
-                let dirs = profile_dirs(&root, &p.id);
+                let dirs = held(profile_dirs(&root, &p.id));
                 let logged_in = login_state(&app, &dirs, Some(&p.id), false);
                 let accounts = accounts(&app, &dirs, Some(&p.id), false);
                 let entries = entry_infos(&app, &root, Some(&p.id), &dirs, &p.entries);
@@ -1069,7 +1095,7 @@ pub async fn profiles_list(app: AppHandle) -> Result<ProfilesState, String> {
                 ProfileInfo { id: p.id, name: p.name, color: p.color, dir, logged_in, accounts, entries }
             })
             .collect();
-        let default = default_dirs();
+        let default = default_dirs().map(held);
         Ok(ProfilesState {
             profiles,
             project_defaults: store.project_defaults,
@@ -1333,7 +1359,7 @@ pub async fn profile_logout(app: AppHandle, id: Option<String>, cli: String) -> 
             "cline" => return crate::cline::logout(&d.cline),
             _ => return Err(format!("unknown CLI: {cli}")),
         };
-        let out = flowcode_shared::run_command_blocking_timeout(command, &env_for(&app, id), LOGOUT_TIMEOUT)
+        let out = crate::homectx::run_command(command, &env_for(&app, id), LOGOUT_TIMEOUT, None)
             .map_err(|e| e.to_string())?;
         if out.status.success() {
             return Ok(());
@@ -1347,6 +1373,26 @@ pub async fn profile_logout(app: AppHandle, id: Option<String>, cli: String) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_account_of_a_headless_host_gets_the_folders_of_its_own_home() {
+        let base = std::env::temp_dir().join(format!("flowcode-profiles-home-{}", std::process::id()));
+        let (home, other) = (base.join("max"), base.join("pal"));
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let dirs = crate::homectx::run(Some(home.clone()), || default_dirs().unwrap());
+        assert_eq!(dirs.claude, home.join(".claude"));
+        assert_eq!(dirs.codex, home.join(".codex"));
+        assert_eq!(dirs.cline, home.join(".cline"));
+        assert_eq!(dirs.opencode_db, home.join(".local/share/opencode/opencode.db"));
+        // A folder that leaves the home is not read through.
+        let mut astray = dirs.clone();
+        astray.codex = other.clone();
+        let held = crate::homectx::run(Some(home.clone()), || held(astray));
+        assert_eq!(held.codex, home.join(".flowcode-unreachable"));
+        assert_eq!(held.claude, home.join(".claude"));
+        let _ = std::fs::remove_dir_all(base);
+    }
 
     #[test]
     fn key_hint_masks() {

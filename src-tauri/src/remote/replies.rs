@@ -210,7 +210,7 @@ impl Conn {
     /// read from the agent's own files (never env values, headers or urls).
     pub(super) fn send_chat_connectors(&self, chat_id: String, set: Option<(String, bool)>) {
         let (shared, out) = (Arc::clone(&self.shared), self.out_tx.clone());
-        tauri::async_runtime::spawn(async move {
+        crate::homectx::spawn(async move {
             let chat = shared.app.state::<ChatState>().list().into_iter().find(|c| c.chat_id == chat_id);
             let Some(chat) = chat else {
                 let _ = out.send(ServerMsg::Error { message: tr("Chat non trovata", "Chat not found").to_string(), pty_id: None, chat_id: Some(chat_id), fatal: false }).await;
@@ -260,7 +260,7 @@ impl Conn {
         F: FnOnce(&ChatState) -> Result<(), String> + Send + 'static,
     {
         let (app, out) = (self.shared.app.clone(), self.out_tx.clone());
-        tauri::async_runtime::spawn(async move {
+        crate::homectx::spawn(async move {
             let result = crate::blocking(move || work(&app.state::<ChatState>())).await;
             if let Err(message) = result {
                 let _ = out.try_send(ServerMsg::Error { message, pty_id: None, chat_id: None, fatal: false });
@@ -272,7 +272,7 @@ impl Conn {
     pub(super) fn prompt(&self, chat_id: String, text: String, request_id: Option<String>, attachments: Vec<proto::ChatAttachmentRef>) {
         let Some(device) = lock(&self.shared.conns).get(&self.id).map(|c| c.device_id.clone()) else { return };
         let (shared, out) = (Arc::clone(&self.shared), self.out_tx.clone());
-        tauri::async_runtime::spawn(async move {
+        crate::homectx::spawn(async move {
             let result = if text.len() > proto::MAX_INPUT_BYTES || (text.trim().is_empty() && attachments.is_empty()) || attachments.len() > 16 || chat_id.len() > MAX_ID_BYTES {
                 Err(tr("Messaggio non valido", "Invalid message").to_string())
             } else {

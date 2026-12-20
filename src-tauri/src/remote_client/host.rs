@@ -240,6 +240,7 @@ async fn serve(app: &AppHandle, clients: &RemoteClients, id: &str, log: &ConnLog
             conn.info.device_name = device_name;
             conn.info.caps = session.caps.clone();
             conn.info.app_version = session.app_version.clone();
+            conn.info.user = session.user.clone();
             conn.info.link += 1;
             conn.info.clone()
         })
@@ -296,8 +297,8 @@ async fn serve(app: &AppHandle, clients: &RemoteClients, id: &str, log: &ConnLog
                                 if let ServerMsg::Error { message, fatal: true, .. } = &msg {
                                     end = Some(Exit::Fatal(message.clone()));
                                 }
-                                // Pongs only prove the link is alive.
-                                if !matches!(msg, ServerMsg::Pong) {
+                                // Pongs only prove the link is alive; the answers of a project copy go to the task running it.
+                                if !matches!(msg, ServerMsg::Pong) && !super::project_move::route(id, &msg) {
                                     batch.push(msg);
                                 }
                             }

@@ -1,4 +1,5 @@
 mod acp_adapters;
+mod homectx;
 mod agent_messages;
 mod agents;
 mod fs;
@@ -34,11 +35,13 @@ pub use provider_launcher::run_if_requested as run_provider_cli;
 mod browser_view_mac;
 mod browser_open;
 pub use browser_open::run_if_requested as run_browser_open;
+pub use remote::run_fs_op_if_requested as run_fs_op;
 mod provider_auth;
 mod provider_auth_keys;
 mod preview;
 mod pty;
 mod remote;
+pub use remote::project_move::run_child_if_requested as run_project_move_child;
 mod remote_client;
 mod session;
 mod spend;
@@ -80,7 +83,9 @@ where
     T: Send + 'static,
     F: FnOnce() -> Result<T, String> + Send + 'static,
 {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+    // The account whose request this is (see `homectx`) follows the work onto the pool.
+    let home = homectx::current();
+    tauri::async_runtime::spawn_blocking(move || homectx::run(home, f)).await.map_err(|e| e.to_string())?
 }
 
 /// The frontend's current UI language - what the backend's own messages
@@ -495,6 +500,9 @@ pub fn run() {
             remote_client::remote_host_cached,
             remote_client::tunnel::remote_host_tunnel,
             remote_client::tunnel::remote_host_upload,
+            remote_client::project_move::remote_project_estimate,
+            remote_client::project_move::remote_project_copy,
+            remote_client::project_move::remote_project_cancel,
         ])
         .build({
             // The `devtools` cargo feature (browser_view.rs) enables devtools on

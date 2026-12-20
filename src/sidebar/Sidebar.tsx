@@ -111,6 +111,7 @@ export function Sidebar({
             onOpenTerminal={onOpenTerminal}
             favorites
             openInPreview
+            projectMoveSource="local"
             shell={shell}
             linkMode={linkMode}
             onSetLinkMode={onSetLinkMode}

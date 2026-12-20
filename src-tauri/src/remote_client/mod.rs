@@ -20,6 +20,7 @@ mod backoff;
 mod connlog;
 
 mod host;
+pub mod project_move;
 pub mod tunnel;
 
 use crate::remote::{keystore, RemoteState};
@@ -129,6 +130,9 @@ pub struct HostInfo {
     pub caps: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_version: Option<String>,
+    /// Who this desktop is signed in as on a host with accounts (`ready.user`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user: Option<flowcode_remote_proto::ReadyUser>,
     /// Counts the links that became usable: a new value means streams must be re-opened.
     pub link: u64,
 }
@@ -143,6 +147,7 @@ impl HostInfo {
             error: None,
             caps: Vec::new(),
             app_version: None,
+            user: None,
             link: 0,
         }
     }
@@ -899,7 +904,7 @@ mod tests {
         let (out, recv) = mpsc::channel(capacity);
         let mut conn = Conn::new(HostInfo {
             id: "host".into(), host_name: "PC".into(), device_name: "me".into(),
-            status: HostStatus::Online, error: None, caps: vec![], app_version: None, link: 0,
+            status: HostStatus::Online, error: None, caps: vec![], app_version: None, user: None, link: 0,
         });
         conn.out = Some(out.clone());
         (conn, out, recv)
@@ -997,6 +1002,7 @@ mod tests {
             error: None,
             caps: vec!["compress".into()],
             app_version: None,
+            user: None,
             link: 3,
         };
         let json = serde_json::to_value(&info).unwrap();

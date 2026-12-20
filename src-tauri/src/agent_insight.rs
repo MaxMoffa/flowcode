@@ -268,7 +268,7 @@ pub(crate) fn read_json(path: &Path) -> Option<serde_json::Value> {
 /// profile's folder for a profile, `~/.claude.json` for the default one
 /// unless `CLAUDE_CONFIG_DIR` moved it - the same rule as profiles.rs.
 pub(crate) fn claude_global_json(claude_dir: &Path, profile: Option<&str>) -> PathBuf {
-    let moved = std::env::var_os("CLAUDE_CONFIG_DIR").is_some_and(|v| !v.is_empty());
+    let moved = !crate::homectx::active() && std::env::var_os("CLAUDE_CONFIG_DIR").is_some_and(|v| !v.is_empty());
     if profile.is_some() || moved {
         return claude_dir.join(".claude.json");
     }

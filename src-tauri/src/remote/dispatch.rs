@@ -248,6 +248,19 @@ impl Conn {
                     let _ = out.send(ServerMsg::Shells { request_id, result, error }).await;
                 });
             }
+            ClientMsg::Move { request_id, op } => {
+                if request_id.len() > MAX_ID_BYTES { return; }
+                let out = self.out_tx.clone();
+                let user = self.user.clone();
+                self.spawn_task(async move {
+                    let outcome = match project_move::Ctx::for_conn(user.as_deref(), Some(out.clone())) {
+                        Ok(ctx) => project_move::handle(&ctx, op).await,
+                        Err(e) => Err(e),
+                    };
+                    let (result, error) = match outcome { Ok(r) => (Some(r), None), Err(e) => (None, Some(e)) };
+                    let _ = out.send(ServerMsg::Move { request_id, result, error }).await;
+                });
+            }
             ClientMsg::HostInfo { request_id } => {
                 if request_id.len() > MAX_ID_BYTES { return; }
                 let out = self.out_tx.clone();
@@ -687,9 +700,11 @@ impl Conn {
                 let (items, refused): (Vec<_>, Vec<_>) = items.into_iter().partition(|i| !open.contains(&i.session_id));
                 let app = self.shared.app.clone();
                 let out = self.out_tx.clone();
-                tauri::async_runtime::spawn(async move {
+                // An account of a host with accounts deletes in its own folders, as itself.
+                let as_user = self.scope().map(|s| crate::headless::RunAs::of(&s.user));
+                crate::homectx::spawn(async move {
                     let items = items.into_iter().map(|i| crate::agents::HistoryItem { cli: i.cli, session_id: i.session_id, profile: i.profile, wsl_distro: i.wsl_distro }).collect();
-                    let (result, error) = match crate::agents::history_delete_sessions(app, items).await {
+                    let (result, error) = match crate::agents::history_delete_for(app, items, as_user).await {
                         Ok(mut report) => {
                             let why = tr("Aperta in una scheda", "Open in a tab");
                             report.failed.extend(refused.into_iter().map(|i| crate::agents::DeleteFailure { session_id: i.session_id, error: why.to_string() }));

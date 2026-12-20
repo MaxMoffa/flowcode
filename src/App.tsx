@@ -9,6 +9,7 @@ import { TabStrip } from "./terminal/TabStrip";
 import { HostSelector } from "./remoteHosts/HostSelector";
 import { UserPill } from "./web/auth/UserPill";
 import { RemoteLoginHost } from "./remoteHosts/RemoteLoginDialog";
+import { ProjectMoveHost } from "./remoteHosts/ProjectMoveDialog";
 import { PairHostDialog } from "./remoteHosts/PairHostDialog";
 import { CrashReportDialog } from "./crash/CrashReportDialog";
 import { ReportProblemDialog } from "./diagnostics/ReportProblemDialog";
@@ -535,6 +536,7 @@ function Shell() {
       {isWeb && <FlowBridge panels={{ sidebarVisible: sidebarState.sidebarVisible, sidebarTab: sidebarState.sidebarTab, setSidebarTab: sidebarState.setSidebarTab, toggleSidebar: () => togglePanel("sidebar"), browserOpen, toggleBrowser: () => togglePanel("browser") }} />}
       {!isWeb && pairingHost && <PairHostDialog onClose={() => setPairingHost(false)} />}
       {!isWeb && <RemoteLoginHost />}
+      {!isWeb && <ProjectMoveHost onOpenLocal={(path) => addTab(path)} />}
       {isMainWindow && !isWeb && <CrashReportDialog />}
       {!isWeb && <ReportProblemDialog />}
       {pluginDialog && (

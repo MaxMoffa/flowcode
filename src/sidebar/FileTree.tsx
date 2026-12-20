@@ -9,6 +9,7 @@ import { isRootPath, parentPath, separatorOf, trimTrailingSeparators, truncatePa
 import { readBool, usePersistentState, writeBool } from "../lib/storage";
 import { useI18n } from "../i18n";
 import { useTerminalSettings } from "../terminal/TerminalSettingsContext";
+import { openProjectMove } from "../remoteHosts/projectMove";
 import { iconSvg, MenuIcons } from "../context-menu/menuIcons";
 import type { GitDecor } from "../git/gitDecor";
 import { isPreviewableFile, openFileInPreview } from "../browser/browserStore";
@@ -243,6 +244,8 @@ interface FileTreeProps {
   visible?: boolean;
   /** Git decorations (letter on files, dot on folders with changes inside). */
   gitDecor?: GitDecor | null;
+  /** Whose folders these are, for "Copy to another computer": `"local"` or a host id. Absent: no such menu item. */
+  projectMoveSource?: string;
 }
 
 // Counts the backend name searches up: a newer one makes the walk of an older
@@ -263,6 +266,7 @@ export function FileTree({
   terminalBusy = false,
   visible = true,
   gitDecor,
+  projectMoveSource,
 }: FileTreeProps) {
   const { t } = useI18n();
   const fs = useFsBackend();
@@ -566,6 +570,9 @@ export function FileTree({
         icon: Icons.star,
         onSelect: () => (fav ? removeFavorite(entry.path) : addFavorite(entry.path, shell)),
       });
+    }
+    if (projectMoveSource && entry.is_dir) {
+      items.push({ label: t("projectMove.menu"), onSelect: () => openProjectMove({ source: projectMoveSource, path: entry.path }) });
     }
     items.push({ separator: true, label: "sep-1" });
     items.push({ label: t("tabs.rename"), icon: Icons.rename, onSelect: () => setRenamingPath(entry.path) });

@@ -82,7 +82,7 @@ are not limited by that.
 | C to S | `pair {code, deviceName}` | New device: redeems the one-time code from the QR. |
 | C to S | `auth {token}` | Known device. The token must match **and** the connection's node id must be the one that paired. |
 | S to C | `paired {token, deviceName}` | Reply to `pair`. Store the token; it is never shown again. Followed by `ready`. |
-| S to C | `ready {deviceName, hostName, appVersion?, proto?, caps?}` | Handshake done. `appVersion` is the desktop's app version, `proto` its protocol revision (`proto::PROTOCOL_VERSION`, 2 today; absent = 1) and `caps` the optional features it supports (`proto::CAPABILITIES`: `rename`, `closeTab`, `profiles`, `profileLogin`, `profileAgents`, `newTabProfile`, `background`, `gemini`, `chat`, `agentViews`, `linkPreview`, `compress`, `terminalChat`, `chatRename`, `chatCloseTab`, `chatModel`, `desktopUpdate`, `preview`, `chatPreview`, `agentInsight`, `chatPromptAck`, `chatImageRequestId`, `browserTabs`, `chatConnectors`, `profileAccounts`; the last two negotiate correlated prompt receipts and image requests without changing protocol revision 2; `preview` is the in-app browser (preview streams, below); `desktopUpdate` is updating the desktop from the phone (`updatecheck`, `updateinstall`, `update`); `profileLogin` is signing a non-default profile in, `profileAgents` signing out and the default profile's agents, `chat` the desktop's chat tabs (the `chat*` messages, `chats`, `chatevents`), `agentViews` the view plugins (`views`, `viewfile`), `compress` deflated frames after `hello`). A desktop that sends none of them is an old one (0.9 / 0.10): the phone assumes proto 1 and what those releases had (`LEGACY_CAPS`: `profiles`, `profileLogin`, `background`), hides the matching UI and shows a dismissable banner; below its minimum proto (`MIN_DESKTOP_PROTO`) it shows a blocking "update Flowcode" screen. A new feature adds a capability here, in `RemoteCap` and in the phone's `CAP_LABELS`. Followed by `usage` and `actions` with the current values, by `settings` once the desktop has published them, and by an unsolicited `tabs` with the current list (so the phone need not wait for the reply to its `list`; a phone should still send `list` after `ready`, which an older desktop answers and a newer one answers again with the same list). |
+| S to C | `ready {deviceName, hostName, appVersion?, proto?, caps?}` | Handshake done. `appVersion` is the desktop's app version, `proto` its protocol revision (`proto::PROTOCOL_VERSION`, 2 today; absent = 1) and `caps` the optional features it supports (`proto::CAPABILITIES`: `rename`, `closeTab`, `profiles`, `profileLogin`, `profileAgents`, `newTabProfile`, `background`, `gemini`, `chat`, `agentViews`, `linkPreview`, `compress`, `terminalChat`, `chatRename`, `chatCloseTab`, `chatModel`, `desktopUpdate`, `preview`, `chatPreview`, `agentInsight`, `chatPromptAck`, `chatImageRequestId`, `browserTabs`, `chatConnectors`, `profileAccounts`, `projectMove`; the last two negotiate correlated prompt receipts and image requests without changing protocol revision 2; `preview` is the in-app browser (preview streams, below); `desktopUpdate` is updating the desktop from the phone (`updatecheck`, `updateinstall`, `update`); `profileLogin` is signing a non-default profile in, `profileAgents` signing out and the default profile's agents, `chat` the desktop's chat tabs (the `chat*` messages, `chats`, `chatevents`), `agentViews` the view plugins (`views`, `viewfile`), `compress` deflated frames after `hello`). A desktop that sends none of them is an old one (0.9 / 0.10): the phone assumes proto 1 and what those releases had (`LEGACY_CAPS`: `profiles`, `profileLogin`, `background`), hides the matching UI and shows a dismissable banner; below its minimum proto (`MIN_DESKTOP_PROTO`) it shows a blocking "update Flowcode" screen. A new feature adds a capability here, in `RemoteCap` and in the phone's `CAP_LABELS`. Followed by `usage` and `actions` with the current values, by `settings` once the desktop has published them, and by an unsolicited `tabs` with the current list (so the phone need not wait for the reply to its `list`; a phone should still send `list` after `ready`, which an older desktop answers and a newer one answers again with the same list). |
 | S to C | `error {message, ptyId?, fatal}` | `fatal: true` means the server is closing the connection (bad code, bad token, too many attempts, device revoked). `message` is localized text for the user. |
 
 After a valid `pair` the desktop asks its user to confirm the new phone and
@@ -376,12 +376,53 @@ HTTP/1.1 in both directions. A stream with a bad line is reset.
   unknown page, an http(s) pdf or a `url` page returns 404. The same traversal,
   symlink and size limits apply. The phone uses `/b/<pageId>/...` in its preview
   scheme and never sends this target to desktops without `browserTabs`.
+- `projectpack <token>` / `projectunpack <token>` (cap `projectMove`): the folder copy
+  (see "Copying a project folder"); a body of frames, not HTTP. The token must belong to
+  the connection's account.
 
 The mobile Browser is also available from a chat's session menu. A successful
 live tool command that opens a local server or an artifact opens the preview
 automatically in the visible chat. Replayed, failed and duplicate tool events
 never trigger navigation. Files remain scoped to the chat's folder; external
 websites retain the ordinary link-opening flow.
+
+## Copying a project folder (`projectMove`)
+
+A client (the desktop app, as the "phone" of another computer) copies a project folder to or from a host. Nothing
+is moved in phase 1: the source stays. Control messages carry the steps, the folder itself travels on two preview
+streams. The same code serves this PC's own end, so a copy is "the pack stream of one end into the unpack stream of
+the other" (`remote_client/project_move.rs`); between two hosts the desktop relays the frames and holds both links.
+
+`{ t: "move", requestId, op }`, answered by `{ t: "move", requestId, result?, error? }`:
+
+| `op` | `result.kind` | Meaning |
+| --- | --- | --- |
+| `estimate {path, exclude?, targetOs?}` | `estimate {token, files, bytes, hasGit, dirty, symlinkIssues, nameIssues, excludedFiles}` | Walks `path` (the account's folder on a host with accounts) and registers a pack job; `token` opens `projectpack`. `exclude` (default true) leaves out git-ignored files (`git ls-files -oi --exclude-standard --directory`; without git: `node_modules`, `target`, `dist`, `build`, `.next`, `venv`, `.venv`, `__pycache__`); `.git` is never excluded. `targetOs` (`windows`...) makes the walk skip names Windows cannot hold and case clashes (`nameIssues`, up to 50 examples). `symlinkIssues`: absolute or escaping links, never sent. |
+| `prepare {destName, bytes, files?, destDir?}` | `prepare {token, destPath, destName}` | Checks `bytes` against the host's limit (`FLOWCODE_MOVE_MAX_BYTES`, default 50 GiB) and the free space, picks a free name (`name`, `name (2)`...) under `~/progetti` (a host with accounts: always the account's; otherwise `destDir`, default the home's `progetti`) and registers an unpack job; `token` opens `projectunpack`. |
+| `finish {token, manifestHash}` | `finish {verified, destPath, manifestHash}` | After the unpack stream ended: `verified` when the manifest hash of what was written equals both the sender's `manifestHash` and the trailer of the stream; only then `<dest>.flowcode-incoming/` is renamed to `destPath` (renamed again to the next free name if taken meanwhile). Otherwise the staging folder is deleted. |
+| `cancel {token}` | `cancelled` | Drops a job; a staging folder is deleted. Jobs of another account are "not found". |
+
+`{ t: "moveprogress", token, bytes, files }` is sent about twice a second to the connection that opened a job while
+its stream runs (raw bytes and files so far). Jobs expire after 6 hours.
+
+Streams (preview streams, so header line <= 512 bytes, cap `projectMove`): `projectpack <token>` (client sends the
+header and finishes its side; the host answers the body) and `projectunpack <token>` (client sends header and body;
+the host answers one JSON line `{ok, files, bytes, hash, trailer}` or `{error}` once it read the trailer). The body is
+a sequence of frames `[kind u8][len u32 BE][payload]`, len <= 1 MiB: `0` data (zstd-compressed tar, <= 64 KiB), `1`
+progress (raw bytes, files, two u64 BE; the unpacker ignores it), `2` trailer (the manifest hash, 64 hex digits, last
+frame of a good transfer), `3` error (UTF-8, the packer gave up). The manifest hash is blake3 over, for each entry in
+tar order, `kind (D/F/L)`, `len(path) u64 LE`, `path`, `size u64 LE`, and a 32 byte digest (blake3 of the content, of
+the link target, or zeros for a folder). A relay copies frames untouched and reads the trailer.
+
+Extraction rules (enforced by the receiver whatever the sender sends): entries are files, folders and relative
+symlinks only; a path is relative with plain components (no `..`, `.`, empty, absolute or drive prefix; on a Windows
+target also no reserved names or illegal characters); a symlink target is relative, with `..` only as a leading run
+that stays inside the project; nothing is created below a symlink; hard links, devices, pipes, duplicates are refused;
+setuid/setgid/sticky bits are dropped; the total is capped by the host's limit and 5 million entries. Windows targets
+use `\\?\` long paths and do not create symlinks (they stay in the manifest). On a host with accounts, estimating,
+packing, extracting and the final rename run in a child process started as the account (`flowcode
+--project-move-child <mode> <json>`, `headless::confine::wrap_std`), so the files belong to the account and the kernel
+enforces what it may touch.
 
 ## Desktop as a client
 

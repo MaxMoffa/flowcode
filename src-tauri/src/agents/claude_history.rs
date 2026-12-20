@@ -276,7 +276,7 @@ fn scan_project_sessions(
 ) -> Vec<ClaudeSessionEntry> {
     let encoded: Vec<String> = roots.iter().map(|r| encode_cwd(r.trim_end_matches(['\\', '/']))).collect();
     let all = roots.iter().any(|r| r == ALL_ROOTS);
-    let Ok(folders) = std::fs::read_dir(claude_dir.join("projects")) else { return Vec::new() };
+    let Ok(folders) = crate::homectx::read_dir(&claude_dir.join("projects")) else { return Vec::new() };
     let mut cands: Vec<(PathBuf, Option<u64>, u64)> = Vec::new();
     for folder in folders.flatten() {
         let name = folder.file_name().to_string_lossy().into_owned();
@@ -287,7 +287,7 @@ fn scan_project_sessions(
         if !candidate {
             continue;
         }
-        let Ok(files) = std::fs::read_dir(folder.path()) else { continue };
+        let Ok(files) = crate::homectx::read_dir(&folder.path()) else { continue };
         for file in files.flatten() {
             let path = file.path();
             if path.extension().and_then(|e| e.to_str()) != Some("jsonl") || !seen.insert(path.clone()) {

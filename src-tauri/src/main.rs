@@ -69,8 +69,10 @@ fn run_hang_dump_child() {
 fn main() {
     #[cfg(windows)]
     run_hang_dump_child();
+    flowcode_lib::run_project_move_child();
     flowcode_lib::run_gpu_probe();
     flowcode_lib::run_provider_cli();
     flowcode_lib::run_browser_open();
+    flowcode_lib::run_fs_op();
     flowcode_lib::run()
 }

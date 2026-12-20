@@ -319,6 +319,9 @@ pub enum ClientMsg {
     Shells { request_id: String },
     /// The desktop's machine facts for the new-tab banner (`ServerMsg::HostInfo`), needs `hostInfo`.
     HostInfo { request_id: String },
+    /// Copying a project folder between computers (`ServerMsg::Move`), needs `projectMove`. The folder itself
+    /// travels on the `projectpack` / `projectunpack` streams (see `PreviewTarget`).
+    Move { request_id: String, op: MoveOp },
     /// Follow a chat: the desktop answers with its events after `after_seq`
     /// (`ServerMsg::ChatEvents` with `replay`), then streams the new ones.
     ChatOpen {
@@ -479,6 +482,63 @@ pub enum DictEndReason {
     Error,
 }
 
+/// One step of copying a project folder, in `ClientMsg::Move`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum MoveOp {
+    /// Counts what `path` would send and registers a pack job: the answer's `token` opens the `projectpack` stream.
+    /// `exclude` leaves out git-ignored / regenerable folders; `target_os` (`windows`, `macos`, `linux`) lets the
+    /// host tell which names the target cannot hold (those files are then not sent).
+    Estimate {
+        path: String,
+        #[serde(default = "yes")]
+        exclude: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_os: Option<String>,
+    },
+    /// Reserves room for `bytes` under `dest_name` (made unique: `name (2)`) and opens an unpack job: the answer's
+    /// `token` opens the `projectunpack` stream. `dest_dir` picks the parent folder on a host without accounts
+    /// (a host with accounts always uses the account's `~/progetti`).
+    Prepare {
+        dest_name: String,
+        bytes: u64,
+        #[serde(default)]
+        files: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dest_dir: Option<String>,
+    },
+    /// After the unpack stream ended: compares the manifest hash of what was written with the sender's, and
+    /// only then moves the staging folder into place.
+    Finish { token: String, manifest_hash: String },
+    /// Drops a job; an unpack job's staging folder is deleted.
+    Cancel { token: String },
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// The answer to a `MoveOp`, in `ServerMsg::Move`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum MoveResult {
+    /// `symlink_issues` / `name_issues`: up to 50 example paths each.
+    Estimate {
+        token: String,
+        files: u64,
+        bytes: u64,
+        has_git: bool,
+        dirty: bool,
+        symlink_issues: Vec<String>,
+        name_issues: Vec<String>,
+        /// What the exclusions left out.
+        excluded_files: u64,
+    },
+    Prepare { token: String, dest_path: String, dest_name: String },
+    Finish { verified: bool, dest_path: String, manifest_hash: String },
+    Cancelled,
+}
+
 /// The account of a connection to a host with accounts (`ServerMsg::Ready`).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -592,6 +652,17 @@ pub enum ServerMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    /// Reply to `move`: the step's result or an error.
+    Move {
+        request_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        result: Option<MoveResult>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    /// How far a pack or unpack job (`token`) has come: raw bytes and files so far. Sent about twice a second
+    /// to the connection that opened the job.
+    MoveProgress { token: String, bytes: u64, files: u64 },
     /// Reply to `shells`: a JSON array of `{id, label}` (the desktop's `list_shell_options`) or an error.
     Shells {
         request_id: String,
@@ -1498,6 +1569,19 @@ mod tests {
         assert_eq!(msg, ClientMsg::CloseTab { pty_id: "p".into() });
         let json = serde_json::to_value(ClientMsg::CloseTab { pty_id: "p".into() }).unwrap();
         assert_eq!(json, serde_json::json!({ "t": "closetab", "ptyId": "p" }));
+    }
+
+    #[test]
+    fn project_move_messages_round_trip() {
+        let msg: ClientMsg = serde_json::from_value(serde_json::json!({ "t": "move", "requestId": "m1", "op": { "op": "estimate", "path": "/p" } })).unwrap();
+        assert_eq!(msg, ClientMsg::Move { request_id: "m1".into(), op: MoveOp::Estimate { path: "/p".into(), exclude: true, target_os: None } });
+        let prepare = ClientMsg::Move { request_id: "m2".into(), op: MoveOp::Prepare { dest_name: "app".into(), bytes: 5, files: 2, dest_dir: None } };
+        assert_eq!(serde_json::to_value(&prepare).unwrap(), serde_json::json!({ "t": "move", "requestId": "m2", "op": { "op": "prepare", "destName": "app", "bytes": 5, "files": 2 } }));
+        let finish: ClientMsg = serde_json::from_value(serde_json::json!({ "t": "move", "requestId": "m3", "op": { "op": "finish", "token": "t", "manifestHash": "ab" } })).unwrap();
+        assert_eq!(finish, ClientMsg::Move { request_id: "m3".into(), op: MoveOp::Finish { token: "t".into(), manifest_hash: "ab".into() } });
+        let reply = ServerMsg::Move { request_id: "m1".into(), result: Some(MoveResult::Finish { verified: true, dest_path: "/h/app".into(), manifest_hash: "ab".into() }), error: None };
+        assert_eq!(serde_json::to_value(&reply).unwrap(), serde_json::json!({ "t": "move", "requestId": "m1", "result": { "kind": "finish", "verified": true, "destPath": "/h/app", "manifestHash": "ab" } }));
+        assert_eq!(serde_json::to_value(ServerMsg::MoveProgress { token: "t".into(), bytes: 1, files: 2 }).unwrap(), serde_json::json!({ "t": "moveprogress", "token": "t", "bytes": 1, "files": 2 }));
     }
 }
 

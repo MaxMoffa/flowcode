@@ -780,7 +780,7 @@ pub(super) fn spawn_agent(app: &AppHandle, agent: &str, cwd: &str, profile: Opti
     std::fs::create_dir_all(&neutral).map_err(|e| e.to_string())?;
     cmd.current_dir(if program == "npx" && installed.is_none() && crate::headless::child_identity(cwd).is_none() { neutral.as_path() } else { std::path::Path::new(cwd) })
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let env = crate::profiles::env_for_cli(app, profile, agent);
+    let env = crate::homectx::run(crate::headless::home_for_cwd(cwd), || crate::profiles::env_for_cli(app, profile, agent));
     if agent == "codex" && std::env::var_os("CODEX_PATH").is_none() && !env.iter().any(|(k, _)| k.as_str() == "CODEX_PATH") {
         if let Some(codex) = local_codex() {
             cmd.env("CODEX_PATH", codex);
