@@ -217,7 +217,8 @@ fn is_wsl_id(id: &str) -> bool {
     if id == "wsl" || id.starts_with("wsl:") {
         return true;
     }
-    let stem = std::path::Path::new(id).file_name().and_then(|n| n.to_str()).unwrap_or(id).to_ascii_lowercase();
+    // Either separator: a Windows path must also be recognized where `Path` only splits on `/`.
+    let stem = id.rsplit(['/', '\\']).next().unwrap_or(id).to_ascii_lowercase();
     stem == "wsl.exe"
 }
 
