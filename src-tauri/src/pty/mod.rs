@@ -522,7 +522,7 @@ pub async fn pty_spawn(
     tools: Option<crate::chat_mcp::ToolsConfig>,
     no_browser: Option<bool>,
 ) -> Result<String, String> {
-    let opts = SpawnOpts { cwd, cols, rows, shell, profile, tools, no_browser };
+    let opts = SpawnOpts { cwd, cols, rows, shell, profile, tools, no_browser, run_as: None };
     let label = window.label().to_string();
     // Blocking pool, not a tokio worker: openpty / ConPTY spawn / the warmup wait can stall for a long time.
     crate::blocking(move || spawn(app, label, opts, Some(on_event))).await
@@ -537,6 +537,8 @@ pub(crate) struct SpawnOpts {
     pub profile: Option<String>,
     pub tools: Option<crate::chat_mcp::ToolsConfig>,
     pub no_browser: Option<bool>,
+    /// The account a shell of the headless host runs as (`None`: as the host itself).
+    pub run_as: Option<crate::headless::RunAs>,
 }
 
 /// Starts a shell for the window `owner`. `on_event` is that window's terminal;
@@ -544,7 +546,7 @@ pub(crate) struct SpawnOpts {
 /// output goes to remote clients only, and a screen model answers their
 /// snapshots (see headless/screen.rs).
 pub(crate) fn spawn(app: AppHandle, owner: String, opts: SpawnOpts, on_event: Option<Channel<PtyEvent>>) -> Result<String, String> {
-    let SpawnOpts { cwd, cols, rows, shell, profile, tools, no_browser } = opts;
+    let SpawnOpts { cwd, cols, rows, shell, profile, tools, no_browser, run_as } = opts;
     let state = app.state::<PtyState>();
     let headless = owner == crate::headless::OWNER;
     // No-op once the warmup has run (the common case, since setup() starts it
@@ -572,7 +574,10 @@ pub(crate) fn spawn(app: AppHandle, owner: String, opts: SpawnOpts, on_event: Op
         .unwrap_or_default()
         .to_ascii_lowercase();
 
-    let mut cmd = CommandBuilder::new(&shell_program);
+    let mut cmd = match &run_as {
+        Some(run_as) => crate::headless::confine::pty_command(run_as, &shell_program),
+        None => CommandBuilder::new(&shell_program),
+    };
     let cwd = cwd.filter(|d| !d.is_empty());
     let cwd_for_mcp = cwd.clone();
     // Tags everything started in this tab, and names its MCP token's owner.

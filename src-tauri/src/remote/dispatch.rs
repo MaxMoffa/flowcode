@@ -101,13 +101,27 @@ pub(super) async fn run_history(app: AppHandle, cwd: String) -> Result<serde_jso
 
 impl Conn {
     pub(super) async fn handle(&mut self, msg: ClientMsg) {
+        // A host with accounts: what the connection's account does not own is not there for it.
+        if crate::headless::users_mode() {
+            match self.scope() {
+                Some(scope) => match scope::check(&msg, &scope) {
+                    scope::Verdict::Allow => {}
+                    scope::Verdict::Deny(it, en) => return self.error(tr(it, en), None),
+                    scope::Verdict::Reply(reply) => return self.send(reply),
+                },
+                None if !matches!(msg, ClientMsg::Ping | ClientMsg::Hello { .. } | ClientMsg::Background { .. }) => {
+                    return self.error(tr("Accesso richiesto", "Login required"), None);
+                }
+                None => {}
+            }
+        }
         match msg {
             ClientMsg::ProviderAuth { request_id, request } => self.provider_auth(request_id, request),
             ClientMsg::Hello { caps } => {
                 self.auth_supported = caps.iter().any(|cap| cap == "providerAuth");
                 self.resized_supported = caps.iter().any(|cap| cap == "resized");
             }
-            ClientMsg::Auth { .. } | ClientMsg::Pair { .. } => {}
+            ClientMsg::Auth { .. } | ClientMsg::Pair { .. } | ClientMsg::Login { .. } => {}
             ClientMsg::Ping => self.send(ServerMsg::Pong),
             ClientMsg::List => {
                 let tabs = self.shared.latest_tabs();
@@ -219,7 +233,7 @@ impl Conn {
                 };
                 let payload = serde_json::json!({ "cwd": cwd, "cli": cli, "profile": profile, "shell": shell, "command": command, "typeOnly": type_only });
                 if crate::headless::active() {
-                    crate::headless::new_tab(&self.shared.app, payload);
+                    crate::headless::new_tab(&self.shared.app, self.user.as_deref(), payload);
                     return;
                 }
                 let _ = self.shared.app.emit_to(window.as_str(), EVT_NEW_TAB, payload);
@@ -254,7 +268,7 @@ impl Conn {
                 };
                 let payload = serde_json::json!({ "cwd": cwd, "cli": cli, "profile": profile });
                 if crate::headless::active() {
-                    crate::headless::new_chat(&self.shared.app, payload);
+                    crate::headless::new_chat(&self.shared.app, self.user.as_deref(), payload);
                     return;
                 }
                 let _ = self.shared.app.emit_to(window.as_str(), EVT_NEW_CHAT, payload);
@@ -626,6 +640,7 @@ impl Conn {
             ClientMsg::Fs { request_id, request } => {
                 if request_id.len() > 128 { return; }
                 let config = self.shared.app.path().app_config_dir().ok();
+                let as_user = self.scope().map(|s| crate::headless::RunAs::of(&s.user));
                 let out = self.out_tx.clone();
                 // The generation is claimed here, in arrival order: a newer search of this connection stops an older walk.
                 let slot = match &request {
@@ -633,7 +648,7 @@ impl Conn {
                     _ => None,
                 };
                 self.spawn_task(async move {
-                    let result = crate::blocking(move || explorer::run_for(request, config.as_deref(), slot)).await;
+                    let result = crate::blocking(move || explorer::run_for_user(request, config.as_deref(), slot, as_user.as_ref())).await;
                     let (response, error) = match result { Ok(r) => (Some(r), None), Err(e) => (None, Some(e)) };
                     let _ = out.send(ServerMsg::Fs { request_id, response, error }).await;
                 });

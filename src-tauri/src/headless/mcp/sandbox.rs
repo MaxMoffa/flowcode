@@ -17,6 +17,11 @@ const MAX_ENTRIES: usize = 500;
 pub fn root(app: &AppHandle) -> Result<PathBuf, String> {
     let root = match std::env::var("FLOWCODE_SANDBOX_ROOT").ok().filter(|v| !v.trim().is_empty()) {
         Some(root) => PathBuf::from(root),
+        // With accounts the sandboxes are the first administrator's (the MCP server acts for them).
+        None if crate::headless::users_mode() => match super::super::users::get().and_then(|u| u.first_admin()) {
+            Some(admin) => admin.home().join("progetti").join("mcp-sandboxes"),
+            None => return Err("no administrator yet: create one in the web UI first".into()),
+        },
         None if cfg!(unix) => PathBuf::from("/work"),
         None => app.path().home_dir().map_err(|e| e.to_string())?.join("flowcode-sandboxes"),
     };
@@ -184,6 +189,7 @@ pub fn create(app: &AppHandle, name: Option<&str>, git_url: Option<&str>, branch
             return Err(e);
         }
     }
+    hand_over(&root, &path);
     Ok(json!({ "id": id, "path": path.to_string_lossy() }))
 }
 
@@ -357,5 +363,16 @@ mod tests {
         for bad in ["--upload-pack=x", "ext::sh -c id", "file:///etc", "/local/repo", "", "https://a b"] {
             assert!(!valid_git_url(bad), "{bad}");
         }
+    }
+}
+
+/// With accounts the agents of a sandbox run as the first administrator: what the host made is handed to them.
+#[allow(unused_variables)]
+fn hand_over(root: &Path, path: &Path) {
+    #[cfg(unix)]
+    if let Some(admin) = super::super::users::get().and_then(|u| u.first_admin()).filter(|_| crate::headless::users_mode()) {
+        let (uid, gid) = (admin.uid, admin.uid);
+        let _ = std::os::unix::fs::chown(root, Some(uid), Some(gid));
+        crate::headless::confine::chown_tree(path, uid, gid);
     }
 }

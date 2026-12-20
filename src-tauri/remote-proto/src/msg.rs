@@ -198,6 +198,9 @@ pub enum ClientMsg {
     ProviderAuth { request_id: String, request: serde_json::Value },
     /// First message of a new device: trades the pairing code for a token.
     Pair { code: String, device_name: String },
+    /// First message of a new device on a host with accounts, instead of `pair`: trades an account name and its
+    /// password for a device token (answered with `paired` and `ready`, like `pair`). Never log it.
+    Login { user: String, password: String, device_name: String },
     /// First message of a known device.
     Auth { token: String },
     List,
@@ -476,6 +479,17 @@ pub enum DictEndReason {
     Error,
 }
 
+/// The account of a connection to a host with accounts (`ServerMsg::Ready`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadyUser {
+    pub name: String,
+    pub display: String,
+    pub default_agent: Option<String>,
+    pub home: String,
+    pub role: String,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(tag = "t", rename_all = "lowercase", rename_all_fields = "camelCase")]
 pub enum ServerMsg {
@@ -505,6 +519,9 @@ pub enum ServerMsg {
         proto: Option<u32>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         caps: Vec<String>,
+        /// Who the connection is, on a host with accounts (a desktop app that logged in).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        user: Option<ReadyUser>,
     },
     Error {
         message: String,
@@ -1034,6 +1051,8 @@ mod tests {
         assert_eq!(json, serde_json::json!({ "t": "open", "ptyId": "p1", "cols": 50 }));
         let msg: ClientMsg = serde_json::from_str(r#"{"t":"pair","code":"c","deviceName":"Pixel"}"#).unwrap();
         assert_eq!(msg, ClientMsg::Pair { code: "c".into(), device_name: "Pixel".into() });
+        let login: ClientMsg = serde_json::from_str(r#"{"t":"login","user":"max","password":"p","deviceName":"PC"}"#).unwrap();
+        assert_eq!(login, ClientMsg::Login { user: "max".into(), password: "p".into(), device_name: "PC".into() });
         let json = serde_json::to_value(ServerMsg::Error { message: "no".into(), pty_id: None, chat_id: None, fatal: true }).unwrap();
         assert_eq!(json, serde_json::json!({ "t": "error", "message": "no", "fatal": true }));
         let json = serde_json::to_value(ServerMsg::Error { message: "no".into(), pty_id: None, chat_id: Some("c1".into()), fatal: false }).unwrap();
@@ -1096,13 +1115,14 @@ mod tests {
     #[test]
     fn ready_advertises_version_and_caps_but_old_ones_omit_them() {
         let old: ServerMsg = serde_json::from_str(r#"{"t":"ready","deviceName":"d","hostName":"h"}"#).unwrap();
-        assert_eq!(old, ServerMsg::Ready { device_name: "d".into(), host_name: "h".into(), app_version: None, proto: None, caps: vec![] });
+        assert_eq!(old, ServerMsg::Ready { device_name: "d".into(), host_name: "h".into(), app_version: None, proto: None, caps: vec![], user: None });
         let json = serde_json::to_value(ServerMsg::Ready {
             device_name: "d".into(),
             host_name: "h".into(),
             app_version: Some("0.10.0".into()),
             proto: Some(2),
             caps: vec!["rename".into()],
+            user: None,
         })
         .unwrap();
         assert_eq!(json, serde_json::json!({ "t": "ready", "deviceName": "d", "hostName": "h", "appVersion": "0.10.0", "proto": 2, "caps": ["rename"] }));

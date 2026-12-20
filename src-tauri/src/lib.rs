@@ -486,6 +486,7 @@ pub fn run() {
             remote_client::remote_host_inspect,
             remote_client::remote_host_fingerprint,
             remote_client::remote_host_pair,
+            remote_client::remote_host_login,
             remote_client::remote_host_cancel_pair,
             remote_client::remote_host_connect,
             remote_client::remote_host_disconnect,

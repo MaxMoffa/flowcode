@@ -38,6 +38,10 @@ pub(super) struct Device {
     pub(super) node_id: String,
     pub(super) created_at: u64,
     pub(super) last_seen_at: Option<u64>,
+    /// The account of a multi-user host this device belongs to (`None`: a host without accounts, or a browser
+    /// socket before it has one). A device of an older host gets the first administrator at setup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) user: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -72,7 +76,13 @@ impl Config {
     /// Adds a device for `node_id`, replacing an earlier pairing of the same
     /// phone (re-scanning must not leave a stale duplicate). Returns the new
     /// device and the token that was issued (only its hash is kept).
+    #[cfg(test)]
     pub(super) fn add_device(&mut self, name: &str, node_id: &str, now: u64) -> Result<(Device, String), String> {
+        self.add_device_for(name, node_id, now, None)
+    }
+
+    /// `add_device`, for the account `user` of a multi-user host.
+    pub(super) fn add_device_for(&mut self, name: &str, node_id: &str, now: u64, user: Option<String>) -> Result<(Device, String), String> {
         let token = random_hex(32)?;
         let name = clean_name(name);
         let device = Device {
@@ -82,6 +92,7 @@ impl Config {
             node_id: node_id.to_string(),
             created_at: now,
             last_seen_at: None,
+            user,
         };
         self.devices.retain(|d| d.node_id != node_id);
         self.devices.push(device.clone());
@@ -114,6 +125,10 @@ pub(super) struct Pairings {
     spent: Option<String>,
     failures: Vec<u64>,
     blocked_until: u64,
+    /// Whose the active code is (`None`: the host's first administrator, or no accounts at all).
+    pub(super) owner: Option<String>,
+    /// Whose the code was that `redeem` accepted last; taken by the admission right after.
+    pub(super) redeemed_owner: Option<String>,
 }
 
 impl Pairings {
@@ -123,7 +138,20 @@ impl Pairings {
         self.active = Some((code.clone(), expires));
         self.started_at = now;
         self.spent = None;
+        self.owner = None;
         (code, expires)
+    }
+
+    /// `start`, for a code that makes a device of `owner`.
+    pub(super) fn start_for(&mut self, code: String, now: u64, owner: Option<String>) -> (String, u64) {
+        let out = self.start(code, now);
+        self.owner = owner;
+        out
+    }
+
+    /// `recent`, only when the recent code is `owner`'s.
+    pub(super) fn recent_for(&self, now: u64, owner: Option<&str>) -> Option<(String, u64)> {
+        self.recent(now).filter(|_| self.owner.as_deref() == owner)
     }
 
     /// The active code if it is still unexpired and was generated less than
@@ -144,6 +172,7 @@ impl Pairings {
         };
         if hit {
             self.spent = self.active.take().map(|(code, _)| code);
+            self.redeemed_owner = self.owner.take();
             self.failures.clear();
             return Ok(());
         }

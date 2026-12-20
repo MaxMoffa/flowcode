@@ -3,8 +3,9 @@
 //! chat attachments and `/t/...` for the preview tunnels (a dev server's port, a chat's files, a browser
 //! page's files).
 //!
-//! There is no login, by choice: the host is meant to be reached over a tailnet or a LAN. What it does
-//! guard against is a *browser* being used as the way in from elsewhere: a `Host` that isn't this machine's
+//! Everything but the UI's own files and `/auth/*` needs an account's session (`authapi`; the space key counts as the
+//! first administrator). The host is still meant for a tailnet or a LAN. What the guards below defend against is a
+//! *browser* being used as the way in from elsewhere: a `Host` that isn't this machine's
 //! (DNS rebinding) and a cross-site `Origin` on the socket and on anything that changes state.
 
 use std::collections::HashMap;
@@ -272,12 +273,12 @@ pub(super) fn cookie_tunnel(headers: &hyper::HeaderMap) -> Option<TunnelRoute> {
 /// is NOT: its root-relative module URLs need the page to keep its origin (the `fc_tunnel` cookie), so a
 /// malicious page of a dev server the user opens keeps same-origin access to `/ws`. That is the accepted
 /// residual risk of previewing a dev server through this origin; the host is meant for a trusted network.
-async fn tunnelled(app: &AppHandle, target: PreviewTarget, req: Request<Incoming>, path_and_query: &str) -> Response<Body> {
+async fn tunnelled(app: &AppHandle, target: PreviewTarget, req: Request<Incoming>, path_and_query: &str, user: Option<&str>) -> Response<Body> {
     let files = !matches!(target, PreviewTarget::Port(_));
     // The sandboxed page asks with `Origin: null`, and module scripts / fetches are CORS requests:
     // without this a built app (`<script type="module" crossorigin>`) would not load.
     let opaque = files && header(req.headers(), ORIGIN) == Some("null");
-    let mut res = crate::remote::tunnel(app, target, req, path_and_query).await;
+    let mut res = crate::remote::tunnel(app, target, req, path_and_query, user).await;
     if files {
         res.headers_mut().insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static(FILES_CSP));
     }
@@ -294,7 +295,7 @@ async fn tunnelled(app: &AppHandle, target: PreviewTarget, req: Request<Incoming
 /// `bearer`: the request carried the space key (Flow's frame proxy, which drops the page's Origin and cookies).
 /// The key itself is the proof the caller is Flow, so the Host and Origin defences, which only stand in for
 /// "who is this browser", do not apply (see `guards`).
-pub(super) async fn handle(web: &Web, app: &AppHandle, req: Request<Incoming>, bearer: bool) -> Response<Body> {
+pub(super) async fn handle(web: &Web, app: &AppHandle, req: Request<Incoming>, bearer: bool, peer: IpAddr, space_trusted: bool) -> Response<Body> {
     if !web.enabled {
         return text(StatusCode::NOT_FOUND, "not found");
     }
@@ -304,18 +305,33 @@ pub(super) async fn handle(web: &Web, app: &AppHandle, req: Request<Incoming>, b
     };
     let host = host.unwrap_or_default();
     let path = req.uri().path().to_string();
+    // Accounts: who this is. The space key (bearer, or the cookie it started) stands for the first administrator.
+    let enforced = super::users_mode();
+    let principal = if enforced { super::authapi::principal(req.headers(), bearer || space_trusted) } else { None };
+    let who: Option<(String, Option<String>)> = principal.as_ref().map(|p| (p.user.name.clone(), p.session.clone()));
+    let user = who.as_ref().map(|w| w.0.clone());
+    let signed_out = enforced && principal.is_none();
+    if path == "/auth" || path.starts_with("/auth/") {
+        return super::authapi::handle(app, req, peer, same_origin, bearer || space_trusted).await;
+    }
     match path.as_str() {
         "/ws" => {
             if !same_origin {
                 return text(StatusCode::FORBIDDEN, "cross-site request refused");
             }
-            return websocket(app, req);
+            if signed_out {
+                return text(StatusCode::UNAUTHORIZED, "login required");
+            }
+            return websocket(app, req, who);
         }
         "/upload" => {
             if !same_origin {
                 return text(StatusCode::FORBIDDEN, "cross-site request refused");
             }
-            return upload(app, req).await;
+            if signed_out {
+                return text(StatusCode::UNAUTHORIZED, "login required");
+            }
+            return upload(app, req, user.as_deref()).await;
         }
         _ => {}
     }
@@ -326,6 +342,9 @@ pub(super) async fn handle(web: &Web, app: &AppHandle, req: Request<Incoming>, b
         None => rest.to_string(),
     };
     if path.starts_with("/t/") {
+        if signed_out {
+            return text(StatusCode::UNAUTHORIZED, "login required");
+        }
         let Some(route) = parse_tunnel_path(&path) else { return text(StatusCode::NOT_FOUND, "not found") };
         if !safe_method && !same_origin {
             return text(StatusCode::FORBIDDEN, "cross-site request refused");
@@ -337,7 +356,7 @@ pub(super) async fn handle(web: &Web, app: &AppHandle, req: Request<Incoming>, b
             }
             return res;
         };
-        let mut res = tunnelled(app, route.target, req, &with_query(rest)).await;
+        let mut res = tunnelled(app, route.target, req, &with_query(rest), user.as_deref()).await;
         // A page remembers its tunnel: modules it imports name root-absolute URLs whose `Referer` is
         // another module (`/src/main.ts`), not the page under `/t/`.
         let html = res.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/html"));
@@ -353,21 +372,27 @@ pub(super) async fn handle(web: &Web, app: &AppHandle, req: Request<Incoming>, b
     let referer = header(req.headers(), REFERER);
     let chained = || referer_path(referer, &host).and_then(|p| CHAIN.lock().ok()?.get(&p, Instant::now())).and_then(|prefix| route_of_prefix(&prefix));
     if let Some(route) = referer_tunnel(referer, &host).or_else(chained) {
+        if signed_out {
+            return text(StatusCode::UNAUTHORIZED, "login required");
+        }
         if !safe_method && !same_origin {
             return text(StatusCode::FORBIDDEN, "cross-site request refused");
         }
         if let Ok(mut chain) = CHAIN.lock() {
             chain.insert(&path, &route.prefix, Instant::now());
         }
-        return tunnelled(app, route.target, req, &with_query(&path)).await;
+        return tunnelled(app, route.target, req, &with_query(&path), user.as_deref()).await;
     }
     // Neither the UI's own file nor a page route of it: the last tunnelled page's (see `TUNNEL_COOKIE`).
     if path != "/" && resolve_static(&web.dir, &path).is_none() {
         if let Some(route) = cookie_tunnel(req.headers()) {
+            if signed_out {
+                return text(StatusCode::UNAUTHORIZED, "login required");
+            }
             if !safe_method && !same_origin {
                 return text(StatusCode::FORBIDDEN, "cross-site request refused");
             }
-            return tunnelled(app, route.target, req, &with_query(&path)).await;
+            return tunnelled(app, route.target, req, &with_query(&path), user.as_deref()).await;
         }
     }
     serve_static(web, req).await
@@ -375,7 +400,7 @@ pub(super) async fn handle(web: &Web, app: &AppHandle, req: Request<Incoming>, b
 
 // ---- the socket --------------------------------------------------------------------------------------------
 
-fn websocket(app: &AppHandle, mut req: Request<Incoming>) -> Response<Body> {
+fn websocket(app: &AppHandle, mut req: Request<Incoming>, who: Option<(String, Option<String>)>) -> Response<Body> {
     if req.method() != Method::GET {
         let mut res = text(StatusCode::METHOD_NOT_ALLOWED, "GET only");
         res.headers_mut().insert(ALLOW, HeaderValue::from_static("GET"));
@@ -400,7 +425,7 @@ fn websocket(app: &AppHandle, mut req: Request<Incoming>) -> Response<Body> {
         let Ok(upgraded) = upgraded.await else { return };
         let config = WebSocketConfig::default().max_message_size(Some(WS_MAX_MESSAGE)).max_frame_size(Some(WS_MAX_MESSAGE));
         let ws = WebSocketStream::from_raw_socket(TokioIo::new(upgraded), Role::Server, Some(config)).await;
-        crate::remote::serve_web_socket(&app, ws).await;
+        crate::remote::serve_web_socket(&app, ws, who).await;
     });
     let mut res = Response::new(body_of(Bytes::new()));
     *res.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
@@ -450,7 +475,7 @@ pub(super) fn percent_decode(text: &str, plus_is_space: bool) -> String {
 
 /// `POST /upload?chat=<chatId>&name=<file name>&mime=<type>` with the raw bytes as the body: the HTTP form of
 /// the `chatupload` stream. Answers `{"id": ...}`, or `{"error": ...}` with 400 (413 past the size limit).
-async fn upload(app: &AppHandle, req: Request<Incoming>) -> Response<Body> {
+async fn upload(app: &AppHandle, req: Request<Incoming>, user: Option<&str>) -> Response<Body> {
     if req.method() != Method::POST {
         let mut res = text(StatusCode::METHOD_NOT_ALLOWED, "POST only");
         res.headers_mut().insert(ALLOW, HeaderValue::from_static("POST"));
@@ -471,6 +496,9 @@ async fn upload(app: &AppHandle, req: Request<Incoming>) -> Response<Body> {
         return json(StatusCode::BAD_REQUEST, serde_json::json!({ "error": "Invalid file name" }));
     }
     if !app.state::<crate::chat::ChatState>().exists(chat) {
+        return json(StatusCode::BAD_REQUEST, serde_json::json!({ "error": "Chat not found" }));
+    }
+    if super::users_mode() && super::owner_of_chat(chat).as_deref() != user {
         return json(StatusCode::BAD_REQUEST, serde_json::json!({ "error": "Chat not found" }));
     }
     // The memory a body takes is committed only once a slot is held, as for an upload over iroh.

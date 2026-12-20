@@ -54,6 +54,11 @@ impl RemoteState {
 
     /// `remote_pair_start`, for the headless host too.
     pub(crate) async fn pair_start(&self, force: bool) -> Result<PairStart, String> {
+        self.pair_start_for(force, None).await
+    }
+
+    /// `pair_start` for a code that makes a device of the account `owner` (`None`: no account, or the first admin).
+    pub(crate) async fn pair_start_for(&self, force: bool, owner: Option<&str>) -> Result<PairStart, String> {
         let shared = Arc::clone(&self.0);
         let endpoint = lock(&shared.runtime).running.as_ref().map(|r| r.endpoint.clone());
         let Some(endpoint) = endpoint else {
@@ -64,9 +69,9 @@ impl RemoteState {
         let (code, expires_at) = {
             let mut pairings = lock(&shared.pairings);
             let now = now_ms();
-            match pairings.recent(now).filter(|_| !force) {
+            match pairings.recent_for(now, owner).filter(|_| !force) {
                 Some(current) => current,
-                None => pairings.start(random_hex(16)?, now),
+                None => pairings.start_for(random_hex(16)?, now, owner.map(str::to_string)),
             }
         };
         // Wait for the relay so the ticket tells the phone how to reach us from
@@ -74,7 +79,7 @@ impl RemoteState {
         // addresses would be in the QR code.
         let _ = tokio::time::timeout(ONLINE_TIMEOUT, endpoint.online()).await;
         let node = EndpointTicket::new(endpoint.addr()).to_string();
-        let ticket = PairingTicket { node, code: code.clone(), host: shared.host_name.clone() }.encode();
+        let ticket = PairingTicket { node, code: code.clone(), host: shared.host_name() }.encode();
         Ok(PairStart { ticket, code, expires_at })
     }
 
@@ -206,4 +211,35 @@ mod tests {
         assert_eq!(update["allowed"], serde_json::json!(true));
     }
 
+}
+
+impl RemoteState {
+    /// The devices an older host paired before it had accounts belong to its first administrator.
+    pub(crate) fn assign_orphan_devices(&self, user: &str) {
+        let changed = {
+            let mut config = lock(&self.0.config);
+            let mut changed = false;
+            for device in config.devices.iter_mut().filter(|d| d.user.is_none()) {
+                device.user = Some(user.to_string());
+                changed = true;
+            }
+            changed
+        };
+        if changed {
+            self.0.save();
+        }
+    }
+
+    /// An account was turned off or removed: its devices are revoked, and hung up on.
+    pub(crate) fn revoke_user_devices(&self, user: &str) {
+        let ids: Vec<String> = lock(&self.0.config).devices.iter().filter(|d| d.user.as_deref() == Some(user)).map(|d| d.id.clone()).collect();
+        for id in ids {
+            self.0.revoke(&id);
+        }
+    }
+
+    /// The tickets of the web UI: a code that makes a device of `user`.
+    pub(crate) async fn pair_desktop(&self, user: &str) -> Result<PairStart, String> {
+        self.pair_start_for(true, Some(user)).await
+    }
 }

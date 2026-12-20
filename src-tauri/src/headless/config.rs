@@ -18,6 +18,8 @@ pub(crate) struct HeadlessConfig {
     pub permissions: Option<String>,
     /// Whether the HTTP server also serves the web UI (`web.rs`); on unless `false` (or `FLOWCODE_WEB=0`).
     pub web: Option<bool>,
+    /// What the host is called (see `confine::pick_host_name`); `FLOWCODE_HOST_NAME` wins over it.
+    pub name: Option<String>,
 }
 
 impl HeadlessConfig {
@@ -63,5 +65,7 @@ mod tests {
         assert!(cfg.web.is_none());
         let cfg: HeadlessConfig = serde_json::from_str(r#"{ "web": false }"#).unwrap();
         assert_eq!(cfg.web, Some(false));
+        let cfg: HeadlessConfig = serde_json::from_str(r#"{ "name": "nas" }"#).unwrap();
+        assert_eq!(cfg.name.as_deref(), Some("nas"));
     }
 }

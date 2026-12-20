@@ -88,6 +88,11 @@ fn run(dir: &str, args: &[&str], input: Option<&str>, trim: bool) -> Result<Stri
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // On a host with accounts git runs as the account that owns the repository, so what it writes is theirs.
+    if let Some(run_as) = crate::headless::child_identity(dir) {
+        cmd = crate::headless::confine::wrap_std(&cmd, &run_as);
+        cmd.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
+    }
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;

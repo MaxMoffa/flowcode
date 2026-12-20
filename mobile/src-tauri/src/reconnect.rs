@@ -216,6 +216,7 @@ async fn connection_run(app: &AppHandle, remote: &Arc<Remote>, mut initial: Opti
                 app_version: session.app_version.clone(),
                 proto: session.proto,
                 caps: session.caps.clone(),
+                user: None,
             }],
         );
         remote.set_state(app, Status::Online, Some(host_name.clone()), None);

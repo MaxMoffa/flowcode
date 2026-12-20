@@ -167,7 +167,7 @@ pub async fn handshake_with(
                     token = Some(t);
                     device_name = d;
                 }
-                ServerMsg::Ready { device_name: d, host_name, app_version, proto, caps } => {
+                ServerMsg::Ready { device_name: d, host_name, app_version, proto, caps, .. } => {
                     info = (app_version, proto, caps);
                     if device_name.is_empty() {
                         device_name = d;
@@ -270,7 +270,7 @@ mod recovery_tests {
                 assert!(matches!(read_frame::<_, ClientMsg>(&mut recv).await.unwrap(), ClientMsg::Auth { .. }));
                 write_frame(&mut send, &ServerMsg::Ready {
                     device_name: "phone".into(), host_name: "desktop".into(),
-                    app_version: None, proto: None, caps: vec![],
+                    app_version: None, proto: None, caps: vec![], user: None,
                 }).await.unwrap();
                 connection.closed().await;
             };

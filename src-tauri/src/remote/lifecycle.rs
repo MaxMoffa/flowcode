@@ -17,6 +17,9 @@ impl RemoteState {
     pub fn load(app: &AppHandle) -> RemoteState {
         let dir = app.path().app_config_dir().unwrap_or_default();
         let _ = std::fs::create_dir_all(&dir);
+        if crate::headless::active() {
+            crate::headless::set_config_dir(dir.clone());
+        }
         let config_path = dir.join("remote.json");
         let mut config: Config = std::fs::read_to_string(&config_path)
             .ok()
@@ -251,9 +254,9 @@ impl Shared {
         }
     }
 
-    pub(super) fn register_conn(&self, device_id: &str, kick: watch::Sender<Option<Kick>>, link: Link) -> u64 {
+    pub(super) fn register_conn(&self, device_id: &str, user: Option<String>, kick: watch::Sender<Option<Kick>>, link: Link) -> u64 {
         let id = self.next_conn.fetch_add(1, Ordering::Relaxed);
-        install_connection(&mut lock(&self.conns), id, ConnEntry { device_id: device_id.to_string(), kick, link });
+        install_connection(&mut lock(&self.conns), id, ConnEntry { device_id: device_id.to_string(), user, kick, link });
         self.devices_changed();
         id
     }
@@ -312,5 +315,12 @@ impl Shared {
             let _ = conn.kick.send(Some(Kick::Revoked));
         }
         self.devices_changed();
+    }
+}
+
+impl Shared {
+    /// The account of the connection `id` (a host with accounts).
+    pub(super) fn conn_user(&self, id: u64) -> Option<String> {
+        lock(&self.conns).get(&id).and_then(|c| c.user.clone())
     }
 }

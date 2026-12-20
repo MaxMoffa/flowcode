@@ -28,6 +28,8 @@ pub(super) async fn run_link(
     token: Option<String>,
 ) -> String {
     shared.touch_device(&device.id);
+    let user = device.user.clone();
+    let iroh_user_ready = user.is_some() && matches!(wire, Wire::Iroh { .. }) && crate::headless::users_mode();
     // A new pairing was announced when confirmed (a browser has none).
     if token.is_none() && matches!(wire, Wire::Iroh { .. }) && shared.is_fresh_connect(&device.id) {
         let body = format!("{} {}", device.name, tr("ha aperto l'accesso remoto", "opened remote access"));
@@ -39,7 +41,7 @@ pub(super) async fn run_link(
         Wire::Iroh { connection, .. } => Link::Iroh(connection.clone()),
         Wire::Web { stop, .. } => Link::Web(Arc::clone(stop)),
     };
-    let conn_id = shared.register_conn(&device.id, kick_tx, link);
+    let conn_id = shared.register_conn(&device.id, device.user.clone(), kick_tx, link);
 
     let (out_tx, out_rx) = mpsc::channel::<ServerMsg>(OUT_QUEUE);
     let compress = Arc::new(AtomicBool::new(false));
@@ -72,6 +74,7 @@ pub(super) async fn run_link(
         shared: Arc::clone(&shared),
         id: conn_id,
         out_tx,
+        user,
         overflow: AtomicBool::new(false),
         subs: HashMap::new(),
         chat_subs: HashMap::new(),
@@ -92,11 +95,23 @@ pub(super) async fn run_link(
     }
     conn.send(ServerMsg::Ready {
         device_name: device.name.clone(),
-        host_name: shared.host_name.clone(),
+        host_name: shared.host_name(),
         app_version: Some(env!("CARGO_PKG_VERSION").to_string()),
         proto: Some(proto::PROTOCOL_VERSION),
-        caps: proto::CAPABILITIES.iter().map(|c| c.to_string()).collect(),
+        caps: proto::CAPABILITIES.iter().map(|c| c.to_string()).chain(crate::headless::users_mode().then(|| "users".to_string())).collect(),
+        user: conn.ready_user(),
     });
+    // A desktop app takes the first `ready` for its handshake and never shows it: it hears who it is once more.
+    if iroh_user_ready {
+        conn.send(ServerMsg::Ready {
+            device_name: device.name.clone(),
+            host_name: shared.host_name(),
+            app_version: Some(env!("CARGO_PKG_VERSION").to_string()),
+            proto: Some(proto::PROTOCOL_VERSION),
+            caps: proto::CAPABILITIES.iter().map(|c| c.to_string()).chain(std::iter::once("users".to_string())).collect(),
+            user: conn.ready_user(),
+        });
+    }
     conn.send(ServerMsg::Usage { items: usage_rx.borrow_and_update().clone() });
     conn.send(ServerMsg::Actions { actions: actions_rx.borrow_and_update().clone() });
     let settings = settings_rx.borrow_and_update().clone();
@@ -104,7 +119,8 @@ pub(super) async fn run_link(
         conn.send(ServerMsg::Settings { settings });
     }
     let browser_tabs = browser_tabs_rx.borrow_and_update().clone();
-    if !browser_tabs.is_null() {
+    // Browser tabs belong to a window's user; a host with accounts has no window, so nobody gets them.
+    if !browser_tabs.is_null() && !crate::headless::users_mode() {
         conn.send(ServerMsg::BrowserTabs { tabs: browser_tabs });
     }
     let allowed = lock(&shared.config).allow_phone_update;
@@ -117,11 +133,11 @@ pub(super) async fn run_link(
     // Tabs right behind `Ready`, so the phone needn't wait for a `list` round
     // trip (an older phone asks anyway and gets the same list again). A list
     // older than `TABS_CACHE` (none was connected for a while) is rebuilt.
-    conn.last_tabs = shared.refresh_tabs(TABS_CACHE).await;
+    conn.last_tabs = conn.visible_tabs(shared.refresh_tabs(TABS_CACHE).await);
     tabs_rx.mark_unchanged();
     conn.send(ServerMsg::Tabs { tabs: conn.last_tabs.clone() });
     chats_rx.mark_unchanged();
-    conn.last_chats = shared.chat_infos();
+    conn.last_chats = conn.visible_chats(shared.chat_infos());
     conn.send(ServerMsg::Chats { chats: conn.last_chats.clone() });
     conn.send_views();
 
@@ -143,7 +159,16 @@ pub(super) async fn run_link(
                     break;
                 }
             },
-            _ = tick.tick() => conn.prune_subs(),
+            _ = tick.tick() => {
+                conn.prune_subs();
+                // Turned off or removed while connected.
+                if conn.user_gone() {
+                    let message = tr("Account disattivato", "Account turned off").to_string();
+                    conn.send(ServerMsg::Error { message, pty_id: None, chat_id: None, fatal: true });
+                    why = "account turned off";
+                    break;
+                }
+            }
             // The refresh task published a list; only a different one goes out.
             Ok(()) = tabs_rx.changed() => {
                 if !conn.background {
@@ -201,7 +226,7 @@ pub(super) async fn run_link(
             // (never, `Shared` holds the sender) would only disable this arm.
             notice = notices_rx.recv() => match notice {
                 Ok(msg) => {
-                    if !matches!(&msg, ServerMsg::ProviderAuthRequired { .. }) || conn.auth_supported {
+                    if (!matches!(&msg, ServerMsg::ProviderAuthRequired { .. }) || conn.auth_supported) && conn.wants_notice(&msg) {
                         conn.send(msg);
                     }
                 },
@@ -264,6 +289,8 @@ pub(super) async fn run_link(
 pub(super) struct Conn {
     pub(super) shared: Arc<Shared>,
     pub(super) id: u64,
+    /// The account of this connection on a host with accounts.
+    pub(super) user: Option<String>,
     pub(super) out_tx: mpsc::Sender<ServerMsg>,
     /// Set when something couldn't be queued because the phone isn't keeping
     /// up; the connection loop then hangs up.
@@ -451,6 +478,11 @@ impl Conn {
         };
         // A phone cannot opt into a desktop-only loopback callback flow.
         request.remote = true;
+        request.run_as = if crate::headless::users_mode() { self.user.as_deref().and_then(crate::headless::run_as_of) } else { None };
+        if crate::headless::users_mode() && request.run_as.is_none() {
+            refuse(tr("Account non disponibile", "Account not available"));
+            return;
+        }
         if self.auth_requests.fetch_add(1, Ordering::AcqRel) >= 4 {
             self.auth_requests.fetch_sub(1, Ordering::AcqRel);
             refuse(tr("Troppe richieste di accesso. Riprova.", "Too many sign-in requests. Try again."));
@@ -547,9 +579,9 @@ impl Conn {
                 self.open_chat(chat_id, after_seq, false);
             }
         }
-        self.last_tabs = self.shared.latest_tabs();
+        self.last_tabs = self.visible_tabs(self.shared.latest_tabs());
         self.send(ServerMsg::Tabs { tabs: self.last_tabs.clone() });
-        self.last_chats = self.shared.chat_infos();
+        self.last_chats = self.visible_chats(self.shared.chat_infos());
         self.send(ServerMsg::Chats { chats: self.last_chats.clone() });
         self.send(ServerMsg::Usage { items: self.shared.usage.borrow().clone() });
         self.send(ServerMsg::Actions { actions: self.shared.actions.borrow().clone() });
@@ -558,7 +590,7 @@ impl Conn {
             self.send(ServerMsg::Settings { settings });
         }
         let browser_tabs = self.shared.browser_tabs.borrow().clone();
-        if !browser_tabs.is_null() {
+        if !browser_tabs.is_null() && !crate::headless::users_mode() {
             self.send(ServerMsg::BrowserTabs { tabs: browser_tabs });
         }
         let allowed = lock(&self.shared.config).allow_phone_update;
@@ -571,7 +603,7 @@ impl Conn {
     }
 
     pub(super) fn push_tabs_if_changed(&mut self) {
-        let tabs = self.shared.latest_tabs();
+        let tabs = self.visible_tabs(self.shared.latest_tabs());
         if tabs != self.last_tabs {
             self.last_tabs = tabs.clone();
             self.send(ServerMsg::Tabs { tabs });
@@ -579,7 +611,7 @@ impl Conn {
     }
 
     pub(super) fn push_chats_if_changed(&mut self) {
-        let chats = self.shared.chat_infos();
+        let chats = self.visible_chats(self.shared.chat_infos());
         if chats != self.last_chats {
             self.last_chats = chats.clone();
             self.send(ServerMsg::Chats { chats });

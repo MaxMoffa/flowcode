@@ -54,8 +54,12 @@ pub(super) enum Admission {
     Known(Device),
     /// A valid pairing code was presented; the user still has to confirm on
     /// the desktop before the device is created.
-    PairRequest { device_name: String },
+    PairRequest { device_name: String, user: Option<String> },
 }
+
+/// What a client of a host with accounts is told when it has to log in (`ClientMsg::Login`): the message of the
+/// fatal error it gets. A desktop app shows its login for it.
+pub(crate) const LOGIN_REQUIRED: &str = "login_required";
 
 pub(super) fn admit(shared: &Shared, first: ClientMsg, node_id: &str) -> Result<Admission, String> {
     match first {
@@ -69,6 +73,10 @@ pub(super) fn admit(shared: &Shared, first: ClientMsg, node_id: &str) -> Result<
                 // pairing that is perfectly good.
                 Some(device) => {
                     lock(&shared.auth_limiter).succeeded(node_id);
+                    // A host with accounts lets in only the devices of an enabled one.
+                    if crate::headless::users_mode() && !device.user.as_deref().is_some_and(|u| crate::headless::users::get().is_some_and(|s| s.is_active(u))) {
+                        return Err(LOGIN_REQUIRED.to_string());
+                    }
                     Ok(Admission::Known(device))
                 }
                 None if !lock(&shared.auth_limiter).allowed(node_id, now) => {
@@ -76,22 +84,74 @@ pub(super) fn admit(shared: &Shared, first: ClientMsg, node_id: &str) -> Result<
                 }
                 None => {
                     lock(&shared.auth_limiter).failed(node_id, now);
+                    // A client of a host with accounts is told to log in rather than that it failed.
+                    if crate::headless::users_mode() {
+                        return Err(LOGIN_REQUIRED.to_string());
+                    }
                     Err(tr("Autenticazione non riuscita", "Authentication failed").to_string())
                 }
             }
         }
         ClientMsg::Pair { code, device_name } => {
-            let redeemed = lock(&shared.pairings).redeem(code.trim(), now_ms());
+            let (redeemed, owner) = {
+                let mut pairings = lock(&shared.pairings);
+                let redeemed = pairings.redeem(code.trim(), now_ms());
+                (redeemed, pairings.redeemed_owner.take())
+            };
+            // With accounts a code belongs to whoever asked for it; the one printed on stdin, to the first admin.
+            let user = if crate::headless::users_mode() {
+                match owner.or_else(|| crate::headless::users::get().and_then(|s| s.first_admin()).map(|u| u.name)) {
+                    Some(user) => Some(user),
+                    None if redeemed.is_ok() => {
+                        return Err(tr("Nessun account: crea prima l'amministratore", "No account yet: create the administrator first").to_string())
+                    }
+                    None => None,
+                }
+            } else {
+                None
+            };
             match redeemed {
                 Err(PairError::RateLimited) => {
                     Err(tr("Troppi tentativi: riprova tra un minuto", "Too many attempts: try again in a minute").to_string())
                 }
                 Err(PairError::Invalid) => Err(tr("Codice non valido o scaduto", "Invalid or expired code").to_string()),
                 // Shown in a dialog and a notification: never raw.
-                Ok(()) => Ok(Admission::PairRequest { device_name: clean_name(&device_name) }),
+                Ok(()) => Ok(Admission::PairRequest { device_name: clean_name(&device_name), user }),
             }
         }
         _ => Err(tr("Autenticazione non riuscita", "Authentication failed").to_string()),
+    }
+}
+
+/// A `login` of a desktop app: the account's name and password, checked like a web login (the same limiter, per
+/// account and per node). The errors are what the client shows: `invalid`, `disabled`, `rate:<seconds>`.
+/// Like a pairing code on a headless host, a right password makes the device at once.
+async fn login(_shared: &Shared, node_id: &str, user: String, password: String, device_name: String) -> Result<Admission, String> {
+    let (Some(users), Some(sessions)) = (crate::headless::users::get(), crate::headless::sessions::get()) else {
+        return Err(tr("Questo host non ha account", "This host has no accounts").to_string());
+    };
+    let user = user.trim().to_string();
+    let keys = [format!("node:{node_id}"), format!("user:{user}")];
+    if let Some(secs) = sessions.blocked(&keys, now_ms()) {
+        return Err(format!("rate:{secs}"));
+    }
+    let (name, pass) = (user.clone(), password);
+    let verdict = tokio::task::spawn_blocking(move || users.check_login(&name, &pass)).await.map_err(|e| e.to_string())?;
+    match verdict {
+        Ok(found) => {
+            sessions.login_ok(&keys);
+            crate::headless::note_login(&found.name);
+            // The device is made at once (nobody to confirm): see `confirm_pairing`'s headless branch.
+            Ok(Admission::PairRequest { device_name: clean_name(&device_name), user: Some(found.name) })
+        }
+        Err(crate::headless::users::LoginError::Disabled) => {
+            sessions.login_failed(&keys, now_ms());
+            Err("disabled".to_string())
+        }
+        Err(crate::headless::users::LoginError::Invalid) => {
+            sessions.login_failed(&keys, now_ms());
+            Err("invalid".to_string())
+        }
     }
 }
 
@@ -115,13 +175,14 @@ pub(super) async fn confirm_pairing(
     shared: &Shared,
     node_id: &str,
     device_name: &str,
+    user: Option<String>,
     connection: &Connection,
     shutdown: &mut watch::Receiver<bool>,
 ) -> Result<(Device, String), String> {
     let declined = || tr("Collegamento rifiutato sul computer", "Pairing declined on the computer").to_string();
     // No window, nobody to ask: the single-use code (5 minutes, only shown in the host's log) is the proof.
     if crate::headless::active() {
-        let accepted = finish_pairing(shared, node_id, device_name)?;
+        let accepted = finish_pairing(shared, node_id, device_name, user)?;
         println!("Flowcode headless: device paired - {}", accepted.0.name);
         return Ok(accepted);
     }
@@ -156,17 +217,17 @@ pub(super) async fn confirm_pairing(
     if !accepted {
         return Err(declined());
     }
-    finish_pairing(shared, node_id, device_name)
+    finish_pairing(shared, node_id, device_name, user)
 }
 
 /// Creates the device of an accepted pairing.
-fn finish_pairing(shared: &Shared, node_id: &str, device_name: &str) -> Result<(Device, String), String> {
+fn finish_pairing(shared: &Shared, node_id: &str, device_name: &str, user: Option<String>) -> Result<(Device, String), String> {
     // A re-pairing replaces the node's earlier devices; their live
     // connections must not outlive the token they authenticated with.
     let (device, token, stale) = {
         let mut config = lock(&shared.config);
         let stale: Vec<String> = config.devices.iter().filter(|d| d.node_id == node_id).map(|d| d.id.clone()).collect();
-        let (device, token) = config.add_device(device_name, node_id, now_ms())?;
+        let (device, token) = config.add_device_for(device_name, node_id, now_ms(), user)?;
         (device, token, stale)
     };
     shared.kick_removed(&stale);
@@ -252,6 +313,7 @@ pub(super) async fn handshake(
     let kind = match &msg {
         ClientMsg::Auth { .. } => "auth",
         ClientMsg::Pair { .. } => "pair",
+        ClientMsg::Login { .. } => "login",
         _ => "other",
     };
     shared.log.line(&format!(
@@ -259,10 +321,13 @@ pub(super) async fn handshake(
         started.elapsed().as_millis(),
         if known { "paired node" } else { "unknown node" }
     ));
-    let admission = admit(shared, msg, &node_id);
+    let admission = match msg {
+        ClientMsg::Login { user, password, device_name } => login(shared, &node_id, user, password, device_name).await,
+        msg => admit(shared, msg, &node_id),
+    };
     let admitted = match admission {
         Ok(Admission::Known(device)) => Ok((device, None)),
-        Ok(Admission::PairRequest { device_name }) => confirm_pairing(shared, &node_id, &device_name, connection, shutdown)
+        Ok(Admission::PairRequest { device_name, user }) => confirm_pairing(shared, &node_id, &device_name, user, connection, shutdown)
             .await
             .map(|(device, token)| (device, Some(token))),
         Err(message) => Err(message),

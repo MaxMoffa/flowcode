@@ -34,6 +34,9 @@ pub struct AuthRequest {
     /// The terminal shell id chats run in (`wsl`, `wsl:<distro>`): Cline then lives in that distro.
     #[serde(default)]
     pub shell: Option<String>,
+    /// The account a sign-in runs as on a host with accounts; set by the connection, never read from a request.
+    #[serde(skip)]
+    pub run_as: Option<crate::headless::RunAs>,
 }
 
 #[derive(Clone, Serialize)]
@@ -423,7 +426,7 @@ fn read_vibe(app: AppHandle, session: Arc<AuthSession>, stdout: impl Read) {
     if lock(&session.state).phase == "waiting" { mark_error(&session, "auth_failed"); }
 }
 
-fn start(app: &AppHandle, owner: &str, mut state: AuthState, remote: bool, wsl: Option<Option<String>>) -> Result<AuthState, String> {
+fn start(app: &AppHandle, owner: &str, mut state: AuthState, remote: bool, wsl: Option<Option<String>>, run_as: Option<&crate::headless::RunAs>) -> Result<AuthState, String> {
     reap_expired();
     let _reservation = lock(&RESERVATIONS);
     let mut sessions = lock(&SESSIONS);
@@ -440,17 +443,18 @@ fn start(app: &AppHandle, owner: &str, mut state: AuthState, remote: bool, wsl: 
     std::fs::create_dir_all(&neutral).map_err(|_| "auth_failed")?;
     if state.cli == "vibe" {
         #[cfg(target_os = "windows")]
-        let mut command = {
+        let command = {
             use std::os::windows::process::CommandExt;
             let mut cmd = Command::new("cmd.exe"); cmd.args(["/D", "/C", "vibe-acp"]);
             cmd.creation_flags(flowcode_shared::CREATE_NO_WINDOW); cmd
         };
         #[cfg(not(target_os = "windows"))]
-        let mut command = {
+        let command = {
             use std::os::unix::process::CommandExt;
             let mut cmd = Command::new("vibe-acp"); cmd.process_group(0); cmd
         };
-        command.current_dir(&neutral).envs(env).env("NoDefaultCurrentDirectoryInExePath", "1")
+        let mut command = match run_as { Some(run_as) => crate::headless::confine::wrap_std(&command, run_as), None => command };
+        command.current_dir(run_as.map_or(neutral.as_path(), |r| r.home.as_path())).envs(env).env("NoDefaultCurrentDirectoryInExePath", "1")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         let mut child = command.spawn().map_err(|_| "browser_unsupported")?;
         crate::process_job::assign(child.id());
@@ -492,9 +496,11 @@ fn start(app: &AppHandle, owner: &str, mut state: AuthState, remote: bool, wsl: 
         let mut command = {
             let _ = &wsl;
             let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
-            let mut cmd = CommandBuilder::new(shell); cmd.args(["-lc", &format!("exec {line}")]); cmd
+            let mut cmd = match run_as { Some(run_as) => crate::headless::confine::pty_command(run_as, &shell), None => CommandBuilder::new(&shell) };
+            cmd.args(["-lc", &format!("exec {line}")]);
+            cmd
         };
-        command.cwd(&neutral);
+        command.cwd(run_as.map_or(neutral.as_path(), |r| r.home.as_path()));
         for (key, value) in env { command.env(key, value); }
         command.env("TERM", "xterm-256color"); command.env("NoDefaultCurrentDirectoryInExePath", "1");
         command.env_remove("CLAUDECODE"); command.env_remove("CLAUDE_CODE_ENTRYPOINT");
@@ -544,7 +550,7 @@ pub fn handle(app: &AppHandle, owner: &str, mut request: AuthRequest) -> Result<
             if request.method.as_deref().is_some_and(|method| method != "browser") { return Err("unsupported_method".into()); }
             let state = state_for(app, &request.cli, request.profile.as_deref(), request.shell.as_deref(), false);
             if !state.installed { return Err("provider_not_installed".into()); }
-            start(app, owner, state, request.remote, cline_wsl(&request.cli, request.profile.as_deref(), request.shell.as_deref()))
+            start(app, owner, state, request.remote, cline_wsl(&request.cli, request.profile.as_deref(), request.shell.as_deref()), request.run_as.as_ref())
         }
         "key" => {
             let mut state = state_for(app, &request.cli, request.profile.as_deref(), request.shell.as_deref(), false);

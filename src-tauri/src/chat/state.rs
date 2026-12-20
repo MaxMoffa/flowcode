@@ -770,11 +770,15 @@ pub(super) fn spawn_agent(app: &AppHandle, agent: &str, cwd: &str, profile: Opti
             }
         };
         cmd.process_group(0);
-        cmd
+        // On a host with accounts the agent runs as the account that owns the folder (see `headless::confine`).
+        match crate::headless::child_identity(cwd) {
+            Some(run_as) => crate::headless::confine::wrap_std(&cmd, &run_as),
+            None => cmd,
+        }
     };
     let neutral = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("adapter-launch");
     std::fs::create_dir_all(&neutral).map_err(|e| e.to_string())?;
-    cmd.current_dir(if program == "npx" && installed.is_none() { neutral.as_path() } else { std::path::Path::new(cwd) })
+    cmd.current_dir(if program == "npx" && installed.is_none() && crate::headless::child_identity(cwd).is_none() { neutral.as_path() } else { std::path::Path::new(cwd) })
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let env = crate::profiles::env_for_cli(app, profile, agent);
     if agent == "codex" && std::env::var_os("CODEX_PATH").is_none() && !env.iter().any(|(k, _)| k.as_str() == "CODEX_PATH") {

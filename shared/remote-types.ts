@@ -398,7 +398,12 @@ export type ChatConnector = {
   file?: string;
 };
 
+/** Who a connection to a host with accounts is (`ready.user`). */
+export type RemoteUser = { name: string; display: string; defaultAgent: string | null; home: string; role: "admin" | "user" };
+
 export type RemoteCap =
+  /** The host has accounts: `ready.user` names the logged-in one, `/auth/*` exists on its web server. */
+  | "users"
   | "fileExplorer"
   | "git"
   | "tabOps"
@@ -499,7 +504,7 @@ export type ServerMsg =
   | { t: "shells"; requestId: string; result?: HostShellOption[]; error?: string }
   | { t: "hostinfo"; requestId: string; result?: HostSystemInfo; error?: string }
   | { t: "chatpromptack"; chatId: string; requestId: string; message?: string }
-  | { t: "ready"; deviceName: string; hostName: string; appVersion?: string; proto?: number; caps?: string[] }
+  | { t: "ready"; deviceName: string; hostName: string; appVersion?: string; proto?: number; caps?: string[]; user?: RemoteUser }
   /** `chatId`: the refusal concerns that chat (a failed `chatopen`: too many open chats, not found...); absent on hosts older than that. */
   | { t: "error"; message: string; ptyId?: string; chatId?: string; fatal: boolean }
   | { t: "tabs"; tabs: Tab[] }

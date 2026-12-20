@@ -93,6 +93,23 @@ try again". The code is spent either way, so the phone must scan a new one;
 presenting a spent code again is refused as invalid but does not count
 towards the rate limit below.
 
+#### Hosts with accounts (`users` cap)
+
+A headless host with accounts (Docker, see docker/README.md) adds, without changing the protocol revision:
+
+- `login {user, password, deviceName}` as the first client frame, instead of `pair`: a right password makes a device
+  of that account at once and is answered like `pair` (`paired`, then `ready`). Wrong ones are fatal errors whose
+  `message` is `invalid`, `disabled` or `rate:<seconds>` (the limiter is shared with the web login). Never logged.
+- A connection without a valid device token, or whose account is turned off, gets the fatal error
+  `login_required` (a device of an older host is the first administrator's after its first setup).
+- `ready.caps` lists `users`, and `ready.user {name, display, defaultAgent, home, role}` names the account (a desktop
+  client reads the handshake's `ready` itself, so the host sends a second identical `ready` right after).
+- Pairing codes belong to an account: the one printed on stdin to the first administrator, one asked in the web UI
+  (`POST /auth/pair-desktop`) to that user.
+- Everything the connection lists or opens (terminals, chats, folders, previews, uploads, notifications) is its
+  account's; anything else answers "Not found" / "Path outside your folder". Host-wide settings (`set`, `profile`,
+  updates) are for administrators; `historydelete` and `browserop` are refused.
+
 The desktop shows the request with the device name (control characters
 removed, at most 64 characters) and a **fingerprint**: 6 characters derived
 from the phone's node id by `proto::node_fingerprint` (first 6 base32

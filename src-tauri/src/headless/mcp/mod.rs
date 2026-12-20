@@ -187,7 +187,7 @@ fn plain(status: StatusCode, text: &'static str) -> Resp {
 
 /// `/health` and the `/flow/*` contract come first (`space`, which also asks for the space key when there is
 /// one); then `/mcp` is the MCP endpoint (bearer token); anything else is the web UI (`web.rs`), when it is on.
-async fn route(app: AppHandle, token: Arc<String>, web: Arc<Web>, space: Arc<SpaceConfig>, req: Request<Incoming>) -> Result<Response<web::Body>, Infallible> {
+async fn route(app: AppHandle, token: Arc<String>, web: Arc<Web>, space: Arc<SpaceConfig>, peer: std::net::IpAddr, req: Request<Incoming>) -> Result<Response<web::Body>, Infallible> {
     match space::early(&space, &req) {
         Early::Respond(resp) => return Ok(resp),
         Early::Flow(call) => return Ok(space::answer(&app, call).await),
@@ -196,7 +196,8 @@ async fn route(app: AppHandle, token: Arc<String>, web: Arc<Web>, space: Arc<Spa
     if req.uri().path() != "/mcp" {
         // The space key as bearer is Flow's proof of who it is (its frame proxy sends no Origin that could pass).
         let bearer = space.key().is_some_and(|key| authorized(req.headers().get(AUTHORIZATION).and_then(|v| v.to_str().ok()), key));
-        return Ok(web::handle(&web, &app, req, bearer).await);
+        // Whatever got past the space gate (`space::early`) carried the key, as bearer or as the cookie it started.
+        return Ok(web::handle(&web, &app, req, bearer, peer, space.has_key()).await);
     }
     let resp = route_mcp(app, token, req).await?;
     Ok(resp.map(|body| body.map_err(|never| match never {}).boxed_unsync()))
@@ -281,14 +282,14 @@ pub async fn serve(app: AppHandle) {
     let slots = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
     loop {
         let Ok(permit) = Arc::clone(&slots).acquire_owned().await else { return };
-        let Ok((stream, _)) = listener.accept().await else {
+        let Ok((stream, peer)) = listener.accept().await else {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             continue;
         };
         let (app, token, web, space) = (app.clone(), Arc::clone(&token), Arc::clone(&web), Arc::clone(&space));
         tauri::async_runtime::spawn(async move {
             let _permit = permit;
-            let service = service_fn(move |req| route(app.clone(), Arc::clone(&token), Arc::clone(&web), Arc::clone(&space), req));
+            let service = service_fn(move |req| route(app.clone(), Arc::clone(&token), Arc::clone(&web), Arc::clone(&space), peer.ip(), req));
             let mut http = hyper::server::conn::http1::Builder::new();
             // A client that opens a socket and never finishes its request headers must not hold a slot.
             http.timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(std::time::Duration::from_secs(10));

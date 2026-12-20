@@ -31,7 +31,7 @@ LABEL org.opencontainers.image.source="https://github.com/MaxMoffa/flowcode" \
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 librsvg2-2 libasound2 \
-      xvfb xauth dbus-x11 git ca-certificates curl bash procps tini openssh-client \
+      xvfb xauth dbus-x11 git ca-certificates curl bash procps tini openssh-client passwd util-linux \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
@@ -49,7 +49,7 @@ RUN set -e; pk=""; for a in $AGENTS; do case "$a" in \
 
 # uid 568 is the one Flow OS spaces run as (space contract, section 4). The entrypoint hands volumes made for
 # the old uid (1000) over to it at start, or keeps 1000 when the container is run with PUID=1000.
-RUN useradd -m -u 568 -s /bin/bash flowcode && mkdir /work /data /config && chown flowcode /work /data /config
+RUN useradd -m -u 568 -s /bin/bash flowcode && mkdir /work /data /config && chown flowcode /work /data /config && chmod 0711 /home/flowcode
 COPY --from=build /flowcode /usr/local/bin/flowcode
 # The desktop UI for a plain browser, served on :7777 (see README, "Web UI").
 COPY --from=build /src/dist-web /usr/share/flowcode/web
@@ -65,7 +65,8 @@ WORKDIR /work
 # 7777 standalone; 3070 once FLOW_SPACE_KEY or FLOW_PORT makes it a Flow OS space.
 EXPOSE 7777 3070
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 CMD ["/usr/local/bin/healthcheck.sh"]
-# /home/flowcode holds the app config (~/.config/com.maxmoffa.flowcode), the
-# adapters (~/.local/share/...) and agent credentials (~/.claude, ~/.codex).
-VOLUME ["/home/flowcode", "/work"]
+# /home holds the app's own state (/home/flowcode: ~/.config/com.maxmoffa.flowcode with the accounts, the
+# adapters in ~/.local/share/...) and one private home per Flowcode user (/home/<name>, with their projects in
+# ~/progetti and their agent sign-ins in ~/.claude, ~/.codex...). /work is only an older host's folder.
+VOLUME ["/home"]
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]

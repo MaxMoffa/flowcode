@@ -3,15 +3,67 @@
 //! remote access server which tabs exist (the frontend's `window_report_tabs`). Everything past that
 //! (input, snapshots, prompts, permissions) already runs in Rust.
 
+mod accounts;
+mod authapi;
 mod boot;
 mod config;
+pub mod confine;
 mod mcp;
 mod publish;
+pub mod sessions;
 mod space;
 mod web;
 pub mod screen;
+pub mod users;
 
 pub use boot::start;
+pub(crate) use boot::set_config_dir;
+pub use confine::RunAs;
+
+/// Whether this host has accounts: headless, with the account store opened at start. The desktop app never does,
+/// and nothing of what depends on it changes there.
+pub fn users_mode() -> bool {
+    active() && users::get().is_some()
+}
+
+/// The account a child process of `cwd` runs as (its folder's owner; the first administrator for a folder that is
+/// nobody's, like an MCP sandbox). `None` when there are no accounts: the process then runs as the host does.
+pub(crate) fn child_identity(cwd: &str) -> Option<RunAs> {
+    if !users_mode() {
+        return None;
+    }
+    let store = users::get()?;
+    confine::home_owner(cwd)
+        .and_then(|name| store.find(&name))
+        .filter(|u| !u.disabled)
+        .or_else(|| store.first_admin())
+        .map(|u| RunAs::of(&u))
+}
+
+/// The account `name` as a process identity, when it is an enabled one.
+pub(crate) fn run_as_of(name: &str) -> Option<RunAs> {
+    users::get()?.find(name).filter(|u| !u.disabled).map(|u| RunAs::of(&u))
+}
+
+/// What the host is called: see `confine::pick_host_name`. The system's name is read once.
+pub fn host_name() -> String {
+    static NAME: Mutex<Option<String>> = Mutex::new(None);
+    let mut slot = lock(&NAME);
+    if let Some(name) = slot.as_ref().filter(|_| !NAME_STALE.load(std::sync::atomic::Ordering::Acquire)) {
+        return name.clone();
+    }
+    NAME_STALE.store(false, std::sync::atomic::Ordering::Release);
+    let name = boot::read_host_name();
+    *slot = Some(name.clone());
+    name
+}
+
+/// Set when the name may have changed (a first run named the host), so the next `host_name` reads it again.
+static NAME_STALE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn host_name_changed() {
+    NAME_STALE.store(true, std::sync::atomic::Ordering::Release);
+}
 
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -57,8 +109,8 @@ pub(crate) fn web_port() -> Option<u16> {
 
 /// One tab, in the order the host opened them (the order clients list them in).
 enum Tab {
-    Terminal { tab_id: String, pty_id: String, label: String, cwd: String },
-    Chat { tab_id: String, chat_id: String, label: String, session_id: String },
+    Terminal { tab_id: String, pty_id: String, label: String, cwd: String, owner: String },
+    Chat { tab_id: String, chat_id: String, label: String, session_id: String, owner: String },
 }
 
 impl Tab {
@@ -71,13 +123,53 @@ impl Tab {
 
 static TABS: Mutex<Vec<Tab>> = Mutex::new(Vec::new());
 
+/// The account a terminal belongs to (`None`: no such terminal here).
+pub fn owner_of_pty(pty_id: &str) -> Option<String> {
+    lock(&TABS).iter().find_map(|t| match t {
+        Tab::Terminal { pty_id: id, owner, .. } if id == pty_id => Some(owner.clone()),
+        _ => None,
+    })
+}
+
+/// The account a chat belongs to.
+pub fn owner_of_chat(chat_id: &str) -> Option<String> {
+    lock(&TABS).iter().find_map(|t| match t {
+        Tab::Chat { chat_id: id, owner, .. } if id == chat_id => Some(owner.clone()),
+        _ => None,
+    })
+}
+
+/// The account a tab (terminal or chat) belongs to, by the tab's id.
+pub fn owner_of_tab(tab_id: &str) -> Option<String> {
+    lock(&TABS).iter().find(|t| t.tab_id() == tab_id).map(|t| match t {
+        Tab::Terminal { owner, .. } | Tab::Chat { owner, .. } => owner.clone(),
+    })
+}
+
+/// Who a request without an account (the MCP server, flow-os) acts for: the first administrator.
+fn default_owner() -> String {
+    users::get().and_then(|u| u.first_admin()).map(|u| u.name).unwrap_or_default()
+}
+
+/// `user` or, with none, the default owner; and what that account's children run as.
+fn owner_and_identity(user: Option<&str>) -> Result<(String, Option<RunAs>), String> {
+    if !users_mode() {
+        return Ok((String::new(), None));
+    }
+    let owner = user.map(str::to_string).unwrap_or_else(default_owner);
+    match run_as_of(&owner) {
+        Some(run_as) => Ok((owner, Some(run_as))),
+        None => Err(tr("account non disponibile", "account not available").to_string()),
+    }
+}
+
 /// Publishes the tab list as a window would, and wakes the remote server so clients see the change at once.
 fn report(app: &AppHandle) {
     let (mut terminals, mut chats) = (Vec::new(), Vec::new());
     for (index, tab) in lock(&TABS).iter().enumerate() {
         let index = Some(index as u32);
         match tab {
-            Tab::Terminal { tab_id, pty_id, label, cwd } => terminals.push(TabInfo {
+            Tab::Terminal { tab_id, pty_id, label, cwd, .. } => terminals.push(TabInfo {
                 pty_id: Some(pty_id.clone()),
                 tab_id: tab_id.clone(),
                 label: label.clone(),
@@ -130,31 +222,41 @@ struct NewTab {
 }
 
 /// A client's "new terminal tab" (the payload of the `remote://new-tab` event a window would get).
-pub fn new_tab(app: &AppHandle, payload: serde_json::Value) {
+pub fn new_tab(app: &AppHandle, user: Option<&str>, payload: serde_json::Value) {
     let Ok(req) = serde_json::from_value::<NewTab>(payload) else { return };
-    let app = app.clone();
+    let (app, user) = (app.clone(), user.map(str::to_string));
     // Spawning a shell and waiting for its prompt block: not on the connection loop.
     std::thread::spawn(move || {
-        if let Err(e) = open_terminal(&app, req) {
+        if let Err(e) = open_terminal(&app, user.as_deref(), req) {
             eprintln!("headless: {}: {e}", tr("nuova scheda non aperta", "new tab not opened"));
         }
     });
 }
 
-fn open_terminal(app: &AppHandle, req: NewTab) -> Result<(), String> {
+fn open_terminal(app: &AppHandle, user: Option<&str>, req: NewTab) -> Result<(), String> {
     let cfg = config::load(app);
     let shell = req.shell.clone().or(cfg.shell);
-    let cwd = req.cwd.clone().filter(|c| !c.trim().is_empty());
+    let (owner, run_as) = owner_and_identity(user)?;
+    let mut cwd = req.cwd.clone().filter(|c| !c.trim().is_empty());
+    if let Some(run_as) = &run_as {
+        // An account's terminal starts in its own folders, and nowhere else.
+        let start = cwd.take().unwrap_or_else(|| run_as.projects().to_string_lossy().into_owned());
+        let roots = users::get().and_then(|u| u.find(&run_as.name)).map(|u| confine::roots_of(&u)).unwrap_or_default();
+        if user.is_some() {
+            confine::guard(&roots, &start)?;
+        }
+        cwd = Some(start);
+    }
     // As the frontend does: the project's default account when the request names none.
     let profile = match (&req.profile, &cwd) {
         (Some(p), _) => Some(p.clone()),
         (None, Some(dir)) => tauri::async_runtime::block_on(crate::profiles::profile_for_path(app.clone(), dir.clone()))?,
         (None, None) => None,
     };
-    let opts = SpawnOpts { cwd: cwd.clone(), cols: COLS, rows: ROWS, shell: shell.clone(), profile, tools: Some(cfg.tools), no_browser: None };
+    let opts = SpawnOpts { cwd: cwd.clone(), cols: COLS, rows: ROWS, shell: shell.clone(), profile, tools: Some(cfg.tools), no_browser: None, run_as };
     let pty_id = crate::pty::spawn(app.clone(), OWNER.to_string(), opts, None)?;
     let label = req.cli.clone().unwrap_or_else(|| shell_name(shell.as_deref()));
-    add(app, Tab::Terminal { tab_id: uuid::Uuid::new_v4().to_string(), pty_id: pty_id.clone(), label, cwd: cwd.unwrap_or_default() });
+    add(app, Tab::Terminal { tab_id: uuid::Uuid::new_v4().to_string(), pty_id: pty_id.clone(), label, cwd: cwd.unwrap_or_default(), owner });
 
     // `command` is what the client asked to type; otherwise a `cli` means starting that agent.
     let line = match (&req.command, &req.cli) {
@@ -237,11 +339,11 @@ struct NewChat {
 }
 
 /// A client's "new chat tab" (the payload of the `remote://new-chat` event).
-pub fn new_chat(app: &AppHandle, payload: serde_json::Value) {
+pub fn new_chat(app: &AppHandle, user: Option<&str>, payload: serde_json::Value) {
     let Ok(req) = serde_json::from_value::<NewChat>(payload) else { return };
-    let app = app.clone();
+    let (app, user) = (app.clone(), user.map(str::to_string));
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = open_chat(&app, req).await {
+        if let Err(e) = open_chat(&app, user.as_deref(), req).await {
             eprintln!("headless: {}: {e}", tr("nuova chat non aperta", "new chat not opened"));
         }
     });
@@ -254,7 +356,7 @@ pub(crate) fn auto_permissions(app: &AppHandle) -> bool {
 
 /// Opens a chat tab of agent `cli` in `cwd` for the MCP server; the chat's id.
 async fn open_chat_tab(app: &AppHandle, cli: &str, cwd: String) -> Result<String, String> {
-    open_chat(app, NewChat { cwd: Some(cwd), cli: cli.to_string(), profile: None }).await
+    open_chat(app, None, NewChat { cwd: Some(cwd), cli: cli.to_string(), profile: None }).await
 }
 
 /// Closes the chat `chat_id` and its tab, whoever opened it.
@@ -263,12 +365,20 @@ async fn close_chat_by_id(app: &AppHandle, chat_id: &str) {
     let _ = crate::chat::chat_close(app.clone(), chat_id.to_string()).await;
 }
 
-async fn open_chat(app: &AppHandle, req: NewChat) -> Result<String, String> {
+async fn open_chat(app: &AppHandle, user: Option<&str>, req: NewChat) -> Result<String, String> {
     let cfg = config::load(app);
+    let (owner, run_as) = owner_and_identity(user)?;
     let cwd = match req.cwd.filter(|c| !c.trim().is_empty()) {
         Some(cwd) => cwd,
-        None => app.path().home_dir().map_err(|e| e.to_string())?.to_string_lossy().into_owned(),
+        None => match &run_as {
+            Some(run_as) => run_as.projects().to_string_lossy().into_owned(),
+            None => app.path().home_dir().map_err(|e| e.to_string())?.to_string_lossy().into_owned(),
+        },
     };
+    if let (Some(run_as), Some(_)) = (&run_as, user) {
+        let roots = users::get().and_then(|u| u.find(&run_as.name)).map(|u| confine::roots_of(&u)).unwrap_or_default();
+        confine::guard(&roots, &cwd)?;
+    }
     let profile = match req.profile {
         Some(p) => Some(p),
         None => crate::profiles::profile_for_path(app.clone(), cwd.clone()).await?,
@@ -276,9 +386,27 @@ async fn open_chat(app: &AppHandle, req: NewChat) -> Result<String, String> {
     let started = crate::chat::start_headless_chat(app.clone(), req.cli.clone(), cwd, profile, cfg.shell, cfg.tools, true).await?;
     // The session id is known from the start: the tab can be listed at once (a window learns it the same way).
     let chat_id = started.chat_id.clone();
-    add(app, Tab::Chat { tab_id: uuid::Uuid::new_v4().to_string(), chat_id: started.chat_id, label: req.cli, session_id: started.session_id });
+    add(app, Tab::Chat { tab_id: uuid::Uuid::new_v4().to_string(), chat_id: started.chat_id, label: req.cli, session_id: started.session_id, owner });
     watch_chats(app);
     Ok(chat_id)
+}
+
+/// Closes every terminal and chat of `user` (their account was turned off or removed).
+pub fn close_user_tabs(app: &AppHandle, user: &str) {
+    let owned: Vec<(Option<String>, String)> = lock(&TABS)
+        .iter()
+        .filter_map(|t| match t {
+            Tab::Terminal { pty_id, tab_id, owner, .. } if owner == user => Some((Some(pty_id.clone()), tab_id.clone())),
+            Tab::Chat { tab_id, owner, .. } if owner == user => Some((None, tab_id.clone())),
+            _ => None,
+        })
+        .collect();
+    for (pty, tab_id) in owned {
+        match pty {
+            Some(pty_id) => close_tab(app, &pty_id),
+            None => close_chat(app, &tab_id),
+        }
+    }
 }
 
 /// A client closing a chat tab.
@@ -342,4 +470,9 @@ mod tests {
         assert!(!looks_like_prompt("Loading..."));
         assert!(!looks_like_prompt(""));
     }
+}
+
+/// A login by the desktop app (see `remote::handshake`): written down as the web's are.
+pub(crate) fn note_login(name: &str) {
+    accounts::touch_login(name);
 }

@@ -50,6 +50,20 @@ static FILE_SLOTS: Semaphore = Semaphore::const_new(3);
 /// bidirectional stream was the control stream (taken by the handshake), so
 /// every one accepted here is a preview stream; the link is already
 /// authenticated. The caller aborts the returned task with the connection.
+/// Whether the account `user` may open `target` on a host with accounts: the files and uploads of its own terminals and
+/// chats (a port is the machine's, not an account's). Everything, on a host without accounts.
+pub(super) fn target_allowed(target: &PreviewTarget, user: Option<&str>) -> bool {
+    if !crate::headless::users_mode() {
+        return true;
+    }
+    let Some(me) = user else { return false };
+    match target {
+        PreviewTarget::ChatFiles(chat) | PreviewTarget::ChatUpload(chat) => crate::headless::owner_of_chat(chat).as_deref() == Some(me),
+        PreviewTarget::Files(pty) => crate::headless::owner_of_pty(pty).as_deref() == Some(me),
+        _ => true,
+    }
+}
+
 pub(super) fn spawn_accept_loop(connection: Connection, shared: Arc<Shared>, conn_id: u64) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let slots = Arc::new(Semaphore::new(MAX_STREAMS));
@@ -80,6 +94,11 @@ async fn serve_stream(shared: &Shared, conn_id: u64, mut send: iroh::endpoint::S
         let _ = send.reset(1u32.into());
         return;
     };
+    if !target_allowed(&target, shared.conn_user(conn_id).as_deref()) {
+        shared.log.line("preview: refused a stream for something that is not the account's");
+        let _ = send.reset(4u32.into());
+        return;
+    }
     match target {
         PreviewTarget::PortProbe(port) => {
             // One status byte: the phone does not have to wait out a reset.

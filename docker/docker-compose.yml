@@ -14,18 +14,24 @@ services:
     restart: unless-stopped
     environment:
       # FLOWCODE_PAIR: "1"   # print a pairing ticket at every start
+      # FLOWCODE_HOST_NAME: ""   # what the host is called (else headless.json "name", else the first-run name,
+      #                          # else the container's host name unless it looks like an id)
       TZ: UTC
       # FLOWCODE_MCP_HTTP_TOKEN: ""   # fixed MCP token (default: generated, kept in the volume)
       # PUID: "1000"                  # run as another uid than the image's 568 (a volume made by an older image)
       # FLOW_SPACE_KEY: ""            # run as a Flow OS space: this key is asked for everywhere (and is the MCP
       #                               # bearer); the host then listens on 3070, so publish "127.0.0.1:3070:3070"
+    # The host makes a Linux user per Flowcode account (useradd) and starts their shells and agents as that uid,
+    # (KILL: to stop what it started as another uid) so it needs these capabilities and nothing else (the processes it starts for an account have none).
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE, FOWNER, KILL]
     volumes:
-      - flowcode-home:/home/flowcode
-      # A named volume (not ./work): Docker would create a bind-mounted folder owned by root, which the
-      # container's user cannot write to. Browse it with `docker compose exec flowcode-host ls /work`.
-      - flowcode-work:/work
+      # /home: the host's own state (/home/flowcode) and one private home per account (/home/<name>/progetti).
+      # Coming from an older image (volumes flowcode-home at /home/flowcode and flowcode-work at /work)? See
+      # README, "Upgrading". A named volume (not a bind mount): Docker would create a folder owned by root.
+      - flowcode-home:/home
     ports:
-      # Web UI (http://localhost:7777/, no login) and MCP for other agents (see README). Host loopback only: reach it from elsewhere with
+      # Web UI (http://localhost:7777/, with accounts: the first visit creates the administrator) and MCP for other agents (see README). Host loopback only: reach it from elsewhere with
       # an SSH tunnel or Tailscale, never by publishing it on a public address.
       - "127.0.0.1:7777:7777"
     # iroh (the desktop app's connection) needs no port: it connects outbound.
@@ -33,4 +39,3 @@ services:
     # cpus: 4
 volumes:
   flowcode-home:
-  flowcode-work:

@@ -153,6 +153,19 @@ pub(super) fn run(request: FsRequest, config: Option<&Path>) -> Result<FsRespons
     run_for(request, config, None)
 }
 
+/// `run_for` as an account of a host with accounts: what the host makes or rewrites for it is handed to its uid
+/// (the host process is not that uid, see `headless::confine`).
+pub(super) fn run_for_user(request: FsRequest, config: Option<&Path>, slot: Option<(String, u64)>, as_user: Option<&crate::headless::RunAs>) -> Result<FsResponse, String> {
+    let response = run_for(request, config, slot)?;
+    #[cfg(unix)]
+    if let (Some(run_as), FsResponse::Done { path }) = (as_user, &response) {
+        crate::headless::confine::chown_tree(Path::new(path), run_as.uid, run_as.gid);
+    }
+    #[cfg(not(unix))]
+    let _ = as_user;
+    Ok(response)
+}
+
 /// `run`, with the claimed generation for a `Search` (`begin_search`); without one the search gets a counter of its own.
 pub(super) fn run_for(request: FsRequest, config: Option<&Path>, slot: Option<(String, u64)>) -> Result<FsResponse, String> {
     match request {

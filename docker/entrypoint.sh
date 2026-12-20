@@ -1,11 +1,15 @@
 #!/bin/bash
 # Headless Flowcode: virtual X display, then the app (stdin stays attached so
-# typing "pair" on `docker attach` prints a fresh pairing ticket).
+# typing "pair" or "user add <name>" on `docker attach` reaches the host).
 set -e
 
 # Started as root (the image's default): make the volumes belong to the app's user, then drop to it.
 # The user is uid 568 (the one Flow OS spaces run as); PUID/PGID run it as another, e.g. PUID=1000 for a
 # volume made by an older image. Started as another user (`--user`), none of this applies.
+#
+# The host keeps CAP_SETUID/SETGID/CHOWN/DAC_OVERRIDE/FOWNER/KILL (ambient) instead of dropping everything: it makes
+# the Linux account of each Flowcode user (useradd), starts their shells and agents as their uid (setpriv), and
+# reads their homes through its path guard. Everything it starts for a user has no capability left.
 if [ "$(id -u)" = 0 ]; then
   uid="${PUID:-568}"
   gid="${PGID:-$uid}"
@@ -13,11 +17,24 @@ if [ "$(id -u)" = 0 ]; then
   if [ "$uid" = 0 ]; then echo "PUID=0 would run the app as root: refused" >&2; exit 1; fi
   [ "$(id -g flowcode)" = "$gid" ] || groupmod -o -g "$gid" flowcode
   [ "$(id -u flowcode)" = "$uid" ] || usermod -o -u "$uid" -g "$gid" flowcode
-  # Only what is not already theirs: a volume that is, costs one stat, not a walk through every file.
-  for dir in /home/flowcode /work /data /config; do
+  # Only what is not already theirs: a volume that is, costs one stat, not a walk through every file. The homes of
+  # the accounts under /home are the host's to hand out (it chowns them), and /work (an older host's) too.
+  mkdir -p /home/flowcode
+  for dir in /home/flowcode /data /config; do
     [ -d "$dir" ] || continue
     [ "$(stat -c %u "$dir")" = "$uid" ] || chown -R "$uid:$gid" "$dir"
   done
+  # The accounts' homes are private (0700, made by the host); this one holds the host's own state and the agent
+  # adapters they run, so it may be entered but not listed.
+  chmod 0755 /home
+  chmod 0711 /home/flowcode
+  caps="+setuid,+setgid,+chown,+dac_override,+fowner,+kill"
+  # A container started with fewer capabilities (some NAS platforms) cannot grant them: the host then still runs,
+  # without accounts' Linux users (it says so in the log).
+  if setpriv --reuid="$uid" --regid="$gid" --init-groups --inh-caps="$caps" --ambient-caps="$caps" true 2>/dev/null; then
+    exec setpriv --reuid="$uid" --regid="$gid" --init-groups --inh-caps="$caps" --ambient-caps="$caps" env HOME=/home/flowcode "$0" "$@"
+  fi
+  echo "entrypoint: capabilities ($caps) are not available: accounts cannot be made. Allow them with cap_add." >&2
   exec setpriv --reuid="$uid" --regid="$gid" --init-groups env HOME=/home/flowcode "$0" "$@"
 fi
 

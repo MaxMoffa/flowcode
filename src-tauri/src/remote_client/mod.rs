@@ -663,6 +663,26 @@ pub async fn remote_host_pair(
     // Checked before the other PC registers this one: failing after the
     // handshake would leave an orphan device there.
     clients.load_hosts()?;
+    // A link with no code (a host with accounts, where the account logs in instead): remembered as it is, and the
+    // first connection answers `login_required` (see `remote_host_login`).
+    if parsed.code.is_empty() {
+        let host_name = host::clean_peer_name(&parsed.host, "Flowcode");
+        let pairing = Pairing { node: parsed.node, token: String::new(), host_name, device_name };
+        let id = link::computer_id(&pairing.node);
+        clients.modify_hosts(|list| {
+            list.retain(|p| link::computer_id(&p.node) != id);
+            list.push(pairing.clone());
+        })?;
+        clients.ensure_conn(&pairing);
+        clients.update_info(&app, &id, |info| {
+            info.host_name = pairing.host_name.clone();
+            info.device_name = pairing.device_name.clone();
+        });
+        let _ = app.emit(EVT_LIST, ());
+        clients.start_host(&app, &pairing, None, false);
+        let info = clients.lock().get(&id).map(|c| c.info.clone());
+        return info.ok_or_else(|| "the computer vanished".to_string());
+    }
     let result = tokio::select! {
         r = async {
             let endpoint = clients.endpoint().await.map_err(LinkError::Transient)?;
@@ -698,6 +718,28 @@ pub async fn remote_host_pair(
     clients.start_host(&app, &pairing, Some(session), false);
     let info = clients.lock().get(&id).map(|c| c.info.clone());
     info.ok_or_else(|| "the computer vanished".to_string())
+}
+
+/// Logs in to a PC whose host has accounts, where the connection answered `login_required`: the account's name and
+/// password are traded for a device token, stored as a pairing is. Errors: `invalid`, `disabled`, `rate:<seconds>`.
+#[tauri::command]
+pub async fn remote_host_login(app: AppHandle, clients: State<'_, Arc<RemoteClients>>, host_id: String, name: String, password: String) -> Result<(), String> {
+    let clients = Arc::clone(clients.inner());
+    let pairing = { let c = Arc::clone(&clients); let id = host_id.clone(); crate::blocking(move || c.pairing_of(&id)).await? }.ok_or_else(|| "unknown computer".to_string())?;
+    let endpoint = clients.endpoint().await?;
+    let login = ClientMsg::Login { user: name.trim().to_string(), password, device_name: pairing.device_name.clone() };
+    let session = link::handshake_with(&endpoint, &pairing.node, link::DIAL_TIMEOUT, login, || {}, |_| {}).await.map_err(|e| e.message().to_string())?;
+    let token = session.token.clone().ok_or_else(|| "the computer did not issue a token".to_string())?;
+    let host_name = host::clean_peer_name(&session.host_name, &pairing.host_name);
+    let updated = Pairing { node: pairing.node.clone(), token, host_name, device_name: pairing.device_name.clone() };
+    let id = link::computer_id(&updated.node);
+    let (node, replacement) = (updated.node.clone(), updated.clone());
+    { let c = Arc::clone(&clients); crate::blocking(move || c.modify_hosts(|list| { if let Some(p) = list.iter_mut().find(|p| p.node == node) { *p = replacement; } })).await?; }
+    clients.ensure_conn(&updated);
+    clients.update_info(&app, &id, |info| { info.host_name = updated.host_name.clone(); info.error = None; });
+    let _ = app.emit(EVT_LIST, ());
+    clients.start_host(&app, &updated, Some(session), false);
+    Ok(())
 }
 
 /// "Cancel" on the waiting page: stops a pair that waits for the other PC.

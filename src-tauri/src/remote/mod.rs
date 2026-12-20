@@ -32,6 +32,7 @@ mod sizes;
 mod stream;
 mod tabs;
 mod transport;
+mod scope;
 mod views;
 mod web;
 
@@ -235,6 +236,8 @@ impl Link {
 
 struct ConnEntry {
     device_id: String,
+    /// The account of the device on a host with accounts.
+    user: Option<String>,
     kick: watch::Sender<Option<Kick>>,
     link: Link,
 }
@@ -427,9 +430,9 @@ mod tests {
             let (old_kick, old_rx) = watch::channel(None);
             let (other_kick, other_rx) = watch::channel(None);
             let (new_kick, new_rx) = watch::channel(None);
-            install_connection(&mut conns, 1, ConnEntry { device_id: "phone".into(), kick: old_kick, link: Link::Iroh(connections[0].clone()) });
-            install_connection(&mut conns, 2, ConnEntry { device_id: "other".into(), kick: other_kick, link: Link::Iroh(connections[1].clone()) });
-            install_connection(&mut conns, 3, ConnEntry { device_id: "phone".into(), kick: new_kick, link: Link::Iroh(connections[2].clone()) });
+            install_connection(&mut conns, 1, ConnEntry { device_id: "phone".into(), user: None, kick: old_kick, link: Link::Iroh(connections[0].clone()) });
+            install_connection(&mut conns, 2, ConnEntry { device_id: "other".into(), user: None, kick: other_kick, link: Link::Iroh(connections[1].clone()) });
+            install_connection(&mut conns, 3, ConnEntry { device_id: "phone".into(), user: None, kick: new_kick, link: Link::Iroh(connections[2].clone()) });
             assert_eq!(conns.len(), 2);
             assert_eq!(*old_rx.borrow(), Some(Kick::Replaced));
             assert_eq!(*other_rx.borrow(), None);

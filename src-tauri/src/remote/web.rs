@@ -124,7 +124,7 @@ where
 }
 
 /// Serves one browser connection on an already upgraded WebSocket, until it or the host ends it.
-pub async fn serve_web_socket<S>(app: &AppHandle, mut ws: WebSocketStream<S>)
+pub async fn serve_web_socket<S>(app: &AppHandle, mut ws: WebSocketStream<S>, who: Option<(String, Option<String>)>)
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -142,9 +142,16 @@ where
         node_id: String::new(),
         created_at: now_ms(),
         last_seen_at: None,
+        user: who.as_ref().map(|(user, _)| user.clone()),
     };
     let (sink, stream) = ws.split();
-    let wire = Wire::Web { sink: Box::pin(sink), stream: Box::pin(stream), stop: Arc::new(tokio::sync::Notify::new()) };
+    let stop = Arc::new(tokio::sync::Notify::new());
+    // Ending the session (or turning the account off) wakes this socket, which then closes.
+    let _registered = match (&who, crate::headless::sessions::get()) {
+        (Some((user, session)), Some(sessions)) => Some(sessions.register_socket(session.clone(), user, Arc::clone(&stop))),
+        _ => None,
+    };
+    let wire = Wire::Web { sink: Box::pin(sink), stream: Box::pin(stream), stop };
     let started = Instant::now();
     shared.log.line(&format!("web {n}: browser connected"));
     let why = run_link(Arc::clone(&shared), wire, shutdown, device, None).await;
@@ -200,7 +207,7 @@ const HOP_HEADERS: &[&str] = &["connection", "keep-alive", "proxy-connection", "
 /// Passes one HTTP request through to a preview `target` (a loopback port, or the files of a chat or a
 /// browser page) as `path_and_query`, and streams the answer back. Port blocking and the files servers'
 /// own checks apply as on the iroh link. An upgrade (a dev server's WebSocket) gets 501.
-pub async fn tunnel(app: &AppHandle, target: PreviewTarget, req: Request<Incoming>, path_and_query: &str) -> Response<WebBody> {
+pub async fn tunnel(app: &AppHandle, target: PreviewTarget, req: Request<Incoming>, path_and_query: &str, user: Option<&str>) -> Response<WebBody> {
     let Some(shared) = app.try_state::<RemoteState>().map(|s| Arc::clone(&s.0)) else {
         return text_response(StatusCode::SERVICE_UNAVAILABLE, "remote access is off");
     };
@@ -213,6 +220,9 @@ pub async fn tunnel(app: &AppHandle, target: PreviewTarget, req: Request<Incomin
     let Ok(uri) = path_and_query.parse::<hyper::Uri>() else {
         return text_response(StatusCode::BAD_REQUEST, "bad path");
     };
+    if !preview::target_allowed(&target, user) {
+        return text_response(StatusCode::NOT_FOUND, "not found");
+    }
     let (io, host) = match preview::open_http_target(&shared, target).await {
         Ok(opened) => opened,
         Err((status, message)) => return text_response(status, message),
