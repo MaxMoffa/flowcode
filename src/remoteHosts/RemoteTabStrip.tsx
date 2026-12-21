@@ -9,11 +9,11 @@ import { useConfirmDialog } from "../dialog/ConfirmDialogContext";
 import { BusySweep, TabScrollArrows, useRowOverflow } from "../terminal/TabStrip";
 import { MenuIcons } from "../context-menu/menuIcons";
 import { useOpenContextMenu, type ContextMenuItem } from "../context-menu/ContextMenuContext";
-import { closeRemoteEntry, connectHost, remoteCallTabId, remoteEntries, selectRemoteKey, sendToHost, useHost, useHostState, type RemoteEntry } from "./remoteHosts";
+import { closeLauncherTab, closeRemoteEntry, connectHost, openLauncherTab, remoteCallTabId, remoteEntries, selectRemoteKey, sendToHost, useHost, useHostState, type RemoteEntry } from "./remoteHosts";
 import { statusLabel } from "./HostSelector";
 import { closeRemoteEditor, showRemoteEditor, useRemoteEditors } from "./remoteFiles";
 import { RemoteNewTab } from "./RemoteNewTab";
-import { ProjectLauncher, useFolderFirst } from "./ProjectLauncher";
+import { useFolderFirst } from "./ProjectLauncher";
 import { groupAttention, isTabColor } from "../tabs/tabGroups";
 import type { TabGroupInfo } from "../../shared/remote-types";
 import "../terminal/tabstrip.css";
@@ -60,7 +60,7 @@ function entryIcon(entry: RemoteEntry, attention: Attention) {
 export function RemoteTabStrip({ hostId }: { hostId: string }) {
   useI18n();
   const host = useHost(hostId);
-  const { tabs, chats, activeKey, pendingTab } = useHostState(hostId);
+  const { tabs, chats, activeKey, pendingTab, launcherTab } = useHostState(hostId);
   const editors = useRemoteEditors(hostId);
   const confirm = useConfirmDialog();
   const openMenu = useOpenContextMenu();
@@ -71,7 +71,12 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
   // Flow's "Nuova chat" / "Nuovo terminale" / "Apri cartella" intents open the same dialog as the "+" (hidden inside Flow).
   const newRequest = useNewTabRequest();
   useEffect(() => {
-    if (takeNewTabRequest(newRequest)) setNewDialog(true);
+    if (!takeNewTabRequest(newRequest)) return;
+    if (folderFirst) {
+      openLauncherTab(hostId);
+      showRemoteEditor(hostId, null);
+    } else setNewDialog(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newRequest]);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -300,6 +305,38 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
           data-tauri-drag-region
         >
           {renderRow()}
+          {launcherTab && (
+            <div
+              key={launcherTab.key}
+              className={"term-tab" + (launcherTab.key === activeKey && !editors.front ? " is-active" : "")}
+              onClick={() => {
+                selectRemoteKey(hostId, launcherTab.key);
+                showRemoteEditor(hostId, null);
+              }}
+              onAuxClick={(e) => {
+                if (e.button !== 1) return;
+                e.preventDefault();
+                closeLauncherTab(hostId);
+              }}
+            >
+              <span className="term-tab-dot" />
+              <span className="term-tab-label">{t("remoteHosts.newTab")}</span>
+              <button
+                type="button"
+                className="term-tab-close"
+                aria-label={t("tabs.closeNamed", { name: t("remoteHosts.newTab") })}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeLauncherTab(hostId);
+                }}
+              >
+                <svg viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round">
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                </svg>
+              </button>
+            </div>
+          )}
           {pendingTab && (
             <div
               key={pendingTab.key}
@@ -355,13 +392,18 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
         </div>
         <TabScrollArrows canScrollLeft={canScrollLeft} canScrollRight={canScrollRight} onScroll={scrollByPage} />
       </div>
-      <button type="button" className="term-tab-new" aria-label={t("remoteHosts.newTab")} title={t("remoteHosts.newTab")} disabled={!online} onClick={() => setNewDialog(true)}>
+      <button type="button" className="term-tab-new" aria-label={t("remoteHosts.newTab")} title={t("remoteHosts.newTab")} disabled={!online} onClick={() => {
+        if (folderFirst) {
+          openLauncherTab(hostId);
+          showRemoteEditor(hostId, null);
+        } else setNewDialog(true);
+      }}>
         <svg viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round">
           <line x1="12" y1="5" x2="12" y2="19" />
           <line x1="5" y1="12" x2="19" y2="12" />
         </svg>
       </button>
-      {newDialog && (folderFirst ? <ProjectLauncher hostId={hostId} variant="dialog" onClose={() => setNewDialog(false)} /> : <RemoteNewTab hostId={hostId} frontCwd={frontCwd} onClose={() => setNewDialog(false)} />)}
+      {newDialog && !folderFirst && <RemoteNewTab hostId={hostId} frontCwd={frontCwd} onClose={() => setNewDialog(false)} />}
       {host && !online && (
         <span className={"host-chip is-" + host.status} title={host.error ?? statusLabel(host)}>
           {host.status === "connecting" ? (host.error ? t("remoteHosts.status.retrying", { error: host.error }) : t("remoteHosts.status.connectingDots")) : host.error ? t("remoteHosts.status.refused", { error: host.error }) : t("remoteHosts.status.offlineDash")}

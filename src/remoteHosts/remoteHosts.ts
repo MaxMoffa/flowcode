@@ -11,7 +11,7 @@ import type { ChatInfo, ClientMsg, MirroredSettings, ProfileAccounts, ProfileCli
 import { remoteEntries, type RemoteEntry } from "../../shared/remoteEntries";
 import { isAgentBusy, isAgentExited } from "../chat/chatModel";
 import { t } from "../i18n";
-import { isWeb } from "../web/isWeb";
+import { isWeb, WEB_HOST_ID } from "../web/isWeb";
 
 type HostStatus = "offline" | "connecting" | "online";
 
@@ -59,6 +59,22 @@ interface HostState {
   chatsFresh: boolean;
   /** A placeholder tab shown while a "new tab" request is in flight; `activeKey` is `GHOST_PREFIX + n` while it is in front. */
   pendingTab: PendingTab | null;
+  /** The "Nuova scheda" tab of a host with accounts (the project launcher); `activeKey` is its key while it is in front. */
+  launcherTab: LauncherTab | null;
+}
+
+export interface LauncherTab {
+  key: string;
+  /** The tab in front before it opened, restored when it closes. */
+  prevKey: string | null;
+}
+
+/** Key prefix of the launcher tab. */
+export const LAUNCHER_PREFIX = "launcher:";
+
+/** Whether a host gets the folder-first new tab (the project launcher): the web build's one host, or a host that reports accounts. */
+export function hostHasFolderFirst(hostId: string): boolean {
+  return !!snap.hosts[hostId]?.caps.includes("users") || (isWeb && hostId === WEB_HOST_ID);
 }
 
 export interface PendingTab {
@@ -80,7 +96,7 @@ interface Snapshot {
   activeHost: ActiveHost;
 }
 
-const EMPTY_STATE: HostState = { tabs: [], chats: [], settings: null, profiles: [], defaultAccounts: null, defaultEntries: null, defaultLoggedIn: null, activeKey: null, chatsFresh: true, pendingTab: null };
+const EMPTY_STATE: HostState = { tabs: [], chats: [], settings: null, profiles: [], defaultAccounts: null, defaultEntries: null, defaultLoggedIn: null, activeKey: null, chatsFresh: true, pendingTab: null, launcherTab: null };
 
 /** How long after "new terminal"/"new chat" the first tab to appear is taken as the new one. */
 const NEW_TAB_WAIT_MS = 10_000;
@@ -141,6 +157,7 @@ const closingKey = (hostId: string, key: string) => `${hostId}\u0000${key}`;
 /** Keys before a "new" request, per host, until the new tab shows up (or the wait ends). */
 const pendingNew = new Map<string, { before: Set<string>; until: number; match?: EntryMatch; owner?: string; ghost?: string; token?: number; timer?: ReturnType<typeof setTimeout> }>();
 let ghostSeq = 0;
+let launcherSeq = 0;
 
 /** A predicate on entries that may also say what the request will open, so a ghost tab can stand in for it. */
 export type EntryMatch = ((e: RemoteEntry) => boolean) & { ghost?: { kind: "chat" | "pty"; agent?: string; cwd?: string } };
@@ -242,9 +259,11 @@ export function applyMessages(hostId: string, msgs: ServerMsg[], cached = false)
       const fresh = pending && !expired ? firstNewEntry(pending.before, entries, pending.match) : null;
       if (fresh) clearPending(hostId);
       if (fresh) clearVanished(hostId);
-      if (fresh) return { ...next, pendingTab: null, activeKey: fresh };
+      if (fresh) return { ...next, pendingTab: null, launcherTab: next.launcherTab && next.activeKey === next.launcherTab.key ? null : next.launcherTab, activeKey: fresh };
       // The ghost stays in front until the real tab shows up (it is not among the keys, so chooseActive would drop it).
       if (!expired && next.pendingTab && next.activeKey === next.pendingTab.key) return next;
+      // Likewise the launcher tab: it is not a real entry.
+      if (next.launcherTab && next.activeKey === next.launcherTab.key) return expired && next.pendingTab ? { ...next, pendingTab: null } : next;
       if (expired && next.pendingTab) {
         const prevKey = next.pendingTab.prevKey;
         const back = next.activeKey === next.pendingTab.key ? (prevKey && keys.includes(prevKey) ? prevKey : pickActiveKey(null, keys)) : next.activeKey;
@@ -475,12 +494,35 @@ export function expectNewTab(hostId: string, match?: EntryMatch, owner?: string)
   if (!owner && match?.ghost) {
     const key = GHOST_PREFIX + ++ghostSeq;
     // A ghost already in front keeps the real tab to return to.
-    const prevKey = s.pendingTab ? s.pendingTab.prevKey : s.activeKey;
+    // The launcher tab in front is replaced by the ghost: the ghost returns to what the launcher would have.
+    const launcherFront = !!s.launcherTab && s.activeKey === s.launcherTab.key;
+    const prevKey = launcherFront ? s.launcherTab!.prevKey : s.pendingTab ? s.pendingTab.prevKey : s.activeKey;
     entry.ghost = key;
     entry.timer = setTimeout(() => dropGhost(hostId, key), NEW_TAB_WAIT_MS);
-    patchState(hostId, (st) => ({ ...st, pendingTab: { key, ...match.ghost!, prevKey }, activeKey: key }));
+    patchState(hostId, (st) => ({ ...st, pendingTab: { key, ...match.ghost!, prevKey }, launcherTab: launcherFront ? null : st.launcherTab, activeKey: key }));
   }
   return entry.token!;
+}
+
+/** Opens the "Nuova scheda" tab (the project launcher) in front, or just brings the one already open to the front. */
+export function openLauncherTab(hostId: string) {
+  patchState(hostId, (s) => {
+    if (s.launcherTab) return s.activeKey === s.launcherTab.key ? s : { ...s, activeKey: s.launcherTab.key };
+    const key = LAUNCHER_PREFIX + ++launcherSeq;
+    const prevKey = s.pendingTab && s.activeKey === s.pendingTab.key ? s.pendingTab.prevKey : s.activeKey;
+    return { ...s, launcherTab: { key, prevKey }, activeKey: key };
+  });
+}
+
+/** Closes the launcher tab; when it was in front, the tab before it comes back. */
+export function closeLauncherTab(hostId: string) {
+  patchState(hostId, (s) => {
+    const l = s.launcherTab;
+    if (!l) return s;
+    if (s.activeKey !== l.key) return { ...s, launcherTab: null };
+    const keys = remoteEntries(s.tabs, s.chats).map((e) => e.key);
+    return { ...s, launcherTab: null, activeKey: l.prevKey && keys.includes(l.prevKey) ? l.prevKey : pickActiveKey(null, keys) };
+  });
 }
 
 /** Forgets a host's wait for a new tab (and its ghost timer); the ghost itself is left to `dropGhost`. */
@@ -548,6 +590,10 @@ export function closeRemoteEntry(hostId: string, entry: RemoteEntry) {
 export const remoteShortcuts = {
   newTab(hostId: string) {
     if (snap.hosts[hostId]?.status !== "online") return;
+    if (hostHasFolderFirst(hostId)) {
+      openLauncherTab(hostId);
+      return;
+    }
     const token = expectNewTab(hostId, terminalLike());
     void sendToHost(hostId, { t: "newtab" }).then((ok) => {
       if (!ok) abortExpectedTab(hostId, token);
@@ -555,13 +601,17 @@ export const remoteShortcuts = {
   },
   closeTab(hostId: string) {
     const s = snap.state[hostId] ?? EMPTY_STATE;
+    if (s.launcherTab && s.activeKey === s.launcherTab.key) {
+      closeLauncherTab(hostId);
+      return;
+    }
     const entry = remoteEntries(s.tabs, s.chats).find((e) => e.key === s.activeKey);
     if (entry) closeRemoteEntry(hostId, entry);
   },
   /** `delta` steps along the strip, wrapping around. */
   step(hostId: string, delta: number) {
     const s = snap.state[hostId] ?? EMPTY_STATE;
-    const keys = remoteEntries(s.tabs, s.chats).map((e) => e.key);
+    const keys = [...remoteEntries(s.tabs, s.chats).map((e) => e.key), ...(s.launcherTab ? [s.launcherTab.key] : [])];
     if (keys.length === 0) return;
     const at = Math.max(0, keys.indexOf(s.activeKey ?? ""));
     selectRemoteKey(hostId, keys[(at + delta + keys.length) % keys.length]);
@@ -569,7 +619,7 @@ export const remoteShortcuts = {
   /** `index` -1 = the last tab. */
   select(hostId: string, index: number) {
     const s = snap.state[hostId] ?? EMPTY_STATE;
-    const keys = remoteEntries(s.tabs, s.chats).map((e) => e.key);
+    const keys = [...remoteEntries(s.tabs, s.chats).map((e) => e.key), ...(s.launcherTab ? [s.launcherTab.key] : [])];
     const key = index < 0 ? keys[keys.length - 1] : keys[index];
     if (key) selectRemoteKey(hostId, key);
   },

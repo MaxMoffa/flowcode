@@ -2,22 +2,16 @@
 .pl-page {
   position: absolute;
   inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  overflow-y: auto;
-}
-
-.pl-panel {
-  --modal-w: 600px;
-  --modal-pad: 20px;
-  max-height: calc(100vh - 48px);
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  padding: 32px 24px;
   overflow-y: auto;
 }
 
 .pl {
-  width: min(560px, 100%);
+  width: min(520px, 100%);
+  margin: auto;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -26,12 +20,13 @@
 
 .pl-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 650;
+  margin-bottom: 2px;
 }
 
 .pl-sub {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--fg-muted);
 }
 
@@ -49,7 +44,7 @@
   margin: 12px 0 10px;
   padding: 0 10px;
   border-radius: 9px;
-  background: var(--card-bg);
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
   box-shadow: inset 0 0 0 1px var(--border);
   color: var(--fg-muted);
 }
@@ -87,9 +82,44 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  max-height: 340px;
-  overflow-y: auto;
   padding: 2px;
+}
+
+.pl-card-wrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.pl-card-wrap > .pl-card {
+  width: 100%;
+}
+
+.pl-card-more {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  display: none;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.pl-card-wrap:hover .pl-card-more,
+.pl-card-more:focus-visible {
+  display: grid;
+}
+
+.pl-card-more:hover {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+  color: var(--fg);
 }
 
 .pl-loading {
@@ -105,10 +135,11 @@
   flex-direction: column;
   gap: 3px;
   min-width: 0;
-  padding: 9px 10px;
+  min-height: 66px;
+  padding: 10px 12px;
   border: 0;
   border-radius: 10px;
-  background: var(--card-bg);
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
   color: var(--fg);
   font: inherit;
   text-align: left;
@@ -117,7 +148,7 @@
 }
 
 .pl-card:hover {
-  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
 }
 
 .pl-card.is-selected {
@@ -166,7 +197,7 @@
 
 .pl-card.is-new:hover {
   color: var(--fg);
-  background: var(--card-bg);
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
 }
 
 .pl-folder {
@@ -226,6 +257,21 @@
   white-space: nowrap;
 }
 
+.pl .settings-choice {
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 16%, transparent);
+}
+
+.pl .settings-choice.is-primary {
+  box-shadow: none;
+}
+
+.pl .settings-choice.is-active {
+  box-shadow: none;
+}
+
 .pl-sp {
   flex: 1;
 }
@@ -235,7 +281,7 @@
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 28px 0 12px;
+  padding: 40px 0 16px;
   text-align: center;
 }
 

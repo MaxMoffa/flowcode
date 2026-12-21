@@ -1,29 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { createPortal } from "react-dom";
-import { useExitGhost } from "../hooks/useExitGhost";
 import { t, useI18n } from "../i18n";
 import { useRelativeTime } from "../newtab/useRelativeTime";
 import { useAuthUser } from "../web/auth/authStore";
-import { isWeb, WEB_HOST_ID } from "../web/isWeb";
+import { isWeb } from "../web/isWeb";
 import { agentsForCaps, startOnHost } from "./remoteNewTabSource";
 import { hostRequest } from "./hostRequest";
 import { remoteFsBackend } from "./remoteFs";
 import { remoteGitBackend } from "./remoteGit";
-import { useHost } from "./remoteHosts";
+import { hostHasFolderFirst, useHost } from "./remoteHosts";
 import { changeCount, cloneCommand, filterProjects, homeRelative, lastChatOf, projectsRoot, typedPath, validFolderName, PROJECTS_DIR } from "./launcherHelpers";
 import type { HistoryEntries } from "../agents/historyRows";
 import { isAgentCli, type AgentCli } from "../../shared/agentRegistry";
 import { useOpenContextMenu } from "../context-menu/ContextMenuContext";
 import { openProjectMove } from "./projectMove";
-import "../dialog/modal.css";
 import "../settings/settings-page.css";
 import "./project-launcher.css";
 import "./project-move.css";
 
 /** Whether a host gets the folder-first new tab: the web build (one Docker host with accounts), or a host that reports accounts. */
 export function useFolderFirst(hostId: string): boolean {
-  const host = useHost(hostId);
-  return !!host?.caps.includes("users") || (isWeb && hostId === WEB_HOST_ID);
+  useHost(hostId);
+  return hostHasFolderFirst(hostId);
 }
 
 interface Project {
@@ -136,8 +133,9 @@ function useProjects(hostId: string, root: string | null) {
 type Mode = null | "folder" | "clone";
 
 /** The new tab and the empty workspace of a host with accounts (variant A1): pick a project folder, then open a chat with
- * the user's default agent, or a terminal. `dialog`: over the workspace (the "+"); `page`: in place of it (no tabs). */
-export function ProjectLauncher({ hostId, variant, onClose }: { hostId: string; variant: "page" | "dialog"; onClose?: () => void }) {
+ * the user's default agent, or a terminal. Shown in the workspace when no tab is open and in the "Nuova scheda" tab; the ghost tab that
+ * `startOnHost` makes replaces that tab while the new one opens. */
+export function ProjectLauncher({ hostId }: { hostId: string; variant?: "page" }) {
   useI18n();
   const host = useHost(hostId);
   // The web build knows its one signed-in user; the desktop app takes it from what each host said in `ready`.
@@ -155,7 +153,6 @@ export function ProjectLauncher({ hostId, variant, onClose }: { hostId: string; 
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
-  const exitRef = useExitGhost<HTMLDivElement>();
   const openMenu = useOpenContextMenu();
 
   const shown = useMemo(() => filterProjects(projects ?? [], query), [projects, query]);
@@ -180,11 +177,11 @@ export function ProjectLauncher({ hostId, variant, onClose }: { hostId: string; 
       if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
         e.preventDefault();
         searchRef.current?.focus();
-      } else if (e.key === "Escape" && variant === "dialog") onClose?.();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [variant, onClose]);
+  }, []);
 
   // Back on the tab: folders may have been made from a terminal meanwhile.
   useEffect(() => {
@@ -193,20 +190,14 @@ export function ProjectLauncher({ hostId, variant, onClose }: { hostId: string; 
     return () => document.removeEventListener("visibilitychange", on);
   }, [refresh]);
 
-  function done() {
-    if (variant === "dialog") onClose?.();
-  }
-
   function openChat(path: string | null = target) {
     if (!path) return;
     startOnHost(hostId, caps, { cwd: path, agent: agent ?? undefined });
-    done();
   }
 
   function openTerminal(path: string | null = target) {
     if (!path) return;
     startOnHost(hostId, caps, { cwd: path });
-    done();
   }
 
   async function submitMode() {
@@ -215,7 +206,6 @@ export function ProjectLauncher({ hostId, variant, onClose }: { hostId: string; 
     if (mode === "clone") {
       if (!field.trim()) return;
       startOnHost(hostId, caps, { cwd: root, command: cloneCommand(field) });
-      done();
       return;
     }
     if (!validFolderName(field)) {
@@ -254,7 +244,7 @@ export function ProjectLauncher({ hostId, variant, onClose }: { hostId: string; 
   const crumb = target && home ? homeRelative(target, home) : home ? homeRelative(root ?? "", home) : "";
 
   const body = (
-    <div className={"pl pl-" + variant}>
+    <div className="pl">
       <h1 className="pl-title">{name ? t("launcher.title", { name }) : t("launcher.titleAnon")}</h1>
       <div className="pl-sub">
         {t("launcher.subtitle")} <span className="pl-crumb">{home ? homeRelative(root ?? "", home) : "~/" + PROJECTS_DIR}</span>
@@ -402,13 +392,5 @@ export function ProjectLauncher({ hostId, variant, onClose }: { hostId: string; 
     </div>
   );
 
-  if (variant === "page") return <div className="pl-page">{body}</div>;
-  return createPortal(
-    <div ref={exitRef} className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className="modal-panel pl-panel" role="dialog" aria-modal="true" aria-label={t("remoteHosts.newTab")}>
-        {body}
-      </div>
-    </div>,
-    document.body,
-  );
+  return <div className="pl-page">{body}</div>;
 }
