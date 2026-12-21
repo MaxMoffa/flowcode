@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Annotare immagini allegate · varianti</title>
+<style>
+  :root { --bg:#15110e; --surface:#1f1a16; --bar:#1a1612; --menu:#262019; --fg:#ece4da; --fg-muted:#a39887; --border:rgba(236,228,218,.1); --accent:#d9a35b; --on-accent:#1a140f; --scrim:rgba(10,8,6,.82); }
+  body.carta { --bg:#f3ece1; --surface:#fdf8f0; --bar:#efe6d8; --menu:#fffaf2; --fg:#2b241d; --fg-muted:#7a6d5d; --border:rgba(43,36,29,.13); --accent:#b07a2f; --on-accent:#fff; --scrim:rgba(40,32,24,.6); }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 "Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--fg); padding:28px 32px 80px; }
+  h1 { margin:0 0 6px; font-size:22px; }
+  header p { margin:0 0 6px; color:var(--fg-muted); max-width:1000px; }
+  .ctl { display:flex; gap:6px; align-items:center; margin:14px 0 22px; }
+  .ctl .lab { font-size:12px; color:var(--fg-muted); margin-right:4px; }
+  .ctl button, .btn { font:inherit; font-size:12.5px; padding:5px 11px; border-radius:8px; border:0; cursor:pointer; color:var(--fg-muted); background:color-mix(in srgb,var(--fg) 7%,transparent); }
+  .ctl button.on, .btn.pri { color:var(--on-accent); background:var(--accent); }
+  .base { max-width:1100px; padding:14px 16px; margin-bottom:30px; border-radius:12px; background:color-mix(in srgb,var(--accent) 8%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 25%,transparent); font-size:13px; }
+  .base ul { margin:6px 0 0; padding-left:18px; color:var(--fg-muted); }
+  .base b { color:var(--fg); }
+  h2.part { font-size:19px; margin:44px 0 4px; padding-top:18px; border-top:1px solid var(--border); }
+  h2.part + p { color:var(--fg-muted); margin:0 0 22px; max-width:1000px; font-size:13px; }
+  section.v { margin-bottom:52px; }
+  section.v h3 { margin:0 0 4px; font-size:15.5px; }
+  section.v h3 .k { display:inline-block; min-width:26px; padding:1px 7px; margin-right:8px; border-radius:6px; background:var(--accent); color:var(--on-accent); font-size:12px; text-align:center; }
+  .rec { font-size:11px; font-weight:700; color:var(--accent); margin-left:8px; vertical-align:2px; }
+  .vd { margin:0 0 12px; color:var(--fg-muted); max-width:1000px; font-size:13px; }
+  .row { display:flex; gap:22px; align-items:flex-start; flex-wrap:wrap; }
+  .pros { font-size:12.5px; color:var(--fg-muted); max-width:300px; margin:0; padding-left:16px; }
+  .pros li { margin-bottom:4px; }
+  .pros b { color:var(--fg); }
+  .hint { font-size:11.5px; color:var(--accent); margin:8px 0 0; }
+
+  /* ---- chat window mock ---- */
+  .win { position:relative; width:880px; height:560px; border-radius:14px; overflow:hidden; background:var(--surface); box-shadow:0 0 0 1px var(--border),0 20px 50px -20px rgba(0,0,0,.55); display:flex; flex-direction:column; }
+  .msgs { flex:1; padding:18px 22px; overflow:hidden; font-size:13px; color:var(--fg-muted); }
+  .bub { max-width:70%; padding:9px 13px; border-radius:14px; margin-bottom:10px; background:color-mix(in srgb,var(--fg) 6%,transparent); color:var(--fg); }
+  .bub.me { margin-left:auto; background:color-mix(in srgb,var(--accent) 18%,transparent); }
+  .composer { margin:0 16px 14px; border-radius:16px; background:color-mix(in srgb,var(--fg) 5%,var(--surface)); box-shadow:inset 0 0 0 1px var(--border); padding:8px 10px 8px; position:relative; transition:all .22s ease; }
+  .strip { display:flex; gap:6px; padding:2px 2px 6px; }
+  .tile { position:relative; width:48px; height:48px; border-radius:9px; overflow:hidden; cursor:zoom-in; box-shadow:inset 0 0 0 1px var(--border); flex:none; }
+  .tile img { width:100%; height:100%; object-fit:cover; display:block; }
+  .tile .x { position:absolute; top:2px; right:2px; width:16px; height:16px; border-radius:50%; background:rgba(0,0,0,.6); color:#fff; font-size:10px; display:grid; place-items:center; opacity:0; }
+  .tile:hover .x { opacity:1; }
+  .tile .pen { position:absolute; left:3px; bottom:3px; height:15px; padding:0 4px; border-radius:5px; background:var(--accent); color:var(--on-accent); font:700 9.5px/15px "Segoe UI",sans-serif; display:none; }
+  .tile.ann .pen { display:block; }
+  .tile.ann { box-shadow:0 0 0 1.5px var(--accent); }
+  .tile .hov { position:absolute; inset:0; display:grid; place-items:center; background:rgba(0,0,0,.45); color:#fff; font-size:15px; opacity:0; transition:opacity .15s; }
+  .tile:hover .hov { opacity:1; }
+  .ta { min-height:22px; padding:4px 4px; color:var(--fg); font-size:13.5px; white-space:pre-wrap; outline:none; }
+  .ta:empty::before { content:attr(data-ph); color:var(--fg-muted); }
+  .cbar { display:flex; align-items:center; gap:8px; margin-top:4px; font-size:12px; color:var(--fg-muted); }
+  .cbar .sp { flex:1; }
+  .send { width:30px; height:30px; border-radius:50%; background:var(--accent); color:var(--on-accent); display:grid; place-items:center; font-weight:700; }
+  .legend { margin:2px 4px 4px; padding:6px 9px; border-radius:9px; background:color-mix(in srgb,var(--accent) 9%,transparent); font-size:12px; color:var(--fg-muted); display:none; }
+  .legend.on { display:block; }
+  .legend b { color:var(--fg); }
+
+  /* ---- overlay base ---- */
+  .ov { position:absolute; inset:0; z-index:10; background:var(--scrim); backdrop-filter:blur(6px); display:none; }
+  .ov.on { display:flex; animation:fade .16s ease; }
+  @keyframes fade { from { opacity:0; } }
+  .stage { position:relative; flex:1; display:grid; place-items:center; padding:54px 30px 84px; min-width:0; }
+  .stage canvas { max-width:100%; max-height:100%; border-radius:8px; box-shadow:0 14px 40px -10px rgba(0,0,0,.7); cursor:crosshair; touch-action:none; background:#fff; }
+  .top { position:absolute; top:12px; left:16px; right:16px; display:flex; align-items:center; gap:8px; color:#eee; font-size:12.5px; }
+  .top .nm { opacity:.8; }
+  .top .sp { flex:1; }
+  .top .btn { background:rgba(255,255,255,.12); color:#eee; }
+  .top .btn.pri { background:var(--accent); color:var(--on-accent); }
+
+  /* toolbar (shared) */
+  .tb { display:flex; align-items:center; gap:3px; padding:5px; border-radius:14px; background:color-mix(in srgb,var(--menu) 92%,transparent); box-shadow:0 0 0 1px var(--border),0 12px 30px -8px rgba(0,0,0,.6); }
+  .tb .tl { width:32px; height:32px; border-radius:9px; display:grid; place-items:center; cursor:pointer; color:var(--fg-muted); }
+  .tb .tl:hover { background:color-mix(in srgb,var(--fg) 8%,transparent); color:var(--fg); }
+  .tb .tl.on { background:color-mix(in srgb,var(--accent) 24%,transparent); color:var(--fg); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 55%,transparent); }
+  .tb .tl svg { width:17px; height:17px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .tb .sep { width:1px; height:22px; background:var(--border); margin:0 4px; }
+  .tb .col { width:20px; height:20px; border-radius:50%; cursor:pointer; margin:0 2px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.25); }
+  .tb .col.on { box-shadow:0 0 0 2px var(--menu),0 0 0 3.5px var(--fg); }
+  .tb .wd { width:26px; height:32px; display:grid; place-items:center; cursor:pointer; border-radius:8px; }
+  .tb .wd i { display:block; border-radius:50%; background:var(--fg-muted); }
+  .tb .wd.on { background:color-mix(in srgb,var(--fg) 9%,transparent); }
+  .tb .wd.on i { background:var(--fg); }
+  .tb .pick { position:relative; width:20px; height:20px; border-radius:50%; margin:0 2px; background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red); cursor:pointer; overflow:hidden; }
+  .tb .pick input { position:absolute; inset:-6px; opacity:0; cursor:pointer; }
+  .tb.v { flex-direction:column; }
+  .tb.v .sep { width:22px; height:1px; margin:4px 0; }
+  .tb.v .col { margin:2px 0; }
+
+  /* A: bottom floating pill */
+  .ovA .tb { position:absolute; left:50%; bottom:18px; transform:translateX(-50%); }
+
+  /* B: side panel */
+  .ovB .side { width:270px; flex:none; background:var(--surface); border-left:1px solid var(--border); display:flex; flex-direction:column; }
+  .ovB .side h4 { margin:0; padding:14px 14px 4px; font-size:13px; }
+  .ovB .side .sub { padding:0 14px 10px; font-size:11.5px; color:var(--fg-muted); }
+  .ovB .notes { flex:1; overflow:auto; padding:0 10px; }
+  .ovB .note { display:flex; gap:8px; align-items:flex-start; padding:7px 6px; border-radius:9px; }
+  .ovB .note:hover { background:color-mix(in srgb,var(--fg) 5%,transparent); }
+  .ovB .note .n { width:20px; height:20px; border-radius:50%; flex:none; display:grid; place-items:center; color:#fff; font:700 11px/1 "Segoe UI",sans-serif; margin-top:3px; box-shadow:0 0 0 1.5px #fff; }
+  .ovB .note textarea { flex:1; resize:none; min-height:30px; font:inherit; font-size:12.5px; color:var(--fg); background:color-mix(in srgb,var(--fg) 5%,transparent); border:0; border-radius:7px; padding:5px 7px; outline:none; }
+  .ovB .note textarea:focus { box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 60%,transparent); }
+  .ovB .note .del { color:var(--fg-muted); cursor:pointer; font-size:12px; padding:4px; }
+  .ovB .empty { color:var(--fg-muted); font-size:12px; padding:12px 8px; text-align:center; }
+  .ovB .side .ft { padding:10px 12px; border-top:1px solid var(--border); display:flex; gap:6px; justify-content:flex-end; }
+  .ovB .tb { position:absolute; left:14px; top:50%; transform:translateY(-50%); }
+  .ovB .stage { padding:54px 30px 30px 70px; }
+
+  /* C: inline in composer */
+  .winC .composer.ed { margin:0 10px 10px; }
+  .edC { display:none; gap:8px; padding:4px 2px 8px; height:330px; }
+  .composer.ed .edC { display:flex; }
+  .composer.ed .strip { display:none; }
+  .edC .cv { flex:1; min-width:0; display:grid; place-items:center; background:color-mix(in srgb,var(--fg) 4%,transparent); border-radius:11px; position:relative; }
+  .edC canvas { max-width:100%; max-height:100%; border-radius:7px; cursor:crosshair; touch-action:none; background:#fff; }
+  .edC .tb { box-shadow:0 0 0 1px var(--border); align-self:flex-start; }
+  .edC .thumbs { display:flex; flex-direction:column; gap:6px; }
+  .edC .close { position:absolute; top:6px; right:6px; display:flex; gap:5px; }
+  .edC .close .btn { font-size:11.5px; padding:4px 9px; background:rgba(0,0,0,.55); color:#fff; }
+  .edC .close .btn.pri { background:var(--accent); color:var(--on-accent); }
+
+  .txtin { position:absolute; z-index:20; font:600 15px "Segoe UI",sans-serif; padding:2px 5px; border-radius:5px; border:0; outline:2px solid var(--accent); background:rgba(255,255,255,.92); color:#111; min-width:140px; }
+
+  /* model payload cards */
+  .pay { display:flex; gap:16px; flex-wrap:wrap; }
+  .card { width:330px; padding:14px; border-radius:12px; background:var(--surface); box-shadow:0 0 0 1px var(--border); font-size:12.5px; color:var(--fg-muted); }
+  .card h4 { margin:0 0 6px; color:var(--fg); font-size:13.5px; }
+  .card .blk { margin:8px 0; padding:7px 9px; border-radius:8px; background:color-mix(in srgb,var(--fg) 5%,transparent); font:11.5px/1.5 "JetBrains Mono",Consolas,monospace; color:var(--fg); white-space:pre-wrap; }
+  .card.rc { box-shadow:0 0 0 1.5px var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Annotare le immagini allegate · varianti</h1>
+  <p>Clic sulla miniatura nel composer → anteprima con strumenti di disegno (penna, evidenziatore, freccia, rettangolo, cerchio, testo) e colori. Il risultato torna nel composer e arriva al modello insieme al messaggio.</p>
+  <p><b>Tutte le varianti sono vere:</b> clicca la miniatura e disegna. Ctrl+Z / Ctrl+Y funzionano, Esc chiude.</p>
+</header>
+<div class="ctl"><span class="lab">Tema</span><button class="on" data-th="">Scuro</button><button data-th="carta">Carta</button></div>
+
+<div class="base">
+  <b>Comune a tutte le varianti</b>
+  <ul>
+    <li>Annotazioni <b>vettoriali e reversibili</b>: la miniatura mostra un badge ✎, riaprendo l'immagine si ritrovano i segni modificabili. L'originale non viene mai toccato.</li>
+    <li>Colori: 6 preset ad alto contrasto (rosso default) + selettore libero. 3 spessori. Il testo ha sempre un contorno così resta leggibile su qualsiasi sfondo.</li>
+    <li>Scorciatoie: <b>P</b> penna, <b>H</b> evidenziatore, <b>A</b> freccia, <b>R</b> rettangolo, <b>O</b> cerchio, <b>T</b> testo, <b>1–6</b> colori, Ctrl+Z/Y, Invio = Fatto.</li>
+    <li>Telefono: stessa logica a schermo intero, toolbar in basso (dita al posto del mouse) — da fare dopo aver scelto qui.</li>
+  </ul>
+</div>
+
+<h2 class="part">Parte 1 · Editor</h2>
+<p>Tre modi di presentare la stessa funzione.</p>
+
+<!-- ================= A ================= -->
+<section class="v">
+  <h3><span class="k">A</span>Studio — anteprima a tutto schermo, toolbar fluttuante in basso <span class="rec">CONSIGLIATA</span></h3>
+  <p class="vd">È la lightbox di oggi che diventa una lavagna: si apre già con la penna rossa pronta, disegni subito. Toolbar a pillola centrata in basso, "Fatto" in alto a destra.</p>
+  <div class="row">
+    <div class="win" id="winA">
+      <div class="msgs"><div class="bub">Fatto, il form di login è pronto. Vuoi che sistemi altro?</div></div>
+      <div class="composer">
+        <div class="strip"><div class="tile" data-open="A"><img alt=""><span class="pen">✎</span><span class="hov">✎</span><span class="x">✕</span></div></div>
+        <div class="ta" contenteditable data-ph="Scrivi un messaggio…">Sistema le cose che ho segnato</div>
+        <div class="cbar"><span>＋</span><span>Opus 5.5</span><span class="sp"></span><span class="send">↑</span></div>
+      </div>
+      <div class="ov ovA" id="ovA">
+        <div class="stage"></div>
+        <div class="top"><span class="nm">screenshot-login.png · 960×600</span><span class="sp"></span><span class="btn" data-act="cancel">Annulla</span><span class="btn pri" data-act="done">Fatto</span></div>
+        <div class="tb"></div>
+      </div>
+    </div>
+    <ul class="pros">
+      <li><b>Zero attrito</b>: clic → disegni. Niente da imparare.</li>
+      <li>Massimo spazio all'immagine, come un viewer.</li>
+      <li>Riusa la lightbox esistente (ChatLightbox) come base.</li>
+      <li>Le indicazioni scritte restano nel messaggio, non sull'immagine (si può comunque usare lo strumento Testo).</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================= B ================= -->
+<section class="v">
+  <h3><span class="k">B</span>Revisione — segni numerati + pannello note a destra</h3>
+  <p class="vd">Ogni segno prende un numero; a destra scrivi cosa fare per ognuno. Il modello riceve l'immagine con i numeri e la lista "1 · …, 2 · …" nel testo del messaggio. Stile "review di un design".</p>
+  <div class="row">
+    <div class="win" id="winB">
+      <div class="msgs"><div class="bub">Fatto, il form di login è pronto. Vuoi che sistemi altro?</div></div>
+      <div class="composer">
+        <div class="strip"><div class="tile" data-open="B"><img alt=""><span class="pen">✎</span><span class="hov">✎</span><span class="x">✕</span></div></div>
+        <div class="legend" id="legB"></div>
+        <div class="ta" contenteditable data-ph="Scrivi un messaggio…"></div>
+        <div class="cbar"><span>＋</span><span>Opus 5.5</span><span class="sp"></span><span class="send">↑</span></div>
+      </div>
+      <div class="ov ovB" id="ovB">
+        <div class="stage"></div>
+        <div class="top" style="right:286px"><span class="nm">screenshot-login.png</span></div>
+        <div class="tb v"></div>
+        <div class="side">
+          <h4>Indicazioni</h4>
+          <div class="sub">Disegna sull'immagine, poi scrivi cosa vuoi per ogni segno.</div>
+          <div class="notes"></div>
+          <div class="ft"><span class="btn" data-act="cancel">Annulla</span><span class="btn pri" data-act="done">Fatto</span></div>
+        </div>
+      </div>
+    </div>
+    <ul class="pros">
+      <li><b>Istruzioni precise</b>: ogni segno ha la sua frase, il modello non deve indovinare.</li>
+      <li>Ottimo con tante correzioni sulla stessa immagine.</li>
+      <li>Più pesante: un pannello in più, più clic per segni veloci.</li>
+      <li>Le note restano modificabili come blocco sopra il testo del composer.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================= C ================= -->
+<section class="v">
+  <h3><span class="k">C</span>In linea — il composer si allarga e diventa l'editor</h3>
+  <p class="vd">Nessun overlay: il composer cresce verso l'alto, l'immagine si disegna lì dentro mentre vedi ancora la chat e puoi scrivere il messaggio sotto. Toolbar verticale compatta a sinistra.</p>
+  <div class="row">
+    <div class="win winC" id="winC">
+      <div class="msgs"><div class="bub">Fatto, il form di login è pronto. Vuoi che sistemi altro?</div></div>
+      <div class="composer">
+        <div class="strip"><div class="tile" data-open="C"><img alt=""><span class="pen">✎</span><span class="hov">✎</span><span class="x">✕</span></div></div>
+        <div class="edC"><div class="tb v"></div><div class="cv"><div class="close"><span class="btn" data-act="cancel">Annulla</span><span class="btn pri" data-act="done">Fatto</span></div></div></div>
+        <div class="ta" contenteditable data-ph="Scrivi un messaggio…"></div>
+        <div class="cbar"><span>＋</span><span>Opus 5.5</span><span class="sp"></span><span class="send">↑</span></div>
+      </div>
+    </div>
+    <ul class="pros">
+      <li><b>Contesto visibile</b>: la risposta del modello resta lì sopra mentre disegni.</li>
+      <li>Disegno + testo nello stesso posto, flusso continuo.</li>
+      <li>Immagine più piccola: meno precisione sui dettagli.</li>
+      <li>Su finestre basse o pannelli stretti diventa scomodo.</li>
+    </ul>
+  </div>
+</section>
+
+<h2 class="part">Parte 2 · Cosa riceve il modello</h2>
+<p>Indipendente dalla variante scelta sopra. Oggi l'immagine va come blocco <code>image</code> inline + <code>resource_link</code> al file.</p>
+<div class="pay">
+  <div class="card">
+    <h4>M1 · Solo l'immagine annotata</h4>
+    I segni vengono "stampati" sull'immagine, che sostituisce l'originale.
+    <div class="blk">image: screenshot-login (annotata)
+text: Sistema le cose che ho segnato</div>
+    + minimo consumo di token<br>− il modello non vede cosa c'è sotto i segni
+  </div>
+  <div class="card rc">
+    <h4>M2 · Originale + annotata <span class="rec" style="margin:0">CONSIGLIATA</span></h4>
+    Due immagini con una riga che spiega quale è quale.
+    <div class="blk">image: screenshot-login (originale)
+image: screenshot-login (annotata)
+text: [La seconda immagine è la prima con le mie annotazioni a mano]
+Sistema le cose che ho segnato</div>
+    + il modello vede i dettagli coperti dai segni<br>− circa il doppio dei token immagine
+  </div>
+  <div class="card">
+    <h4>M3 · Annotata + legenda (va con B)</h4>
+    Immagine con numeri + lista testuale delle note.
+    <div class="blk">image: screenshot-login (annotata, numeri)
+text: Annotazioni sull'immagine:
+1 · bottone non allineato al campo
+2 · colore troppo chiaro
+Sistema queste cose</div>
+    + istruzioni inequivocabili<br>− serve scrivere le note
+  </div>
+</div>
+<p class="hint">Proposta: A come editor + M2 come invio. Le note numerate di B si possono aggiungere più avanti come strumento "Segnaposto" dentro A.</p>
+
+<script>
+// ---------- sample screenshot ----------
+const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600">
+<rect width="960" height="600" fill="#f4f1ec"/>
+<rect width="960" height="56" fill="#2d2a26"/><circle cx="34" cy="28" r="12" fill="#d9a35b"/>
+<rect x="60" y="20" width="110" height="16" rx="4" fill="#5a544c"/>
+<rect x="720" y="18" width="70" height="20" rx="5" fill="#5a544c"/><rect x="805" y="18" width="70" height="20" rx="5" fill="#5a544c"/><circle cx="910" cy="28" r="13" fill="#8b847a"/>
+<rect x="300" y="110" width="360" height="400" rx="16" fill="#fff" stroke="#ddd6cc"/>
+<rect x="336" y="146" width="180" height="22" rx="5" fill="#2d2a26"/>
+<rect x="336" y="178" width="250" height="12" rx="4" fill="#bdb5aa"/>
+<rect x="336" y="222" width="80" height="11" rx="3" fill="#8b847a"/>
+<rect x="336" y="240" width="288" height="40" rx="8" fill="#faf8f5" stroke="#d4ccc0"/>
+<rect x="336" y="300" width="80" height="11" rx="3" fill="#8b847a"/>
+<rect x="336" y="318" width="288" height="40" rx="8" fill="#faf8f5" stroke="#d4ccc0"/>
+<rect x="352" y="334" width="90" height="8" rx="3" fill="#cfc7bb"/>
+<rect x="352" y="378" width="16" height="16" rx="4" fill="#fff" stroke="#bdb5aa"/><rect x="378" y="381" width="110" height="10" rx="3" fill="#bdb5aa"/>
+<rect x="356" y="416" width="288" height="42" rx="9" fill="#f0d9b5"/><rect x="460" y="431" width="80" height="12" rx="4" fill="#fff"/>
+<rect x="404" y="478" width="150" height="10" rx="3" fill="#c9a26a"/>
+<rect x="40" y="110" width="200" height="140" rx="12" fill="#ebe6de"/><rect x="60" y="134" width="120" height="12" rx="4" fill="#bdb5aa"/><rect x="60" y="158" width="150" height="9" rx="3" fill="#d4ccc0"/><rect x="60" y="176" width="130" height="9" rx="3" fill="#d4ccc0"/>
+<rect x="720" y="110" width="200" height="300" rx="12" fill="#ebe6de"/><rect x="740" y="134" width="100" height="12" rx="4" fill="#bdb5aa"/>
+<rect x="740" y="166" width="160" height="60" rx="8" fill="#e0d9cf"/><rect x="740" y="240" width="160" height="60" rx="8" fill="#e0d9cf"/><rect x="740" y="314" width="160" height="60" rx="8" fill="#e0d9cf"/>
+<rect x="0" y="560" width="960" height="40" fill="#e7e2da"/><rect x="40" y="574" width="220" height="10" rx="3" fill="#bdb5aa"/>
+</svg>`;
+const IMG = new Image();
+IMG.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(SVG);
+
+const COLORS = ['#ff3b30', '#ff9f0a', '#ffd60a', '#30d158', '#0a84ff', '#ffffff'];
+const WIDTHS = [3, 6, 11];
+const ICON = {
+  pen: '<path d="M4 20l4-1L19 8l-3-3L5 16l-1 4z"/><path d="M14 7l3 3"/>',
+  hl: '<path d="M9 15l-4 5h6l1-2"/><path d="M8 13l7-9 5 4-7 9-5-4z"/>',
+  arrow: '<path d="M5 19L19 5"/><path d="M10 5h9v9"/>',
+  rect: '<rect x="4" y="6" width="16" height="12" rx="1.5"/>',
+  ell: '<ellipse cx="12" cy="12" rx="8.5" ry="6.5"/>',
+  text: '<path d="M5 6V5h14v1"/><path d="M12 5v14"/><path d="M9 19h6"/>',
+  pin: '<circle cx="12" cy="10" r="6"/><path d="M12 16v5"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>',
+  redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/>',
+  trash: '<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/>',
+};
+const svg = k => `<svg viewBox="0 0 24 24">${ICON[k]}</svg>`;
+
+// ---------- drawing board ----------
+class Board {
+  constructor(host, { numbered = false, onChange = () => {} } = {}) {
+    this.c = document.createElement('canvas');
+    this.c.width = 960; this.c.height = 600;
+    host.appendChild(this.c);
+    this.x = this.c.getContext('2d');
+    this.shapes = []; this.redoStack = []; this.cur = null;
+    this.tool = 'pen'; this.color = COLORS[0]; this.width = WIDTHS[1];
+    this.numbered = numbered; this.onChange = onChange; this.host = host;
+    const c = this.c;
+    c.addEventListener('pointerdown', e => this.down(e));
+    c.addEventListener('pointermove', e => this.move(e));
+    c.addEventListener('pointerup', e => this.up(e));
+    c.addEventListener('pointercancel', e => this.up(e));
+    IMG.complete ? this.draw() : IMG.addEventListener('load', () => this.draw());
+  }
+  pt(e) { const r = this.c.getBoundingClientRect(); return [(e.clientX - r.left) * this.c.width / r.width, (e.clientY - r.top) * this.c.height / r.height]; }
+  nextN() { return this.shapes.filter(s => s.n).length + 1; }
+  down(e) {
+    const p = this.pt(e);
+    if (this.tool === 'text') { this.askText(e, p); return; }
+    this.c.setPointerCapture(e.pointerId);
+    const base = { t: this.tool, c: this.color, w: this.width };
+    if (this.tool === 'pin') { this.push({ ...base, x: p[0], y: p[1], n: this.nextN(), note: '' }); return; }
+    this.cur = this.tool === 'pen' || this.tool === 'hl' ? { ...base, pts: [p] } : { ...base, a: p, b: p };
+  }
+  move(e) {
+    if (!this.cur) return;
+    const p = this.pt(e);
+    if (this.cur.pts) this.cur.pts.push(p); else this.cur.b = p;
+    this.draw();
+  }
+  up() {
+    if (!this.cur) return;
+    const s = this.cur; this.cur = null;
+    const tiny = s.pts ? s.pts.length < 2 : Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) < 6;
+    if (tiny) { this.draw(); return; }
+    if (this.numbered) { s.n = this.nextN(); s.note = ''; }
+    this.push(s);
+  }
+  askText(e, p) {
+    const r = this.host.getBoundingClientRect();
+    const inp = document.createElement('input');
+    inp.className = 'txtin'; inp.placeholder = 'Scrivi e premi Invio';
+    inp.style.left = (e.clientX - r.left) + 'px'; inp.style.top = (e.clientY - r.top - 14) + 'px';
+    inp.style.color = this.color === '#ffffff' ? '#111' : this.color;
+    this.host.appendChild(inp);
+    setTimeout(() => inp.focus());
+    const commit = ok => {
+      if (!inp.isConnected) return;
+      const v = inp.value.trim(); inp.remove();
+      if (ok && v) this.push({ t: 'text', c: this.color, w: this.width, x: p[0], y: p[1], s: v, ...(this.numbered ? { n: this.nextN(), note: '' } : {}) });
+    };
+    inp.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') commit(true); if (ev.key === 'Escape') commit(false); });
+    inp.addEventListener('blur', () => commit(true));
+  }
+  push(s) { this.shapes.push(s); this.redoStack = []; this.draw(); this.onChange(); }
+  undo() { const s = this.shapes.pop(); if (s) { this.redoStack.push(s); this.draw(); this.onChange(); } }
+  redo() { const s = this.redoStack.pop(); if (s) { this.shapes.push(s); this.draw(); this.onChange(); } }
+  clear() { if (!this.shapes.length) return; this.redoStack = [...this.shapes].reverse(); this.shapes = []; this.draw(); this.onChange(); }
+  remove(s) { this.shapes = this.shapes.filter(x => x !== s); let i = 1; this.shapes.forEach(x => { if (x.n) x.n = i++; }); this.draw(); this.onChange(); }
+  load(shapes) { this.shapes = shapes.map(s => ({ ...s, pts: s.pts && s.pts.slice() })); this.redoStack = []; this.draw(); this.onChange(); }
+  draw() {
+    const x = this.x;
+    x.clearRect(0, 0, 960, 600);
+    if (IMG.complete) x.drawImage(IMG, 0, 0, 960, 600);
+    for (const s of this.shapes) this.shape(s);
+    if (this.cur) this.shape(this.cur);
+  }
+  shape(s) {
+    const x = this.x;
+    x.save();
+    x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = s.c; x.fillStyle = s.c; x.lineWidth = s.w;
+    x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = s.t === 'hl' ? 0 : 2;
+    let anchor = s.a || (s.pts && s.pts[0]) || [s.x, s.y];
+    if (s.t === 'pen' || s.t === 'hl') {
+      if (s.t === 'hl') { x.globalAlpha = .38; x.lineWidth = s.w * 3.2; x.lineCap = 'square'; }
+      x.beginPath(); s.pts.forEach((p, i) => i ? x.lineTo(...p) : x.moveTo(...p)); x.stroke();
+    } else if (s.t === 'rect') {
+      x.strokeRect(Math.min(s.a[0], s.b[0]), Math.min(s.a[1], s.b[1]), Math.abs(s.b[0] - s.a[0]), Math.abs(s.b[1] - s.a[1]));
+      anchor = [Math.min(s.a[0], s.b[0]), Math.min(s.a[1], s.b[1])];
+    } else if (s.t === 'ell') {
+      x.beginPath(); x.ellipse((s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2, Math.abs(s.b[0] - s.a[0]) / 2, Math.abs(s.b[1] - s.a[1]) / 2, 0, 0, Math.PI * 2); x.stroke();
+    } else if (s.t === 'arrow') {
+      const [ax, ay] = s.a, [bx, by] = s.b, ang = Math.atan2(by - ay, bx - ax), h = 10 + s.w * 2.4;
+      x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx - Math.cos(ang) * h * .6, by - Math.sin(ang) * h * .6); x.stroke();
+      x.beginPath(); x.moveTo(bx, by);
+      x.lineTo(bx - h * Math.cos(ang - .45), by - h * Math.sin(ang - .45));
+      x.lineTo(bx - h * Math.cos(ang + .45), by - h * Math.sin(ang + .45)); x.closePath(); x.fill();
+    } else if (s.t === 'text') {
+      const fs = 14 + s.w * 2.2;
+      x.font = `700 ${fs}px "Segoe UI",sans-serif`; x.textBaseline = 'middle'; x.shadowBlur = 0;
+      x.lineWidth = Math.max(3, fs / 5); x.strokeStyle = s.c === '#ffffff' ? '#111' : '#fff';
+      x.strokeText(s.s, s.x, s.y); x.fillText(s.s, s.x, s.y);
+    } else if (s.t === 'pin') {
+      anchor = null;
+      this.badge(s.x, s.y, s.n, s.c, 15);
+    }
+    x.restore();
+    if (s.n && anchor) this.badge(anchor[0] - 4, anchor[1] - 4, s.n, s.c, 12);
+  }
+  badge(cx, cy, n, c, r) {
+    const x = this.x;
+    x.save(); x.shadowColor = 'rgba(0,0,0,.4)'; x.shadowBlur = 4;
+    x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fillStyle = c; x.fill();
+    x.shadowBlur = 0; x.lineWidth = 2.5; x.strokeStyle = '#fff'; x.stroke();
+    x.fillStyle = c === '#ffffff' || c === '#ffd60a' ? '#111' : '#fff';
+    x.font = `700 ${r * 1.15}px "Segoe UI",sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(n, cx, cy + 1); x.restore();
+  }
+  url() { try { return this.c.toDataURL('image/png'); } catch { return IMG.src; } }
+}
+
+// ---------- toolbar ----------
+function toolbar(el, board, tools) {
+  const h = [];
+  tools.forEach(t => h.push(`<span class="tl" data-tool="${t}" title="${t}">${svg(t)}</span>`));
+  h.push('<span class="sep"></span>');
+  COLORS.forEach((c, i) => h.push(`<span class="col" data-col="${c}" style="background:${c}" title="${i + 1}"></span>`));
+  h.push('<label class="pick" title="Altro colore"><input type="color" value="#ff3b30"></label>');
+  h.push('<span class="sep"></span>');
+  WIDTHS.forEach(w => h.push(`<span class="wd" data-w="${w}"><i style="width:${w + 2}px;height:${w + 2}px"></i></span>`));
+  h.push('<span class="sep"></span>');
+  ['undo', 'redo', 'trash'].forEach(t => h.push(`<span class="tl" data-cmd="${t}">${svg(t)}</span>`));
+  el.innerHTML = h.join('');
+  const sync = () => {
+    el.querySelectorAll('[data-tool]').forEach(n => n.classList.toggle('on', n.dataset.tool === board.tool));
+    el.querySelectorAll('[data-col]').forEach(n => n.classList.toggle('on', n.dataset.col === board.color));
+    el.querySelectorAll('[data-w]').forEach(n => n.classList.toggle('on', +n.dataset.w === board.width));
+  };
+  el.addEventListener('click', e => {
+    const n = e.target.closest('[data-tool],[data-col],[data-w],[data-cmd]'); if (!n) return;
+    if (n.dataset.tool) board.tool = n.dataset.tool;
+    if (n.dataset.col) board.color = n.dataset.col;
+    if (n.dataset.w) board.width = +n.dataset.w;
+    if (n.dataset.cmd === 'undo') board.undo();
+    if (n.dataset.cmd === 'redo') board.redo();
+    if (n.dataset.cmd === 'trash') board.clear();
+    sync();
+  });
+  el.querySelector('input[type=color]').addEventListener('input', e => { board.color = e.target.value; sync(); });
+  sync();
+  return sync;
+}
+
+// ---------- variant wiring ----------
+let active = null;
+function variant(key, { host, overlay, tools, numbered = false, open, close, after }) {
+  const win = document.getElementById('win' + key);
+  const tile = win.querySelector('.tile');
+  const st = { saved: [], key };
+  const board = new Board(host, { numbered, onChange: () => after && after.change && after.change(board) });
+  const sync = toolbar(win.querySelector(overlay ? '#ov' + key + ' .tb' : '.edC .tb'), board, tools);
+  const thumb = () => { tile.querySelector('img').src = board.url(); tile.classList.toggle('ann', st.saved.length > 0); };
+  IMG.complete ? thumb() : IMG.addEventListener('load', thumb);
+  const doOpen = () => { board.load(st.saved); board.tool = 'pen'; sync(); open(); active = api; };
+  const doClose = keep => {
+    if (keep) st.saved = board.shapes.map(s => ({ ...s, pts: s.pts && s.pts.slice() }));
+    board.load(st.saved); thumb(); close(); active = null;
+    after && after.done && after.done(st.saved);
+  };
+  tile.addEventListener('click', e => { if (e.target.classList.contains('x')) return; doOpen(); });
+  win.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => doClose(b.dataset.act === 'done')));
+  const api = { board, sync, close: doClose };
+  return api;
+}
+
+// A
+const ovA = document.getElementById('ovA');
+variant('A', { host: ovA.querySelector('.stage'), overlay: true, tools: ['pen', 'hl', 'arrow', 'rect', 'ell', 'text'],
+  open: () => ovA.classList.add('on'), close: () => ovA.classList.remove('on') });
+
+// B
+const ovB = document.getElementById('ovB'), notesB = ovB.querySelector('.notes'), legB = document.getElementById('legB');
+const NAMES = { pen: 'tratto', hl: 'evidenziato', arrow: 'freccia', rect: 'riquadro', ell: 'cerchio', text: 'testo', pin: 'punto' };
+const renderNotes = board => {
+  const list = board.shapes.filter(s => s.n);
+  if (!list.length) { notesB.innerHTML = '<div class="empty">Nessun segno ancora.<br>Usa il segnaposto ● per indicare un punto preciso.</div>'; return; }
+  if (notesB.querySelectorAll('.note').length === list.length && [...notesB.querySelectorAll('.note')].every((n, i) => n._s === list[i])) {
+    notesB.querySelectorAll('.note .n').forEach((n, i) => n.textContent = list[i].n); return;
+  }
+  notesB.innerHTML = '';
+  list.forEach(s => {
+    const d = document.createElement('div'); d.className = 'note'; d._s = s;
+    d.innerHTML = `<span class="n" style="background:${s.c};color:${s.c === '#ffffff' || s.c === '#ffd60a' ? '#111' : '#fff'}">${s.n}</span><textarea rows="1" placeholder="Cosa fare qui? (${NAMES[s.t]})"></textarea><span class="del" title="Rimuovi">✕</span>`;
+    const ta = d.querySelector('textarea'); ta.value = s.note || '';
+    ta.addEventListener('input', () => s.note = ta.value);
+    ta.addEventListener('keydown', e => e.stopPropagation());
+    d.querySelector('.del').addEventListener('click', () => vB.board.remove(s));
+    notesB.appendChild(d);
+  });
+  const last = notesB.lastElementChild.querySelector('textarea');
+  if (!last.value) setTimeout(() => last.focus());
+};
+const vB = variant('B', { host: ovB.querySelector('.stage'), overlay: true, numbered: true, tools: ['pin', 'pen', 'arrow', 'rect', 'ell', 'text'],
+  open: () => { ovB.classList.add('on'); vB.board.tool = 'pin'; vB.sync(); },
+  close: () => ovB.classList.remove('on'),
+  after: {
+    change: renderNotes,
+    done: saved => {
+      const list = saved.filter(s => s.n);
+      legB.classList.toggle('on', list.length > 0);
+      legB.innerHTML = '<b>Annotazioni su screenshot-login.png</b><br>' + list.map(s => `${s.n} · ${s.note ? s.note.replace(/</g, '&lt;') : '<i>(nessuna nota)</i>'}`).join('<br>');
+    },
+  } });
+
+// C
+const winC = document.getElementById('winC'), compC = winC.querySelector('.composer');
+variant('C', { host: winC.querySelector('.edC .cv'), overlay: false, tools: ['pen', 'hl', 'arrow', 'rect', 'ell', 'text'],
+  open: () => compC.classList.add('ed'), close: () => compC.classList.remove('ed') });
+
+// keyboard
+const KEYS = { p: 'pen', h: 'hl', a: 'arrow', r: 'rect', o: 'ell', t: 'text' };
+document.addEventListener('keydown', e => {
+  if (!active || e.target.closest('textarea,input,[contenteditable]')) return;
+  const b = active.board, k = e.key.toLowerCase();
+  if (e.ctrlKey && k === 'z') { e.preventDefault(); e.shiftKey ? b.redo() : b.undo(); }
+  else if (e.ctrlKey && k === 'y') { e.preventDefault(); b.redo(); }
+  else if (k === 'escape') active.close(false);
+  else if (k === 'enter') active.close(true);
+  else if (KEYS[k]) b.tool = KEYS[k];
+  else if (/^[1-6]$/.test(k)) b.color = COLORS[+k - 1];
+  active && active.sync();
+});
+
+// theme
+document.querySelectorAll('[data-th]').forEach(b => b.addEventListener('click', () => {
+  document.body.className = b.dataset.th;
+  document.querySelectorAll('[data-th]').forEach(x => x.classList.toggle('on', x === b));
+}));
+</script>
+</body>
+</html>

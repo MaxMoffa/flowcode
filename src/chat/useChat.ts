@@ -490,7 +490,7 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
     const id = chatIdRef.current;
     if (!id) return;
     sentAtSeqRef.current = modelRef.current.lastSeq;
-    invoke("chat_prompt", { chatId: id, text, attachments: attachments.map(({ preview: _p, size: _s, ...a }) => a) }).then(
+    invoke("chat_prompt", { chatId: id, text, attachments: attachments.map(({ preview: _p, size: _s, marks: _m, annotated: _a, ...a }) => a) }).then(
       () => {
         // The agent owns the staged files now; only the tiles' previews go.
         attachments.forEach(releasePreview);

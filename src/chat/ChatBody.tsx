@@ -28,6 +28,8 @@ import { DelegateCards, DelegateRequests } from "./DelegateCards";
 import { BrowserControlCards } from "../browser/BrowserControlCard";
 import type { ChatAttachment, ChatCommand } from "./chatTypes";
 import { discardAttachment } from "./attachmentRelease";
+import { ImageAnnotator } from "./annotate/ImageAnnotator";
+import { renderAnnotated, type AnnotationMark } from "./annotate/marks";
 import { formatBytes } from "../imageView/imageActions";
 import { prepareAttachment } from "../../shared/attachPrepare";
 import { buildMenu, commandText, displayName, type CommandKind, type MenuEntry } from "./commandMenu";
@@ -290,6 +292,8 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
     setAttachments(kept);
   }
   const [attachError, setAttachError] = useState<string | null>(null);
+  // Index into `attachments` of the image being drawn on.
+  const [annotating, setAnnotating] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const columnRef = useRef<HTMLDivElement>(null);
@@ -822,6 +826,41 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
     if (read.length > 0) mergeAttachments(read, false);
   }
 
+  /** Keeps the marks on an image and stages a flattened copy of it; no marks drops both. */
+  async function applyMarks(target: ChatAttachment, src: string, marks: AnnotationMark[]) {
+    const patch = (change: Partial<ChatAttachment>) => {
+      const next = attachmentsRef.current.map((a) => (a.upload === target.upload ? { ...a, ...change } : a));
+      attachmentsRef.current = next;
+      setAttachments(next);
+    };
+    try {
+      if (marks.length === 0) {
+        if (target.annotated) discardAttachment(target.annotated);
+        patch({ marks: undefined, annotated: undefined });
+        return;
+      }
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error(target.name));
+        img.src = src;
+      });
+      const blob = await renderAnnotated(img, marks);
+      const dot = target.name.lastIndexOf(".");
+      const base = dot > 0 ? target.name.slice(0, dot) : target.name;
+      const staged = await readAttachment(new File([blob], `${base} (annotata).png`, { type: "image/png" }));
+      const live = attachmentsRef.current.find((a) => a.upload === target.upload);
+      if (!aliveRef.current || !live) {
+        discardAttachment(staged);
+        return;
+      }
+      if (live.annotated) discardAttachment(live.annotated);
+      patch({ marks, annotated: staged });
+    } catch (e) {
+      setAttachError(String(e));
+    }
+  }
+
   function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
     const files = Array.from(e.clipboardData.files);
     if (files.length === 0 || !chat.canAttach) return;
@@ -950,7 +989,9 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
     // it flushes late can't land in the next draft; what it was still hearing
     // goes out with this message.
     const text = appendDictation(draft, dictation.discard());
-    chat.send(pickedCommand ? commandText(pickedCommand) + (text.trim() ? ` ${text}` : "") : text, attachments);
+    // An annotated image goes out twice: the original, then the annotated copy with a note.
+    const outgoing = attachments.flatMap(({ marks: _m, annotated, ...a }) => (annotated ? [a, { ...annotated, note: t("chat.annotate.note", { name: a.name }) }] : [a]));
+    chat.send(pickedCommand ? commandText(pickedCommand) + (text.trim() ? ` ${text}` : "") : text, outgoing);
     setDraft("");
     setPickedCommand(null);
     setChipSelected(false);
@@ -1625,9 +1666,13 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                     const image = file.mime.startsWith("image/") && !!src;
                     const size = file.size ?? (file.data ? Math.floor((file.data.length * 3) / 4) : null);
                     return (
-                      <div key={i} className={`chat-attach-tile${image ? " is-image" : " is-file"}`} title={file.name}>
+                      <div key={i} className={`chat-attach-tile${image ? " is-image" : " is-file"}${file.annotated ? " is-annotated" : ""}`} title={image ? t("chat.annotate.open") : file.name}
+                        onClick={image ? () => setAnnotating(i) : undefined}>
                         {image ? (
-                          <img src={src ?? undefined} alt={file.name} />
+                          <>
+                            <img src={file.annotated?.preview ?? src ?? undefined} alt={file.name} />
+                            {file.annotated && <span className="chat-attach-pen" title={t("chat.annotate.badge")}>{"✎"}</span>}
+                          </>
                         ) : (
                           <>
                             <span className="chat-attach-ext">{fileExt(file.name)}</span>
@@ -1637,7 +1682,8 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                             </span>
                           </>
                         )}
-                        <button type="button" className="chat-attach-x" aria-label={t("chat.attach.remove")} title={t("chat.attach.remove")} onClick={() => {
+                        <button type="button" className="chat-attach-x" aria-label={t("chat.attach.remove")} title={t("chat.attach.remove")} onClick={(e) => {
+                            e.stopPropagation();
                             discardAttachment(file);
                             setAttachments((a) => a.filter((_, j) => j !== i));
                           }}>
@@ -1648,6 +1694,14 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                   })}
                 </div>
               )}
+              {annotating !== null && attachments[annotating] && (() => {
+                const file = attachments[annotating];
+                const src = file.preview ?? (file.data ? `data:${file.mime};base64,${file.data}` : null);
+                if (!src) return null;
+                return <ImageAnnotator src={src} name={file.name} marks={file.marks ?? []}
+                  onCancel={() => setAnnotating(null)}
+                  onDone={(marks) => { setAnnotating(null); void applyMarks(file, src, marks); }} />;
+              })()}
               {(listening || transcribing) && (
                 <div className="chat-listening" aria-live="polite">
                   {transcribing ? (

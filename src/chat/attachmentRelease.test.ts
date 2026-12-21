@@ -26,6 +26,15 @@ describe("attachment release", () => {
     expect(invoke).toHaveBeenCalledWith("chat_unstage_attachment", { upload: "u1" });
   });
 
+  it("discardAttachment also discards the annotated copy", () => {
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    invoke.mockResolvedValue(undefined);
+    discardAttachment({ name: "a.png", mime: "image/png", upload: "u1", preview: "blob:x", annotated: { name: "b.png", mime: "image/png", upload: "u2", preview: "blob:y" } });
+    expect(revoke).toHaveBeenCalledWith("blob:y");
+    expect(invoke).toHaveBeenCalledWith("chat_unstage_attachment", { upload: "u2" });
+    expect(invoke).toHaveBeenCalledWith("chat_unstage_attachment", { upload: "u1" });
+  });
+
   it("ignores missing preview/upload and swallows unstage errors", () => {
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     discardAttachment({ name: "a.txt", mime: "text/plain" });

@@ -184,6 +184,9 @@ impl ChatState {
         }
         let images = chat.prompt_images.load(Ordering::Acquire);
         for attachment in &attachments {
+            if let Some(note) = attachment.note.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                blocks.push(json!({ "type": "text", "text": note.chars().take(500).collect::<String>() }));
+            }
             blocks.extend(attachment_blocks(attachment, images, chat.wsl)?);
         }
         let names = attachments.iter().map(|a| a.name.clone()).collect();

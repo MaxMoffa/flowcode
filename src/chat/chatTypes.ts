@@ -1,3 +1,4 @@
+import type { AnnotationMark } from "./annotate/marks";
 /** Wire types of the chat mode: what the Rust side (an Agent Client Protocol
  * client, see the `chat_*` commands) hands the UI. */
 
@@ -140,6 +141,12 @@ export interface ChatAttachment {
   size?: number;
   /** An object URL of an image's bytes, for the tile (never sent). */
   preview?: string;
+  /** Text sent to the agent right before this file (e.g. "the next image is X annotated"). */
+  note?: string;
+  /** Hand-drawn marks on an image (composer only, never sent). */
+  marks?: AnnotationMark[];
+  /** The staged flattened copy of this image with `marks` drawn on it (composer only; expanded into its own attachment at send). */
+  annotated?: ChatAttachment;
 }
 
 /** What `chat_start` answers. */

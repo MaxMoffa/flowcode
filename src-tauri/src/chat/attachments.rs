@@ -12,6 +12,9 @@ pub(crate) struct Attachment {
     pub(crate) path: Option<String>,
     #[serde(default)]
     pub(super) upload: Option<String>,
+    /// Text sent to the agent right before this file (e.g. "the next image is annotated").
+    #[serde(default)]
+    pub(super) note: Option<String>,
 }
 
 /// A name that is safe as a single path component.
@@ -178,7 +181,7 @@ pub(crate) fn uploaded_attachment(id: &str, name: &str, mime: &str) -> Result<At
     }
     let valid = !mime.is_empty() && mime.len() <= 127 && mime.chars().all(|c| c.is_ascii_alphanumeric() || "!#$&^_.+-/".contains(c));
     let mime = if valid { mime } else { "application/octet-stream" };
-    Ok(Attachment { name: name.into(), mime: mime.into(), data: None, path: Some(path.to_string_lossy().into_owned()), upload: None })
+    Ok(Attachment { name: name.into(), mime: mime.into(), data: None, path: Some(path.to_string_lossy().into_owned()), upload: None, note: None })
 }
 
 pub(super) fn attachment_blocks(a: &Attachment, images: bool, wsl: bool) -> Result<Vec<Value>, String> {

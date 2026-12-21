@@ -9,5 +9,6 @@ export function releasePreview(a: ChatAttachment): void {
 /** Drops an attachment nobody will send: its preview, and the file staged in the backend. */
 export function discardAttachment(a: ChatAttachment): void {
   releasePreview(a);
+  if (a.annotated) discardAttachment(a.annotated);
   if (a.upload) invoke("chat_unstage_attachment", { upload: a.upload }).catch(() => {});
 }
