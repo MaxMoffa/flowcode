@@ -6,7 +6,7 @@ import { cliName } from "../agents/cliInfo";
 import { FileTypeIcon } from "../sidebar/fileIcons";
 import { basename } from "../lib/path";
 import { useConfirmDialog } from "../dialog/ConfirmDialogContext";
-import { BusySweep, TabScrollArrows, useRowOverflow } from "../terminal/TabStrip";
+import { BusySweep, ColorSwatch, GroupEditor, TabScrollArrows, useRowOverflow } from "../terminal/TabStrip";
 import { MenuIcons } from "../context-menu/menuIcons";
 import { useOpenContextMenu, type ContextMenuItem } from "../context-menu/ContextMenuContext";
 import { closeLauncherTab, closeRemoteEntry, connectHost, openLauncherTab, remoteCallTabId, remoteEntries, selectRemoteKey, sendToHost, useHost, useHostState, type RemoteEntry } from "./remoteHosts";
@@ -14,11 +14,17 @@ import { statusLabel } from "./HostSelector";
 import { closeRemoteEditor, showRemoteEditor, useRemoteEditors } from "./remoteFiles";
 import { RemoteNewTab } from "./RemoteNewTab";
 import { useFolderFirst } from "./ProjectLauncher";
-import { groupAttention, isTabColor } from "../tabs/tabGroups";
-import type { TabGroupInfo } from "../../shared/remote-types";
+import { groupAttention, isTabColor, TAB_COLORS, type TabColor } from "../tabs/tabGroups";
+import type { ClientMsg, TabGroupInfo } from "../../shared/remote-types";
 import "../terminal/tabstrip.css";
 import { takeNewTabRequest, useNewTabRequest } from "../web/flowSpace/flowState";
 import "./remote-hosts.css";
+
+/** One tab-strip action as the wire carries it. */
+type TabOp = Extract<ClientMsg, { t: "tabop" }>["op"];
+
+/** GroupEditor's "being edited" hook: the remote chip has no editing state to show. */
+const NO_ACTIVE = () => () => {};
 
 type Attention = "waiting" | "busy" | "idle";
 
@@ -157,6 +163,50 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
     const canRename = entry.kind === "pty" ? caps.includes("rename") : caps.includes("chatRename");
     if (canRename) items.push({ label: t("tabs.rename"), icon: MenuIcons.rename, onSelect: () => startEditing(entry) });
     const closable = entry.kind === "pty" ? caps.includes("closeTab") : caps.includes("chatCloseTab");
+    if (caps.includes("tabDeco")) {
+      const deco = entryDeco(entry);
+      items.push({
+        label: t("tabs.color"),
+        submenu: [
+          { label: t("tabs.color.none"), checked: !deco.color, onSelect: () => sendTabOp(entry, { kind: "color", color: null }) },
+          ...TAB_COLORS.map((c) => ({
+            label: t(`tabs.color.${c}`),
+            icon: <ColorSwatch color={c} />,
+            checked: deco.color === c,
+            onSelect: () => sendTabOp(entry, { kind: "color", color: c }),
+          })),
+        ],
+      });
+      // The host's groups, once each, in strip order.
+      const seen = new Set<string>();
+      const groups: TabGroupInfo[] = [];
+      for (const e of entries) {
+        const g = entryDeco(e).group;
+        if (g && isTabColor(g.color) && !seen.has(g.id)) {
+          seen.add(g.id);
+          groups.push(g);
+        }
+      }
+      const others = groups.filter((g) => g.id !== deco.group?.id);
+      items.push({
+        label: deco.group ? t("tabs.group.moveTo") : t("tabs.group.add"),
+        submenu: [
+          { label: t("tabs.group.new"), onSelect: () => sendTabOp(entry, { kind: "groupNew" }) },
+          ...(others.length > 0 ? [{ label: "sep-groups", separator: true }] : []),
+          ...others.map((g, i) => {
+            const name = g.name || t("tabs.group.unnamed");
+            // Rows are keyed by label: groups sharing a name get invisible padding to stay distinct.
+            const twins = others.slice(0, i).filter((o) => (o.name || t("tabs.group.unnamed")) === name).length;
+            return {
+              label: name + "​".repeat(twins),
+              icon: <ColorSwatch color={g.color as TabColor} />,
+              onSelect: () => sendTabOp(entry, { kind: "groupMove", groupId: g.id }),
+            };
+          }),
+        ],
+      });
+      if (deco.group) items.push({ label: t("tabs.group.remove"), onSelect: () => sendTabOp(entry, { kind: "ungroup" }) });
+    }
     if (closable) {
       if (items.length > 0) items.push({ separator: true, label: "sep-close" });
       items.push({ label: t("common.close"), icon: MenuIcons.close, danger: true, onSelect: () => closeRemoteEntry(hostId, entry) });
@@ -173,6 +223,36 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
     const id = setTimeout(() => setCollapsedOverride(new Map()), 2000);
     return () => clearTimeout(id);
   }, [collapsedOverride]);
+
+  /** A tab-strip action on `entry` (or, for a group's, on its first member). */
+  function sendTabOp(entry: RemoteEntry, op: TabOp) {
+    const target = entry.kind === "pty" ? { ptyId: entry.tab.ptyId } : { chatId: entry.chat.chatId };
+    void sendToHost(hostId, { t: "tabop", target, op });
+  }
+
+  // The group name goes out once typing pauses, not per keystroke.
+  const nameTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(nameTimer.current), []);
+  function updateGroup(first: RemoteEntry, patch: { name?: string; color?: TabColor }) {
+    if (patch.color) sendTabOp(first, { kind: "groupUpdate", color: patch.color });
+    if (patch.name === undefined) return;
+    const name = patch.name.slice(0, 60);
+    clearTimeout(nameTimer.current);
+    nameTimer.current = setTimeout(() => sendTabOp(first, { kind: "groupUpdate", name }), 300);
+  }
+
+  function groupMenuItems(members: RemoteEntry[], group: TabGroupInfo, collapsed: boolean): ContextMenuItem[] {
+    const first = members[0];
+    return [
+      {
+        label: "group-editor",
+        custom: <GroupEditor name={group.name} color={group.color as TabColor} autoFocus={false} onChange={(patch) => updateGroup(first, patch)} onActive={NO_ACTIVE} />,
+      },
+      { label: "sep-group-editor", separator: true },
+      { label: collapsed ? t("tabs.group.expand") : t("tabs.group.collapse"), onSelect: () => toggleGroup(first, group, collapsed) },
+      { label: t("tabs.group.dissolve"), onSelect: () => sendTabOp(first, { kind: "groupDissolve" }) },
+    ];
+  }
 
   function toggleGroup(first: RemoteEntry, group: TabGroupInfo, collapsed: boolean) {
     if (!caps.includes("tabOps")) return;
@@ -275,6 +355,10 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
             title={title}
             className={"term-tab-group-chip" + (group.name ? "" : " is-nameless") + (collapsed ? " is-collapsed" : "") + (status === "busy" ? " attn-busy" : "")}
             onClick={toggle}
+            onContextMenu={(e) => {
+              if (caps.includes("tabDeco")) openMenu(e, groupMenuItems(members, group, collapsed));
+              else e.preventDefault();
+            }}
             onKeyDown={(e) => {
               if (e.key !== "Enter" && e.key !== " ") return;
               e.preventDefault();

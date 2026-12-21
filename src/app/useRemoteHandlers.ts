@@ -6,6 +6,7 @@ import { isPhoneAction } from "../plugins/remotePublish";
 import { addProfileAccount, getProfilesState, profileForPath, profileRefExists } from "../profiles/profiles";
 import { useRemoteWindowEvents, type RemoteNewTabLaunch, type RemoteTabOp } from "./useRemoteWindowEvents";
 import { listedTabs } from "../tabs/tabState";
+import { isTabColor, type TabColor } from "../tabs/tabGroups";
 import { AGENT_CLIS, type AgentCli } from "../agents/cliInfo";
 import type { ShellCtx } from "./shellContext";
 
@@ -15,6 +16,7 @@ export function useRemoteHandlers(S: ShellCtx) {
     addTab, adoptTabRef, allPlugins, closeTab, duplicateTab, homeDir, latestRef, launchAgentInNewTab, loginProfile,
     openChatTab, pendingCommandsRef, pendingRemoteRunRef, pendingTypedCommandsRef, quickActionIds, renameTab, reorderTab, resumeAgentSession,
     runPlugin, selectTabRef, switchChatToTerminal, switchTerminalToChat, termRefs, toggleTabNotifications, setTabGroups,
+    setTabColor, createGroup, moveTabIntoGroup, removeTabFromGroup, updateGroup, ungroupGroup,
   } = S;
   // The phone-triggered action runner and what it needs, kept current each
   // render for the long-lived "remote://run-action" listener.
@@ -167,6 +169,23 @@ export function useRemoteHandlers(S: ShellCtx) {
       const activeGroup = latestRef.current.tabs.find((t) => t.id === latestRef.current.activeTabId)?.group;
       if (op.collapsed && activeGroup === gid) return;
       setTabGroups((prev) => prev.map((g) => (g.id === gid && g.collapsed !== op.collapsed ? { ...g, collapsed: op.collapsed } : g)));
+    } else if (op.kind === "color") {
+      if (op.color === null) setTabColor(tab.id, undefined);
+      else if (isTabColor(op.color)) setTabColor(tab.id, op.color);
+    } else if (op.kind === "groupNew") {
+      createGroup([tab.id]);
+    } else if (op.kind === "groupMove") {
+      if (latestRef.current.tabGroups.some((g) => g.id === op.groupId)) moveTabIntoGroup(tab.id, op.groupId);
+    } else if (op.kind === "ungroup") {
+      if (tab.group) removeTabFromGroup(tab.id);
+    } else if (op.kind === "groupUpdate") {
+      if (!tab.group) return;
+      const patch: { name?: string; color?: TabColor } = {};
+      if (typeof op.name === "string") patch.name = op.name;
+      if (isTabColor(op.color)) patch.color = op.color;
+      if (patch.name !== undefined || patch.color) updateGroup(tab.group, patch);
+    } else if (op.kind === "groupDissolve") {
+      if (tab.group) ungroupGroup(tab.group);
     }
   };
   remoteCloseRef.current = (ptyId) => {

@@ -435,6 +435,8 @@ export type RemoteCap =
   | "fileExplorer"
   | "git"
   | "tabOps"
+  /** `tabop` `color`, `groupNew`, `groupMove`, `ungroup`, `groupUpdate`, `groupDissolve`: colour and group a tab from afar. */
+  | "tabDeco"
   | "history"
   | "historyDelete"
   /** `newtab` takes `shell`, `command` and `typeOnly`; `shells` lists the host's shells. */
@@ -612,8 +614,8 @@ export type ServerMsg =
 
 /** Which tab a `tabop` acts on. */
 type TabTarget = { ptyId: string } | { chatId: string };
-/** `tabop` actions (`tabOps` cap): `notify` `on: false` mutes; `move` `index` is the position in the tab's window strip, terminals and chats together (at most 1000). */
-type TabOp = { kind: "duplicate" } | { kind: "notify"; on: boolean } | { kind: "move"; index: number } | { kind: "groupCollapse"; collapsed: boolean };
+/** `tabop` actions (`tabOps` cap; `color` and the `group*` / `ungroup` ones need `tabDeco`): `notify` `on: false` mutes; `move` `index` is the position in the tab's window strip, terminals and chats together (at most 1000). */
+type TabOp = { kind: "duplicate" } | { kind: "notify"; on: boolean } | { kind: "move"; index: number } | { kind: "groupCollapse"; collapsed: boolean } | { kind: "color"; color: string | null } | { kind: "groupNew" } | { kind: "groupMove"; groupId: string } | { kind: "ungroup" } | { kind: "groupUpdate"; name?: string; color?: string } | { kind: "groupDissolve" };
 
 export type ClientMsg =
   | { t: "tabop"; target: TabTarget; op: TabOp }

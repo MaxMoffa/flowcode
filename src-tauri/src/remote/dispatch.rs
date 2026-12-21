@@ -497,10 +497,16 @@ impl Conn {
                 let _ = self.shared.app.emit_to(chat.window.as_str(), EVT_CHAT_CLOSE, payload);
             }
             ClientMsg::TabOp { target, op } => {
-                if let TabOp::Move { index } = &op {
-                    if *index > 1000 {
-                        return;
+                match &op {
+                    TabOp::Move { index } if *index > 1000 => return,
+                    TabOp::Color { color: Some(c) } if c.len() > 64 => return,
+                    TabOp::GroupMove { group_id } if group_id.len() > 64 => return,
+                    TabOp::GroupUpdate { name, color } => {
+                        if name.as_ref().is_some_and(|n| n.len() > 80) || color.as_ref().is_some_and(|c| c.len() > 64) {
+                            return;
+                        }
                     }
+                    _ => {}
                 }
                 let (window, mut payload) = match target {
                     TabTarget::Pty { pty_id } => {

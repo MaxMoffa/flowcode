@@ -142,7 +142,10 @@ pub enum BrowserOp {
 /// notifications) or `move` (`index`: the new position in the tab's window strip,
 /// terminals and chats together; at most 1000) or `groupCollapse` (`collapsed`:
 /// collapses or expands the group the target tab belongs to; ignored for an
-/// ungrouped tab).
+/// ungrouped tab). With `tabDeco`: `color` (`color`: a tab colour name, null clears),
+/// `groupNew` (a new group holding just the tab), `groupMove` (`groupId`: an
+/// existing group of the tab's window), `ungroup`, `groupUpdate` (`name` /
+/// `color` of the tab's group) and `groupDissolve` (the tabs stay).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum TabOp {
@@ -150,6 +153,17 @@ pub enum TabOp {
     Notify { on: bool },
     Move { index: u32 },
     GroupCollapse { collapsed: bool },
+    Color { color: Option<String> },
+    GroupNew,
+    GroupMove { group_id: String },
+    Ungroup,
+    GroupUpdate {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+    },
+    GroupDissolve,
 }
 
 /// One saved agent session to delete (see `ClientMsg::HistoryDelete`).
@@ -1608,6 +1622,20 @@ mod tests {
         let msg: ClientMsg = serde_json::from_str(r#"{"t":"tabop","target":{"ptyId":"p"},"op":{"kind":"move","index":3}}"#).unwrap();
         assert_eq!(msg, ClientMsg::TabOp { target: TabTarget::Pty { pty_id: "p".into() }, op: TabOp::Move { index: 3 } });
         assert!(serde_json::from_str::<ClientMsg>(r#"{"t":"tabop","target":{},"op":{"kind":"duplicate"}}"#).is_err());
+        for (json, op) in [
+            (r#"{"kind":"color","color":"red"}"#, TabOp::Color { color: Some("red".into()) }),
+            (r#"{"kind":"color","color":null}"#, TabOp::Color { color: None }),
+            (r#"{"kind":"groupNew"}"#, TabOp::GroupNew),
+            (r#"{"kind":"groupMove","groupId":"g1"}"#, TabOp::GroupMove { group_id: "g1".into() }),
+            (r#"{"kind":"ungroup"}"#, TabOp::Ungroup),
+            (r#"{"kind":"groupUpdate","name":"Work"}"#, TabOp::GroupUpdate { name: Some("Work".into()), color: None }),
+            (r#"{"kind":"groupUpdate","color":"blue"}"#, TabOp::GroupUpdate { name: None, color: Some("blue".into()) }),
+            (r#"{"kind":"groupDissolve"}"#, TabOp::GroupDissolve),
+        ] {
+            let parsed: TabOp = serde_json::from_str(json).unwrap();
+            assert_eq!(parsed, op);
+            assert_eq!(serde_json::to_value(&op).unwrap(), serde_json::from_str::<serde_json::Value>(json).unwrap());
+        }
     }
 
     #[test]

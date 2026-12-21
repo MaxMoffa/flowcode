@@ -449,13 +449,13 @@ function colorVar(color: TabColor): string {
   return `var(--tab-color-${color})`;
 }
 
-function ColorSwatch({ color }: { color: TabColor }) {
+export function ColorSwatch({ color }: { color: TabColor }) {
   return <span className="term-tab-color-swatch" style={{ background: colorVar(color) }} />;
 }
 
 /** The first row of a group's menu: its name and colour. Keeps its own copy of
  * both (the menu's items are a snapshot) and reports every change. */
-function GroupEditor({
+export function GroupEditor({
   name,
   color,
   autoFocus,

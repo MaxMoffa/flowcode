@@ -16,7 +16,7 @@ const appWindow = getCurrentWindow();
 export interface RemoteNewTabLaunch { shell?: string; command?: string; typeOnly?: boolean }
 
 /** A phone's tab-strip action (the `tabop` message's `op`). */
-export type RemoteTabOp = { kind: "duplicate" } | { kind: "notify"; on: boolean } | { kind: "move"; index: number } | { kind: "groupCollapse"; collapsed: boolean };
+export type RemoteTabOp = { kind: "duplicate" } | { kind: "notify"; on: boolean } | { kind: "move"; index: number } | { kind: "groupCollapse"; collapsed: boolean } | { kind: "color"; color: string | null } | { kind: "groupNew" } | { kind: "groupMove"; groupId: string } | { kind: "ungroup" } | { kind: "groupUpdate"; name?: string; color?: string } | { kind: "groupDissolve" };
 
 interface RemoteWindowEventRefs {
   remoteTabOpRef: MutableRefObject<(target: { ptyId?: string; tabId?: string }, op: RemoteTabOp) => void>;
