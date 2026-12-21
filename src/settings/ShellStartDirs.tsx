@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { isDirectory } from "./isDirectory";
 import { useI18n } from "../i18n";
 import { shellOptionLabel, type ShellOption } from "../terminal/shellOptions";
 import { shellStartKey, useTerminalSettings } from "../terminal/TerminalSettingsContext";
@@ -11,7 +11,7 @@ import { resolveWslStartDir, wslDistroOfShell } from "../terminal/wslPath";
  * distro, the same way App.tsx's `resolveStartDir` will resolve them. */
 async function isValidStartDir(isWsl: boolean, path: string): Promise<boolean> {
   if (isWsl) return (await resolveWslStartDir(null, path)) !== null;
-  return invoke<boolean>("is_directory", { path }).catch(() => false);
+  return isDirectory(path).catch(() => false);
 }
 
 /** One shell's row: "use the default" (the general start folder, or the

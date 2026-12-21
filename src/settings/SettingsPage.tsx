@@ -22,6 +22,8 @@ import { RemoteHostsSettings } from "../remoteHosts/RemoteHostsSettings";
 import { AccountSettings } from "../web/auth/AccountSettings";
 import { UsersSettings } from "../web/auth/UsersSettings";
 import { ShellStartDirs } from "./ShellStartDirs";
+import { isDirectory } from "./isDirectory";
+import { isWeb } from "../web/isWeb";
 import { PalettePicker } from "./PalettePicker";
 import type { AgentCli } from "../agents/cliInfo";
 import { DEFAULT_CONTRAST, DEFAULT_PALETTE_ID } from "../themes/palettes";
@@ -234,7 +236,7 @@ export function SettingsPage({
     // A slow result for an older draft must not validate a newer one.
     let cancelled = false;
     startPathCheckTimer.current = setTimeout(() => {
-      invoke<boolean>("is_directory", { path: startPathDraft })
+      isDirectory(startPathDraft)
         .then((ok) => {
           if (!cancelled) setStartPathChecked({ path: startPathDraft, ok });
         })
@@ -629,10 +631,10 @@ export function SettingsPage({
                   </>
                 )}
               </SettingRow>
-              <ShellStartDirs options={shellOptions} />
+              {!isWeb && <ShellStartDirs options={shellOptions} />}
             </SettingsGroup>
 
-            <SettingsGroup title={t("settings.group.session")}>
+            {!isWeb && <SettingsGroup title={t("settings.group.session")}>
               <SettingRow id="restore" label={t("settings.restore.label")} desc={t("settings.restore.desc")}>
                 <Segmented
                   ariaLabel={t("settings.restore.label")}
@@ -661,7 +663,7 @@ export function SettingsPage({
                   />
                 </SettingRow>
               )}
-            </SettingsGroup>
+            </SettingsGroup>}
           </>
         )}
 
@@ -837,14 +839,14 @@ export function SettingsPage({
                   stateLabels={onOff}
                 />
               </SettingRow>
-              {(document.documentElement.dataset.platform === "macos" || document.documentElement.dataset.platform === "linux") && (
+              {!isWeb && (document.documentElement.dataset.platform === "macos" || document.documentElement.dataset.platform === "linux") && (
                 <SettingRow id="browserUnderlay" label={t("settings.browser.underlay.label")} desc={t("settings.browser.underlay.desc")}>
                   <Switch checked={browserSettings.underlay} onChange={(on) => setBrowserSetting("underlay", on)} label={t("settings.browser.underlay.label")} stateLabels={onOff} />
                 </SettingRow>
               )}
             </SettingsGroup>
 
-            <SettingsGroup title={t("settings.group.browserControl")} desc={t("settings.group.browserControl.desc")}>
+            {!isWeb && <SettingsGroup title={t("settings.group.browserControl")} desc={t("settings.group.browserControl.desc")}>
               <SettingRow id="browserControl" label={t("settings.browser.control.label")} desc={t("settings.browser.control.desc")}>
                 <Segmented
                   ariaLabel={t("settings.browser.control.label")}
@@ -888,7 +890,7 @@ export function SettingsPage({
               <SettingRow id="browserHighlight" label={t("settings.browser.highlight.label")} desc={t("settings.browser.highlight.desc")}>
                 <Switch checked={browserSettings.highlightActions} onChange={(on) => setBrowserSetting("highlightActions", on)} label={t("settings.browser.highlight.label")} stateLabels={onOff} />
               </SettingRow>
-            </SettingsGroup>
+            </SettingsGroup>}
           </>
         )}
 

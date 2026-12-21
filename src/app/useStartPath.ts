@@ -1,7 +1,7 @@
 // Re-validates the configured terminal start folder: it may since have been
 // deleted/unmounted, so it is checked rather than trusted outright.
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { isDirectory } from "../settings/isDirectory";
 
 /** An invalid start path just falls back to home instead of handing pty_spawn
  * a cwd that no longer exists. `startPathChecked` is whether the check has
@@ -18,7 +18,7 @@ export function useStartPath(startPath: string) {
       return;
     }
     let cancelled = false;
-    invoke<boolean>("is_directory", { path: startPath })
+    isDirectory(startPath)
       .then((ok) => {
         if (!cancelled) setResolvedStartPath(ok ? startPath : "");
       })

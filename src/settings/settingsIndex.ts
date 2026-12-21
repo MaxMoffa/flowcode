@@ -64,7 +64,19 @@ export const SECTION_SHORT_KEYS: Record<SettingsSection, MessageKey> = {
 };
 
 /** The web build keeps what lives in the browser's own storage; the rest configures this machine's backend (shells, models, updates, remote access). */
-const WEB_SECTIONS: readonly SettingsSection[] = ["appearance", "terminal", "shortcuts", "account", "users"];
+const WEB_SECTIONS: readonly SettingsSection[] = ["appearance", "terminal", "explorer", "browser", "shortcuts", "account", "users"];
+/** Rows of a web section that SettingsPage hides in the browser (they configure this machine's own tabs or the native webview): kept out of search too. */
+const WEB_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
+  "shellStartDir",
+  "restore",
+  "restoreContent",
+  "browserUnderlay",
+  "browserControl",
+  "browserEval",
+  "browserExternalInteract",
+  "browserPauseOnUser",
+  "browserHighlight",
+]);
 /** Account pages exist only where there are accounts: the Docker web build. ("users" is further limited to admins by the nav and the page.) */
 const WEB_ONLY_SECTIONS: readonly SettingsSection[] = ["account", "users"];
 
@@ -82,7 +94,7 @@ export interface SettingEntry {
 
 /** Every searchable setting. Must stay in step with the rows SettingsPage
  * renders - a row missing here just can't be found by search. */
-export const SETTINGS_INDEX: readonly SettingEntry[] = [
+const ALL_SETTINGS: readonly SettingEntry[] = [
   { id: "language", section: "appearance", label: "settings.language.label", desc: "settings.language.fieldDesc", keywords: "lingua language idioma italiano english traduzione" },
   { id: "theme", section: "appearance", label: "settings.theme.label", desc: "settings.theme.fieldDesc", keywords: "tema theme chiaro scuro light dark colori aspetto" },
   { id: "palette", section: "appearance", label: "settings.palette.label", desc: "settings.palette.desc", keywords: "palette colori colors tema theme accento accent aspetto black white nero bianco ocean ember lavender rose mint graphite nord solarized gruvbox dracula" },
@@ -176,3 +188,5 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     keywords: "scorciatoie shortcuts tastiera keyboard combinazione hotkey tab terminale terminal",
   })),
 ];
+
+export const SETTINGS_INDEX: readonly SettingEntry[] = ALL_SETTINGS.filter((e) => !isWeb || !WEB_HIDDEN_SETTINGS.has(e.id));

@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Web UI Docker · pulsante utente · varianti</title>
+<style>
+  :root { --bg:#15110e; --surface:#1f1a16; --side:#1a1612; --menu:#262019; --fg:#ece4da; --fg-muted:#a39887; --border:rgba(236,228,218,.1); --hover:rgba(236,228,218,.07); --accent:#d9a35b; --on-accent:#1a140f; --red:#d9776b; --green:#8fb98a; }
+  body.carta { --bg:#f3ece1; --surface:#fdf8f0; --side:#f6efe4; --menu:#fffaf2; --fg:#2b241d; --fg-muted:#7a6d5d; --border:rgba(43,36,29,.12); --hover:rgba(43,36,29,.06); --accent:#b07a2f; --on-accent:#fff; --red:#b9473a; --green:#4f8a49; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 "Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--fg); padding:28px 32px 60px; }
+  h1 { margin:0 0 6px; font-size:22px; }
+  header p { margin:0; color:var(--fg-muted); max-width:980px; }
+  .ctl { display:flex; gap:6px; align-items:center; margin:14px 0 26px; }
+  .ctl .lab { font-size:12px; color:var(--fg-muted); margin-right:4px; }
+  .ctl button { font:inherit; font-size:12.5px; padding:5px 11px; border-radius:8px; border:0; cursor:pointer; color:var(--fg-muted); background:color-mix(in srgb,var(--fg) 7%,transparent); }
+  .ctl button.on { color:var(--on-accent); background:var(--accent); }
+  section.v { margin-bottom:46px; }
+  section.v > h3 { margin:0 0 4px; font-size:16px; }
+  .rec { font-size:11px; font-weight:700; color:var(--accent); margin-left:8px; vertical-align:2px; }
+  section.v > p { margin:0 0 14px; color:var(--fg-muted); max-width:980px; font-size:13px; }
+  .row { display:flex; gap:26px; align-items:flex-start; flex-wrap:wrap; }
+  .pros { font-size:12.5px; color:var(--fg-muted); max-width:290px; padding-left:18px; margin:0; }
+  .pros li { margin-bottom:4px; } .pros b { color:var(--fg); }
+
+  .app { width:760px; height:420px; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; background:var(--surface); box-shadow:0 0 0 1px var(--border),0 20px 50px -20px rgba(0,0,0,.6); font-size:12.5px; position:relative; }
+  .top { height:38px; display:flex; align-items:center; gap:6px; padding:0 8px; background:var(--side); border-bottom:1px solid var(--border); flex:none; }
+  .ic { width:26px; height:26px; border-radius:7px; display:grid; place-items:center; color:var(--fg-muted); flex:none; }
+  .ic.on { background:var(--hover); color:var(--fg); }
+  .tabs { display:flex; gap:4px; flex:1; align-items:center; min-width:0; }
+  .tab { padding:4px 10px; border-radius:7px; color:var(--fg-muted); white-space:nowrap; }
+  .tab.on { background:var(--surface); color:var(--fg); box-shadow:0 0 0 1px var(--border); }
+  .plus { width:24px; height:24px; border-radius:7px; display:grid; place-items:center; color:var(--fg-muted); }
+  .body { flex:1; display:flex; min-height:0; }
+  .side { width:180px; background:var(--side); border-right:1px solid var(--border); padding:10px 8px; flex:none; display:flex; flex-direction:column; }
+  .side .h { font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--fg-muted); margin:0 4px 6px; }
+  .side .f { padding:3px 6px; border-radius:5px; color:var(--fg-muted); }
+  .side .grow { flex:1; }
+  .main { flex:1; padding:18px; color:var(--fg-muted); font-family:ui-monospace,Consolas,monospace; font-size:11.5px; position:relative; }
+  .sep { width:1px; height:18px; background:var(--border); margin:0 2px; }
+
+  .av { width:24px; height:24px; border-radius:50%; display:grid; place-items:center; font-weight:700; font-size:10px; background:color-mix(in srgb,var(--accent) 32%,transparent); color:var(--fg); flex:none; position:relative; }
+  .av.lg { width:34px; height:34px; font-size:12.5px; }
+  .av .st { position:absolute; right:-1px; bottom:-1px; width:8px; height:8px; border-radius:50%; background:var(--green); box-shadow:0 0 0 2px var(--side); }
+  .pill { display:inline-flex; align-items:center; gap:7px; height:28px; padding:0 10px 0 3px; border-radius:99px; background:var(--hover); font-weight:600; white-space:nowrap; }
+  .chev { color:var(--fg-muted); font-size:10px; }
+  .ring { box-shadow:0 0 0 2px var(--accent); }
+
+  /* menu */
+  .pop { position:absolute; width:236px; border-radius:12px; background:var(--menu); box-shadow:0 0 0 1px var(--border),0 16px 40px rgba(0,0,0,.45); padding:6px; z-index:3; font-family:"Segoe UI",system-ui,sans-serif; font-size:12.5px; color:var(--fg); }
+  .who { display:flex; gap:10px; align-items:center; padding:8px; }
+  .who b { display:block; } .who small { color:var(--fg-muted); font-size:11px; }
+  .badge { font-size:9.5px; padding:1px 6px; border-radius:6px; background:color-mix(in srgb,var(--accent) 20%,transparent); color:var(--accent); font-weight:700; margin-left:4px; }
+  .mi { padding:6px 8px; border-radius:7px; display:flex; gap:9px; align-items:center; }
+  .mi:hover, .mi.h { background:var(--hover); }
+  .mi .k { margin-left:auto; color:var(--fg-muted); font-size:11px; }
+  .mi.red { color:var(--red); }
+  .ms { height:1px; background:var(--border); margin:4px 2px; }
+  .g { width:14px; text-align:center; color:var(--fg-muted); }
+
+  /* C footer card */
+  .foot { display:flex; align-items:center; gap:8px; padding:7px 6px; border-radius:9px; }
+  .foot:hover, .foot.h { background:var(--hover); }
+  .foot .n { flex:1; min-width:0; } .foot .n b { display:block; font-size:12px; } .foot .n small { color:var(--fg-muted); font-size:10.5px; }
+  .gear { width:24px; height:24px; border-radius:7px; display:grid; place-items:center; color:var(--fg-muted); }
+  .gear:hover { background:var(--hover); color:var(--fg); }
+
+  /* D switcher */
+  .sw { width:172px; height:30px; display:flex; align-items:center; gap:8px; padding:0 8px 0 4px; border-radius:8px; font-weight:600; }
+  .sw:hover, .sw.h { background:var(--hover); }
+  .sw .n { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sw small { font-weight:400; color:var(--fg-muted); font-size:10.5px; }
+
+  /* E rail */
+  .rail { width:44px; background:var(--side); border-right:1px solid var(--border); display:flex; flex-direction:column; align-items:center; padding:8px 0; gap:6px; flex:none; }
+  .rail .grow { flex:1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pulsante utente · forma e posizione</h1>
+  <p>Oggi la pillola con avatar e nome sta in alto a sinistra, tra il tasto della sidebar e le schede. Occupa spazio nella fila delle schede, sembra una scheda e il menu si apre senza un'icona che faccia capire cosa contiene. Qui ci sono cinque alternative. Il menu ha sempre le stesse voci: Account, Impostazioni, Utenti (solo admin), Collega app desktop, Esci.</p>
+</header>
+<div class="ctl"><span class="lab">Tema</span><button class="on" onclick="setT(this,'')">Scuro</button><button onclick="setT(this,'carta')">Carta</button></div>
+
+<!-- A -->
+<section class="v">
+  <h3>A · Oggi: pillola a sinistra</h3>
+  <p>Riferimento. Avatar e nome prima delle schede.</p>
+  <div class="row">
+    <div class="app">
+      <div class="top"><span class="ic">☰</span><span class="pill"><span class="av">MM</span>Massimo</span><div class="tabs"><span class="tab on">flowcode · Claude</span><span class="tab">sito</span><span class="plus">＋</span></div><span class="ic">⌕</span><span class="ic">◧</span></div>
+      <div class="body"><div class="side"><div class="h">Esplora</div><div class="f">src</div><div class="f">docs</div></div><div class="main">$ npm run dev</div></div>
+    </div>
+    <ul class="pros"><li>Il nome si vede sempre.</li><li><b>Contro:</b> ruba spazio alle schede e sembra una scheda anche lei; niente fa capire che dentro ci sono le impostazioni.</li></ul>
+  </div>
+</section>
+
+<!-- B -->
+<section class="v">
+  <h3>B · Avatar a destra, in fondo alla barra <span class="rec">CONSIGLIATA</span></h3>
+  <p>Solo il cerchio con le iniziali, all'estrema destra dopo gli strumenti, come in GitHub, Google e Figma. Il menu si apre verso il basso, allineato a destra. Al posto del nome c'è un pallino di stato della connessione.</p>
+  <div class="row">
+    <div class="app">
+      <div class="top"><span class="ic">☰</span><div class="tabs"><span class="tab on">flowcode · Claude</span><span class="tab">sito</span><span class="plus">＋</span></div><span class="ic">⌕</span><span class="ic">◧</span><span class="sep"></span><span class="av ring">MM<span class="st"></span></span></div>
+      <div class="body"><div class="side"><div class="h">Esplora</div><div class="f">src</div><div class="f">docs</div></div><div class="main">$ npm run dev
+        <div class="pop" style="top:4px;right:8px">
+          <div class="who"><span class="av lg">MM</span><div><b>Massimo<span class="badge">ADMIN</span></b><small>massimo su nas-casa</small></div></div>
+          <div class="ms"></div>
+          <div class="mi"><span class="g">◎</span>Account</div>
+          <div class="mi h"><span class="g">⚙</span>Impostazioni<span class="k">Ctrl ,</span></div>
+          <div class="mi"><span class="g">☷</span>Utenti</div>
+          <div class="mi"><span class="g">⇄</span>Collega app desktop</div>
+          <div class="ms"></div>
+          <div class="mi red"><span class="g">⏻</span>Esci</div>
+        </div></div></div>
+    </div>
+    <ul class="pros"><li><b>Schede libere</b>: partono subito dopo il tasto della sidebar.</li><li>Posizione che tutti conoscono per "il mio account".</li><li>Icone e scorciatoia nel menu: Impostazioni si trova a colpo d'occhio.</li><li><b>Contro:</b> il nome non si vede finché non apri il menu (resta nel tooltip).</li></ul>
+  </div>
+</section>
+
+<!-- C -->
+<section class="v">
+  <h3>C · In fondo alla sidebar</h3>
+  <p>Una riga con avatar, nome e macchina in fondo alla sidebar, con un ingranaggio separato che apre direttamente le Impostazioni. Un clic sul nome apre il menu verso l'alto. Stile Slack, Discord e VS Code.</p>
+  <div class="row">
+    <div class="app">
+      <div class="top"><span class="ic">☰</span><div class="tabs"><span class="tab on">flowcode · Claude</span><span class="tab">sito</span><span class="plus">＋</span></div><span class="ic">⌕</span><span class="ic">◧</span></div>
+      <div class="body"><div class="side" style="position:relative"><div class="h">Esplora</div><div class="f">src</div><div class="f">docs</div><div class="grow"></div>
+        <div class="foot h"><span class="av">MM<span class="st"></span></span><span class="n"><b>Massimo</b><small>nas-casa</small></span><span class="gear" title="Impostazioni">⚙</span></div>
+        <div class="pop" style="bottom:50px;left:6px">
+          <div class="who"><span class="av lg">MM</span><div><b>Massimo<span class="badge">ADMIN</span></b><small>massimo su nas-casa</small></div></div>
+          <div class="ms"></div>
+          <div class="mi"><span class="g">◎</span>Account</div>
+          <div class="mi"><span class="g">☷</span>Utenti</div>
+          <div class="mi"><span class="g">⇄</span>Collega app desktop</div>
+          <div class="ms"></div>
+          <div class="mi red"><span class="g">⏻</span>Esci</div>
+        </div>
+      </div><div class="main">$ npm run dev</div></div>
+    </div>
+    <ul class="pros"><li>Nome e macchina sempre visibili, senza togliere spazio alla barra.</li><li><b>Ingranaggio diretto</b>: un clic per le Impostazioni.</li><li><b>Contro:</b> con la sidebar chiusa sparisce. Serve un ripiego, per esempio l'avatar della B che compare in alto a destra.</li></ul>
+  </div>
+</section>
+
+<!-- D -->
+<section class="v">
+  <h3>D · Selettore a sinistra, largo come la sidebar</h3>
+  <p>Blocco in alto a sinistra che prende la larghezza della sidebar: avatar, nome, macchina e una freccia. Le schede partono dove inizia il contenuto, allineate. Stile Linear e Notion.</p>
+  <div class="row">
+    <div class="app">
+      <div class="top" style="padding-left:4px"><span class="sw h"><span class="av">MM</span><span class="n">Massimo <small>· nas-casa</small></span><span class="chev">▾</span></span><span class="ic">☰</span><div class="tabs"><span class="tab on">flowcode · Claude</span><span class="tab">sito</span><span class="plus">＋</span></div><span class="ic">⌕</span><span class="ic">◧</span></div>
+      <div class="body"><div class="side" style="position:relative"><div class="h">Esplora</div><div class="f">src</div><div class="f">docs</div>
+        <div class="pop" style="top:2px;left:4px">
+          <div class="who"><span class="av lg">MM</span><div><b>Massimo<span class="badge">ADMIN</span></b><small>massimo su nas-casa</small></div></div>
+          <div class="ms"></div>
+          <div class="mi"><span class="g">◎</span>Account</div>
+          <div class="mi h"><span class="g">⚙</span>Impostazioni<span class="k">Ctrl ,</span></div>
+          <div class="mi"><span class="g">☷</span>Utenti</div>
+          <div class="mi"><span class="g">⇄</span>Collega app desktop</div>
+          <div class="ms"></div>
+          <div class="mi red"><span class="g">⏻</span>Esci</div>
+        </div>
+      </div><div class="main">$ npm run dev</div></div>
+    </div>
+    <ul class="pros"><li>Ordinato: le schede sono allineate al contenuto, non alla sidebar.</li><li>La freccia ▾ dice chiaramente "qui c'è un menu".</li><li><b>Contro:</b> occupa circa 180 px della barra anche a sidebar chiusa; su schermi stretti si riduce al solo avatar.</li></ul>
+  </div>
+</section>
+
+<!-- E -->
+<section class="v">
+  <h3>E · Barra laterale sottile con avatar e ingranaggio</h3>
+  <p>Una colonna di icone a sinistra: in alto Esplora, Git e Agenti; in basso ingranaggio e avatar. Stile VS Code e JetBrains.</p>
+  <div class="row">
+    <div class="app">
+      <div class="top"><div class="tabs" style="padding-left:40px"><span class="tab on">flowcode · Claude</span><span class="tab">sito</span><span class="plus">＋</span></div><span class="ic">⌕</span><span class="ic">◧</span></div>
+      <div class="body" style="position:relative"><div class="rail"><span class="ic on">▤</span><span class="ic">⑂</span><span class="ic">✦</span><span class="grow"></span><span class="ic">⚙</span><span class="av ring">MM<span class="st"></span></span></div>
+        <div class="side"><div class="h">Esplora</div><div class="f">src</div><div class="f">docs</div></div><div class="main">$ npm run dev</div>
+        <div class="pop" style="bottom:10px;left:50px">
+          <div class="who"><span class="av lg">MM</span><div><b>Massimo<span class="badge">ADMIN</span></b><small>massimo su nas-casa</small></div></div>
+          <div class="ms"></div>
+          <div class="mi"><span class="g">◎</span>Account</div>
+          <div class="mi"><span class="g">☷</span>Utenti</div>
+          <div class="mi"><span class="g">⇄</span>Collega app desktop</div>
+          <div class="ms"></div>
+          <div class="mi red"><span class="g">⏻</span>Esci</div>
+        </div>
+      </div>
+    </div>
+    <ul class="pros"><li>Ingranaggio e account sempre visibili, anche a sidebar chiusa.</li><li><b>Contro:</b> è un cambio di layout più grande (le sezioni della sidebar diventano icone) e diverge dall'app desktop.</li></ul>
+  </div>
+</section>
+
+<script>function setT(b,c){document.body.className=c;document.querySelectorAll('.ctl button').forEach(x=>x.classList.toggle('on',x===b));}</script>
+</body>
+</html>
