@@ -21,7 +21,7 @@ function wireRotations(tab: ChatTab): ChatRotation[] | null {
       const account = accountText(entryForRef(state, ref, cli)?.ident, "API key", false);
       return other ? [CLI_INFO[cli].name, account].filter(Boolean).join(" · ") : (account ?? CLI_INFO[cli].name);
     };
-    return { at: m.at, reason: m.reason, from: name(m.fromCli, m.fromRef), to: name(m.toCli, m.toRef), afterUser: m.afterUser, resetAt: m.resetAt ?? undefined, failed: m.failed };
+    return { at: m.at, reason: m.reason, from: name(m.fromCli, m.fromRef), to: name(m.toCli, m.toRef), afterUser: m.afterUser, resetAt: m.resetAt ?? undefined, failed: m.failed, fromCli: m.fromCli, toCli: m.toCli, prevSession: m.prevSession ? { cli: m.prevSession.cli, sessionId: m.prevSession.sessionId } : undefined };
   });
 }
 

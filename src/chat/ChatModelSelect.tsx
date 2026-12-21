@@ -33,7 +33,7 @@ function ChipIcon({ size }: { size: number }) {
 /** The composer's model pill (beside the mode one) and the menu it opens
  * upward: the models, then the thinking level. Hidden unless the agent offers
  * a choice of either (with levels only, the pill shows just the level). */
-export default function ChatModelSelect({ chat, agent }: { chat: Pick<ChatSession, "models" | "setModel" | "model" | "thought" | "setThought">; agent: AgentCli }) {
+export default function ChatModelSelect({ chat, agent, onHandoff }: { chat: Pick<ChatSession, "models" | "setModel" | "model" | "thought" | "setThought">; agent: AgentCli; /** Opens the "continue with another agent" panel: the menu's last row. */ onHandoff?: () => void }) {
   const { t } = useI18n();
   const models = chat.models;
   const thought = chat.thought;
@@ -422,6 +422,23 @@ export default function ChatModelSelect({ chat, agent }: { chat: Pick<ChatSessio
                 </div>
                 {level?.description && <div className="chat-mode-desc chat-think-desc">{level.description}</div>}
               </div>
+            </div>
+          )}
+          {onHandoff && (
+            <div className="chat-model-handoff">
+              <div className="chat-model-sep" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                data-nav=""
+                className="chat-model-more"
+                onClick={() => {
+                  setOpen(false);
+                  onHandoff();
+                }}
+              >
+                {t("chat.handoff.modelRow")}
+              </button>
             </div>
           )}
         </div>

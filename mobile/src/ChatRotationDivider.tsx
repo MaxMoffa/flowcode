@@ -1,8 +1,27 @@
 import type { ChatRotation } from "./remote";
+import { agentName } from "./common";
 import { t } from "./i18n";
+import { AgentLogo } from "./icons";
+import { isHandoff, rotationClis } from "./handoffSegments";
+import "./handoff.css";
 
 /** The thin divider an account switch leaves in the timeline (desktop: src/chat/RotationDivider.tsx). */
 export function ChatRotationDivider({ rotation: r }: { rotation: ChatRotation }) {
+  const { from, to } = rotationClis(r);
+  if (isHandoff(r) && to && !r.failed) {
+    const when = new Date(r.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    return (
+      <div className="chat-rotation is-handoff" role="separator">
+        <span>
+          {from && <AgentLogo cli={from} size={14} />}
+          {from && <i className="ho-arrow" aria-hidden="true">→</i>}
+          <AgentLogo cli={to} size={14} />
+          <b>{t("chatHandoffDivider", { to: agentName(to) })}</b>
+          <time>{when}</time>
+        </span>
+      </div>
+    );
+  }
   const time = r.resetAt ? new Date(r.resetAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : null;
   const text = r.failed
     ? t("chatRotFailed", { from: r.from })

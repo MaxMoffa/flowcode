@@ -13,7 +13,7 @@ import { accountText, baseProfileId, profileForPath, type ProfileEntry } from ".
 import type { AgentSession } from "../agents/agentSessions";
 import { historySessionPath } from "../agents/historyDelete";
 import { autoResumeMessage } from "../agents/autoResumeSettings";
-import { handoffPrompt } from "../agents/handoffPrompt";
+import { handoffPrompt } from "../../shared/handoff";
 import type { SwitchInfo } from "../agentViews/types";
 import { openProviderAuth } from "../profiles/providerAuth";
 import { newTabId } from "../tabs/tabId";
@@ -393,14 +393,17 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
   async function handoffChatAgent(tabId: string, entry: ProfileEntry, info: SwitchInfo): Promise<boolean> {
     const tab = latestRef.current.tabs.find((x): x is ChatTab => x.id === tabId && x.kind === "chat");
     if (!tab || !info.sessionId) return false;
-    let path: string;
+    // Keep the whole old log under its session id: the new chat shows it above the divider.
+    if (info.chatId) await invoke("chat_handoff_snapshot", { chatId: info.chatId }).catch(() => null);
+    let path: string | null = null;
     try {
-      path = await historySessionPath({ cli: tab.agent, sessionId: info.sessionId, profile: tab.profileId ?? null, wslDistro: info.wslDistro ?? null });
+      path = (await historySessionPath({ cli: tab.agent, sessionId: info.sessionId, profile: tab.profileId ?? null, wslDistro: info.wslDistro ?? null })) || null;
     } catch {
-      return false;
+      path = null;
     }
-    if (!path) return false;
-    const firstPrompt = handoffPrompt(CLI_INFO[tab.agent].name, info.reason === "limit", path, autoResumeMessage());
+    const brief = info.brief?.trim() || undefined;
+    if (!path && !brief) return false;
+    const firstPrompt = handoffPrompt({ fromName: CLI_INFO[tab.agent].name, atLimit: info.reason === "limit", transcript: path, brief, resume: autoResumeMessage() });
     const marker: RotationMarker = {
       at: Date.now(),
       reason: info.reason,
@@ -410,13 +413,16 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
       toRef: entry.ref,
       resetAt: info.resetAt,
       prevSession: { cli: tab.agent, sessionId: info.sessionId, profileId: tab.profileId, cwd: tab.cwd, wslDistro: info.wslDistro ?? undefined },
+      ...(brief ? { brief } : {}),
+      mode: brief ? "summary" : "transcript",
     };
+    const rotations = [...(tab.rotations ?? []).filter((m) => m.prevSession), marker];
     return openChatTab(entry.cli, tab.cwd, {
       profileId: entry.ref ?? undefined,
       replaceTabId: tabId,
       shell: tab.shell,
       firstPrompt,
-      onCreated: (id) => patchChatTab(id, { rotations: [marker] }),
+      onCreated: (id) => patchChatTab(id, { rotations }),
     });
   }
 
@@ -453,14 +459,15 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
         if (!path) return false;
         const marker: RotationMarker = {
           at: Date.now(), reason: "limit", fromCli: cli, fromRef: tab.profileId ?? null, toCli: entry.cli, toRef: entry.ref, resetAt,
-          prevSession: { cli, sessionId, profileId: tab.profileId, cwd: tab.cwd, wslDistro: undefined },
+          prevSession: { cli, sessionId, profileId: tab.profileId, cwd: tab.cwd, wslDistro: undefined }, mode: "transcript",
         };
+        const rotations = [marker];
         const opened = await openChatTab(entry.cli, session.cwd ?? tab.cwd, {
           profileId: entry.ref ?? undefined,
           replaceTabId: tabId,
           shell: "host",
-          firstPrompt: handoffPrompt(CLI_INFO[cli].name, true, path, autoResumeMessage()),
-          onCreated: (id) => patchChatTab(id, { rotations: [marker] }),
+          firstPrompt: handoffPrompt({ fromName: CLI_INFO[cli].name, atLimit: true, transcript: path, resume: autoResumeMessage() }),
+          onCreated: (id) => patchChatTab(id, { rotations }),
         });
         if (opened) toast();
         return opened;

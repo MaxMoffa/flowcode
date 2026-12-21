@@ -180,6 +180,17 @@ impl Conn {
         });
     }
 
+    /// Answers a `chathandoffhistory`: the saved earlier events of a chat that moved to another agent.
+    pub(super) fn send_chat_handoff_history(&self, session_id: String) {
+        let (shared, out) = (Arc::clone(&self.shared), self.out_tx.clone());
+        self.spawn_guarded("handoff", 2, async move {
+            let app = shared.app.clone();
+            let sid = session_id.clone();
+            let events = crate::blocking(move || Ok(crate::chat::log::read_handoff(&app, &sid))).await.unwrap_or(None);
+            let _ = out.send(ServerMsg::ChatHandoffHistory { session_id, events }).await;
+        });
+    }
+
     /// Answers a `chatcacheinfo`: the prompt-cache lifetime and last model call
     /// of a Claude chat, read from its transcript. Both are left out when
     /// unreadable (not Claude, no session, no transcript).

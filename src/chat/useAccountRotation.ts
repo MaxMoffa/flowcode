@@ -86,7 +86,7 @@ export function useAccountRotation({ chat, agent, items, limit, limitResetAt, sk
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [limit, skip, !!onSwitchAccount, chat.phase]);
 
-  const info = (reason: SwitchInfo["reason"], resetAt: number | null): SwitchInfo => ({ reason, resetAt, afterUser, sessionId: chat.sessionId, wslDistro: chat.wslDistro });
+  const info = (reason: SwitchInfo["reason"], resetAt: number | null): SwitchInfo => ({ reason, resetAt, afterUser, sessionId: chat.sessionId, wslDistro: chat.wslDistro, chatId: chat.chatId ?? undefined });
 
   useEffect(() => {
     if (!limit || !next || stage !== "idle" || chat.phase !== "ready" || status !== "idle" || waiting) return;

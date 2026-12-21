@@ -529,6 +529,23 @@ impl Conn {
                 let Some(chat) = self.chat(&chat_id) else { return };
                 let _ = self.shared.app.emit_to(chat.window.as_str(), EVT_CHAT_CLEAR, serde_json::json!({ "chatId": chat_id }));
             }
+            ClientMsg::ChatHandoff { chat_id, cli, profile, mode } => {
+                if !matches!(mode.as_str(), "summary" | "transcript" | "native")
+                    || !crate::agents::registry::is_known(&cli)
+                    || profile.as_ref().is_some_and(|p| p.len() > 128)
+                {
+                    self.error(tr("Richiesta non valida", "Invalid request"), None);
+                    return;
+                }
+                let Some(chat) = self.chat(&chat_id) else { return };
+                if crate::headless::active() {
+                    self.error(tr("Passaggio non disponibile qui", "Handoff not available here"), None);
+                    return;
+                }
+                let payload = serde_json::json!({ "tabId": chat.tab_id, "chatId": chat_id, "cli": cli, "profile": profile, "mode": mode });
+                let _ = self.shared.app.emit_to(chat.window.as_str(), EVT_CHAT_HANDOFF, payload);
+            }
+            ClientMsg::ChatHandoffHistory { session_id } => self.send_chat_handoff_history(session_id),
             ClientMsg::Views => self.send_views(),
             ClientMsg::AgentVersions { request_id, force } => self.agent_versions(request_id, force),
             ClientMsg::AgentInstall { request_id, id, version } => self.agent_op(request_id, id, version, false),

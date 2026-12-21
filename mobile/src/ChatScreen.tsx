@@ -3,6 +3,9 @@ import "./terminal.css";
 import "./chat.css";
 import type { ChatAttachmentRef, ChatInfo } from "../../shared/remote-types";
 import { ChatBody, SubagentBody } from "./ChatBody";
+import { HandoffSheet } from "./HandoffSheet";
+import { prevSessionId } from "./handoffSegments";
+import { useHandoffHistory } from "./useHandoffHistory";
 import { ChatImagesProvider } from "./ChatImage";
 import { McpIconSource } from "../../shared/mcpIcons";
 import { mcpIconLoader } from "./mcpIcons";
@@ -40,7 +43,7 @@ import { lastInWindow } from "./homeSessions";
 import { onChatGone } from "./chatGone";
 import { buzzForChatEvent, tapFeedback } from "./haptics";
 import { speechLocale, t } from "./i18n";
-import { AgentLogo, AgentsIcon, BackIcon, ArrowDownIcon, ChevronDownIcon, CloseIcon, CopyIcon, GlobeIcon, PencilIcon, SendIcon, StopIcon, Svg } from "./icons";
+import { AgentLogo, AgentsIcon, BackIcon, ArrowDownIcon, ChevronDownIcon, CloseIcon, CopyIcon, GlobeIcon, PencilIcon, SendIcon, StopIcon, Svg, SwapIcon } from "./icons";
 import { setChatTabShown, showToast, useRemoteSelector, useSupports } from "./remote";
 import { SessionMenu, SessionTop, ToolsMenu, type MenuRow } from "./SessionTop";
 import { TermAgents } from "./TermAgents";
@@ -95,6 +98,8 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
   const cancelRename = useRef(false);
   const canRename = useSupports("chatRename");
   const canClear = useSupports("chatClear");
+  const canHandoff = useSupports("chatHandoff");
+  const [handoffOpen, setHandoffOpen] = useState(false);
   const canCloseTab = useSupports("chatCloseTab");
   const canResume = useSupports("chatResume");
   const [resumeDraft, setResumeDraft] = useState<string | null>(null);
@@ -202,6 +207,9 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
   // (a new chat keeps the look of the phone's ChatOpening placeholder until the agent can take its first prompt).
   const firstLoad = model.items.length === 0 && !cleared && (!session.loaded || starting);
   const working = status === "busy" || status === "waiting";
+  // The chats before each handoff, read-only above this one (only once nothing older is left to page in).
+  const priorIds = useMemo(() => (info?.rotations ?? []).map(prevSessionId).filter((x): x is string => !!x), [info?.rotations]);
+  const prior = useHandoffHistory(priorIds, canHandoff && !session.older.has);
   // An agent that is gone can't take an answer: no request is offered once the chat has exited.
   const pending = exited ? [] : pendingPermissions(model);
   const answerPermission = useCallback(
@@ -476,8 +484,10 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
     setEditing(true);
   };
   const sessionRows: MenuRow[] = [];
+  const canSwitchAgent = canHandoff && !sub;
   if (canRename) sessionRows.push({ label: t("rename"), icon: <PencilIcon />, run: rename });
   if (info.sessionId) sessionRows.push({ label: t("chatCopyId"), icon: <CopyIcon />, run: copyId });
+  if (canSwitchAgent) sessionRows.push({ label: t("chatHandoffRow"), icon: <SwapIcon />, run: () => setHandoffOpen(true) });
   const toolRows: MenuRow[] = [];
   if (canBrowse) toolRows.push({ label: t("browser.menu"), icon: <GlobeIcon />, run: onBrowser ?? browser.open });
   if (onSwitch) toolRows.push({ label: t("agents"), icon: <AgentsIcon />, run: () => setAgentsOpen(true), note: othersWaiting ? t("sessionWaiting", { n: othersWaiting }) : undefined });
@@ -547,6 +557,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
             closeRow={canCloseTab && !isLastInWindow ? { label: t("chatCloseTab"), icon: <CloseIcon />, run: () => { if (window.confirm(t("closeChatConfirm", { label: info.label }))) closeChatTab(chatId); }, danger: true } : undefined}
             hint={t("chatSwipeHint")}
           />
+          {canSwitchAgent && <HandoffSheet open={handoffOpen} onClose={() => setHandoffOpen(false)} info={info} working={working} />}
           <ToolsMenu open={toolsOpen} onClose={() => setToolsOpen(false)} rows={toolRows} />
         </SessionTop>
       )}
@@ -575,7 +586,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
                       ) : (
                         <>
                           {firstLoad && <ChatSkeleton />}
-                          <ChatBody items={model.items} rotations={info?.rotations} plan={model.plan} onLink={onLink} onOpenSubagent={openSubagent} onOpenChat={onOpenChat} older={older} loadingOlder={session.older.loading} scrollRef={scrollRef} />
+                          <ChatBody items={model.items} rotations={info?.rotations} prior={prior} plan={model.plan} onLink={onLink} onOpenSubagent={openSubagent} onOpenChat={onOpenChat} older={older} loadingOlder={session.older.loading} scrollRef={scrollRef} />
                         </>
                       )}
                     </TerminalsContext.Provider>

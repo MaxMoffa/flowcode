@@ -7,6 +7,10 @@ import { hiddenDelegateTool, hiddenGuardian, nestSubagents, subagentInfo, subage
 import type { ChatImageRef, ChatPlanEntry, ChatToolCall, ChatToolContent } from "../../src/chat/chatTypes";
 import { UserText } from "../../src/chat/CommandChip";
 import { parseResumeSummary } from "../../src/chat/resumeSummary";
+import { parseHandoffPrompt, withoutBriefTurns } from "../../shared/handoff";
+import { ChatHandoffCard } from "./ChatHandoffCard";
+import { agentName } from "./common";
+import { topParts } from "./handoffSegments";
 import { ChatCompaction } from "./ChatCompaction";
 import { ChatResumeCard } from "./ChatResumeCard";
 import { ChatRotationDivider, END_SLOT, TOP_SLOT, rotationSlots } from "./ChatRotationDivider";
@@ -343,6 +347,8 @@ const AgentText = memo(function AgentText({ text, images, onLink }: { text: stri
 const Item = memo(function Item({ item, onLink }: { item: ChatItem; onLink: (url: string) => void }) {
   switch (item.type) {
     case "user": {
+      const handoff = item.images?.length ? null : parseHandoffPrompt(item.text);
+      if (handoff) return <ChatHandoffCard handoff={handoff} onLink={onLink} />;
       const resumed = item.images?.length ? null : parseResumeSummary(item.text);
       if (resumed) return <ChatResumeCard summary={resumed.summary} onLink={onLink} />;
       return (
@@ -513,17 +519,9 @@ export interface OlderHistory {
 }
 
 /** The conversation: the user's small bubbles, and each run of agent output as one turn of plain text with its tool calls on a rail, then the plan. `onLink` gets a tapped link. Only the last turns are rendered: reaching the top shows more, then asks the desktop for older ones (`older`). `scrollRef` is the scrolling thread, kept in place when turns appear above. */
-export const ChatBody = memo(function ChatBody({ items, plan, onLink, onOpenSubagent, onOpenChat, older, loadingOlder, scrollRef, rotations }: { rotations?: ChatRotation[]; items: ChatItem[]; plan: ChatPlanEntry[] | null; onLink: (url: string) => void; onOpenSubagent?: (id: string) => void; onOpenChat?: (chatId: string) => void; older?: OlderHistory; loadingOlder?: boolean; scrollRef?: RefObject<HTMLDivElement | null> }) {
+export const ChatBody = memo(function ChatBody({ items: all, plan, onLink, onOpenSubagent, onOpenChat, older, loadingOlder, scrollRef, rotations, prior }: { rotations?: ChatRotation[]; prior?: ReadonlyMap<string, ChatItem[] | null>; items: ChatItem[]; plan: ChatPlanEntry[] | null; onLink: (url: string) => void; onOpenSubagent?: (id: string) => void; onOpenChat?: (chatId: string) => void; older?: OlderHistory; loadingOlder?: boolean; scrollRef?: RefObject<HTMLDivElement | null> }) {
   // Rebuilt only when the items change; a turn whose items are the same objects is not redrawn (Turn compares them).
-  const groups = useMemo(() => {
-    const out: ChatItem[][] = [];
-    for (const item of items) {
-      const last = out[out.length - 1];
-      if (last && item.type !== "user" && last[0].type !== "user") last.push(item);
-      else out.push([item]);
-    }
-    return out;
-  }, [items]);
+  const groups = useMemo(() => groupItems(withoutBriefTurns(all)), [all]);
   // The window starts at a group (not a count), so turns appended below don't shift what the reader sees.
   const windowAt = useRef<string | null>(null);
   let startIdx = 0;
@@ -591,10 +589,19 @@ export const ChatBody = memo(function ChatBody({ items, plan, onLink, onOpenSuba
   const shown = startIdx > 0 ? groups.slice(startIdx) : groups;
   const slots = useMemo(() => (rotations?.length ? rotationSlots(groups, rotations, hasOlder) : null), [groups, rotations, hasOlder]);
   const dividers = (slot: string) => slots?.get(slot)?.map((r) => <ChatRotationDivider key={`rot${r.at}`} rotation={r} />);
+  // At the very top, once nothing older is left: each handed-over chat read-only, then the divider that left it.
+  const topSlot = useMemo(() => (slots?.get(TOP_SLOT) ? topParts(slots.get(TOP_SLOT)!, prior) : null), [slots, prior]);
   return (
     <>
       {hasMoreAbove && <div className="chat-top-sentinel" ref={topRef} aria-hidden="true" />}
-      {startIdx === 0 && dividers(TOP_SLOT)}
+      {startIdx === 0 &&
+        topSlot?.map((p) =>
+          p.kind === "divider" ? (
+            <ChatRotationDivider key={`rot${p.rotation.at}`} rotation={p.rotation} />
+          ) : (
+            <PriorSegment key={p.key} id={p.key} items={p.items} agent={p.agent} onLink={onLink} />
+          ),
+        )}
       {shown.map((group) => (
         <Fragment key={group[0].id}>
           {dividers(group[0].id)}
@@ -604,6 +611,30 @@ export const ChatBody = memo(function ChatBody({ items, plan, onLink, onOpenSuba
       {dividers(END_SLOT)}
       {plan && plan.length > 0 && <PlanCard plan={plan} />}
     </>
+  );
+});
+
+/** The turns of `items`: a user message stands alone, everything else up to the next one is one turn. */
+function groupItems(items: ChatItem[]): ChatItem[][] {
+  const out: ChatItem[][] = [];
+  for (const item of items) {
+    const last = out[out.length - 1];
+    if (last && item.type !== "user" && last[0].type !== "user") last.push(item);
+    else out.push([item]);
+  }
+  return out;
+}
+
+/** A chat from before a handoff, shown read-only above the chat; `items` null when the desktop has none saved. */
+const PriorSegment = memo(function PriorSegment({ id, items, agent, onLink }: { id: string; items: ChatItem[] | null; agent?: string; onLink: (url: string) => void }) {
+  const groups = useMemo(() => (items ? groupItems(items) : []), [items]);
+  if (!items) return <div className="chat-prior-none">{t("chatHandoffUnavailable", { agent: agent ? agentName(agent) : "" }).trim()}</div>;
+  return (
+    <div className="chat-prior">
+      {groups.map((group) => (
+        <Fragment key={`${id}-${group[0].id}`}>{group[0].type === "user" ? <Item item={group[0]} onLink={onLink} /> : <Turn group={group} onLink={onLink} />}</Fragment>
+      ))}
+    </div>
   );
 });
 

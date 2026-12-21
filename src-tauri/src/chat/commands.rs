@@ -293,6 +293,25 @@ pub async fn chat_preview_save(state: State<'_, ChatState>, app: AppHandle, chat
     .await
 }
 
+/// Saves the whole chat as a handoff snapshot (see `persist_handoff`) and gives back its session id; `None`
+/// when the chat has no session yet.
+#[tauri::command]
+pub async fn chat_handoff_snapshot(state: State<'_, ChatState>, app: AppHandle, chat_id: String) -> Result<Option<String>, String> {
+    let chat = state.get(&chat_id)?;
+    crate::blocking(move || {
+        let Some(session_id) = lock(&chat.session_id).clone() else { return Ok(None) };
+        persist_handoff(&app, &chat.log, &session_id);
+        Ok(Some(session_id))
+    })
+    .await
+}
+
+/// The handoff snapshot of a session (raw events as `chat_events` gives them); `None` when there is none.
+#[tauri::command]
+pub async fn chat_handoff_history(app: AppHandle, session_id: String) -> Result<Option<Vec<Value>>, String> {
+    Ok(crate::blocking(move || Ok(read_handoff(&app, &session_id))).await.unwrap_or(None))
+}
+
 /// The bytes of a stored chat image (an event's `flowcodeImageId` or a user
 /// image's `id`), raw.
 #[tauri::command]

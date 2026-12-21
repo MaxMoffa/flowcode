@@ -6,7 +6,14 @@ import { hasCap } from "../../shared/agentRegistry";
 import ChatModeSelect from "./ChatModeSelect";
 import ChatModelSelect from "./ChatModelSelect";
 import { RotationDivider } from "./RotationDivider";
+import { HandoffDivider, HandoffMissing, HandoffPending, SegmentLabel } from "./HandoffDivider";
 import { useAccountRotation } from "./useAccountRotation";
+import { useHandoff } from "./useHandoff";
+import { priorMarkers } from "./handoffFlow";
+import { usePriorSegments } from "./usePriorSegments";
+import { useLimitChips } from "./HandoffPanel";
+import { withoutBriefTurns } from "../../shared/handoff";
+import { accountText } from "../profiles/profiles";
 import type { RotationMarker } from "../tabs/types";
 import ChatAttachMenu from "./ChatAttachMenu";
 import { ChatConnectorsRow } from "../connectors/ChatConnectorsRow";
@@ -23,7 +30,7 @@ import { BackgroundTerminalsCard } from "../../shared/BackgroundTerminalsCard";
 import { backgroundTerminals } from "./backgroundTerminals";
 import { buildTimeline, isGuardianReview, liveTool, subagentPrompt, subagentState, subagentTimeline, type TimelineSegment } from "./chatTimeline";
 import { CLI_INFO, cliName } from "../agents/cliInfo";
-import { delegatesOf } from "./chatModel";
+import { delegatesOf, type ChatItem } from "./chatModel";
 import { DelegateCards, DelegateRequests } from "./DelegateCards";
 import { BrowserControlCards } from "../browser/BrowserControlCard";
 import type { ChatAttachment, ChatCommand } from "./chatTypes";
@@ -201,7 +208,10 @@ const TranscriptRows = memo(function TranscriptRows({ timeline, nested, liveGrou
   onOpenSubagent?: (id: string) => void;
   onOpenDelegate: NonNullable<AgentViewProps["onOpenDelegate"]>;
 }) {
-  const dividerRow = (slot: string) => dividers?.get(slot)?.map((m) => <RotationDivider key={`rotation-${m.at}`} marker={m} onOpenPrevious={onOpenPrevious} />);
+  const dividerRow = (slot: string) =>
+    dividers?.get(slot)?.map((m) =>
+      m.prevSession || m.fromCli !== m.toCli ? <HandoffDivider key={`rotation-${m.at}`} marker={m} onOpenPrevious={onOpenPrevious} /> : <RotationDivider key={`rotation-${m.at}`} marker={m} onOpenPrevious={onOpenPrevious} />,
+    );
   return <>{dividerRow(TOP_SLOT)}{timeline.map((segment) => (
     <Fragment key={segId(segment)}>
       {dividerRow(segId(segment))}
@@ -222,9 +232,40 @@ const TranscriptRows = memo(function TranscriptRows({ timeline, nested, liveGrou
   ))}{dividerRow(END_SLOT)}</>;
 });
 
+const NO_ANSWER = () => {};
+/** The prior segment's rows are shown this many at a time (the oldest on request). */
+const PRIOR_STEP = 60;
+
+/** One chat a handoff left behind, read-only, with its agent's label above and the handoff divider under it. */
+function PriorSegment({ marker, items, onOpenPrevious }: { marker: RotationMarker; items: ChatItem[] | null | undefined; onOpenPrevious?: AgentViewProps["onOpenPrevious"] }) {
+  const { t } = useI18n();
+  const [shown, setShown] = useState(PRIOR_STEP);
+  const timeline = useMemo(() => (items ? buildTimeline(items) : []), [items]);
+  if (items === undefined) return null;
+  const rows = timeline.length > shown ? timeline.slice(timeline.length - shown) : timeline;
+  return (
+    <>
+      {items === null ? (
+        <HandoffMissing marker={marker} onOpenPrevious={onOpenPrevious} />
+      ) : (
+        <>
+          <SegmentLabel cli={marker.fromCli} />
+          {rows.length < timeline.length && (
+            <button type="button" className="chat-rotation-link" onClick={() => setShown((n) => n + PRIOR_STEP)}>
+              {t("chat.handoff.earlier")}
+            </button>
+          )}
+          <TranscriptRows timeline={rows} nested={false} liveGroup={null} onAnswer={NO_ANSWER} onOpenDelegate={NO_OPEN} />
+        </>
+      )}
+      {items !== null && <HandoffDivider marker={marker} onOpenPrevious={onOpenPrevious} />}
+    </>
+  );
+}
+
 /** The built-in "chat" view: the conversation as a timeline (messages, tool
  * activity on a rail, permission requests) and a floating composer under it. */
-export default function ChatBody({ session: chat, agent, hidden, cwd, openSubagent: sub = null, onOpenSubagent, onOpenDelegate, rotations, onSwitchAccount, onSwitchSettled, onHandoffAgent, onOpenPrevious }: AgentViewProps) {
+export default function ChatBody({ session: chat, agent, hidden, cwd, openSubagent: sub = null, onOpenSubagent, onOpenDelegate, rotations, onSwitchAccount, onSwitchSettled, onHandoffAgent, onOpenPrevious, handoffStartRef, onOpenHandoff }: AgentViewProps) {
   const { t, language } = useI18n();
   const { model, phase, queued } = chat;
   // The connection came back after a drop: a green "back online" strip for a moment.
@@ -410,7 +451,8 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   // A delegated child's chat: read-only, owned by its orchestrator.
   const attached = !!chat.attached;
   const timelineCache = useRef<{ main: TimelineSegment[]; sub: TimelineSegment[] }>({ main: [], sub: [] });
-  const mainTimeline = useMemo(() => (sub ? null : buildTimeline(model.items, timelineCache.current.main)), [sub, model.items, agent]);
+  const shownItems = useMemo(() => withoutBriefTurns(model.items), [model.items]);
+  const mainTimeline = useMemo(() => (sub ? null : buildTimeline(shownItems, timelineCache.current.main)), [sub, shownItems, agent]);
   const subTimeline = useMemo(() => (sub ? subagentTimeline(sub, timelineCache.current.sub) : null), [sub]);
   useLayoutEffect(() => {
     if (mainTimeline) timelineCache.current.main = mainTimeline;
@@ -453,12 +495,17 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   }
   const shownTimeline = useMemo(() => (startIdx > 0 ? timeline.slice(startIdx) : timeline), [timeline, startIdx]);
   const dividers = useMemo(() => {
-    if (sub || !rotations?.length) return undefined;
-    const slots = dividerSlots(timeline, rotations, olderHas);
+    // A handoff's divider closes its prior segment (see `PriorSegment`).
+    const own = rotations?.filter((m) => !m.prevSession);
+    if (sub || !own?.length) return undefined;
+    const slots = dividerSlots(timeline, own, olderHas);
     // The top is only the top while the window reaches it.
     if (startIdx > 0) slots.delete(TOP_SLOT);
     return slots;
   }, [sub, rotations, timeline, olderHas, startIdx]);
+  const priors = useMemo(() => priorMarkers(rotations), [rotations]);
+  const showPriors = !sub && !attached && priors.length > 0 && !olderHas && startIdx === 0;
+  const priorItems = usePriorSegments(priors.map((m) => m.prevSession.sessionId), showPriors);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const windowState = useRef({ timeline, startIdx, olderHas, olderLoading, load: olderApi?.load });
   windowState.current = { timeline, startIdx, olderHas, olderLoading, load: olderApi?.load };
@@ -544,6 +591,20 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
     !!limit && phase === "ready" && status === "idle" && !working && pending.length === 0 && !openAsk && limit.id !== dismissedLimitId && (limitResetAt === null || limitResetAt > limitNow);
   // Account rotation: at the limit the chat moves to the profile's next free account first; the auto-resume below only stands in when it doesn't.
   const rotation = useAccountRotation({ chat, agent, items: model.items, limit, limitResetAt, skip: !!sub || attached || !!model.task, waiting: pending.length > 0 || !!openAsk, onSwitchAccount, onSwitchSettled, onHandoffAgent });
+  // Handing the chat to another account or agent (session menu panel, limit card, a phone's request).
+  const handoff = useHandoff({ chat, agent, items: model.items, pickNative: rotation.pick, onHandoffAgent });
+  const handoffSkip = !!sub || attached || !!model.task || !onSwitchAccount || !onHandoffAgent;
+  const handoffRef = useRef(handoff);
+  handoffRef.current = handoff;
+  useEffect(() => {
+    if (!handoffStartRef || handoffSkip) return;
+    handoffStartRef.current = (entry, mode) => handoffRef.current.start(entry, mode);
+    return () => {
+      handoffStartRef.current = null;
+    };
+  }, [handoffStartRef, handoffSkip]);
+  const limitChips = useLimitChips(agent, chat.profileId, showLimit && !handoffSkip);
+  const handoffBusy = handoff.stage !== "idle";
   // The limit's reset schedules the "continue" message: the backend sends it by itself once the limit is over (this view only arms it, once per limit).
   const autoResume = useAutoResumeSettings();
   const armedLimit = useRef<string | null>(null);
@@ -1267,6 +1328,8 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
           {rowsParked ? (
             <div className="chat-rows-parked" style={{ height: viewState.current.height, flexShrink: 0 }} aria-hidden="true" />
           ) : (
+            <>
+            {showPriors && priors.map((m) => <PriorSegment key={m.at} marker={m} items={priorItems.get(m.prevSession.sessionId)} onOpenPrevious={onOpenPrevious} />)}
             <TranscriptRows
               timeline={shownTimeline}
               nested={!!sub}
@@ -1277,6 +1340,10 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
               dividers={dividers}
               onOpenPrevious={onOpenPrevious}
             />
+            </>
+          )}
+          {handoffBusy && handoff.target && (
+            <HandoffPending from={CLI_INFO[agent].name} to={CLI_INFO[handoff.target.cli].name} moving={handoff.stage === "moving"} onCancel={handoff.cancel} />
           )}
           {showLive && (
             <div className="chat-working">
@@ -1446,6 +1513,20 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
           </ChatPondEnd>
         ) : showLimit ? (
           <ChatPondEnd kind="limit" resetAt={limitResetAt} hidden={hidden} note={model.resume ? t("chat.resume.pondNote") : undefined}>
+            {limitChips.map((entry) => {
+              const account = accountText(entry.ident, t("profiles.apiKey"), false);
+              const name = entry.cli === agent ? (account ?? CLI_INFO[entry.cli].name) : [CLI_INFO[entry.cli].name, account].filter(Boolean).join(" · ");
+              return (
+                <button key={`${entry.cli}:${entry.account}`} type="button" className="chat-btn is-primary" onClick={() => handoff.start(entry, entry.cli === agent ? "native" : "transcript")}>
+                  {t("chat.handoff.continueWith", { to: name })}
+                </button>
+              );
+            })}
+            {onOpenHandoff && !handoffSkip && (
+              <button type="button" className="chat-btn" onClick={onOpenHandoff}>
+                {t("chat.handoff.other")}
+              </button>
+            )}
             <button type="button" className="chat-btn" onClick={() => setDismissedLimitId(limit.id)}>
               {t("chat.pond.limit.write")}
             </button>
@@ -1741,7 +1822,9 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                   aria-label={t("chat.composer.label")}
                   aria-activedescendant={menuOpen ? `${listId}-${active}` : navZone === "term" && termsOpen ? `${listId}-term-${navIndex}` : undefined}
                   placeholder={
-                    listening || transcribing
+                    handoffBusy
+                      ? t("chat.handoff.moving")
+                      : listening || transcribing
                       ? ""
                       : pickedCommand
                         ? pickedCommand.hint
@@ -1754,7 +1837,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                         : t("chat.composer.placeholder")
                   }
                   value={draft}
-                  disabled={phase !== "ready" && phase !== "starting"}
+                  disabled={(phase !== "ready" && phase !== "starting") || handoffBusy}
                   onChange={(e) => {
                     setDraft(e.target.value);
                     setChipSelected(false);
@@ -1768,7 +1851,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                 <div className="chat-seg">
                   {chat.canAttach && <ChatAttachMenu disabled={phase !== "ready"} onPickFile={() => fileInputRef.current?.click()} onPasteImage={() => void pasteImage()} extraItems={connectorsRow} />}
                   <ChatModeSelect chat={chat} agent={agent} />
-                  <ChatModelSelect chat={chat} agent={agent} />
+                  <ChatModelSelect chat={chat} agent={agent} onHandoff={handoffSkip || !onOpenHandoff ? undefined : onOpenHandoff} />
                 </div>
                 <span className="chat-actions-spacer" />
                 {chat.canAttach && (
@@ -1833,7 +1916,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                     className="chat-icon-btn is-send"
                     title={t("chat.send")}
                     aria-label={t("chat.send")}
-                    disabled={(phase !== "ready" && phase !== "starting") || chat.authRequired || (!draft.trim() && attachments.length === 0 && !pickedCommand)}
+                    disabled={(phase !== "ready" && phase !== "starting") || handoffBusy || chat.authRequired || (!draft.trim() && attachments.length === 0 && !pickedCommand)}
                     onClick={submit}
                   >
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

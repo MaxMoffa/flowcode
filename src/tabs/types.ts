@@ -145,6 +145,9 @@ export interface RotationMarker {
   failed?: boolean;
   /** A handoff to another agent: the chat before it, reachable from the divider. */
   prevSession?: { cli: AgentCli; sessionId: string; profileId?: string; cwd: string; wslDistro?: string };
+  /** A handoff: what the new agent was given, shown on the "context passed" card. */
+  brief?: string;
+  mode?: "summary" | "transcript";
 }
 
 /** What makes a chat tab a delegated child's view. */

@@ -336,6 +336,8 @@ pub fn run() {
             chat::chat_events_page,
             chat::chat_preview,
             chat::chat_preview_save,
+            chat::chat_handoff_snapshot,
+            chat::chat_handoff_history,
             chat::chat_image,
             chat::chat_image_file,
             chat::chat_image_path,

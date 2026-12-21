@@ -204,6 +204,13 @@ export const PencilIcon = () => (
   </Svg>
 );
 
+export const SwapIcon = () => (
+  <Svg>
+    <path d="M4 8h15M15 4l4 4-4 4" />
+    <path d="M20 16H5M9 12l-4 4 4 4" />
+  </Svg>
+);
+
 export const CopyIcon = () => (
   <Svg>
     <rect x="8" y="8" width="11" height="11" rx="2" />

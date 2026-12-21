@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { ComponentType, MutableRefObject } from "react";
 import type { AgentCli } from "../agents/cliInfo";
 import type { MessageKey } from "../i18n";
 import type { ChatSession } from "../chat/useChat";
@@ -7,6 +7,7 @@ import type { DelegateInfo } from "../chat/chatModel";
 import type { ViewPluginDevice } from "../../shared/agentViewBridge";
 import type { ProfileEntry } from "../profiles/profiles";
 import type { RotationMarker } from "../tabs/types";
+import type { HandoffMode } from "../../shared/handoff";
 
 /** What a chat tells the tab about an account switch it asks for (see `RotationMarker`). */
 export interface SwitchInfo {
@@ -16,6 +17,10 @@ export interface SwitchInfo {
   /** The chat's session and WSL distro, for a handoff to read its transcript. */
   sessionId?: string;
   wslDistro?: string | null;
+  /** Handoff only: what the new agent gets (a written brief or the transcript path), and the old chat's id for the log snapshot. */
+  mode?: HandoffMode;
+  brief?: string;
+  chatId?: string;
 }
 
 /** How a view reaches the agent: "acp" is a chat session hosted by the app,
@@ -52,6 +57,10 @@ export interface AgentViewProps {
   onHandoffAgent?: (entry: ProfileEntry, info: SwitchInfo) => Promise<boolean>;
   /** Opens the chat a handoff left behind. */
   onOpenPrevious?: (prev: NonNullable<RotationMarker["prevSession"]>) => void;
+  /** The view registers here how to start a handoff of this chat (the session menu's panel and a phone's request call it); false = it can't start now. */
+  handoffStartRef?: MutableRefObject<((entry: ProfileEntry, mode: HandoffMode | "native") => boolean) | null>;
+  /** Opens the session menu on its "continue with another agent" panel. */
+  onOpenHandoff?: () => void;
 }
 
 /** One way to look at an agent session, picked from the registry. */

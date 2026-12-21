@@ -65,6 +65,11 @@ export interface ChatRotation {
   resetAt?: number;
   /** The move failed; the chat stayed on `from`. */
   failed?: boolean;
+  /** The agents left / moved to (absent from older desktops). */
+  fromCli?: string;
+  toCli?: string;
+  /** A handoff to another agent: the chat left behind, whose saved events `chathandoffhistory` gives (cap "chatHandoff"). */
+  prevSession?: { cli: string; sessionId: string };
 }
 
 /** A desktop chat tab (an agent hosted over ACP, see src/chat) a phone can follow. */
@@ -504,6 +509,8 @@ export type RemoteCap =
   | "browserConsent"
   /** `chatclear`: starting a fresh conversation in a chat tab (`/clear`). */
   | "chatClear"
+  /** `chathandoff` / `chathandoffhistory`: moving a chat to another agent from the phone, and the earlier part of such a chat. */
+  | "chatHandoff"
   /** `updatecheck` / `updateinstall` / `update`: updating the desktop's Flowcode from the phone. */
   | "desktopUpdate";
 
@@ -603,6 +610,8 @@ export type ServerMsg =
   | { t: "chatcacheinfo"; chatId: string; ttlMs?: number | null; lastCallAt?: string | null }
   /** Reply to `chatconnectors` and `chatconnectorset`: the connectors that apply to the chat (empty for an agent Flowcode does not manage). Needs the "chatConnectors" cap. */
   | { t: "chatconnectors"; chatId: string; connectors: ChatConnector[] }
+  /** Reply to `chathandoffhistory`: the session's raw chat events (as `chatevents` carries them), null when none are saved. Needs the "chatHandoff" cap. */
+  | { t: "chathandoffhistory"; sessionId: string; events: unknown[] | null }
   /** One chunk of an image of a chat (reply to `chatimage`), base64; `key` is the requested `id`, else the requested `path`, verbatim. A missing or unreadable one is a single message with `total: 0, missing: true`; an empty file is one chunk with `total: 0`. Needs the "chatImage" cap, which is not in `RemoteCap`: an older desktop just shows no images. */
   | { t: "chatimage"; key: string; offset: number; total: number; data: string; mime?: string; missing?: boolean }
   /** Remote dictation (see docs/design/remote-dictation-protocol.md). Needs the "dictation" cap, which is not in `RemoteCap`: an older desktop just leaves the phone on Android's recognizer. */
@@ -685,6 +694,10 @@ export type ClientMsg =
   | { t: "chatgoal"; chatId: string; action: "pause" | "resume" | "clear" }
   /** Starts a fresh conversation in the chat's tab, as `/clear` does on the desktop: the tab stays. The chat keeps its `chatId` and gets a new `sessionId` when its agent can replace the session in place, otherwise it gets a new `chatId`. */
   | { t: "chatclear"; chatId: string }
+  /** Moves the chat to another agent (`mode`: "summary", "transcript" or "native"); no reply, the chat comes back as a new tab. Needs the "chatHandoff" cap. */
+  | { t: "chathandoff"; chatId: string; cli: string; profile: string | null; mode: "summary" | "transcript" | "native" }
+  /** The saved earlier events of a chat that was handed over; answered with `chathandoffhistory`. Needs the "chatHandoff" cap. */
+  | { t: "chathandoffhistory"; sessionId: string }
   /** Asks the desktop to check for an update of itself (answered with `update`). */
   | { t: "updatecheck" }
   /** Asks the desktop to download and install its update, then restart (refused with `error` unless the user allowed it). */

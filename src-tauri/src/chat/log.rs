@@ -255,6 +255,67 @@ pub(crate) fn read_preview(app: &AppHandle, session_id: &str) -> Option<Vec<Valu
     serde_json::from_slice(&bytes).ok()
 }
 
+/// Saved handoff snapshots kept (the oldest files go first).
+const MAX_HANDOFFS: usize = 300;
+
+/// `<app data>/chat-handoffs/`.
+fn handoffs_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
+    Some(app.path().app_data_dir().ok()?.join("chat-handoffs"))
+}
+
+/// `<session_id>.json` in `dir`; `None` for an id that isn't a plain one.
+fn handoff_file_in(dir: &std::path::Path, session_id: &str) -> Option<std::path::PathBuf> {
+    let plain = !session_id.is_empty() && session_id.len() <= 128 && session_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    plain.then(|| dir.join(format!("{session_id}.json")))
+}
+
+/// Writes every event of the log (raw, as `chat_events` gives them) to `dir/<session_id>.json`, atomically, and
+/// keeps the newest `MAX_HANDOFFS` files. Returns whether the file was written.
+fn write_handoff_in(dir: &std::path::Path, log: &Mutex<Log>, session_id: &str) -> bool {
+    static HANDOFF_WRITE: Mutex<()> = Mutex::new(());
+    static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let Some(path) = handoff_file_in(dir, session_id) else { return false };
+    let _write = lock(&HANDOFF_WRITE);
+    let events = lock(log).after(0);
+    let Ok(json) = serde_json::to_vec(&events) else { return false };
+    drop(events);
+    if std::fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let n = TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
+    if std::fs::write(&tmp, json).is_err() || std::fs::rename(&tmp, &path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return false;
+    }
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    if files.len() > MAX_HANDOFFS {
+        files.sort();
+        for (_, old) in &files[..files.len() - MAX_HANDOFFS] {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+    true
+}
+
+/// Saves the whole log as the session's handoff snapshot (the earlier part of a chat that moved to another
+/// agent). Best effort: returns whether it was written.
+pub(crate) fn persist_handoff(app: &AppHandle, log: &Mutex<Log>, session_id: &str) -> bool {
+    handoffs_dir(app).is_some_and(|dir| write_handoff_in(&dir, log, session_id))
+}
+
+/// The saved handoff snapshot of a session (see `persist_handoff`), if any.
+pub(crate) fn read_handoff(app: &AppHandle, session_id: &str) -> Option<Vec<Value>> {
+    let bytes = std::fs::read(handoff_file_in(&handoffs_dir(app)?, session_id)?).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
 /// A chat's numbered events, as `chat_events` and the phones replay them.
 pub(crate) struct Log {
     /// The last `seq` given out: never reused, even after `reset`.
@@ -428,6 +489,33 @@ mod tests {
 
     fn big_log() -> Log {
         Log::new(MAX_LOG_EVENTS, MAX_LOG_BYTES)
+    }
+
+    #[test]
+    fn handoff_paths_are_plain_ids_only() {
+        let dir = std::path::Path::new("d");
+        assert!(handoff_file_in(dir, "abc-1_X").is_some());
+        for bad in ["", "../x", "a/b", r"a\b", "a.b", &"x".repeat(129)] {
+            assert!(handoff_file_in(dir, bad).is_none(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn handoff_snapshot_keeps_every_event() {
+        let dir = std::env::temp_dir().join(format!("fc-handoff-test-{}", std::process::id()));
+        let log = Mutex::new(big_log());
+        {
+            let mut l = lock(&log);
+            for i in 0..3 {
+                l.push(ChatBody::User { text: format!("m{i}"), attachments: Vec::new(), images: Vec::new(), peer: None }, 0);
+            }
+        }
+        assert!(write_handoff_in(&dir, &log, "sess-1"));
+        assert!(!write_handoff_in(&dir, &log, "../evil"));
+        let bytes = std::fs::read(dir.join("sess-1.json")).unwrap();
+        let events: Vec<Value> = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(events.len(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

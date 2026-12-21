@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Flowcode · Passaggio chat tra agenti — dove cliccare</title>
+<style>
+  /* Flowcode dark default palette (mobile/src/ui.css tokens, mirrored by desktop). */
+  :root {
+    --bg: #1a1511; --bg-deep: #0e0a07; --surface: #292420; --surface-2: #302b26; --surface-3: #3c3731;
+    --border: rgba(232,184,128,.12); --border-strong: rgba(231,216,197,.2);
+    --fg: #e7d8c5; --muted: #a08a6f; --accent: #9db984; --accent-2: #c9975a;
+    --accent-bg: rgba(157,185,132,.12); --accent-border: rgba(157,185,132,.3); --on-accent: #0e0a07;
+    --wait: #d1a752; --busy: #6f9bcf; --danger: #e2645c;
+    --menu-surface: #2b2520; --hover: rgba(231,216,197,.07); --sel-bg: rgba(201,151,90,.22);
+    --glass-strong: rgba(14,10,7,.62);
+    --claude: #d97757; --codex: #e7e7e7; --gemini: #7fa8f5; --opencode: #c792ea; --cline: #e6c86a;
+    --hot: #ffd166;
+    --font: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0806; color: var(--fg); font: 13px/1.5 var(--font); }
+  header.page { padding: 28px 40px 6px; max-width: 1360px; margin: 0 auto; }
+  header.page h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
+  header.page p { margin: 0 0 6px; color: var(--muted); max-width: 980px; }
+  header.page b { color: var(--fg); font-weight: 600; }
+  nav.toc { max-width: 1360px; margin: 0 auto; padding: 8px 40px 0; display: flex; gap: 8px; flex-wrap: wrap; }
+  nav.toc a { color: var(--fg); text-decoration: none; font-size: 12px; padding: 4px 12px; border-radius: 99px; border: 1px solid var(--border-strong); }
+  section.block { max-width: 1360px; margin: 18px auto 0; padding: 22px 40px 18px; border-top: 1px solid var(--border); }
+  section.block > h2 { font-size: 17px; margin: 4px 0 4px; font-weight: 600; }
+  p.lead { color: var(--muted); margin: 0 0 18px; max-width: 980px; }
+  .legend { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+
+  /* ---------- steps ---------- */
+  .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 26px; }
+  .steps.phone-steps { grid-template-columns: repeat(4, 300px); justify-content: start; gap: 24px; overflow-x: auto; padding-bottom: 8px; }
+  .step-cap { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 10px; min-height: 40px; }
+  .step-cap .n { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--hot); color: #1a1208; font-weight: 700; font-size: 12.5px; display: grid; place-items: center; }
+  .step-cap b { font-weight: 600; display: block; }
+  .step-cap small { color: var(--muted); font-size: 12px; }
+
+  /* the click marker */
+  .hot { position: relative; }
+  .hot::after { content: ""; position: absolute; inset: -4px; border-radius: inherit; border: 2px solid var(--hot); box-shadow: 0 0 0 4px rgba(255,209,102,.18); pointer-events: none; animation: pulse 1.6s ease-in-out infinite; }
+  .hot.round::after { border-radius: 99px; }
+  .hot-tag { position: absolute; z-index: 30; background: var(--hot); color: #1a1208; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+  .hot-tag::before { content: ""; position: absolute; width: 8px; height: 8px; background: var(--hot); transform: rotate(45deg); }
+  .hot-tag.up::before { top: -3px; left: 14px; }
+  .hot-tag.left::before { left: -3px; top: 7px; }
+  .hot-tag.down::before { bottom: -3px; left: 14px; }
+  .hot-tag.corner { top: -11px; right: -11px; min-width: 20px; height: 20px; padding: 0 6px; display: grid; place-items: center; }
+  .hot-tag.corner::before { display: none; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
+
+  /* ---------- desktop window ---------- */
+  .win { background: var(--bg-deep); border: 1px solid var(--border-strong); border-radius: 10px; overflow: hidden; height: 540px; display: flex; flex-direction: column; position: relative; }
+  .tabs { height: 36px; display: flex; align-items: flex-end; gap: 4px; padding: 0 10px; background: var(--bg-deep); }
+  .tab { height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 12px; border-radius: 8px 8px 0 0; font-size: 12px; color: var(--muted); }
+  .tab.on { background: var(--bg); color: var(--fg); }
+  .tab .x { opacity: .5; font-size: 11px; margin-left: 4px; }
+  .card { flex: 1; margin: 0 8px 8px; background: var(--bg); border-radius: 0 10px 10px 10px; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .chead { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 14px 0 14px; border-bottom: 1px solid var(--border); font-size: 14px; }
+  .session { display: inline-flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 7px; position: relative; }
+  .session.open { background: var(--hover); }
+  .session b { font-weight: 600; }
+  .session .chev { color: var(--muted); font-size: 11px; }
+  .chead .sp { flex: 1; }
+  .ring { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 5px; border-radius: 99px; border: 1px solid var(--border-strong); font-size: 11.5px; color: var(--muted); }
+  .ring svg { width: 16px; height: 16px; }
+  .cbody { flex: 1; overflow: hidden; padding: 18px 0 0; position: relative; }
+  .col { width: min(560px, 90%); margin: 0 auto; display: flex; flex-direction: column; gap: 11px; font-size: 13.5px; }
+  .user { align-self: flex-end; max-width: 75%; padding: 7px 14px; border-radius: 18px 18px 4px 18px; background: var(--sel-bg); }
+  .amd { color: var(--fg); line-height: 1.55; }
+  .amd code, .mono { font-family: var(--mono); font-size: 12px; background: rgba(231,216,197,.07); padding: 0 4px; border-radius: 4px; }
+  .tool { font-size: 12.5px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+  .tool::before { content: "✓"; color: var(--accent); font-size: 11px; }
+  .faded { opacity: .5; }
+
+  /* composer: glass squircle box + segmented pill */
+  .comp { margin: 0 auto 12px; width: min(616px, 94%); border-radius: 26px; background: color-mix(in srgb, var(--fg) 8%, rgba(41,36,32,.9)); border: 1px solid var(--border-strong); padding: 11px 12px 9px 16px; position: relative; }
+  .comp .ph { color: var(--muted); font-size: 13.5px; padding: 2px 0 10px; }
+  .comp .ph.dis { opacity: .55; }
+  .comp .row { display: flex; align-items: center; gap: 8px; }
+  .seg { display: inline-flex; height: 30px; border-radius: 99px; background: rgba(231,216,197,.06); box-shadow: inset 0 0 0 1px rgba(231,216,197,.1); position: relative; }
+  .seg > span { display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .seg > span + span { box-shadow: inset 1px 0 0 rgba(231,216,197,.11); }
+  .seg > span.plus { color: var(--accent); }
+  .seg > span.open { background: rgba(157,185,132,.16); color: var(--fg); }
+  .seg > span:last-child { border-radius: 0 99px 99px 0; }
+  .comp .sp { flex: 1; }
+  .ibtn { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
+  .ibtn.send { background: var(--accent); color: var(--on-accent); }
+  .ibtn.send.dis { opacity: .35; }
+  .ibtn svg { width: 16px; height: 16px; }
+
+  /* agent icons */
+  .ag { width: 18px; height: 18px; border-radius: 5px; display: inline-grid; place-items: center; font-size: 10px; font-weight: 700; color: #160f0a; flex: none; }
+  .ag.claude { background: var(--claude); } .ag.codex { background: var(--codex); } .ag.gemini { background: var(--gemini); }
+  .ag.opencode { background: var(--opencode); } .ag.cline { background: var(--cline); }
+  .ag.s { width: 15px; height: 15px; font-size: 8.5px; border-radius: 4px; }
+  .ag.l { width: 30px; height: 30px; font-size: 13px; border-radius: 8px; }
+
+  /* desktop session menu (.chat-menu.is-session) */
+  .menu { position: absolute; z-index: 20; width: 288px; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--menu-surface); box-shadow: 0 10px 30px rgba(0,0,0,.4), 0 2px 8px rgba(0,0,0,.25); font-size: 13px; line-height: 1.4; }
+  .mhead { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .mhead b { font-size: 13.5px; font-weight: 600; margin-bottom: 2px; }
+  .mhead small { color: var(--muted); font-size: 12px; }
+  .mhead small.mono { background: none; padding: 0; font-size: 11.5px; }
+  .views { display: flex; gap: 4px; margin: 0 4px; padding: 4px; border-radius: 10px; background: rgba(127,127,127,.12); }
+  .views span { flex: 1; height: 30px; display: flex; align-items: center; justify-content: center; gap: 7px; border-radius: 7px; color: var(--muted); }
+  .views span.on { background: var(--menu-surface); color: var(--fg); }
+  .views svg { width: 14px; height: 14px; }
+  .vhint { padding: 6px 10px 4px; color: var(--muted); font-size: 11.5px; }
+  .mitem { min-height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 6px; position: relative; }
+  .mitem svg { width: 15px; height: 15px; color: var(--muted); flex: none; }
+  .mitem span { flex: 1; }
+  .mitem kbd { font: inherit; font-size: 11px; color: var(--muted); }
+  .mitem.new { background: var(--hover); }
+  .mitem.danger { color: var(--danger); }
+  .mitem.danger svg { color: var(--danger); }
+  .msep { height: 1px; margin: 6px 10px; background: var(--border); }
+  .badge-new { font-size: 10px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent-border); border-radius: 99px; padding: 0 6px; }
+
+  /* handoff dialog (anchored under the header, like the session menu but wider) */
+  .hdlg { position: absolute; z-index: 20; width: 380px; padding: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--menu-surface); box-shadow: 0 14px 40px rgba(0,0,0,.5); font-size: 13px; }
+  .hdlg .ttl { display: flex; align-items: center; gap: 8px; padding: 6px 8px 10px; font-weight: 600; font-size: 13.5px; }
+  .hdlg .ttl .back { color: var(--muted); font-weight: 400; }
+  .cap { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); padding: 8px 8px 5px; }
+  .agents { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; padding: 0 4px; }
+  .acell { border: 1px solid var(--border); border-radius: 10px; padding: 8px 4px 6px; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 11.5px; position: relative; }
+  .acell small { color: var(--muted); font-size: 10px; line-height: 1.1; }
+  .acell.sel { border-color: var(--accent); background: var(--accent-bg); }
+  .acell.cur { opacity: .45; }
+  .fieldrow { display: flex; align-items: center; gap: 8px; margin: 0 4px; padding: 0 10px; height: 34px; border-radius: 8px; background: rgba(231,216,197,.05); border: 1px solid var(--border); font-size: 12.5px; }
+  .fieldrow .sp { flex: 1; }
+  .fieldrow small { color: var(--muted); }
+  .opt { display: flex; align-items: flex-start; gap: 10px; padding: 7px 10px; border-radius: 8px; margin: 0 4px; position: relative; }
+  .opt.on { background: var(--hover); }
+  .opt .rad { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--border-strong); margin-top: 2px; flex: none; }
+  .opt.on .rad { border-color: var(--accent); box-shadow: inset 0 0 0 3px var(--menu-surface), inset 0 0 0 8px var(--accent); }
+  .opt b { font-weight: 500; display: block; }
+  .opt small { color: var(--muted); font-size: 11.5px; }
+  .opt .tag { margin-left: 6px; font-size: 10px; color: var(--accent); border: 1px solid var(--accent-border); border-radius: 99px; padding: 0 6px; font-weight: 600; }
+  .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 6px 4px; }
+  .btn { height: 30px; display: inline-flex; align-items: center; gap: 7px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border-strong); font-size: 12.5px; position: relative; }
+  .btn.pri { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 600; }
+
+  /* handoff marker in the thread (variant A) */
+  .hand { display: flex; align-items: center; gap: 12px; margin: 4px 0; }
+  .hand::before, .hand::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--border-strong)); }
+  .hand::after { background: linear-gradient(270deg, transparent, var(--border-strong)); }
+  .hpill { display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px 4px 5px; border-radius: 99px; font-size: 12px; background: rgba(231,216,197,.05); box-shadow: inset 0 0 0 1px var(--border-strong); white-space: nowrap; }
+  .hpill .ar { color: var(--muted); }
+  .hpill .m { color: var(--muted); }
+  .hpill.busy { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--busy) 45%, transparent); color: var(--fg); }
+  .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(111,155,207,.3); border-top-color: var(--busy); animation: rot 1s linear infinite; }
+  @keyframes rot { to { transform: rotate(360deg); } }
+  .brief { align-self: center; width: 94%; border: 1px solid var(--border); border-radius: 12px; background: rgba(231,216,197,.03); padding: 9px 13px; font-size: 12.5px; color: var(--muted); position: relative; }
+  .brief .h { display: flex; gap: 8px; align-items: center; color: var(--fg); font-weight: 600; margin-bottom: 4px; font-size: 12.5px; }
+  .brief .h .sp { flex: 1; }
+  .brief .h small { font-weight: 400; color: var(--muted); }
+  .brief p { margin: 0; }
+  .brief.open p { margin: 0 0 4px; }
+  .brief.open b { color: var(--fg); font-weight: 600; }
+  .who { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); margin-bottom: -6px; }
+
+  /* secondary entries */
+  .mini { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; margin-top: 26px; }
+  .modelmenu { width: 300px; border: 1px solid var(--border); border-radius: 10px; background: var(--menu-surface); padding: 6px; box-shadow: 0 10px 30px rgba(0,0,0,.4); font-size: 13px; }
+  .modelmenu .search { height: 32px; border-radius: 8px; background: rgba(231,216,197,.06); display: flex; align-items: center; padding: 0 10px; color: var(--muted); margin-bottom: 4px; }
+  .modelmenu .grp { font-size: 11px; color: var(--muted); padding: 6px 10px 3px; }
+  .modelmenu .it { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 6px; }
+  .modelmenu .it .ck { width: 14px; color: var(--accent); }
+  .modelmenu .it small { color: var(--muted); margin-left: auto; }
+  .modelmenu .foot { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
+  .limitcard { border: 1px solid var(--wait-border, rgba(209,167,82,.28)); background: rgba(209,167,82,.08); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; width: min(520px, 100%); }
+  .limitcard small { color: var(--muted); }
+  .chips { display: flex; gap: 7px; flex-wrap: wrap; }
+  .chip { height: 28px; display: inline-flex; gap: 6px; align-items: center; padding: 0 11px 0 6px; border-radius: 99px; border: 1px solid var(--border-strong); font-size: 12px; position: relative; }
+  .chip.plain { padding: 0 11px; }
+  .chip.pri { border-color: var(--accent); background: var(--accent-bg); }
+
+  /* ---------- phone ---------- */
+  .phone { width: 300px; height: 660px; border-radius: 40px; border: 9px solid #1e1915; background: var(--bg); overflow: hidden; position: relative; display: flex; flex-direction: column; box-shadow: 0 0 0 1px #3a322b; }
+  .pstat { height: 28px; font-size: 11px; display: flex; justify-content: space-between; padding: 8px 22px 0; color: var(--muted); flex: none; }
+  .ptop { display: grid; grid-template-columns: 44px 1fr 44px; gap: 10px; align-items: center; height: 52px; padding: 0 10px; flex: none; position: relative; z-index: 5; }
+  .stbtn, .stcap { background: var(--glass-strong); border: 1px solid var(--border-strong); box-shadow: 0 6px 18px rgba(0,0,0,.35); color: var(--fg); }
+  .stbtn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--fg); }
+  .stbtn svg { width: 18px; height: 18px; }
+  .stcap { justify-self: center; height: 44px; padding: 0 14px; border-radius: 22px; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; position: relative; }
+  .pbody { flex: 1; overflow: hidden; padding: 8px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; }
+  .pbody .user { max-width: 82%; }
+  .shelf { flex: none; border-top: 1px solid var(--border-strong); background: rgba(26,21,17,.85); padding: 10px 10px 14px; }
+  .pcomp { border-radius: 22px; background: var(--surface); border: 1px solid var(--border-strong); padding: 10px 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .pcomp .sp { flex: 1; }
+  .pcomp .m { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 99px; background: rgba(231,216,197,.07); color: var(--muted); }
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.5); z-index: 8; }
+  .pop { position: absolute; z-index: 9; left: 20px; right: 20px; top: 92px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 18px; padding: 8px; box-shadow: var(--shadow, 0 10px 30px rgba(0,0,0,.45)); font-size: 13.5px; }
+  .pop .sthead { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 1px; }
+  .pop .sthead b { font-size: 14.5px; }
+  .pop .sthead small { color: var(--muted); font-size: 12px; }
+  .pop .stviews { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(127,127,127,.12); margin: 0 2px 6px; }
+  .pop .stviews span { flex: 1; height: 34px; display: flex; align-items: center; justify-content: center; border-radius: 9px; color: var(--muted); }
+  .pop .stviews span.on { background: var(--surface-3); color: var(--fg); }
+  .strow { height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 12px; position: relative; }
+  .strow svg { width: 18px; height: 18px; color: var(--muted); }
+  .strow span { flex: 1; }
+  .strow small { color: var(--muted); font-size: 11.5px; }
+  .strow.danger { color: var(--danger); }
+  .strow.danger svg { color: var(--danger); }
+  .strow.new { background: var(--hover); }
+  .pop hr { border: none; height: 1px; background: var(--border); margin: 4px 8px; }
+  .sthint { color: var(--muted); font-size: 11.5px; padding: 4px 12px 6px; margin: 0; }
+  .sheet { position: absolute; z-index: 9; inset: auto 0 0 0; background: var(--surface); border-radius: 22px 22px 0 0; border-top: 1px solid var(--border-strong); padding: 8px 14px 18px; box-shadow: 0 -20px 50px rgba(0,0,0,.6); }
+  .grab { width: 38px; height: 4px; border-radius: 4px; background: var(--border-strong); margin: 0 auto 10px; }
+  .sheet .stitle { font-weight: 600; font-size: 15px; margin: 0 4px 2px; }
+  .sheet .ssub { color: var(--muted); font-size: 12px; margin: 0 4px 10px; }
+  .sheet .agents { grid-template-columns: repeat(4, 1fr); padding: 0; gap: 6px; }
+  .sheet .acell { padding: 10px 4px 8px; font-size: 12px; }
+  .sheet .cap { padding: 12px 4px 6px; }
+  .sheet .opt { margin: 0; padding: 9px 10px; }
+  .sheet .fieldrow { margin: 0; height: 42px; border-radius: 12px; }
+  .bigbtn { margin-top: 14px; height: 48px; border-radius: 14px; background: var(--accent); color: var(--on-accent); font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; position: relative; }
+
+  /* bottom tables/plan */
+  table.m { border-collapse: collapse; width: 100%; max-width: 1100px; font-size: 12.5px; }
+  table.m th, table.m td { border-bottom: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+  table.m th { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+  .mode { display: inline-block; font-size: 11.5px; padding: 0 9px; border-radius: 99px; border: 1px solid var(--border-strong); white-space: nowrap; }
+  .mode.n { color: var(--accent); border-color: var(--accent-border); }
+  .mode.s { color: var(--busy); border-color: color-mix(in srgb, var(--busy) 45%, transparent); }
+  .mode.t { color: var(--wait); border-color: rgba(209,167,82,.4); }
+  ul.notes { color: var(--muted); font-size: 12.5px; padding-left: 18px; max-width: 1000px; }
+  ul.notes li { margin: 4px 0; }
+  ul.notes b { color: var(--fg); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<header class="page">
+  <h1>Passaggio di una chat a un altro agente: dove si clicca</h1>
+  <p>Questo è il percorso reale, schermata per schermata, con i colori del tema scuro predefinito. Il <span class="legend"><span style="display:inline-block;width:14px;height:14px;border:2px solid var(--hot);border-radius:4px"></span>contorno giallo</span> indica dove cliccare a ogni passo. Il nuovo agente continua <b>nella stessa tab</b>, e tutta la conversazione resta in un'unica cronologia.</p>
+  <p>Ingresso principale: il <b>menu sessione</b>, che si apre cliccando sul nome del progetto nell'header su desktop o sulla capsula in alto sul telefono. Lì c'è una nuova voce, <b>Passa a un altro agente</b>. Ci sono due scorciatoie: in fondo al menu modello e sulla card di limite raggiunto.</p>
+</header>
+<nav class="toc"><a href="#desk">Desktop · 4 passi</a><a href="#short">Desktop · scorciatoie</a><a href="#phone">Telefono · 4 passi</a><a href="#ctx">Contesto passato</a><a href="#plan">Piano tecnico</a></nav>
+
+<!-- ====================================================== DESKTOP ====================================================== -->
+<section class="block" id="desk">
+  <h2>Desktop</h2>
+  <p class="lead">Chat con Claude sul progetto <i>flowcode</i>. Vogliamo continuare con Codex.</p>
+
+  <div class="steps">
+
+    <!-- STEP 1 -->
+    <div>
+      <div class="step-cap"><span class="n">1</span><div><b>Clicca sul nome del progetto nell'header</b><small>È il selettore di oggi: apre il menu sessione.</small></div></div>
+      <div class="win">
+        <div class="tabs"><div class="tab on"><span class="ag s claude">C</span>flowcode<span class="x">✕</span></div><div class="tab">pwsh</div></div>
+        <div class="card">
+          <div class="chead">
+            <span class="session hot"><span class="ag claude">C</span><b>flowcode</b><span class="chev">▾</span></span>
+            <span class="sp"></span>
+            <span class="ring"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="none" stroke="rgba(231,216,197,.15)" stroke-width="2.5"/><circle cx="10" cy="10" r="7" fill="none" stroke="#9db984" stroke-width="2.5" stroke-dasharray="44" stroke-dashoffset="17" transform="rotate(-90 10 10)"/></svg>62%</span>
+          </div>
+          <span class="hot-tag up" style="left: 22px; top: 50px;">clicca</span>
+          <div class="cbody">
+            <div class="col">
+              <div class="user">Sistema il resize del pannello browser su Linux</div>
+              <div class="tool">Read src/browser/panel.ts</div>
+              <div class="tool">Edit src-tauri/src/browser_view.rs</div>
+              <div class="amd">Ho spostato il calcolo dei bounds dopo lo <code>scale_factor</code>, così il pannello non lascia più la fascia vuota in basso. Restano da fare i test su Wayland.</div>
+            </div>
+          </div>
+          <div class="comp">
+            <div class="ph">Scrivi un messaggio…</div>
+            <div class="row"><span class="seg"><span class="plus">+</span><span>⚙</span><span>Opus 5.5 · alto</span></span><span class="sp"></span><span class="ibtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/></svg></span><span class="ibtn send dis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STEP 2 -->
+    <div>
+      <div class="step-cap"><span class="n">2</span><div><b>Scegli «Passa a un altro agente…»</b><small>Nuova voce del menu sessione, tra Chat/Terminale e Copia ID. Scorciatoia Ctrl+Shift+H.</small></div></div>
+      <div class="win">
+        <div class="tabs"><div class="tab on"><span class="ag s claude">C</span>flowcode<span class="x">✕</span></div><div class="tab">pwsh</div></div>
+        <div class="card">
+          <div class="chead">
+            <span class="session open"><span class="ag claude">C</span><b>flowcode</b><span class="chev">▾</span></span>
+            <span class="sp"></span><span class="ring">62%</span>
+          </div>
+          <div class="cbody">
+            <div class="col faded">
+              <div class="user">Sistema il resize del pannello browser su Linux</div>
+              <div class="tool">Read src/browser/panel.ts</div>
+              <div class="amd">Ho spostato il calcolo dei bounds dopo lo <code>scale_factor</code>…</div>
+            </div>
+          </div>
+          <div class="menu" style="left: 12px; top: 44px;">
+            <div class="mhead"><b>flowcode</b><small>Claude · Opus 5.5</small><small class="mono">~/Documents/Progetti/flowcode</small></div>
+            <div class="views"><span class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Chat</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>Terminale</span></div>
+            <div class="vhint">Cambia modalità Ctrl+`</div>
+            <div class="msep"></div>
+            <div class="mitem new hot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg><span>Passa a un altro agente…</span><kbd>Ctrl+Shift+H</kbd></div>
+            <div class="mitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copia ID sessione</span></div>
+            <div class="msep"></div>
+            <div class="mitem danger"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span>Ferma</span></div>
+          </div>
+          <span class="hot-tag left" style="left: 312px; top: 214px;">clicca</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- STEP 3 -->
+    <div>
+      <div class="step-cap"><span class="n">3</span><div><b>Scegli l'agente e premi «Passa a Codex»</b><small>Il menu diventa la scheda di passaggio, nello stesso punto (‹ torna al menu). Account, modello e contesto sono già precompilati.</small></div></div>
+      <div class="win">
+        <div class="tabs"><div class="tab on"><span class="ag s claude">C</span>flowcode<span class="x">✕</span></div><div class="tab">pwsh</div></div>
+        <div class="card">
+          <div class="chead"><span class="session open"><span class="ag claude">C</span><b>flowcode</b><span class="chev">▾</span></span><span class="sp"></span><span class="ring">62%</span></div>
+          <div class="cbody"><div class="col faded"><div class="user">Sistema il resize del pannello browser su Linux</div><div class="amd">Ho spostato il calcolo dei bounds…</div></div></div>
+          <div class="hdlg" style="left: 12px; top: 44px;">
+            <div class="ttl"><span class="back">‹</span>Continua questa chat con…</div>
+            <div class="agents">
+              <div class="acell cur"><span class="ag l claude">C</span>Claude<small>attuale</small></div>
+              <div class="acell sel hot"><span class="ag l codex">X</span>Codex<small>Plus · 34%</small><span class="hot-tag corner">1</span></div>
+              <div class="acell"><span class="ag l gemini">G</span>Gemini<small>API</small></div>
+              <div class="acell"><span class="ag l opencode">O</span>OpenCode<small>Router</small></div>
+              <div class="acell"><span class="ag l cline">L</span>Cline<small>account</small></div>
+            </div>
+            <div class="cap">Account e modello</div>
+            <div class="fieldrow"><span class="ag s codex">X</span>personale<span class="sp"></span><small>gpt-5.5-codex · alto ▾</small></div>
+            <div class="cap">Cosa sa il nuovo agente</div>
+            <div class="opt on"><span class="rad"></span><div><b>Riassunto scritto da Claude<span class="tag">consigliato</span></b><small>Claude scrive un brief prima di uscire · ~20 s</small></div></div>
+            <div class="opt"><span class="rad"></span><div><b>Trascrizione completa</b><small>Codex legge tutta la chat da file · ~41k token</small></div></div>
+            <div class="dlg-foot"><span class="btn">Annulla</span><span class="btn pri hot">Passa a Codex<span class="hot-tag corner">2</span></span></div>
+          </div>
+        </div>
+      </div>
+      <ul class="notes">
+        <li>Per passare a un <b>altro Claude</b> (altro account o profilo) basta cliccare di nuovo su Claude: si sblocca il menu account e compare <b>Ripresa nativa</b>, già selezionata.</li>
+      </ul>
+    </div>
+
+    <!-- STEP 4 -->
+    <div>
+      <div class="step-cap"><span class="n">4</span><div><b>Fatto: Codex continua nella stessa tab</b><small>Mentre Claude scrive il riassunto, la pillola mostra «Claude prepara il passaggio…» e il composer è in pausa (sotto). Poi cambiano icona della tab e dell'header, modello e contesto.</small></div></div>
+      <div class="win">
+        <div class="tabs"><div class="tab on"><span class="ag s codex">X</span>flowcode<span class="x">✕</span></div><div class="tab">pwsh</div></div>
+        <div class="card">
+          <div class="chead"><span class="session"><span class="ag codex">X</span><b>flowcode</b><span class="chev">▾</span></span><span class="sp"></span><span class="ring">9%</span></div>
+          <div class="cbody">
+            <div class="col">
+              <div class="who"><span class="ag s claude">C</span>Claude</div>
+              <div class="amd faded">Ho spostato il calcolo dei bounds dopo lo <code>scale_factor</code>. Restano i test su Wayland.</div>
+              <div class="hand"><span class="hpill"><span class="ag s claude">C</span><span class="ar">→</span><span class="ag s codex">X</span>Passata a Codex <span class="m">· 14:32</span></span></div>
+              <div class="brief hot"><span class="hot-tag corner" style="right:-14px">clic = brief intero</span><div class="h">Contesto passato<span class="sp"></span><small>riassunto di Claude · 1,2k token ▸</small></div><p>Obiettivo: resize pannello browser su Linux. Fatto: bounds dopo scale_factor in browser_view.rs…</p></div>
+              <div class="who"><span class="ag s codex">X</span>Codex</div>
+              <div class="amd">Ho letto il contesto. Parto dai test su Wayland.</div>
+              <div class="tool">Run cargo test browser_view</div>
+            </div>
+          </div>
+          <div class="comp">
+            <div class="ph">Scrivi un messaggio…</div>
+            <div class="row"><span class="seg"><span class="plus">+</span><span>⚙</span><span>gpt-5.5-codex · alto</span></span><span class="sp"></span><span class="ibtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/></svg></span><span class="ibtn send dis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span></div>
+          </div>
+        </div>
+      </div>
+      <div style="margin-top: 12px;" class="lbl"></div>
+      <div class="step-cap" style="margin-top:14px"><span class="n" style="background:var(--surface-3);color:var(--fg)">⋯</span><div><b>Durante il passaggio (3-30 s)</b><small>Nulla da cliccare: è l'unico stato intermedio.</small></div></div>
+      <div class="win" style="height: 150px;">
+        <div class="card" style="margin: 8px; border-radius: 10px;">
+          <div class="cbody" style="padding-top: 14px;">
+            <div class="col">
+              <div class="hand"><span class="hpill busy"><span class="spin"></span>Claude prepara il passaggio a Codex…<span class="m">Annulla</span></span></div>
+            </div>
+          </div>
+          <div class="comp" style="margin-bottom: 8px;"><div class="ph dis">Passaggio in corso…</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================== SHORTCUTS ====================================================== -->
+<section class="block" id="short">
+  <h2>Desktop · le due scorciatoie</h2>
+  <p class="lead">Aprono la stessa scheda del passo 3.</p>
+  <div class="mini">
+    <div>
+      <div class="step-cap"><span class="n">A</span><div><b>Menu modello nel composer → ultima riga</b><small>Chi cerca un modello che Claude non ha lo trova dove sta già guardando.</small></div></div>
+      <div class="modelmenu">
+        <div class="search">Cerca modello…</div>
+        <div class="grp">Claude</div>
+        <div class="it"><span class="ck">✓</span>Opus 5.5<small>alto</small></div>
+        <div class="it"><span class="ck"></span>Sonnet 5.5</div>
+        <div class="it"><span class="ck"></span>Haiku 5.5</div>
+        <div class="foot"><div class="it hot" style="border-radius:6px"><span class="ck">⇄</span>Continua con un altro agente…<small>›</small></div></div>
+      </div>
+    </div>
+    <div>
+      <div class="step-cap"><span class="n">B</span><div><b>Card «Limite raggiunto»</b><small>Un clic sul chip passa subito, senza la scheda (il contesto è la trascrizione, perché Claude non può più rispondere).</small></div></div>
+      <div class="limitcard">
+        <b>Limite di Claude raggiunto</b>
+        <small>Si riapre alle 18:40. Puoi aspettare o continuare con un altro agente.</small>
+        <div class="chips">
+          <span class="chip pri hot round"><span class="ag s codex">X</span>Continua con Codex</span>
+          <span class="chip"><span class="ag s claude">C</span>Claude · lavoro</span>
+          <span class="chip plain">Altro…</span>
+          <span class="chip plain">Riprendi alle 18:40</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================== PHONE ====================================================== -->
+<section class="block" id="phone">
+  <h2>Telefono</h2>
+  <p class="lead">Stesso percorso: la capsula in alto apre il menu «Sessione», la nuova voce apre un bottom sheet. In chat compare lo stesso segno del desktop.</p>
+  <div class="steps phone-steps">
+
+    <!-- P1 -->
+    <div>
+      <div class="step-cap"><span class="n">1</span><div><b>Tocca la capsula in alto</b><small>Il nome del progetto al centro.</small></div></div>
+      <div class="phone">
+        <div class="pstat"><span>14:31</span><span>5G ▮▮▮</span></div>
+        <div class="ptop">
+          <span class="stbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></span>
+          <span class="stcap hot round"><span class="ag s claude">C</span>flowcode<span class="hot-tag corner">tocca</span></span>
+          <span class="stbtn"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></span>
+        </div>
+        <div class="pbody">
+          <div class="user">Sistema il resize del pannello browser su Linux</div>
+          <div class="tool">Read src/browser/panel.ts</div>
+          <div class="tool">Edit browser_view.rs</div>
+          <div class="amd">Ho spostato il calcolo dei bounds dopo lo <code>scale_factor</code>. Restano i test su Wayland.</div>
+        </div>
+        <div class="shelf"><div class="pcomp">Scrivi…<span class="sp"></span><span class="m">Opus 5.5</span></div></div>
+      </div>
+    </div>
+
+    <!-- P2 -->
+    <div>
+      <div class="step-cap"><span class="n">2</span><div><b>Tocca «Passa a un altro agente»</b><small>Nuova riga del menu Sessione, dopo Rinomina e Copia ID.</small></div></div>
+      <div class="phone">
+        <div class="pstat"><span>14:31</span><span>5G ▮▮▮</span></div>
+        <div class="ptop">
+          <span class="stbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></span>
+          <span class="stcap"><span class="ag s claude">C</span>flowcode</span>
+          <span class="stbtn"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></span>
+        </div>
+        <div class="pbody faded"><div class="user">Sistema il resize…</div><div class="amd">Ho spostato il calcolo dei bounds…</div></div>
+        <div class="shelf"><div class="pcomp">Scrivi…</div></div>
+        <div class="scrim"></div>
+        <div class="pop">
+          <div class="sthead"><b>flowcode</b><small>Claude · in attesa</small><small class="mono" style="background:none;padding:0">~/Progetti/flowcode</small></div>
+          <div class="stviews"><span class="on">Chat</span><span>Terminale</span></div>
+          <div class="strow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span>Rinomina</span></div>
+          <div class="strow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copia ID</span></div>
+          <div class="strow new hot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg><span>Passa a un altro agente</span><small>›</small><span class="hot-tag corner">tocca</span></div>
+          <hr>
+          <div class="strow danger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg><span>Chiudi chat</span></div>
+          <p class="sthint">Scorri di lato per cambiare chat</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- P3 -->
+    <div>
+      <div class="step-cap"><span class="n">3</span><div><b>Scegli Codex e tocca il pulsante</b><small>Bottom sheet: agenti, account e modello, contesto.</small></div></div>
+      <div class="phone">
+        <div class="pstat"><span>14:31</span><span>5G ▮▮▮</span></div>
+        <div class="ptop">
+          <span class="stbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></span>
+          <span class="stcap"><span class="ag s claude">C</span>flowcode</span>
+          <span class="stbtn"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></span>
+        </div>
+        <div class="pbody faded"><div class="user">Sistema il resize…</div></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="stitle">Continua con…</div>
+          <div class="ssub">La chat resta questa, cambia chi risponde.</div>
+          <div class="agents">
+            <div class="acell cur"><span class="ag l claude">C</span>Claude<small>attuale</small></div>
+            <div class="acell sel hot"><span class="ag l codex">X</span>Codex<small>34%</small><span class="hot-tag corner">1</span></div>
+            <div class="acell"><span class="ag l gemini">G</span>Gemini<small>API</small></div>
+            <div class="acell"><span class="ag l opencode">O</span>OpenC.<small>Router</small></div>
+          </div>
+          <div class="cap">Account e modello</div>
+          <div class="fieldrow"><span class="ag s codex">X</span>personale<span class="sp"></span><small>gpt-5.5-codex ›</small></div>
+          <div class="cap">Cosa sa Codex</div>
+          <div class="opt on"><span class="rad"></span><div><b>Riassunto di Claude<span class="tag">consigliato</span></b></div></div>
+          <div class="opt"><span class="rad"></span><div><b>Trascrizione completa</b></div></div>
+          <div class="bigbtn hot">Passa a Codex<span class="hot-tag corner">2</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- P4 -->
+    <div>
+      <div class="step-cap"><span class="n">4</span><div><b>Codex risponde nella stessa chat</b><small>La capsula ora ha l'icona di Codex. Tocca il brief per aprirlo in un foglio.</small></div></div>
+      <div class="phone">
+        <div class="pstat"><span>14:33</span><span>5G ▮▮▮</span></div>
+        <div class="ptop">
+          <span class="stbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></span>
+          <span class="stcap"><span class="ag s codex">X</span>flowcode</span>
+          <span class="stbtn"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></span>
+        </div>
+        <div class="pbody">
+          <div class="who"><span class="ag s claude">C</span>Claude</div>
+          <div class="amd faded">Ho spostato il calcolo dei bounds dopo lo <code>scale_factor</code>…</div>
+          <div class="hand"><span class="hpill" style="font-size:11.5px"><span class="ag s claude">C</span><span class="ar">→</span><span class="ag s codex">X</span>Codex <span class="m">· 14:32</span></span></div>
+          <div class="brief hot" style="width:100%"><span class="hot-tag corner">tocca</span><div class="h">Contesto passato<span class="sp"></span><small>▸</small></div><p>Obiettivo: resize pannello browser su Linux…</p></div>
+          <div class="who"><span class="ag s codex">X</span>Codex</div>
+          <div class="amd">Ho letto il contesto. Parto dai test su Wayland.</div>
+          <div class="tool">Run cargo test browser_view</div>
+        </div>
+        <div class="shelf"><div class="pcomp">Scrivi…<span class="sp"></span><span class="m">gpt-5.5-codex</span></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================== CONTEXT ====================================================== -->
+<section class="block" id="ctx">
+  <h2>Cosa riceve il nuovo agente</h2>
+  <p class="lead">La cronologia completa si vede sempre: la disegna Flowcode dal proprio log. Cambia solo quello che il nuovo agente sa. Il modo è precompilato nella scheda del passo 3.</p>
+  <table class="m">
+    <tr><th>Da → A</th><th>Precompilato</th><th>Alternativa</th><th>Come</th></tr>
+    <tr><td>Claude → Claude (altro account/profilo), Codex → Codex</td><td><span class="mode n">Ripresa nativa</span></td><td><span class="mode s">Riassunto</span></td><td>Copia del transcript nel profilo di arrivo + <code class="mono">session/load</code>: l'agente ha tutto.</td></tr>
+    <tr><td>Tipi diversi</td><td><span class="mode s">Riassunto</span></td><td><span class="mode t">Trascrizione</span></td><td>Turno nascosto: il vecchio agente scrive un brief (obiettivo, fatto, decisioni, file, prossimi passi), che diventa il primo messaggio del nuovo.</td></tr>
+    <tr><td>Vecchio agente al limite, offline o uscito</td><td><span class="mode t">Trascrizione</span></td><td><span class="mode n">Nativa</span> se stesso tipo</td><td>Flowcode scrive la chat in <code class="mono">.flowcode/handoff/&lt;id&gt;.md</code> e il nuovo agente la legge.</td></tr>
+  </table>
+  <ul class="notes">
+    <li>Il brief contiene sempre il percorso della trascrizione: il nuovo agente può recuperare i dettagli se servono.</li>
+    <li>Il prompt iniziale per il nuovo agente non compare come bolla utente: in chat si vede solo il riquadro «Contesto passato».</li>
+    <li>In <b>Cronologia</b> la chat resta una sola voce, con le icone Claude+Codex sovrapposte. Quando la riapri riparte con l'ultimo agente.</li>
+  </ul>
+</section>
+
+<!-- ====================================================== PLAN ====================================================== -->
+<section class="block" id="plan">
+  <h2>Piano tecnico (sintesi)</h2>
+  <ul class="notes">
+    <li><b>Backend</b> <code class="mono">chat_handoff(chat_id, to)</code> in <code class="mono">chat/state.rs</code>: stesso chatId e stesso log (il seq non si azzera), quindi telefono e PC→PC seguono senza risincronizzare. Riusa il percorso di <code class="mono">/clear</code> e del riavvio.</li>
+    <li><b>Evento</b> <code class="mono">_flowcode/handoff</code> (da/a, modello, modo, brief, file) → divisore e brief su desktop e telefono. Durante il riassunto, Ext <code class="mono">_flowcode/handoff-progress</code> → pillola «prepara il passaggio».</li>
+    <li><b>UI desktop</b>: riga nel menu sessione (SessionMenu.tsx) + scheda di passaggio nello stesso popover; riga in fondo al menu modello; chip nella card limite; scorciatoia Ctrl+Shift+H.</li>
+    <li><b>UI telefono</b>: riga in <code class="mono">sessionRows</code> (ChatScreen.tsx) + AdaptiveSheet; cap <code class="mono">chatHandoff</code> nella compat check.</li>
+    <li><b>Cronologia</b>: record del filo <code class="mono">{segments:[{agent, profile, sessionId, fromSeq}]}</code> + istantanea del log al passaggio.</li>
+    <li><b>Fuori dalla v1</b>: passaggio a turno in corso (prima va fermato), verso un altro PC, con delegate o subagenti attivi.</li>
+  </ul>
+</section>
+
+<div style="height: 40px"></div>
+</body>
+</html>

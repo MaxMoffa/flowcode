@@ -30,7 +30,7 @@ interface ChatsSnapshot {
   openRequest: string | null;
   /** The `/clear` under way: the old chat and its tab, until the fresh chat is on screen. */
   /** `reopen`: the same conversation restarts (connectors changed), not a fresh `/clear` chat. */
-  clearing: { chatId: string; tabId: string; reopen?: boolean } | null;
+  clearing: { chatId: string; tabId: string; reopen?: boolean; handoff?: boolean } | null;
 }
 
 const store = createStore<ChatsSnapshot>({ sessions: {}, openRequest: null, clearing: null });
@@ -430,7 +430,12 @@ export function reopenChat(chatId: string) {
   restartChatInTab(chatId, { t: "chatreopen", chatId }, "chatReopenSendFailed", true);
 }
 
-function restartChatInTab(chatId: string, msg: Parameters<typeof sendChecked>[0], failed: "chatClearSendFailed" | "chatReopenSendFailed", reopen: boolean) {
+/** Moves the chat to another agent or account (cap "chatHandoff"): the desktop replaces the tab's chat (summary / transcript) or restarts it under the other account (native); the phone follows the tab like after a `/clear`. */
+export function handoffChat(chatId: string, cli: string, profile: string | null, mode: "summary" | "transcript" | "native") {
+  restartChatInTab(chatId, { t: "chathandoff", chatId, cli, profile, mode }, "chatHandoffSendFailed", false, true);
+}
+
+function restartChatInTab(chatId: string, msg: Parameters<typeof sendChecked>[0], failed: "chatClearSendFailed" | "chatReopenSendFailed" | "chatHandoffSendFailed", reopen: boolean, handoff = false) {
   const tabId = infoOf(chatId)?.tabId;
   void sendChecked(msg).then((ok) => {
     if (ok) return;
@@ -438,7 +443,7 @@ function restartChatInTab(chatId: string, msg: Parameters<typeof sendChecked>[0]
     showToast(t(failed));
   });
   if (!tabId) return;
-  store.set({ clearing: { chatId, tabId, ...(reopen ? { reopen: true } : {}) } });
+  store.set({ clearing: { chatId, tabId, ...(reopen ? { reopen: true } : {}), ...(handoff ? { handoff: true } : {}) } });
   clearTimeout(clearTimer);
   clearTimer = setTimeout(() => {
     consumeClear();

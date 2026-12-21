@@ -405,6 +405,10 @@ pub enum ClientMsg {
     ChatCloseTab { chat_id: String },
     /// Start a fresh conversation in the chat's tab, as `/clear` does on the desktop (the tab keeps its id). The chat keeps its `chat_id` and gets a new `session_id` when its agent can replace the session in place, otherwise it comes back under a new `chat_id`.
     ChatClear { chat_id: String },
+    /// Move the chat to another agent (`cli`, optionally account `profile`): `mode` is "summary", "transcript" or "native". The desktop window showing the chat does it.
+    ChatHandoff { chat_id: String, cli: String, profile: Option<String>, mode: String },
+    /// The saved earlier part of a chat that was handed over (answered with `ServerMsg::ChatHandoffHistory`).
+    ChatHandoffHistory { session_id: String },
     /// A tab-strip action on a terminal or chat tab, available only with `tabOps`.
     TabOp { target: TabTarget, op: TabOp },
     /// Open, close or navigate one of the desktop's shared browser tabs, available only with `browserTabs`.
@@ -868,6 +872,8 @@ pub enum ServerMsg {
     },
     /// Reply to `chatconnectors` / `chatconnectorset`: the connectors that apply to the chat (its agent, folder and profile).
     ChatConnectors { chat_id: String, connectors: Vec<ChatConnectorInfo> },
+    /// Reply to `chathandoffhistory`: the session's raw chat events, `null` when none are saved.
+    ChatHandoffHistory { session_id: String, events: Option<Vec<serde_json::Value>> },
     /// One chunk of a chat image (base64), `offset` and `total` in raw bytes,
     /// in order. `key` is the requested `id` (else `path`), verbatim. `mime` is
     /// known for files only. `missing`: no such image (one chunk, no data).

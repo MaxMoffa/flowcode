@@ -13,6 +13,8 @@ import { LinkPreviews } from "./LinkPreviews";
 import { ChatImages } from "./ChatImage";
 import { CompactionDivider } from "./CompactionDivider";
 import { UserText } from "./CommandChip";
+import { HandoffBriefCard } from "./HandoffBriefCard";
+import { parseHandoffPrompt } from "../../shared/handoff";
 import { ResumeSummaryCard } from "./ResumeSummaryCard";
 import { parseResumeSummary } from "./resumeSummary";
 import { PeerMessageCard, PeerOutStrip } from "./PeerMessageCard";
@@ -473,6 +475,8 @@ export const ChatItemView = memo(function ChatItemView({ item }: ChatItemViewPro
   switch (item.type) {
     case "user": {
       const files = item.attachments ?? [];
+      const handed = files.length === 0 && !item.images?.length ? parseHandoffPrompt(item.text) : null;
+      if (handed) return <HandoffBriefCard handoff={handed} />;
       const resumed = files.length === 0 && !item.images?.length ? parseResumeSummary(item.text) : null;
       if (resumed) return <ResumeSummaryCard summary={resumed.summary} />;
       return (

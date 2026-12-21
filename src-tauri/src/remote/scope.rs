@@ -70,12 +70,15 @@ pub(super) fn check(msg: &ClientMsg, scope: &dyn Scope) -> Verdict {
         | ClientMsg::ChatRename { chat_id, .. }
         | ClientMsg::ChatCloseTab { chat_id }
         | ClientMsg::ChatClear { chat_id }
+        | ClientMsg::ChatHandoff { chat_id, .. }
         | ClientMsg::ChatCacheInfo { chat_id }
         | ClientMsg::ChatConnectors { chat_id }
         | ClientMsg::ChatConnectorSet { chat_id, .. }
         | ClientMsg::ChatReopen { chat_id } => own(chat(chat_id)),
         // Letting go of a stream is harmless; the stream was opened under the rule above.
         ClientMsg::ChatClose { .. } => Verdict::Allow,
+        // Snapshots are keyed by session id only and belong to the desktop's own data: a headless host has none to give.
+        ClientMsg::ChatHandoffHistory { .. } => NOT_ALLOWED,
         ClientMsg::McpIcon { chat_id, .. } => own(chat_id.as_deref().is_none_or(chat)),
         ClientMsg::AgentInsight { pty_id, chat_id } => own(pty_id.as_deref().is_none_or(pty) && chat_id.as_deref().is_none_or(chat)),
         ClientMsg::ChatImage { chat_id, path, .. } => {

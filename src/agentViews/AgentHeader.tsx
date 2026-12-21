@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { useOutsideClose } from "../hooks/useOutsideClose";
 import type { ChatStatus } from "../chat/chatTypes";
@@ -20,14 +20,24 @@ interface AgentHeaderProps {
   tag?: { text: string; title: string } | null;
   /** Shown at the right, just before the status (the context pill). */
   extra?: ReactNode;
+  /** Bumps to open the session menu from outside (a shortcut, a button elsewhere). */
+  openSignal?: number;
+  /** The session menu opened or closed. */
+  onMenuOpen?: (open: boolean) => void;
 }
 
 /** The header of an agent session - icon, name, status - with its discreet
  * session menu. Shared by the chat and by a terminal tab running an agent. */
-export function AgentHeader({ icon, title, subtitle, status, children, keepFocus, subagent, tag, extra }: AgentHeaderProps) {
+export function AgentHeader({ icon, title, subtitle, status, children, keepFocus, subagent, tag, extra, openSignal, onMenuOpen }: AgentHeaderProps) {
   const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const firstSignal = useRef(openSignal);
+  useEffect(() => {
+    if (openSignal !== firstSignal.current) setMenuOpen(true);
+  }, [openSignal]);
+  useEffect(() => onMenuOpen?.(menuOpen), [menuOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useOutsideClose(menuOpen, [menuRef], () => setMenuOpen(false), { escape: true });
 

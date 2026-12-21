@@ -192,6 +192,8 @@ const EVT_TAB_OP: &str = "remote://tab-op";
 const EVT_CHAT_CLOSE: &str = "remote://chat-close";
 /// `{chatId}`: a phone cleared a chat (`/clear`), to the window showing it.
 const EVT_CHAT_CLEAR: &str = "remote://chat-clear";
+/// `{tabId, chatId, cli, profile, mode}`: a phone asked to hand a chat over to another agent, to the window showing it.
+const EVT_CHAT_HANDOFF: &str = "remote://chat-handoff";
 const EVT_CHAT_REOPEN: &str = "remote://chat-reopen";
 /// A phone asked for a new chat tab (see `ClientMsg::NewChat`).
 /// A phone asks the desktop to check for a new release.
