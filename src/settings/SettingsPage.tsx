@@ -21,6 +21,7 @@ import { RemoteAccessSettings } from "./RemoteAccessSettings";
 import { RemoteHostsSettings } from "../remoteHosts/RemoteHostsSettings";
 import { AccountSettings } from "../web/auth/AccountSettings";
 import { UsersSettings } from "../web/auth/UsersSettings";
+import { ServerSettings } from "../web/auth/ServerSettings";
 import { ShellStartDirs } from "./ShellStartDirs";
 import { isDirectory } from "./isDirectory";
 import { isWeb } from "../web/isWeb";
@@ -908,6 +909,8 @@ export function SettingsPage({
         {section === "account" && <AccountSettings />}
 
         {section === "users" && <UsersSettings />}
+
+        {section === "server" && <ServerSettings />}
 
         {section === "shortcuts" && <ShortcutsSettings onOpenGuide={onOpenShortcutsGuide} />}
 

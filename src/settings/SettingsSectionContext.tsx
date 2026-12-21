@@ -18,7 +18,9 @@ export type SettingsSection =
   | "info"
   /** Docker web build only: the signed-in user's account, and (admin) the host's users. */
   | "account"
-  | "users";
+  | "users"
+  /** Docker web build, admin: machine name, version, tools policy. */
+  | "server";
 
 interface SettingsSectionValue {
   section: SettingsSection;

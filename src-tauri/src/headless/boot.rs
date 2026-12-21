@@ -31,6 +31,17 @@ pub(super) fn read_host_name() -> String {
     confine::pick_host_name(env.as_deref(), config.as_deref(), first_run.as_deref(), hostname.as_deref())
 }
 
+/// Whether `FLOWCODE_HOST_NAME` or `headless.json` fixes the name, so a name saved from Settings would never show.
+pub(super) fn host_name_locked() -> bool {
+    let usable = |v: Option<String>| v.is_some_and(|v| !users::clean_display(&v, "").is_empty());
+    let config = CONFIG_DIR
+        .get()
+        .and_then(|d| std::fs::read_to_string(d.join("headless.json")).ok())
+        .and_then(|t| serde_json::from_str::<super::config::HeadlessConfig>(&t).ok())
+        .and_then(|c| c.name);
+    usable(std::env::var("FLOWCODE_HOST_NAME").ok()) || usable(config)
+}
+
 /// Remembers the name typed at first run (`host.json`), for when neither the environment nor `headless.json` has one.
 pub(super) fn save_first_run_name(name: &str) -> Result<(), String> {
     let Some(dir) = CONFIG_DIR.get() else { return Err("no config folder".into()) };

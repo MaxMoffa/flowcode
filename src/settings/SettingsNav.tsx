@@ -17,9 +17,9 @@ export function SettingsNav() {
   const { section, setSection, goToSetting } = useSettingsSection();
   const [query, setQuery] = useState("");
   const updateCount = useAgentUpdateBadge();
-  // The users page is the admin's.
+  // The users and server pages are the admin's.
   const isAdmin = useAuthUser()?.role === "admin";
-  const visibleSections = SECTIONS.filter((id) => id !== "users" || isAdmin);
+  const visibleSections = SECTIONS.filter((id) => (id !== "users" && id !== "server") || isAdmin);
 
   const terms = normalize(query).split(/\s+/).filter(Boolean);
 

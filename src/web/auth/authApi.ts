@@ -134,6 +134,30 @@ export const patchUser = (name: string, patch: { display?: string; role?: Role; 
   json<{ tempPassword?: string }>("PATCH", `users/${encodeURIComponent(name)}`, patch);
 export const deleteUser = (name: string, home: "keep" | "delete") => json<unknown>("DELETE", `users/${encodeURIComponent(name)}?home=${home}`);
 
+export interface HostInfoAdmin {
+  name: string;
+  version: string;
+  /** `FLOWCODE_HOST_NAME` or `headless.json` fixes the name: it cannot be changed from here. */
+  nameLocked: boolean;
+  permissions: "auto" | "ask";
+  tools: {
+    enabled: boolean;
+    open: boolean;
+    openAutoAllow: boolean;
+    call: boolean;
+    delegate: boolean;
+    messages: boolean;
+    browserControl: boolean;
+    delegateAgents: string[];
+    maxParallel: number;
+  };
+}
+
+/** Admin only: the host's name, version and its agent-tools policy (read from `headless.json`). */
+export const getHost = () => json<HostInfoAdmin>("GET", "host");
+/** Admin only: renames the host (`locked` when the environment or `headless.json` fixes the name). */
+export const patchHost = (name: string) => json<{ name: string }>("PATCH", "host", { name });
+
 export const listSessions = () => json<SessionRow[]>("GET", "sessions");
 export const closeSession = (id: string) => json<unknown>("DELETE", `sessions/${encodeURIComponent(id)}`);
 export const pairDesktop = () => json<PairTicket>("POST", "pair-desktop");

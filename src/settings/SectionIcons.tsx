@@ -91,6 +91,14 @@ const PATHS: Record<SettingsSection, ReactNode> = {
       <path d="M16.5 14.2a5 5 0 0 1 4.5 5" />
     </>
   ),
+  server: (
+    <>
+      <rect x="4" y="4" width="16" height="6.5" rx="1.6" />
+      <rect x="4" y="13.5" width="16" height="6.5" rx="1.6" />
+      <circle cx="7.6" cy="7.25" r="0.6" fill="currentColor" />
+      <circle cx="7.6" cy="16.75" r="0.6" fill="currentColor" />
+    </>
+  ),
   info: (
     <>
       <circle cx="12" cy="12" r="8.5" />

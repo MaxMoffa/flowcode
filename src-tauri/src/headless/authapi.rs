@@ -311,6 +311,50 @@ pub(super) async fn handle(app: &AppHandle, req: Request<Incoming>, peer: IpAddr
                 res
             }
         }
+        (Method::GET, ["host"]) => {
+            let Some(me) = me else { return unauthorized() };
+            if me.user.role != Role::Admin {
+                return forbidden();
+            }
+            let cfg = super::config::load(app);
+            let t = &cfg.tools;
+            json_response(
+                StatusCode::OK,
+                json!({
+                    "name": super::host_name(),
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "nameLocked": super::boot::host_name_locked(),
+                    "permissions": if cfg.auto_permissions() { "auto" } else { "ask" },
+                    "tools": {
+                        "enabled": t.enabled, "open": t.open, "openAutoAllow": t.open_auto_allow, "call": t.call,
+                        "delegate": t.delegate, "messages": t.messages, "browserControl": t.browser_control,
+                        "delegateAgents": t.delegate_agents, "maxParallel": t.max_parallel,
+                    },
+                }),
+            )
+        }
+        (Method::PATCH, ["host"]) => {
+            let Some(me) = me else { return unauthorized() };
+            if me.user.role != Role::Admin {
+                return forbidden();
+            }
+            let body = match body_json(req).await {
+                Ok(b) => b,
+                Err(res) => return res,
+            };
+            let name = super::users::clean_display(text(&body, "name"), "");
+            if name.is_empty() {
+                return error(StatusCode::BAD_REQUEST, "name");
+            }
+            if super::boot::host_name_locked() {
+                return error(StatusCode::CONFLICT, "locked");
+            }
+            match blocking(move || super::boot::save_first_run_name(&name)).await {
+                Ok(Ok(())) => json_response(StatusCode::OK, json!({ "name": super::host_name() })),
+                Ok(Err(message)) => json_response(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "io", "message": message })),
+                Err(res) => res,
+            }
+        }
         (Method::POST, ["pair-desktop"]) => {
             let Some(me) = me else { return unauthorized() };
             let Some(remote) = app.try_state::<crate::remote::RemoteState>() else { return error(StatusCode::SERVICE_UNAVAILABLE, "remote-off") };

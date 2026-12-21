@@ -21,6 +21,7 @@ export const SECTION_TITLE_KEYS: Record<SettingsSection, MessageKey> = {
   info: "settings.section.info",
   account: "settings.section.account",
   users: "settings.section.users",
+  server: "settings.section.server",
 };
 
 export const SECTION_DESCRIPTION_KEYS: Record<SettingsSection, MessageKey> = {
@@ -41,6 +42,7 @@ export const SECTION_DESCRIPTION_KEYS: Record<SettingsSection, MessageKey> = {
   info: "settings.section.info.desc",
   account: "settings.section.account.desc",
   users: "settings.section.users.desc",
+  server: "settings.section.server.desc",
 };
 
 export const SECTION_SHORT_KEYS: Record<SettingsSection, MessageKey> = {
@@ -61,10 +63,11 @@ export const SECTION_SHORT_KEYS: Record<SettingsSection, MessageKey> = {
   info: "settings.section.info.short",
   account: "settings.section.account.short",
   users: "settings.section.users.short",
+  server: "settings.section.server.short",
 };
 
 /** The web build keeps what lives in the browser's own storage; the rest configures this machine's backend (shells, models, updates, remote access). */
-const WEB_SECTIONS: readonly SettingsSection[] = ["appearance", "terminal", "explorer", "agents", "browser", "shortcuts", "account", "users"];
+const WEB_SECTIONS: readonly SettingsSection[] = ["appearance", "terminal", "explorer", "agents", "browser", "shortcuts", "account", "users", "server"];
 /** Rows of a web section that SettingsPage hides in the browser (they configure this machine's own tabs or the native webview): kept out of search too. */
 const WEB_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
   "shellStartDir",
@@ -90,8 +93,8 @@ const WEB_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
   "autoResumeMessage",
   "chatHibernate",
 ]);
-/** Account pages exist only where there are accounts: the Docker web build. ("users" is further limited to admins by the nav and the page.) */
-const WEB_ONLY_SECTIONS: readonly SettingsSection[] = ["account", "users"];
+/** Account pages exist only where there are accounts: the Docker web build. ("users" and "server" are further limited to admins by the nav and the page.) */
+const WEB_ONLY_SECTIONS: readonly SettingsSection[] = ["account", "users", "server"];
 
 export const SECTIONS = (Object.keys(SECTION_TITLE_KEYS) as SettingsSection[]).filter((s) => (isWeb ? WEB_SECTIONS.includes(s) : !WEB_ONLY_SECTIONS.includes(s)));
 
