@@ -46,7 +46,7 @@ export interface ProfileInfo {
   entries?: ProfileEntry[];
 }
 
-interface ProfilesState {
+export interface ProfilesState {
   profiles: ProfileInfo[];
   /** Normalized project folder -> profile id. */
   project_defaults: Record<string, string>;
@@ -152,7 +152,7 @@ export function useAccount(profile: string | null | undefined, cli: AgentCli | u
   if (!cli) return null;
   const { base, cli: refCli } = parseProfileRef(profile);
   // An extra account's ref names its own entry, not the profile's main account.
-  if (refCli === cli) return entryForRef({ profiles, project_defaults: {}, default_logged_in: null, default_entries }, profile, cli)?.ident ?? null;
+  if (refCli === cli) return entryForRef({ profiles, default_entries }, profile, cli)?.ident ?? null;
   const accounts = base ? profiles.find((p) => p.id === base)?.accounts : default_accounts;
   return accounts?.[cli] ?? null;
 }
@@ -219,13 +219,13 @@ export function baseProfileId(ref?: string | null): string | undefined {
 }
 
 /** The ordered entries of a profile (`undefined`/`null` = default); empty before the backend sent any. */
-export function entriesOf(state: ProfilesState, profileId: string | null | undefined): ProfileEntry[] {
+export function entriesOf(state: Pick<ProfilesState, "profiles" | "default_entries">, profileId: string | null | undefined): ProfileEntry[] {
   const list = profileId ? state.profiles.find((p) => p.id === profileId)?.entries : state.default_entries;
   return list ?? [];
 }
 
 /** The entry a ref launches for `cli` (a main account's ref is the base id, so `cli` tells the entries apart). */
-export function entryForRef(state: ProfilesState, ref: string | null | undefined, cli: AgentCli): ProfileEntry | undefined {
+export function entryForRef(state: Pick<ProfilesState, "profiles" | "default_entries">, ref: string | null | undefined, cli: AgentCli): ProfileEntry | undefined {
   const parsed = parseProfileRef(ref);
   const account = parsed.cli === cli ? parsed.account : "main";
   if (parsed.cli && parsed.cli !== cli) return undefined;

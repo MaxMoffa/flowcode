@@ -9,6 +9,8 @@ import { getRemoteHiddenRows, hideRemoteRows, remoteHiddenKey, remoteHistoryDele
 import { hostRequest } from "./hostRequest";
 import { chatLike, abortExpectedTab, expectNewTab, remoteEntries, terminalLike, selectRemoteKey, sendToHost, useHost, useHostState } from "./remoteHosts";
 import { requestRemoteChatClear } from "./remoteChatHandles";
+import { useRemoteProfiles } from "./remoteNewTabSource";
+import { baseProfileId } from "../profiles/profiles";
 
 const POLL_MS = 15_000;
 const EMPTY: HistoryEntries = { claude: [], codex: [], vibe: [], opencode: [], cline: [] };
@@ -39,6 +41,10 @@ export function RemoteHistoryPanel({ hostId, agent, visible }: { hostId: string;
   const [failed, setFailed] = useState(false);
   const [, tick] = useState(0);
   const seq = useRef(0);
+  // The profile "New session" runs under: the front tab's until picked otherwise.
+  const [profileId, setProfileId] = useState<string | undefined>(agent.profile);
+  useEffect(() => setProfileId(agent.profile), [agent.profile, hostId]);
+  const remote = useRemoteProfiles(hostId, baseProfileId(profileId));
 
   const load = useCallback(() => {
     const id = ++seq.current;
@@ -108,13 +114,13 @@ export function RemoteHistoryPanel({ hostId, agent, visible }: { hostId: string;
   /** Deletes on the PC (chats open in one of its tabs are never deleted); resolves with the session ids that failed. */
   const deleteItems = async (items: HistoryItem[]) => new Set((await remoteHistoryDelete(hostId, items)).failed.map((f) => f.sessionId));
 
-  const newSession = (cli: AgentCli) => {
+  const newSession = (cli: AgentCli, profile: string | undefined) => {
     const front = remoteEntries(tabs, chats).find((e) => e.key === activeKey);
     const failed = (token: number) => (ok: boolean) => {
       if (!ok) abortExpectedTab(hostId, token);
     };
     // Like on this PC: an idle chat of the same agent starts its new conversation in place (a /clear).
-    if (agent.view === "chat" && front?.kind === "chat" && cli === agent.cli && front.chat.agent === cli && front.chat.status !== "busy" && front.chat.status !== "waiting" && host?.caps.includes("chatClear")) {
+    if (agent.view === "chat" && front?.kind === "chat" && cli === agent.cli && profile === agent.profile && front.chat.agent === cli && front.chat.status !== "busy" && front.chat.status !== "waiting" && host?.caps.includes("chatClear")) {
       const chatId = front.chat.chatId;
       if (requestRemoteChatClear(hostId, chatId)) return;
       const token = expectNewTab(hostId, chatLike(cli, cwd, chatId), chatId);
@@ -124,11 +130,11 @@ export function RemoteHistoryPanel({ hostId, agent, visible }: { hostId: string;
     // A terminal in front: the agent starts in a new terminal tab.
     if (agent.view === "terminal") {
       const token = expectNewTab(hostId, terminalLike(cwd, cli));
-      void sendToHost(hostId, { t: "newtab", cli, cwd, ...(agent.profile != null && host?.caps.includes("newTabProfile") ? { profile: agent.profile } : {}) }).then(failed(token));
+      void sendToHost(hostId, { t: "newtab", cli, cwd, ...(profile != null && host?.caps.includes("newTabProfile") ? { profile } : {}) }).then(failed(token));
       return;
     }
     const token = expectNewTab(hostId, chatLike(cli, cwd));
-    void sendToHost(hostId, { t: "newchat", cli, cwd, ...(agent.profile != null ? { profile: agent.profile } : {}) }).then(failed(token));
+    void sendToHost(hostId, { t: "newchat", cli, cwd, ...(profile != null ? { profile } : {}) }).then(failed(token));
   };
 
   return (
@@ -146,12 +152,14 @@ export function RemoteHistoryPanel({ hostId, agent, visible }: { hostId: string;
       deleteDisabled={!online}
       newSession={{
         currentCli: agent.cli,
-        clis: AGENT_CLIS,
-        // The host runs the session under the front tab's profile: local profiles mean nothing there.
-        profileId: agent.profile,
+        clis: remote.agents,
+        profileId,
         currentProfileId: agent.profile,
-        profilePicker: false,
-        onNew: (cli) => newSession(cli),
+        profilePicker: remote.hasProfiles && !!host?.caps.includes("newTabProfile"),
+        accounts: remote.hasAccounts,
+        profilesData: remote.state,
+        onProfileChange: setProfileId,
+        onNew: (cli, profile) => newSession(cli, profile),
         disabled: !online,
       }}
     />

@@ -71,6 +71,27 @@ function toLocalEntries(entries: ProfileEntryWire[] | undefined | null): Profile
   return entries?.map((e) => ({ cli: e.cli, account: e.account, ref: e.ref, rotate: e.rotate, logged_in: e.loggedIn, ident: e.ident }));
 }
 
+/** Another PC's profiles, sign-ins and offered agents for the profile picked (`profileId`; its default when none). */
+export function useRemoteProfiles(hostId: string, profileId: string | undefined) {
+  const host = useHost(hostId);
+  const state = useHostState(hostId);
+  const caps = host?.caps ?? [];
+  const hasProfiles = caps.includes("profiles");
+  const hasAccounts = caps.includes("profileAccounts");
+  const profiles = useMemo(() => (hasProfiles ? state.profiles.map(toLocalProfile) : []), [hasProfiles, state.profiles]);
+  const defaultEntries = useMemo(() => toLocalEntries(state.defaultEntries), [state.defaultEntries]);
+  // The picked profile's sign-ins; the default profile's when none (or an unknown one) is picked.
+  const picked = hasProfiles && profileId ? state.profiles.find((p) => p.id === profileId) : undefined;
+  const loggedIn = picked ? picked.loggedIn : state.defaultLoggedIn;
+  // One chip per account, as on this PC: only from a PC that sends its account lists.
+  const base = baseProfileId(profileId);
+  const agentAccounts = hasAccounts ? (base ? profiles.find((p) => p.id === base)?.entries : defaultEntries) : undefined;
+  const agents = useMemo(() => agentsForLogin(agentsForCaps(caps), loggedIn, agentAccounts), [caps, loggedIn, agentAccounts]);
+  const defaultAccounts = state.defaultAccounts as Accounts | null;
+  const pstate = useMemo(() => ({ profiles, default_entries: hasAccounts ? defaultEntries : undefined, default_accounts: defaultAccounts }), [profiles, hasAccounts, defaultEntries, defaultAccounts]);
+  return { hasProfiles, hasAccounts, state: pstate, agents, agentAccounts };
+}
+
 export interface RemoteLaunch {
   cwd?: string;
   /** Start this agent (a chat when the PC has them, else a terminal running its CLI). */
@@ -119,27 +140,17 @@ export function createRemoteNewTabSource(hostId: string, hostName: string, homeH
     hasFavorites: true,
     removeFavorite: (p) => remoteFavorites(hostId).remove(p),
     useLists(profileId?: string): NewTabSourceLists {
-      const host = useHost(hostId);
       const state = useHostState(hostId);
       const store = recentsStore(hostId);
       const stored = useSyncExternalStore(store.subscribe, store.get, store.get);
       const favStore = remoteFavorites(hostId);
       const favorites = useSyncExternalStore(favStore.subscribe, favStore.list, favStore.list);
-      const caps = host?.caps ?? [];
       const folders = useMemo(() => [...state.tabs.map((x) => x.cwd), ...state.chats.map((c) => c.cwd)], [state.tabs, state.chats]);
       // Open tabs count as "now": the minute is enough to keep the list steady between renders.
       const minute = Math.floor(Date.now() / 60_000);
       const recents = useMemo(() => mergeRemoteRecents(stored, folders, minute * 60_000), [stored, folders, minute]);
-      const hasProfiles = caps.includes("profiles");
-      const profiles = useMemo(() => (hasProfiles ? state.profiles.map(toLocalProfile) : []), [hasProfiles, state.profiles]);
-      // The picked profile's sign-ins; the default profile's when none (or an unknown one) is picked.
-      const picked = hasProfiles && profileId ? state.profiles.find((p) => p.id === profileId) : undefined;
-      const loggedIn = picked ? picked.loggedIn : state.defaultLoggedIn;
-      // One chip per account, as on this PC: only from a PC that sends its account lists.
-      const base = baseProfileId(profileId);
-      const agentAccounts = caps.includes("profileAccounts") ? (base ? profiles.find((p) => p.id === base)?.entries : toLocalEntries(state.defaultEntries)) : undefined;
-      const agents = useMemo(() => agentsForLogin(agentsForCaps(caps), loggedIn, agentAccounts), [caps, loggedIn, agentAccounts]);
-      return { favorites, recents, profiles, defaultAccounts: state.defaultAccounts as Accounts | null, agents, agentAccounts };
+      const { state: pstate, agents, agentAccounts } = useRemoteProfiles(hostId, profileId);
+      return { favorites, recents, profiles: pstate.profiles, defaultAccounts: pstate.default_accounts, agents, agentAccounts };
     },
     listShells: () =>
       hostCaps.includes("newTabShell")

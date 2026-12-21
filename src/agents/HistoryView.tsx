@@ -6,7 +6,7 @@ import { seenRowKeys } from "./historyStore";
 import { filterRows, groupByDay, type HistoryRow } from "./historyRows";
 import { AGENT_CLIS, CLI_INFO, cliName, type AgentCli } from "./cliInfo";
 import { ProfileSelect } from "../profiles/ProfileSelect";
-import { accountText, baseProfileId, entriesOf, entryForRef, useProfiles } from "../profiles/profiles";
+import { accountText, baseProfileId, entriesOf, entryForRef, useProfiles, type ProfilesState } from "../profiles/profiles";
 import { useOutsideClose } from "../hooks/useOutsideClose";
 import type { DelegateChild } from "./delegateHistory";
 import { historyDot, TONE_LABEL, delegateTone } from "./delegateView";
@@ -78,8 +78,10 @@ export interface HistoryViewProps {
     currentProfileId: string | undefined;
     /** Shows the profile select in the menu. */
     profilePicker: boolean;
-    /** Lists every signed-in account of the profile (not just one row per agent). Local only. */
+    /** Lists every signed-in account of the profile (not just one row per agent). */
     accounts?: boolean;
+    /** Another PC's profiles instead of this PC's. */
+    profilesData?: Pick<ProfilesState, "profiles" | "default_entries" | "default_accounts">;
     onProfileChange?: (profileId: string | undefined) => void;
     onNew: (cli: AgentCli, profileId: string | undefined) => void;
     disabled?: boolean;
@@ -376,7 +378,8 @@ export function HistoryView({
   };
 
   const ns = newSession;
-  const profiles = useProfiles();
+  const localProfiles = useProfiles();
+  const profiles = ns.profilesData ?? localProfiles;
   const acctEntries = ns.accounts ? entriesOf(profiles, baseProfileId(ns.profileId)).filter((e) => e.logged_in && ns.clis.includes(e.cli)) : [];
   // Ticked only while the menu lists the profile the tab already runs under.
   const acctCurrent = acctEntries.length > 0 && baseProfileId(ns.profileId) === baseProfileId(ns.currentProfileId) ? entryForRef(profiles, ns.currentProfileId, ns.currentCli) : undefined;
@@ -520,7 +523,7 @@ export function HistoryView({
           <div className="agent-history-newmenu" role="menu">
             <div className="agent-history-newmenu-head">
               <span>{t("history.newWith")}</span>
-              {ns.profilePicker && <ProfileSelect value={ns.profileId} onChange={(next) => ns.onProfileChange?.(next)} />}
+              {ns.profilePicker && <ProfileSelect value={ns.profileId} onChange={(next) => ns.onProfileChange?.(next)} data={ns.profilesData ? { profiles: ns.profilesData.profiles, defaultAccounts: ns.profilesData.default_accounts } : undefined} />}
             </div>
             {ns.clis.length === 0 && <div className="agent-history-newmenu-empty">{t("history.noAgents")}</div>}
             {acctEntries.map((e) => (
