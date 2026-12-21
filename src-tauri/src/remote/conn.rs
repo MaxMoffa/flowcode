@@ -98,7 +98,7 @@ pub(super) async fn run_link(
         host_name: shared.host_name(),
         app_version: Some(env!("CARGO_PKG_VERSION").to_string()),
         proto: Some(proto::PROTOCOL_VERSION),
-        caps: proto::CAPABILITIES.iter().map(|c| c.to_string()).chain(crate::headless::users_mode().then(|| "users".to_string())).collect(),
+        caps: proto::CAPABILITIES.iter().map(|c| c.to_string()).chain(crate::headless::users_mode().then(|| "users".to_string())).chain(agent_admin_cap()).collect(),
         user: conn.ready_user(),
     });
     // A desktop app takes the first `ready` for its handshake and never shows it: it hears who it is once more.
@@ -108,7 +108,7 @@ pub(super) async fn run_link(
             host_name: shared.host_name(),
             app_version: Some(env!("CARGO_PKG_VERSION").to_string()),
             proto: Some(proto::PROTOCOL_VERSION),
-            caps: proto::CAPABILITIES.iter().map(|c| c.to_string()).chain(std::iter::once("users".to_string())).collect(),
+            caps: proto::CAPABILITIES.iter().map(|c| c.to_string()).chain(std::iter::once("users".to_string())).chain(agent_admin_cap()).collect(),
             user: conn.ready_user(),
         });
     }
@@ -370,6 +370,11 @@ impl Drop for LaneGuard {
     fn drop(&mut self) {
         self.0.queued.fetch_sub(1, Ordering::AcqRel);
     }
+}
+
+/// `agentAdmin`: a host with accounts and a shared agent install the administrators manage.
+fn agent_admin_cap() -> Option<String> {
+    (crate::headless::users_mode() && crate::headless::agents_prefix::available().is_some()).then(|| "agentAdmin".to_string())
 }
 
 impl Conn {

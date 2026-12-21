@@ -430,6 +430,8 @@ export type RemoteCap =
   | "projectMoveHistory"
   /** The host has accounts: `ready.user` names the logged-in one, `/auth/*` exists on its web server. */
   | "users"
+  /** A headless host with a shared agent install: `agentversions` (everyone), `agentinstall` / `agentuninstall` (administrators). */
+  | "agentAdmin"
   | "fileExplorer"
   | "git"
   | "tabOps"
@@ -519,9 +521,32 @@ export interface DesktopUpdate {
   error?: string;
 }
 
+/** One agent CLI of the host, as `agentversions` lists it (the desktop's `AgentVersion`, see src/agents/agentUpdates.ts). */
+export interface HostAgentVersion {
+  id: string;
+  installed: string | null;
+  latest: string | null;
+  /** "shared" is the host's own shared install; "npm" etc. are copies baked into the image. */
+  source: string;
+  canUpdate: boolean;
+  command: string | null;
+  notesUrl: string | null;
+  news: string[];
+  wsl: boolean;
+  wslDistro: string | null;
+  /** The binary is in the shared install. */
+  shared: boolean;
+  /** An administrator can install, update and remove it on this host. */
+  canInstall: boolean;
+}
+
 export type ServerMsg =
   | { t: "providerauthrequired"; cli: string; profile: string | null }
   | { t: "providerauth"; requestId: string; state: ProviderAuthState | null; error: string | null }
+  /** Reply to `agentversions`, and again (same `requestId` as the op) after every finished `agentinstall` / `agentuninstall`. Needs the "agentAdmin" cap. */
+  | { t: "agentversions"; requestId: string; agents: HostAgentVersion[]; checkedAtMs: number; offline: boolean; error?: string }
+  /** Progress (`done: false`, a `line`) and the end (`done: true`, `ok`, `error` when it failed) of `agentinstall` / `agentuninstall`. Needs the "agentAdmin" cap. */
+  | { t: "agentop"; requestId: string; id: string; done: boolean; ok?: boolean; error?: string; line?: string }
   | { t: "fs"; requestId: string; response?: FsResponse; error?: string }
   | { t: "git"; requestId: string; result?: unknown; error?: string }
   | { t: "history"; requestId: string; result?: HistoryResult; error?: string }
@@ -662,6 +687,12 @@ export type ClientMsg =
   | { t: "updatecheck" }
   /** Asks the desktop to download and install its update, then restart (refused with `error` unless the user allowed it). */
   | { t: "updateinstall" }
+  /** The agent CLIs of the host and their versions (answered with `agentversions`); allowed for every account. `force` skips the 12 hour cache. Needs "agentAdmin". */
+  | { t: "agentversions"; requestId: string; force?: boolean }
+  /** Installs or updates an agent in the host's shared install, administrators only (answered with `agentop`, then `agentversions`). `version` defaults to the latest. Needs "agentAdmin". */
+  | { t: "agentinstall"; requestId: string; id: string; version?: string }
+  /** Removes an agent from the host's shared install, administrators only (answered with `agentop`, then `agentversions`). Needs "agentAdmin". */
+  | { t: "agentuninstall"; requestId: string; id: string }
   /** Hands the chat's session over to a desktop terminal tab (as Ctrl+` does on the desktop). */
   | { t: "chatterminal"; chatId: string }
   /** Reopens the agent running in the terminal tab of `ptyId` as a chat tab on the same session (the reverse of `chatterminal`). */

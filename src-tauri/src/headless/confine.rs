@@ -62,7 +62,18 @@ pub fn setpriv_args(run_as: &RunAs) -> Vec<String> {
 /// What an account's children get in their environment.
 pub fn child_env(run_as: &RunAs) -> Vec<(&'static str, String)> {
     let home = run_as.home.to_string_lossy().into_owned();
-    vec![("HOME", home), ("USER", run_as.name.clone()), ("LOGNAME", run_as.name.clone()), ("SHELL", "/bin/bash".into())]
+    let mut env = vec![("HOME", home), ("USER", run_as.name.clone()), ("LOGNAME", run_as.name.clone()), ("SHELL", "/bin/bash".into())];
+    env.extend(agents_env(None));
+    env
+}
+
+/// The shared agent install (see `agents_prefix`): its `bin` first on PATH - behind `path`, the PATH the caller set
+/// for the child, else the host's own - and Claude Code's self-update off, so no account grows its own copy.
+fn agents_env(path: Option<std::ffi::OsString>) -> Vec<(&'static str, String)> {
+    match super::agents_prefix::child_path(path) {
+        Some(path) => vec![("PATH", path.to_string_lossy().into_owned()), ("DISABLE_AUTOUPDATER", "1".into())],
+        None => Vec::new(),
+    }
 }
 
 /// A pty command that starts `program` as the account.
@@ -94,6 +105,13 @@ pub fn wrap_std(cmd: &std::process::Command, run_as: &RunAs) -> std::process::Co
     }
     for (k, v) in child_env(run_as) {
         wrapped.env(k, v);
+    }
+    // A PATH the caller gave the command stays the base of the one the child gets.
+    let own_path = cmd.get_envs().find(|(k, _)| *k == "PATH").and_then(|(_, v)| v.map(|v| v.to_os_string()));
+    if own_path.is_some() {
+        for (k, v) in agents_env(own_path) {
+            wrapped.env(k, v);
+        }
     }
     for name in HOST_SECRETS {
         wrapped.env_remove(name);

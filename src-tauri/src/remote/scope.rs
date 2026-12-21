@@ -143,7 +143,12 @@ pub(super) fn check(msg: &ClientMsg, scope: &dyn Scope) -> Verdict {
         // Host-wide: what is changed here changes it for everybody, so only an administrator may. (The profiles an
         // account *sees* are its own - `Conn::feed_profiles` - but changing them has no handler on a host without a
         // window, and the agents' versions are the host's binaries.)
-        ClientMsg::Set { .. } | ClientMsg::Profile { .. } | ClientMsg::UpdateCheck | ClientMsg::UpdateInstall => {
+        ClientMsg::Set { .. }
+        | ClientMsg::Profile { .. }
+        | ClientMsg::UpdateCheck
+        | ClientMsg::UpdateInstall
+        | ClientMsg::AgentInstall { .. }
+        | ClientMsg::AgentUninstall { .. } => {
             if scope.is_admin() {
                 Verdict::Allow
             } else {
@@ -154,7 +159,9 @@ pub(super) fn check(msg: &ClientMsg, scope: &dyn Scope) -> Verdict {
         ClientMsg::HistoryDelete { .. } => Verdict::Allow,
         // The rest names nothing that belongs to an account (handshake frames, pings, lists the host filters itself,
         // dictation of this connection, host facts, plugin views, link previews).
-        ClientMsg::ProviderAuth { .. }
+        // Read-only: which agents the host has and their versions.
+        ClientMsg::AgentVersions { .. }
+        | ClientMsg::ProviderAuth { .. }
         | ClientMsg::Pair { .. }
         | ClientMsg::Login { .. }
         | ClientMsg::Auth { .. }
@@ -382,5 +389,20 @@ mod tests {
         assert!(allowed(check(&set, &admin)));
         assert!(allowed(check(&C::HistoryDelete { request_id: "r".into(), items: Vec::new() }, &user)));
         assert!(allowed(check(&C::Ping, &user)));
+    }
+
+    #[test]
+    fn shared_agents_are_installed_by_administrators_and_listed_for_everybody() {
+        let (user, ..) = fake(false);
+        let (admin, ..) = fake(true);
+        let install = C::AgentInstall { request_id: "r".into(), id: "codex".into(), version: None };
+        let remove = C::AgentUninstall { request_id: "r".into(), id: "codex".into() };
+        let list = C::AgentVersions { request_id: "r".into(), force: false };
+        assert!(!allowed(check(&install, &user)));
+        assert!(!allowed(check(&remove, &user)));
+        assert!(allowed(check(&list, &user)));
+        assert!(allowed(check(&install, &admin)));
+        assert!(allowed(check(&remove, &admin)));
+        assert!(allowed(check(&list, &admin)));
     }
 }

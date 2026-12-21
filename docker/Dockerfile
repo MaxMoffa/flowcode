@@ -49,6 +49,11 @@ RUN set -e; pk=""; for a in $AGENTS; do case "$a" in \
 
 # uid 568 is the one Flow OS spaces run as (space contract, section 4). The entrypoint hands volumes made for
 # the old uid (1000) over to it at start, or keeps 1000 when the container is run with PUID=1000.
+# The shared agent install (made by the entrypoint, filled by the admin from Settings › Agenti) comes first on
+# every login shell's PATH too: Debian's /etc/profile resets PATH, then sources /etc/profile.d.
+RUN printf '%s\n' 'd="${FLOWCODE_AGENTS_DIR:-/home/.flowcode-agents}/bin"' \
+      'case ":$PATH:" in *":$d:"*) ;; *) PATH="$d:$PATH" ;; esac' 'export PATH DISABLE_AUTOUPDATER=1' \
+      > /etc/profile.d/flowcode-agents.sh
 RUN useradd -m -u 568 -s /bin/bash flowcode && mkdir /work /data /config && chown flowcode /work /data /config && chmod 0711 /home/flowcode
 COPY --from=build /flowcode /usr/local/bin/flowcode
 # The desktop UI for a plain browser, served on :7777 (see README, "Web UI").

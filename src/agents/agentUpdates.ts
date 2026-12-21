@@ -9,7 +9,7 @@ export interface AgentVersion {
   id: "claude" | "codex" | "gemini" | "opencode" | "cline" | "vibe";
   installed: string | null;
   latest: string | null;
-  source: "npm" | "native" | "script" | "uv" | "pip" | "brew" | "winget" | "scoop" | "unknown" | "missing";
+  source: "npm" | "native" | "script" | "uv" | "pip" | "brew" | "winget" | "scoop" | "unknown" | "missing" | "shared";
   /** Flowcode can run the update itself. */
   canUpdate: boolean;
   /** What Update runs, or the command to copy when `!canUpdate`. */
@@ -18,6 +18,10 @@ export interface AgentVersion {
   news: string[];
   wsl: boolean;
   wslDistro: string | null;
+  /** Docker host: the binary is the host's shared install (`source` is "shared"). */
+  shared?: boolean;
+  /** Docker host: an administrator can install, update and remove it there. */
+  canInstall?: boolean;
 }
 
 export interface AgentVersionsReport {

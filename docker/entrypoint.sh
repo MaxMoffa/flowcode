@@ -28,6 +28,9 @@ if [ "$(id -u)" = 0 ]; then
   # adapters they run, so it may be entered but not listed.
   chmod 0755 /home
   chmod 0711 /home/flowcode
+  # The shared agent install (Settings > Agents, admin only): the app writes it, every account runs it.
+  agents="${FLOWCODE_AGENTS_DIR:-/home/.flowcode-agents}"
+  install -d -o "$uid" -g "$gid" -m 0755 "$agents" 2>/dev/null || echo "entrypoint: $agents could not be made: shared agent install unavailable" >&2
   caps="+setuid,+setgid,+chown,+dac_override,+fowner,+kill"
   # A container started with fewer capabilities (some NAS platforms) cannot grant them: the host then still runs,
   # without accounts' Linux users (it says so in the log).
@@ -38,6 +41,8 @@ if [ "$(id -u)" = 0 ]; then
   exec setpriv --reuid="$uid" --regid="$gid" --init-groups env HOME=/home/flowcode "$0" "$@"
 fi
 
+# Files the app makes (the shared agent install above all) must be readable by every account.
+umask 022
 cfg="$HOME/.config/com.maxmoffa.flowcode"
 mkdir -p "$cfg" "$HOME/.local/share"
 [ -f "$cfg/headless.json" ] || echo '{"shell":"bash"}' > "$cfg/headless.json"

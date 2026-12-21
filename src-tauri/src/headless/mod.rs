@@ -4,6 +4,7 @@
 //! (input, snapshots, prompts, permissions) already runs in Rust.
 
 mod accounts;
+pub mod agents_prefix;
 mod authapi;
 mod boot;
 mod config;

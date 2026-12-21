@@ -524,6 +524,9 @@ impl Conn {
                 let _ = self.shared.app.emit_to(chat.window.as_str(), EVT_CHAT_CLEAR, serde_json::json!({ "chatId": chat_id }));
             }
             ClientMsg::Views => self.send_views(),
+            ClientMsg::AgentVersions { request_id, force } => self.agent_versions(request_id, force),
+            ClientMsg::AgentInstall { request_id, id, version } => self.agent_op(request_id, id, version, false),
+            ClientMsg::AgentUninstall { request_id, id } => self.agent_op(request_id, id, None, true),
             ClientMsg::UpdateCheck => self.emit_update_event(EVT_UPDATE_CHECK),
             ClientMsg::UpdateInstall => {
                 if !lock(&self.shared.config).allow_phone_update {

@@ -62,6 +62,17 @@ docker compose exec flowcode-host codex login --device-auth
 ```
 Credentials land in the `flowcode-home` volume (`~/.claude`, `~/.codex`).
 
+## Agents
+The agent CLIs are installed once for the whole host, in `/home/.flowcode-agents` (on the `/home` volume, so image
+updates keep it; `FLOWCODE_AGENTS_DIR` moves it). Its `bin` comes first on every account's PATH, ahead of the
+`claude` and `codex` the image ships (`AGENTS` build argument), which stay as a fallback.
+
+- An administrator installs, updates and removes agents from Settings > Agents (`npm install -g --prefix` for the
+  npm ones; Vibe needs `uv` on the server, otherwise Settings says so). Installs run as the app user, never as an account.
+- Everybody uses the same binaries, but each account signs in on its own (`~/.claude`, `~/.codex`...) and runs
+  them under its own uid. Claude Code's self-updater is off for accounts (`DISABLE_AUTOUPDATER=1`).
+- A running agent keeps its old files while it is updated; new chats and terminals get the new version.
+
 ## Sandbox model
 One container; one Linux user per account with a private home. MCP tasks (below) run as the first administrator,
 in folders under its `~/progetti/mcp-sandboxes`. Agents may run unattended inside the container; between accounts

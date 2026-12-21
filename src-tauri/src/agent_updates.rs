@@ -26,6 +26,12 @@ pub struct AgentVersion {
     pub news: Vec<String>,
     pub wsl: bool,
     pub wsl_distro: Option<String>,
+    /// The binary is the host's shared install (`source` is `"shared"`; see `headless::agents_prefix`).
+    #[serde(default)]
+    pub shared: bool,
+    /// The host can install, update and remove this agent into its shared prefix (headless host only).
+    #[serde(default)]
+    pub can_install: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -296,6 +302,10 @@ fn locate_host(bin: &str) -> Option<String> {
 }
 
 fn detect_host(spec: &Spec) -> Option<Found> {
+    // The shared install comes first, whatever a login shell makes of PATH.
+    if let Some(found) = shared_prefix().and_then(|prefix| detect_shared(spec, &prefix)) {
+        return Some(found);
+    }
     let located = locate_host(spec.id)?;
     let path = PathBuf::from(&located);
     // A Windows npm shim is a stub next to the package folder, not inside it.
@@ -417,6 +427,17 @@ fn assemble(spec: &Spec, found: Option<&Found>, latest: Option<&str>, notes: Opt
         }
         None => ("missing", None, Some(install_command(spec, cfg!(windows) && !wsl)), false),
     };
+    let (mut command, mut can_update, mut can_install) = (command, can_update, false);
+    // A headless host installs into its shared prefix, whatever the agent came with.
+    if let Some(prefix) = shared_prefix().filter(|_| !wsl) {
+        if let Ok(plan) = shared_plan(spec, &prefix, SharedOp::Install(latest)) {
+            command = Some(plan.display());
+            can_install = true;
+            can_update = found.is_some() && (spec.npm.is_none() || latest.is_some());
+        } else {
+            can_update = false;
+        }
+    }
     AgentVersion {
         id: spec.id.into(),
         installed,
@@ -428,6 +449,8 @@ fn assemble(spec: &Spec, found: Option<&Found>, latest: Option<&str>, notes: Opt
         news: notes.map(|n| n.1.clone()).unwrap_or_default(),
         wsl,
         wsl_distro: distro.map(str::to_string),
+        shared: source == "shared",
+        can_install,
     }
 }
 
@@ -510,6 +533,11 @@ fn publish(app: &AppHandle, wsl_shell: Option<String>, report: &AgentVersionsRep
 
 #[tauri::command]
 pub async fn agent_versions(app: AppHandle, force: bool, wsl_shell: Option<String>) -> Result<AgentVersionsReport, String> {
+    versions(app, force, wsl_shell).await
+}
+
+/// `agent_versions` for callers that are not the webview (the remote protocol).
+pub async fn versions(app: AppHandle, force: bool, wsl_shell: Option<String>) -> Result<AgentVersionsReport, String> {
     crate::blocking(move || {
         if !force {
             if let Some(cache) = load_cache(&app) {
@@ -564,9 +592,9 @@ fn pump(pipe: impl Read + Send + 'static, tx: mpsc::Sender<String>) {
     });
 }
 
-/// Runs the update, streaming its output as `agent-update-progress`.
+/// Runs the update, handing each line of its output to `on_line` (at most `MAX_PROGRESS_LINES`).
 /// `Err` carries the last lines, `permission:`-prefixed for a rights problem.
-fn run_update(app: &AppHandle, id: &str, wsl: bool, distro: Option<&str>, mut cmd: Command) -> Result<(), String> {
+fn run_update(mut on_line: impl FnMut(&str), mut cmd: Command) -> Result<(), String> {
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -588,7 +616,7 @@ fn run_update(app: &AppHandle, id: &str, wsl: bool, distro: Option<&str>, mut cm
         permission |= is_permission_error(&line);
         if emitted < MAX_PROGRESS_LINES {
             emitted += 1;
-            let _ = app.emit("agent-update-progress", UpdateProgress { id, wsl, wsl_distro: distro, line: &line });
+            on_line(&line);
         }
         if tail.len() == ERROR_TAIL_LINES {
             tail.pop_front();
@@ -662,6 +690,13 @@ pub async fn agent_update(app: AppHandle, id: String, wsl: bool, wsl_distro: Opt
         if wsl && !crate::util::wsl_present() {
             return Err("WSL is not installed on this PC".to_string());
         }
+        if !wsl && shared_prefix().is_some() {
+            // The host's agents live in one shared prefix: an update of an image copy lands there and shadows it.
+            let latest = fetch_latest(spec);
+            return shared_apply(&app, spec.id, SharedOp::Install(latest.as_deref()), &mut |line| {
+                let _ = app.emit("agent-update-progress", UpdateProgress { id: spec.id, wsl: false, wsl_distro: None, line });
+            });
+        }
         let _guard = RunGuard::take(format!("{}|{wsl}|{}", spec.id, distro.unwrap_or(""))).ok_or("busy")?;
         let before = evaluate(spec, wsl, distro);
         if !before.can_update {
@@ -669,7 +704,7 @@ pub async fn agent_update(app: AppHandle, id: String, wsl: bool, wsl_distro: Opt
         }
         let command = before.command.clone().ok_or("cannot update")?;
         let cmd = if wsl { wsl_command(distro, &command) } else { shell_command(&command, &[]) };
-        run_update(&app, spec.id, wsl, distro, cmd)?;
+        run_update(|line| { let _ = app.emit("agent-update-progress", UpdateProgress { id: spec.id, wsl, wsl_distro: distro, line }); }, cmd)?;
         let fresh = evaluate(spec, wsl, distro);
         store_entry(&app, &fresh);
         let done = match (fresh.installed.as_deref(), fresh.latest.as_deref()) {
@@ -684,6 +719,128 @@ pub async fn agent_update(app: AppHandle, id: String, wsl: bool, wsl_distro: Opt
         }
     })
     .await
+}
+
+// ---- shared install (headless host) --------------------------------------
+
+/// The shared agent prefix of a headless unix host, when it can be used.
+fn shared_prefix() -> Option<PathBuf> {
+    crate::headless::agents_prefix::available()
+}
+
+#[derive(Clone, Copy)]
+enum SharedOp<'a> {
+    /// Install or update to this version (`None`: the registry's latest).
+    Install(Option<&'a str>),
+    Uninstall,
+}
+
+/// One command of the shared install, run directly (no shell: a login shell would reset PATH).
+struct Plan {
+    program: String,
+    args: Vec<String>,
+    envs: Vec<(String, String)>,
+}
+
+impl Plan {
+    /// The command line, for the report (what Update runs).
+    fn display(&self) -> String {
+        std::iter::once(self.program.as_str()).chain(self.args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ")
+    }
+
+    fn command(&self) -> Command {
+        let mut cmd = Command::new(&self.program);
+        cmd.args(&self.args).envs(self.envs.iter().map(|(k, v)| (k, v)));
+        cmd
+    }
+}
+
+/// Whether `bin` is a file in some folder of this process's PATH.
+fn on_path(bin: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(bin).is_file()))
+}
+
+fn shared_plan(spec: &Spec, prefix: &std::path::Path, op: SharedOp) -> Result<Plan, String> {
+    let prefix_text = prefix.to_string_lossy().into_owned();
+    match spec.npm {
+        Some(pkg) => {
+            let mut args: Vec<String> = match op {
+                SharedOp::Install(_) => vec!["install".into(), "-g".into(), "--prefix".into(), prefix_text, "--no-audit".into(), "--no-fund".into()],
+                SharedOp::Uninstall => vec!["uninstall".into(), "-g".into(), "--prefix".into(), prefix_text],
+            };
+            args.push(match op {
+                SharedOp::Install(Some(v)) => format!("{pkg}@{v}"),
+                _ => pkg.to_string(),
+            });
+            Ok(Plan { program: "npm".into(), args, envs: vec![("npm_config_update_notifier".into(), "false".into())] })
+        }
+        None => {
+            if !on_path("uv") {
+                return Err("uv is not installed on this server: Vibe cannot be installed here".into());
+            }
+            let args: Vec<String> = match op {
+                SharedOp::Install(Some(v)) => vec!["tool".into(), "install".into(), "--force".into(), format!("{PYPI_PACKAGE}=={v}")],
+                SharedOp::Install(None) => vec!["tool".into(), "install".into(), "--force".into(), PYPI_PACKAGE.into()],
+                SharedOp::Uninstall => vec!["tool".into(), "uninstall".into(), PYPI_PACKAGE.into()],
+            };
+            let envs = vec![
+                ("UV_TOOL_DIR".into(), crate::headless::agents_prefix::uv_dir(prefix).to_string_lossy().into_owned()),
+                ("UV_TOOL_BIN_DIR".into(), crate::headless::agents_prefix::bin_dir(prefix).to_string_lossy().into_owned()),
+            ];
+            Ok(Plan { program: "uv".into(), args, envs })
+        }
+    }
+}
+
+/// The agent in the prefix's `bin`, with its version.
+fn detect_shared(spec: &Spec, prefix: &std::path::Path) -> Option<Found> {
+    let bin = crate::headless::agents_prefix::bin_dir(prefix).join(spec.id);
+    if !bin.exists() {
+        return None;
+    }
+    let child = Command::new(&bin).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
+    let version = wait_with_timeout(child, VERSION_TIMEOUT).ok().and_then(|o| parse_version(&flowcode_shared::combined_output(&o)));
+    Some(Found { version, source: "shared", legacy: false })
+}
+
+/// A version a client names: what a package manager takes after `@` / `==`, nothing that could be an option.
+fn version_ok(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 64 && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')) && !v.starts_with(['-', '.'])
+}
+
+/// Installs, updates or removes `id` in the shared prefix as the host's own uid, streaming the output to `on_line`.
+/// Blocking. Returns the agent's fresh entry (also stored in the saved report, which tells the windows).
+fn shared_apply(app: &AppHandle, id: &str, op: SharedOp, on_line: &mut dyn FnMut(&str)) -> Result<AgentVersion, String> {
+    let spec = spec_of(id).filter(|s| crate::agents::registry::is_known(s.id)).ok_or("unknown agent")?;
+    let prefix = shared_prefix().ok_or("the shared agent install is not available on this host")?;
+    if let SharedOp::Install(Some(v)) = op {
+        if !version_ok(v) {
+            return Err("invalid version".to_string());
+        }
+    }
+    let _guard = RunGuard::take(format!("{}|false|", spec.id)).ok_or("busy")?;
+    // OpenCode 1 and 2 both own the `opencode` bin: the old package goes first.
+    if let (SharedOp::Install(_), Some(old)) = (op, legacy_npm_package(spec)) {
+        if prefix.join("lib").join("node_modules").join(old).exists() {
+            let plan = Plan { program: "npm".into(), args: vec!["uninstall".into(), "-g".into(), "--prefix".into(), prefix.to_string_lossy().into_owned(), old.into()], envs: Vec::new() };
+            let _ = run_update(&mut *on_line, plan.command());
+        }
+    }
+    let plan = shared_plan(spec, &prefix, op)?;
+    run_update(&mut *on_line, plan.command())?;
+    let fresh = evaluate(spec, false, None);
+    store_entry(app, &fresh);
+    Ok(fresh)
+}
+
+/// Installs `id` (at `version`, else the latest) into the host's shared prefix. Blocking.
+pub fn shared_install(app: &AppHandle, id: &str, version: Option<&str>, on_line: &mut dyn FnMut(&str)) -> Result<AgentVersion, String> {
+    shared_apply(app, id, SharedOp::Install(version), on_line)
+}
+
+/// Removes `id` from the host's shared prefix. Blocking.
+pub fn shared_uninstall(app: &AppHandle, id: &str, on_line: &mut dyn FnMut(&str)) -> Result<AgentVersion, String> {
+    shared_apply(app, id, SharedOp::Uninstall, on_line)
 }
 
 #[cfg(test)]
@@ -766,6 +923,16 @@ mod tests {
         assert_eq!(update_command(spec_of("claude").unwrap(), "native", None, false), (Some("claude update".into()), true));
         assert_eq!(update_command(spec_of("vibe").unwrap(), "uv", None, false), (Some("uv tool upgrade mistral-vibe".into()), true));
         assert_eq!(update_command(codex, "unknown", Some("1.0.0"), false), (Some("npm install -g @openai/codex@1.0.0".into()), false));
+    }
+
+    #[test]
+    fn shared_plans_install_into_the_prefix() {
+        let p = std::path::Path::new("/home/.flowcode-agents");
+        let codex = shared_plan(spec_of("codex").unwrap(), p, SharedOp::Install(Some("0.169.0"))).unwrap();
+        assert_eq!(codex.display(), "npm install -g --prefix /home/.flowcode-agents --no-audit --no-fund @openai/codex@0.169.0");
+        let gone = shared_plan(spec_of("codex").unwrap(), p, SharedOp::Uninstall).unwrap();
+        assert_eq!(gone.display(), "npm uninstall -g --prefix /home/.flowcode-agents @openai/codex");
+        assert!(version_ok("1.2.3-beta.1") && !version_ok("--force") && !version_ok("1 2") && !version_ok(""));
     }
 
     #[test]

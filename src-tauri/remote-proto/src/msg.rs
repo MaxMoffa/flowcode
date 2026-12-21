@@ -410,6 +410,22 @@ pub enum ClientMsg {
     UpdateCheck,
     /// Install the release the desktop last found, only if the user allowed it on the desktop.
     UpdateInstall,
+    /// The agent CLIs of this host and their versions (answered with `ServerMsg::AgentVersions`). Needs `agentAdmin`.
+    AgentVersions {
+        request_id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        force: bool,
+    },
+    /// Installs or updates an agent in the host's shared install (administrators only; answered with `AgentOp`
+    /// progress lines and a final one). Needs `agentAdmin`.
+    AgentInstall {
+        request_id: String,
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+    },
+    /// Removes an agent from the host's shared install (administrators only). Needs `agentAdmin`.
+    AgentUninstall { request_id: String, id: String },
     /// One file of a view plugin, answered with its `ServerMsg::ViewFile` chunks.
     ViewFile { view_id: String, path: String },
     /// The preview of a link in a chat (answered with `ServerMsg::LinkPreview`).
@@ -726,6 +742,32 @@ pub enum ServerMsg {
     /// `{state, version?, currentVersion?, notes?, size?, stage?, downloaded?, total?, error?, allowed}`.
     /// `allowed` tells whether the user lets phones install updates.
     Update { update: serde_json::Value },
+    /// Reply to `agentversions`, and again after every finished install or removal: `agents` is the host's report
+    /// entries (`{id, installed, latest, source, canUpdate, command, notesUrl, news, wsl, wslDistro, shared,
+    /// canInstall}`; `source` is `"shared"` for the host's shared install).
+    AgentVersions {
+        request_id: String,
+        agents: Vec<serde_json::Value>,
+        #[serde(default)]
+        checked_at_ms: u64,
+        #[serde(default)]
+        offline: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    /// Progress (`done: false`, one `line`) and the end (`done: true`, `ok`, and `error` when it failed) of an
+    /// `agentinstall` / `agentuninstall`.
+    AgentOp {
+        request_id: String,
+        id: String,
+        done: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ok: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<String>,
+    },
     /// The account profiles, as a JSON array of
     /// `{id, name, color, loggedIn: {claude, codex, vibe, gemini, opencode, cline}}`. Sent after `ready`
     /// once the desktop has published them, and again on every change.
@@ -1173,6 +1215,27 @@ mod tests {
         assert_eq!(msg, ClientMsg::Set { key: "palette".into(), value: serde_json::json!("ocean") });
         let json = serde_json::to_value(ServerMsg::Settings { settings: serde_json::json!({ "a": 1 }) }).unwrap();
         assert_eq!(json, serde_json::json!({ "t": "settings", "settings": { "a": 1 } }));
+    }
+
+    #[test]
+    fn agent_admin_messages_round_trip() {
+        let versions = serde_json::json!({ "t": "agentversions", "requestId": "r1", "force": true });
+        let parsed: ClientMsg = serde_json::from_value(versions.clone()).unwrap();
+        assert_eq!(parsed, ClientMsg::AgentVersions { request_id: "r1".into(), force: true });
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), versions);
+        assert_eq!(serde_json::to_string(&ClientMsg::AgentVersions { request_id: "r".into(), force: false }).unwrap(), r#"{"t":"agentversions","requestId":"r"}"#);
+        let install: ClientMsg = serde_json::from_str(r#"{"t":"agentinstall","requestId":"r","id":"codex","version":"1.0.0"}"#).unwrap();
+        assert_eq!(install, ClientMsg::AgentInstall { request_id: "r".into(), id: "codex".into(), version: Some("1.0.0".into()) });
+        let gone: ClientMsg = serde_json::from_str(r#"{"t":"agentuninstall","requestId":"r","id":"codex"}"#).unwrap();
+        assert_eq!(gone, ClientMsg::AgentUninstall { request_id: "r".into(), id: "codex".into() });
+        let op = ServerMsg::AgentOp { request_id: "r".into(), id: "codex".into(), done: false, ok: None, error: None, line: Some("added 1 package".into()) };
+        let wire = serde_json::to_value(&op).unwrap();
+        assert_eq!(wire, serde_json::json!({ "t": "agentop", "requestId": "r", "id": "codex", "done": false, "line": "added 1 package" }));
+        assert_eq!(serde_json::from_value::<ServerMsg>(wire).unwrap(), op);
+        let report = ServerMsg::AgentVersions { request_id: "r".into(), agents: vec![serde_json::json!({ "id": "claude" })], checked_at_ms: 5, offline: false, error: None };
+        let wire = serde_json::to_value(&report).unwrap();
+        assert_eq!(wire["t"], "agentversions");
+        assert_eq!(serde_json::from_value::<ServerMsg>(wire).unwrap(), report);
     }
 
     #[test]

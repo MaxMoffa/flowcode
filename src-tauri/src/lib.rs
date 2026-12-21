@@ -102,6 +102,10 @@ pub fn run() {
     crash::install_panic_hook();
     gpu::apply_at_startup();
     path_env::apply_at_startup();
+    // The headless host's own PATH sees the shared agent install first (see headless::agents_prefix).
+    if headless::active() {
+        headless::agents_prefix::init();
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         // Serves installed agent view plugins to their sandboxed iframes (see

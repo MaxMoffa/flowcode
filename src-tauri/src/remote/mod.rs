@@ -12,6 +12,7 @@
 
 
 mod accept;
+mod agentadmin;
 pub(crate) mod asuser;
 mod auth;
 mod chat;
