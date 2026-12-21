@@ -350,18 +350,7 @@ function Shell() {
     <div className={`app-shell${isNarrow ? " is-narrow" : ""}${isMaximized ? " maximized" : ""}${isEdgeFlush ? " edge-flush" : ""}`}>
       <header className="app-headerbar" data-tauri-drag-region>
         {!isNarrow && sidebarToggle}
-        {isWeb ? (
-          // The web build shows who is signed in, not which machine: the machine's name is in the pill's menu.
-          <UserPill
-            isNarrow={isNarrow}
-            onOpenSettings={(section) => {
-              // Settings is a local tab: bring the local side back in front first.
-              setActiveHost(LOCAL_HOST);
-              setSettingsSection(section);
-              openSettings();
-            }}
-          />
-        ) : (
+        {!isWeb && (
           <HostSelector
             isNarrow={isNarrow}
             onManage={() => {
@@ -440,6 +429,17 @@ function Shell() {
               setActiveHost(LOCAL_HOST);
               openSettings();
             }} />
+          )}
+          {isWeb && (
+            // Variant B: the signed-in person's avatar closes the bar on the right; its menu holds account and settings.
+            <UserPill
+              onOpenSettings={(section) => {
+                // Settings is a local tab: bring the local side back in front first.
+                setActiveHost(LOCAL_HOST);
+                setSettingsSection(section);
+                openSettings();
+              }}
+            />
           )}
           {!isWeb && <div className="window-controls">
             <button className="icon-button" aria-label={t("window.minimize")} onClick={() => appWindow.minimize()}>

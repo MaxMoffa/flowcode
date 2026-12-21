@@ -11,40 +11,57 @@
   user-select: none;
 }
 
+/* Variant B: the avatar alone closes the header on the right, with a ring and a dot for the link to the machine. */
 .user-pill {
   -webkit-app-region: no-drag;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
   flex: 0 0 auto;
-  min-width: 0;
-  max-width: 220px;
-  height: 28px;
-  padding: 0 10px 0 3px;
+  width: 30px;
+  height: 30px;
+  margin-left: 6px;
+  padding: 0;
   border: 0;
-  border-radius: 99px;
-  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  border-radius: 50%;
+  background: transparent;
   color: var(--fg);
   font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s ease;
 }
 
-.user-pill:hover {
-  background: color-mix(in srgb, var(--fg) 12%, transparent);
+.user-pill .user-avatar {
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
+  transition: box-shadow 0.15s ease;
 }
 
-.user-pill:has(.user-pill-name:only-child),
-.user-pill:not(:has(.user-pill-name)) {
-  padding-right: 3px;
+.user-pill:hover .user-avatar,
+.user-pill[aria-expanded="true"] .user-avatar {
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
-.user-pill-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.user-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.user-pill-status {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-muted);
+  box-shadow: 0 0 0 2px var(--bg, var(--side, #15110e));
+}
+
+.user-pill-status.is-online {
+  background: #8fb98a;
+}
+
+.user-pill-status.is-offline {
+  background: var(--danger, #d9776b);
 }
 
 .account-menu-who {
