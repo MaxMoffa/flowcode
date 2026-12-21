@@ -22,13 +22,18 @@ pub fn start(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         loop {
-            match profiles(&app).await {
-                Ok((list, default)) => crate::remote::remote_publish_profiles(app.state::<RemoteState>(), list, Some(default)),
-                Err(e) => eprintln!("headless: profiles not published: {e}"),
-            }
+            republish_profiles(&app).await;
             tokio::time::sleep(PROFILES_EVERY).await;
         }
     });
+}
+
+/// Reads the host's profiles and publishes them (a host without accounts; with accounts each connection feeds its own).
+pub(crate) async fn republish_profiles(app: &AppHandle) {
+    match profiles(app).await {
+        Ok((list, default)) => crate::remote::remote_publish_profiles(app.state::<RemoteState>(), list, Some(default)),
+        Err(e) => eprintln!("headless: profiles not published: {e}"),
+    }
 }
 
 /// `MirroredSettings` (shared/remote-types.ts) with the app's defaults. The colours are left out: the

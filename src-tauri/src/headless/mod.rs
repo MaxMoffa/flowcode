@@ -11,6 +11,7 @@ mod config;
 pub mod confine;
 mod mcp;
 mod publish;
+pub(crate) mod settings;
 pub mod sessions;
 mod space;
 mod web;
@@ -20,7 +21,7 @@ pub mod users;
 pub use boot::start;
 pub(crate) use boot::set_config_dir;
 pub use confine::RunAs;
-pub(crate) use publish::profiles_for;
+pub(crate) use publish::{profiles_for, republish_profiles};
 
 /// Whether this host has accounts: headless, with the account store opened at start. The desktop app never does,
 /// and nothing of what depends on it changes there.

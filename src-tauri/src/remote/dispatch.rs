@@ -603,6 +603,21 @@ impl Conn {
                     self.error(tr("Valore troppo grande", "Value too large"), None);
                     return;
                 }
+                // A headless host has no window to apply it: the setting is the account's own, kept in its file.
+                if crate::headless::active() {
+                    let (user, base, out) = (self.user.clone(), self.shared.settings.borrow().clone(), self.out_tx.clone());
+                    self.spawn_task(async move {
+                        let msg = match crate::headless::settings::set(user.as_deref(), &key, &value).await {
+                            Ok(()) => ServerMsg::Settings { settings: crate::headless::settings::effective(&base, user.as_deref()) },
+                            Err(e) => {
+                                eprintln!("headless: setting {key} not saved: {e}");
+                                ServerMsg::Error { message: tr("Impostazione non valida", "Invalid setting").to_string(), pty_id: None, chat_id: None, fatal: false }
+                            }
+                        };
+                        let _ = out.send(msg).await;
+                    });
+                    return;
+                }
                 // Global emit: every window's bridge applies it; the setters are
                 // idempotent and the windows share localStorage.
                 let _ = self.shared.app.emit(EVT_SET_SETTING, serde_json::json!({ "key": key, "value": value }));
@@ -628,9 +643,10 @@ impl Conn {
                     self.error(tr("Richiesta profilo non valida", "Invalid profile request"), None);
                     return;
                 }
-                // These go to a window's bridge (terminal tabs / auth dialog); the headless host has none.
-                if crate::headless::active() && matches!(op.as_str(), "accountAdd" | "accountRemove" | "entriesSet") {
-                    self.error(tr("Gestione account non disponibile su questo host", "Account management is not available on this host"), None);
+                // A headless host has no window for the profile dialogs: it signs an account in (the provider sign-in)
+                // and out, as the connection's account; the rest of the profile management needs a window.
+                if crate::headless::active() {
+                    self.headless_profile(op, id, cli);
                     return;
                 }
                 // Only the leader window (the one that publishes the profiles) acts on it.

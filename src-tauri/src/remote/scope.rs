@@ -140,11 +140,14 @@ pub(super) fn check(msg: &ClientMsg, scope: &dyn Scope) -> Verdict {
             | FsRequest::Search { path, .. } => within(path_ok(path)),
             FsRequest::Move { path, destination } => within(path_ok(path) && path_ok(destination)),
         },
-        // Host-wide: what is changed here changes it for everybody, so only an administrator may. (The profiles an
-        // account *sees* are its own - `Conn::feed_profiles` - but changing them has no handler on a host without a
-        // window, and the agents' versions are the host's binaries.)
-        ClientMsg::Set { .. }
-        | ClientMsg::Profile { .. }
+        // Per account: the settings are the account's own preferences (a file in its home, `headless::settings`)
+        // and a profile sign-in / sign-out runs as it. The rest of the profile management has no handler on a host
+        // without a window, so it stays with the administrators.
+        ClientMsg::Set { .. } => Verdict::Allow,
+        ClientMsg::Profile { op, .. } if matches!(op.as_str(), "login" | "logout") => Verdict::Allow,
+        // Host-wide: what is changed here changes it for everybody, so only an administrator may (the agents'
+        // versions are the host's binaries).
+        ClientMsg::Profile { .. }
         | ClientMsg::UpdateCheck
         | ClientMsg::UpdateInstall
         | ClientMsg::AgentInstall { .. }
@@ -384,11 +387,23 @@ mod tests {
     fn host_wide_changes_are_for_administrators() {
         let (user, ..) = fake(false);
         let (admin, ..) = fake(true);
-        let set = C::Set { key: "theme".into(), value: serde_json::json!(1) };
-        assert!(!allowed(check(&set, &user)));
-        assert!(allowed(check(&set, &admin)));
+        assert!(!allowed(check(&C::UpdateInstall, &user)));
+        assert!(allowed(check(&C::UpdateInstall, &admin)));
         assert!(allowed(check(&C::HistoryDelete { request_id: "r".into(), items: Vec::new() }, &user)));
         assert!(allowed(check(&C::Ping, &user)));
+    }
+
+    #[test]
+    fn settings_and_sign_in_are_every_accounts_own() {
+        let (user, ..) = fake(false);
+        let set = C::Set { key: "theme".into(), value: serde_json::json!("dark") };
+        assert!(allowed(check(&set, &user)));
+        let profile = |op: &str| C::Profile { op: op.into(), id: None, name: None, color: None, copy_settings: None, delete_files: None, cli: Some("claude".into()), profile_ref: None, entries: None };
+        assert!(allowed(check(&profile("login"), &user)));
+        assert!(allowed(check(&profile("logout"), &user)));
+        for op in ["create", "update", "delete", "accountAdd", "accountRemove", "entriesSet"] {
+            assert!(!allowed(check(&profile(op), &user)), "{op}");
+        }
     }
 
     #[test]

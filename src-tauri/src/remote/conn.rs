@@ -114,7 +114,9 @@ pub(super) async fn run_link(
     }
     conn.send(ServerMsg::Usage { items: usage_rx.borrow_and_update().clone() });
     conn.send(ServerMsg::Actions { actions: actions_rx.borrow_and_update().clone() });
-    let settings = settings_rx.borrow_and_update().clone();
+    // A headless host shows each account its own settings: read them (as the account) before the first send.
+    crate::homectx::scope(conn.home(), crate::headless::settings::load(conn.user.as_deref())).await;
+    let settings = conn.shown_settings(settings_rx.borrow_and_update().clone());
     if !settings.is_null() {
         conn.send(ServerMsg::Settings { settings });
     }
@@ -206,7 +208,7 @@ pub(super) async fn run_link(
                 }
             }
             Ok(()) = settings_rx.changed() => {
-                let settings = settings_rx.borrow_and_update().clone();
+                let settings = conn.shown_settings(settings_rx.borrow_and_update().clone());
                 if !conn.background && !settings.is_null() {
                     conn.send(ServerMsg::Settings { settings });
                 }
@@ -431,6 +433,11 @@ impl Conn {
         let _ = self.shared.app.emit_to(window.as_str(), event, ());
     }
 
+    /// The published settings as this connection's account sees them (see `headless::settings`).
+    pub(super) fn shown_settings(&self, base: serde_json::Value) -> serde_json::Value {
+        crate::headless::settings::effective(&base, self.user.as_deref())
+    }
+
     pub(super) fn error(&self, message: &str, pty_id: Option<String>) {
         self.send(ServerMsg::Error { message: message.to_string(), pty_id, chat_id: None, fatal: false });
     }
@@ -468,6 +475,38 @@ impl Conn {
         for handle in self.tasks.handles.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
             handle.abort();
         }
+    }
+
+    /// `profile` on a host without windows: `login` starts the provider sign-in of `cli` for profile `id` (the same
+    /// flow as `providerauth`, answered with a `providerauth` message whose request id is `profile-login:<cli>`)
+    /// and `logout` signs it out, both as the connection's account. Anything else is refused.
+    pub(super) fn headless_profile(&self, op: String, id: Option<String>, cli: Option<String>) {
+        let profile = id.filter(|p| !p.is_empty());
+        let (Some(cli), "login" | "logout") = (cli, op.as_str()) else {
+            self.error(tr("Gestione profili non disponibile su questo host", "Profile management is not available on this host"), None);
+            return;
+        };
+        if op == "login" {
+            self.provider_auth(format!("profile-login:{cli}"), serde_json::json!({ "op": "start", "cli": cli, "profile": profile, "method": "browser" }));
+            return;
+        }
+        let (app, out, home) = (self.shared.app.clone(), self.out_tx.clone(), self.home());
+        self.spawn_task(async move {
+            if let Err(e) = crate::profiles::profile_logout(app.clone(), profile, cli).await {
+                eprintln!("headless: profile logout: {e}");
+                let _ = out.send(ServerMsg::Error { message: tr("Disconnessione non riuscita", "Sign-out failed").to_string(), pty_id: None, chat_id: None, fatal: false }).await;
+                return;
+            }
+            // The sign-in state is read again now, not at the next minute.
+            match home {
+                Some(home) => {
+                    if let Some(msg) = crate::headless::profiles_for(&app, home).await.and_then(|p| super::commands::profiles_msg(&p)) {
+                        let _ = out.send(msg).await;
+                    }
+                }
+                None => crate::headless::republish_profiles(&app).await,
+            }
+        });
     }
 
     pub(super) fn auth_owner(&self) -> String {
@@ -599,7 +638,7 @@ impl Conn {
         self.send(ServerMsg::Chats { chats: self.last_chats.clone() });
         self.send(ServerMsg::Usage { items: self.shared.usage.borrow().clone() });
         self.send(ServerMsg::Actions { actions: self.shared.actions.borrow().clone() });
-        let settings = self.shared.settings.borrow().clone();
+        let settings = self.shown_settings(self.shared.settings.borrow().clone());
         if !settings.is_null() {
             self.send(ServerMsg::Settings { settings });
         }
