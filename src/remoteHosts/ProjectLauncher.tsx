@@ -11,6 +11,7 @@ import { hostHasFolderFirst, useHost } from "./remoteHosts";
 import { changeCount, cloneCommand, filterProjects, homeRelative, lastChatOf, projectsRoot, typedPath, validFolderName, PROJECTS_DIR } from "./launcherHelpers";
 import type { HistoryEntries } from "../agents/historyRows";
 import { isAgentCli, type AgentCli } from "../../shared/agentRegistry";
+import { cliName } from "../agents/cliInfo";
 import { useOpenContextMenu } from "../context-menu/ContextMenuContext";
 import { openProjectMove } from "./projectMove";
 import "../settings/settings-page.css";
@@ -165,6 +166,23 @@ export function ProjectLauncher({ hostId }: { hostId: string; variant?: "page" }
     return agentsForCaps(caps)[0] ?? null;
   }, [user?.defaultAgent, caps]);
 
+  // One `agentversions` per mount: is the default agent installed on the server? (Hosts without a shared install never answer.)
+  const [installedAgents, setInstalledAgents] = useState<ReadonlySet<string> | null>(null);
+  const canAgentAdmin = caps.includes("agentAdmin");
+  const online = host?.status === "online";
+  useEffect(() => {
+    if (!canAgentAdmin || !online) return;
+    let live = true;
+    hostRequest(hostId, "agentversions", (requestId) => ({ t: "agentversions", requestId }), 20_000).then(
+      (m) => live && setInstalledAgents(new Set(m.agents.filter((a) => !a.wsl && a.installed).map((a) => a.id))),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [hostId, canAgentAdmin, online]);
+  const agentMissing = !!agent && !!installedAgents && !installedAgents.has(agent);
+
   // The first card is the one Enter opens until the person picks another.
   useEffect(() => {
     if (!selected && shown[0]) setSelected(shown[0].path);
@@ -191,7 +209,7 @@ export function ProjectLauncher({ hostId }: { hostId: string; variant?: "page" }
   }, [refresh]);
 
   function openChat(path: string | null = target) {
-    if (!path) return;
+    if (!path || agentMissing) return;
     startOnHost(hostId, caps, { cwd: path, agent: agent ?? undefined });
   }
 
@@ -385,10 +403,15 @@ export function ProjectLauncher({ hostId }: { hostId: string; variant?: "page" }
         <button type="button" className="settings-choice" disabled={!target} onClick={() => openTerminal()}>
           ⌨ {t("launcher.terminal")}
         </button>
-        <button type="button" className="settings-choice is-primary" disabled={!target || !agent} onClick={() => openChat()}>
+        <button type="button" className="settings-choice is-primary" disabled={!target || !agent || agentMissing} onClick={() => openChat()}>
           {t("launcher.openChat")} ↵
         </button>
       </div>
+      {agentMissing && agent && (
+        <div className="settings-field-hint" role="status">
+          {t("launcher.agentMissing", { agent: cliName(agent) })}
+        </div>
+      )}
     </div>
   );
 

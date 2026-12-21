@@ -64,7 +64,7 @@ export const SECTION_SHORT_KEYS: Record<SettingsSection, MessageKey> = {
 };
 
 /** The web build keeps what lives in the browser's own storage; the rest configures this machine's backend (shells, models, updates, remote access). */
-const WEB_SECTIONS: readonly SettingsSection[] = ["appearance", "terminal", "explorer", "browser", "shortcuts", "account", "users"];
+const WEB_SECTIONS: readonly SettingsSection[] = ["appearance", "terminal", "explorer", "agents", "browser", "shortcuts", "account", "users"];
 /** Rows of a web section that SettingsPage hides in the browser (they configure this machine's own tabs or the native webview): kept out of search too. */
 const WEB_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
   "shellStartDir",
@@ -76,6 +76,19 @@ const WEB_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
   "browserExternalInteract",
   "browserPauseOnUser",
   "browserHighlight",
+  // Agents: the desktop's own CLI versions, views and local-only switches (the server's agents are in "agentsHost").
+  "versions",
+  "agentUpdates",
+  "agentAutoUpdate",
+  "agentUpdateBadge",
+  "agentAdapters",
+  "agentView",
+  "notify-limitReset",
+  "agentCalls",
+  "accountRotation",
+  "autoResume",
+  "autoResumeMessage",
+  "chatHibernate",
 ]);
 /** Account pages exist only where there are accounts: the Docker web build. ("users" is further limited to admins by the nav and the page.) */
 const WEB_ONLY_SECTIONS: readonly SettingsSection[] = ["account", "users"];
@@ -143,6 +156,8 @@ const ALL_SETTINGS: readonly SettingEntry[] = [
   { id: "dictationSpaceHold", section: "dictation", label: "settings.dictation.spaceHold.label", desc: "settings.dictation.spaceHold.desc", keywords: "dettatura dictation voce voice microfono microphone spazio space barra tieni premuto hold push to talk scorciatoia shortcut" },
   { id: "dictationAutoSend", section: "dictation", label: "settings.dictation.autoSend.label", desc: "settings.dictation.autoSend.desc", keywords: "dettatura dictation voce voice microfono microphone invia subito send automatico automatic auto invio enter messaggio message" },
   { id: "dictationCleanup", section: "dictation", label: "settings.dictation.cleanup.label", desc: "settings.dictation.cleanup.desc", keywords: "dettatura dictation voce voice microfono microphone pulizia pulisci clean cleanup correggi correzione punteggiatura modello model haiku claude codex agente agent" },
+  { id: "agentsHost", section: "agents", label: "settings.agentsHost.title", desc: "settings.agentsHost.desc.user", keywords: "agenti server installa install aggiorna update rimuovi remove accedi sign in login accesso claude codex gemini opencode cline vibe versione version" },
+  { id: "agentsHostDefault", section: "agents", label: "account.agent.label", desc: "account.agent.desc", keywords: "agente predefinito default agent chat nuova scheda new tab" },
   { id: "notify-done", section: "agents", label: "settings.notifications.done.label", desc: "settings.notifications.done.desc", keywords: "notifiche notifications agente agent claude codex vibe mistral avvisi" },
   { id: "notify-input", section: "agents", label: "settings.notifications.input.label", desc: "settings.notifications.input.desc", keywords: "notifiche notifications agente agent claude codex vibe mistral avvisi permesso permission" },
   { id: "notify-limitReset", section: "agents", label: "settings.notifications.limitReset.label", desc: "settings.notifications.limitReset.desc", keywords: "notifiche notifications limite limit reset sessione session utilizzo usage claude codex 5 ore hours" },
@@ -189,4 +204,7 @@ const ALL_SETTINGS: readonly SettingEntry[] = [
   })),
 ];
 
-export const SETTINGS_INDEX: readonly SettingEntry[] = ALL_SETTINGS.filter((e) => !isWeb || !WEB_HIDDEN_SETTINGS.has(e.id));
+/** Rows that exist only in the web build (the server's agents). */
+const WEB_ONLY_SETTINGS: ReadonlySet<string> = new Set(["agentsHost", "agentsHostDefault"]);
+
+export const SETTINGS_INDEX: readonly SettingEntry[] = ALL_SETTINGS.filter((e) => (isWeb ? !WEB_HIDDEN_SETTINGS.has(e.id) : !WEB_ONLY_SETTINGS.has(e.id)));

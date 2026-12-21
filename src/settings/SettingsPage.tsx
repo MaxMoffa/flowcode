@@ -24,6 +24,7 @@ import { UsersSettings } from "../web/auth/UsersSettings";
 import { ShellStartDirs } from "./ShellStartDirs";
 import { isDirectory } from "./isDirectory";
 import { isWeb } from "../web/isWeb";
+import { HostAgentsSection } from "./HostAgentsSection";
 import { PalettePicker } from "./PalettePicker";
 import type { AgentCli } from "../agents/cliInfo";
 import { DEFAULT_CONTRAST, DEFAULT_PALETTE_ID } from "../themes/palettes";
@@ -199,6 +200,7 @@ export function SettingsPage({
   // Chat hibernation: owned by the backend (chat/hibernate.rs), `null` until read.
   const [hibernateMinutes, setHibernateMinutes] = useState<number | null>(null);
   useEffect(() => {
+    if (isWeb) return;
     invoke<number>("chat_hibernation_get").then(setHibernateMinutes, () => {});
   }, []);
 
@@ -697,9 +699,9 @@ export function SettingsPage({
 
         {section === "agents" && (
           <>
-            <AgentUpdatesSection onOff={onOff} />
+            {isWeb ? <HostAgentsSection /> : <AgentUpdatesSection onOff={onOff} />}
 
-            <SettingsGroup title={t("settings.group.agentView")}>
+            {!isWeb && <SettingsGroup title={t("settings.group.agentView")}>
               <SettingRow id="agentView" label={t("settings.agentView.label")} desc={t("settings.agentView.desc")} stacked>
                 <AgentViewPicker
                   views={desktopViews}
@@ -707,10 +709,10 @@ export function SettingsPage({
                   onChange={setDefaultAgentView}
                 />
               </SettingRow>
-            </SettingsGroup>
+            </SettingsGroup>}
 
             <SettingsGroup title={t("settings.group.notifications")}>
-              {NOTIFICATION_KINDS.map((kind) => (
+              {NOTIFICATION_KINDS.filter((kind) => !isWeb || kind !== "limitReset").map((kind) => (
                 <SettingRow
                   key={kind}
                   id={`notify-${kind}`}
@@ -725,12 +727,14 @@ export function SettingsPage({
                   />
                 </SettingRow>
               ))}
-              <SettingRow id="agentCalls" label={t("settings.calls.label")} desc={t("settings.calls.desc")}>
-                <Switch checked={callsEnabled} onChange={setCallsEnabled} label={t("settings.calls.label")} stateLabels={onOff} />
-              </SettingRow>
+              {!isWeb && (
+                <SettingRow id="agentCalls" label={t("settings.calls.label")} desc={t("settings.calls.desc")}>
+                  <Switch checked={callsEnabled} onChange={setCallsEnabled} label={t("settings.calls.label")} stateLabels={onOff} />
+                </SettingRow>
+              )}
             </SettingsGroup>
 
-            <SettingsGroup title={t("settings.group.autoResume")}>
+            {!isWeb && <SettingsGroup title={t("settings.group.autoResume")}>
               <SettingRow id="accountRotation" label={t("settings.accountRotation.label")} desc={t("settings.accountRotation.description")}>
                 <Switch
                   checked={accountRotation.enabled}
@@ -758,9 +762,9 @@ export function SettingsPage({
                   />
                 </SettingRow>
               )}
-            </SettingsGroup>
+            </SettingsGroup>}
 
-            <SettingsGroup title={t("settings.group.chatHibernate")}>
+            {!isWeb && <SettingsGroup title={t("settings.group.chatHibernate")}>
               {hibernateMinutes !== null && (
                 <SettingRow id="chatHibernate" label={t("settings.chatHibernate.label")} desc={t("settings.chatHibernate.desc")}>
                   <Segmented
@@ -779,7 +783,7 @@ export function SettingsPage({
                   />
                 </SettingRow>
               )}
-            </SettingsGroup>
+            </SettingsGroup>}
           </>
         )}
 
