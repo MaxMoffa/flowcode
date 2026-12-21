@@ -11,7 +11,7 @@ import type { ShellCtx } from "./shellContext";
 export function moreMenuItems(S: ShellCtx): ContextMenuItem[] {
   const {
     activeTerminal, activeTerminalId, hideMenu, isFullscreen, mode, noPairedHosts, openChangelog, openFavorite,
-    openNewTab, openSettings, setMode, setPairingHost, setShortcutsDialogOpen, shellId, t, tabShell,
+    newTabHere, openSettings, setMode, setPairingHost, setShortcutsDialogOpen, shellId, t, tabShell,
     toggleFullscreen,
   } = S;
   const themeModeLabels: Record<ThemeMode, string> = {
@@ -20,25 +20,31 @@ export function moreMenuItems(S: ShellCtx): ContextMenuItem[] {
     dark: t("theme.dark"),
   };
 
+  // The web build has no local terminal to zoom and no local folders to keep as favourites;
+  // inside Flow's frame the page cannot go full screen.
+  const framed = isWeb && window.parent !== window;
   return [
-    {
-      label: "zoom-row",
-      custom: <ZoomRow tabId={activeTerminalId} />,
-    },
-    { separator: true, label: "sep-zoom" },
-    { label: t("menu.newTerminal"), icon: Icons.newTerminal, onSelect: () => openNewTab() },
+    ...(isWeb
+      ? []
+      : [
+          { label: "zoom-row", custom: <ZoomRow tabId={activeTerminalId} /> },
+          { separator: true, label: "sep-zoom" },
+        ]),
+    { label: t("menu.newTerminal"), icon: Icons.newTerminal, onSelect: () => newTabHere() },
     // The web build has one machine and no pairing: nothing to switch to.
     ...(isWeb
       ? []
       : noPairedHosts
         ? [{ label: t("remoteHosts.connectAnother"), icon: <MonitorIcon size={14} />, onSelect: () => setPairingHost(true) }]
         : [{ label: t("remoteHosts.switchPc"), icon: <MonitorIcon size={14} />, onSelect: openHostMenu }]),
-    {
-      label: isFullscreen ? t("menu.exitFullscreen") : t("menu.fullscreen"),
-      icon: isFullscreen ? Icons.fullscreenExit : Icons.fullscreen,
-      onSelect: toggleFullscreen,
-    },
-    {
+    ...(framed
+      ? []
+      : [{
+          label: isFullscreen ? t("menu.exitFullscreen") : t("menu.fullscreen"),
+          icon: isFullscreen ? Icons.fullscreenExit : Icons.fullscreen,
+          onSelect: toggleFullscreen,
+        }]),
+    ...(isWeb ? [] : [{
       label: t("favorites.title"),
       icon: <StarIcon />,
       submenu: [
@@ -49,7 +55,7 @@ export function moreMenuItems(S: ShellCtx): ContextMenuItem[] {
           hide: hideMenu,
         }),
       ],
-    },
+    }]),
     { separator: true, label: "sep-actions" },
     {
       label: t("menu.theme"),

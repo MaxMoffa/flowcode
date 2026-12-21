@@ -37,6 +37,10 @@ interface LateBound {
   togglePanel: ReturnType<typeof usePanelLayout>["togglePanel"];
   toggleAgentTab(): void;
   activeTermHandle(): TerminalHandle | undefined;
+  /** The terminal on screen, the remote one when another machine is in front. */
+  shortcutTerm(): { clear(): void } | null | undefined;
+  /** A new tab where the user is: on the machine in front. */
+  newTabHere(): void;
 }
 
 /** Set on `S` by Shell itself, after the hooks above ran. */

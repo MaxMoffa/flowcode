@@ -7,6 +7,7 @@ import type { SidebarMode } from "../settings/modes";
 import { Icons } from "./icons";
 import type { ShellCtx } from "./shellContext";
 import { moreMenuItems } from "./moreMenu";
+import { isWeb } from "../web/isWeb";
 
 export function renderHeaderTools(S: ShellCtx): { sidebarToggle: ReactNode; headerTools: ReactNode } {
   const {
@@ -94,7 +95,7 @@ export function renderHeaderTools(S: ShellCtx): { sidebarToggle: ReactNode; head
           })}
         </div>
       )}
-      {favoritesButtonVisible && (
+      {favoritesButtonVisible && !isWeb && (
         <FavoritesButton
           activeCwd={activeTerminal && !activeTerminal.busy ? activeTerminal.cwd || undefined : undefined}
           activeShell={activeTerminal ? (tabShell(activeTerminal) ?? shellId) : undefined}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isWeb } from "../web/isWeb";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -93,6 +94,14 @@ export function useWindowChrome() {
     // visible notch out of the corner, so square it off there instead.
     invoke("set_window_square_corners", { square: isMaximized || isEdgeFlush || isFullscreen }).catch(() => {});
   }, [isMaximized, isEdgeFlush, isFullscreen]);
+
+  // The web build's full screen is the page's: Esc leaves it without going through toggleFullscreen.
+  useEffect(() => {
+    if (!isWeb) return;
+    const sync = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
 
   function toggleFullscreen() {
     appWindow

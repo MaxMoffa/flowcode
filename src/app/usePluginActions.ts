@@ -12,7 +12,7 @@ import type { PluginActionsCtx } from "./shellContext";
 /** Running plugins (shortcuts bar, Funzionalità menu, dialog buttons). */
 export function usePluginActions(S: PluginActionsCtx) {
   const {
-    activeTerminal, activeTerminalId, allPlugins, checkCliAndMaybeLaunch, openNewTab, pluginDialog, quickActionIds,
+    activeTerminal, activeTerminalId, allPlugins, checkCliAndMaybeLaunch, pluginDialog, quickActionIds,
     runInTabLike, runPluginRef, setPluginDialog, showPluginToast, t, tabForeground, termRefs, toggleQuickAction,
     confirm,
   } = S;
@@ -56,10 +56,10 @@ export function usePluginActions(S: PluginActionsCtx) {
   function runPluginAction(plugin: PluginDef | PluginButtonDef) {
     switch (plugin.action) {
       case "newTerminal":
-        openNewTab();
+        S.newTabHere();
         break;
       case "clearTerminal":
-        S.activeTermHandle()?.clear();
+        S.shortcutTerm()?.clear();
         break;
       case "toggleSidebar":
         S.togglePanel("sidebar");

@@ -27,7 +27,7 @@ const DEFAULTS: Record<string, () => unknown> = {
   browser_downloads_list: () => [],
   powershell_history: () => [],
   history_titles: () => ({}),
-  agent_versions: () => [],
+  agent_versions: () => null,
   agent_tools: () => [],
   home_dir: () => "/",
   save_plugin: () => null,
@@ -86,6 +86,38 @@ async function upload(args: { chatId: string; upload: string; name: string; mime
   return body.id;
 }
 
+/** The changelog straight from GitHub (its API answers browsers), shaped like updater.rs release_notes. */
+async function releaseNotes(): Promise<unknown> {
+  const res = await fetch("https://api.github.com/repos/MaxMoffa/flowcode/releases?per_page=100", { headers: { accept: "application/vnd.github+json" } });
+  if (!res.ok) throw new Error(`GitHub ${res.status}`);
+  const list = (await res.json()) as { tag_name: string; name?: string | null; body?: string | null; published_at?: string | null; html_url: string; prerelease: boolean; draft: boolean }[];
+  return list
+    .filter((r) => !r.draft)
+    .map((r) => ({
+      version: r.tag_name.replace(/^v/, ""),
+      title: r.name?.trim() ? r.name : r.tag_name,
+      notes: r.body ?? "",
+      published_at: r.published_at ?? "",
+      page_url: r.html_url,
+      prerelease: r.prerelease,
+    }));
+}
+
+const COVERS_URL = "https://maxmoffa.github.io/flowcode/assets/releases";
+/** A release's cover as an address the page loads itself (the site's generic one when it has none), like release_cover. */
+async function releaseCover(version: unknown): Promise<string | null> {
+  if (typeof version !== "string" || !/^[A-Za-z0-9.-]+$/.test(version)) return null;
+  for (const name of [`v${version}`, "generic"]) {
+    try {
+      const res = await fetch(`${COVERS_URL}/${name}.png`, { method: "HEAD" });
+      if (res.ok) return `${COVERS_URL}/${name}.png`;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 const warned = new Set<string>();
 
 export async function routeInvoke(link: HostLink, cmd: string, args?: unknown, _options?: unknown): Promise<unknown> {
@@ -115,6 +147,10 @@ export async function routeInvoke(link: HostLink, cmd: string, args?: unknown, _
       staged.set(id, { bytes: args as Uint8Array });
       return id;
     }
+    case "release_notes":
+      return releaseNotes();
+    case "release_cover":
+      return releaseCover(a.version);
     case "chat_unstage_attachment":
       staged.delete(String(a.upload));
       return null;

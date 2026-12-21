@@ -8,7 +8,12 @@ const explicit: Record<string, unknown> = {
   label: "main",
   isMaximized: async () => false,
   isMinimized: async () => false,
-  isFullscreen: async () => false,
+  // The page's own full screen (Fullscreen API): the browser tab is the window.
+  isFullscreen: async () => !!document.fullscreenElement,
+  setFullscreen: async (on: boolean) => {
+    if (on && !document.fullscreenElement) await document.documentElement.requestFullscreen();
+    else if (!on && document.fullscreenElement) await document.exitFullscreen();
+  },
   isFocused: async () => document.hasFocus(),
   isVisible: async () => true,
   isDecorated: async () => false,

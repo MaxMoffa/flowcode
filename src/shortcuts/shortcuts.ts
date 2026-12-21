@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isWeb } from "../web/isWeb";
+import { readString, writeString } from "../lib/storage";
 
 export type ShortcutMap = Record<string, string>;
 
@@ -93,12 +95,22 @@ export async function loadShortcutDefaults(): Promise<ShortcutMap> {
   } catch {
     // bundled config/shortcuts.json missing (e.g. plain browser dev) - use fallback
   }
-  return { ...FALLBACK_DEFAULTS, ...bundled };
+  return { ...FALLBACK_DEFAULTS, ...bundled, ...(isWeb ? webDefaults() : {}) };
 }
+
+/** A browser keeps a few combos for itself and never hands them to the page (new/close/next tab):
+ * in the web build those actions move to Alt. On a Mac Ctrl+T/W are free, and Option+letter types a symbol. */
+export function webDefaults(mac = /Mac|iPhone|iPad/.test(navigator.platform)): ShortcutMap {
+  const tabs: ShortcutMap = { nextTab: "Alt+PageDown", prevTab: "Alt+PageUp" };
+  return mac ? tabs : { ...tabs, newTab: "Alt+T", newTabWithProfile: "Alt+Shift+T", closeTab: "Alt+W" };
+}
+
+/** Where the web build keeps the user's own combos: there is no config folder in a browser. */
+const WEB_OVERRIDES_KEY = "flowcode.shortcuts.overrides";
 
 export async function loadShortcutOverrides(): Promise<ShortcutMap> {
   try {
-    const parsed: unknown = JSON.parse(await invoke<string>("read_shortcuts_overrides"));
+    const parsed: unknown = JSON.parse(isWeb ? (readString(WEB_OVERRIDES_KEY) ?? "{}") : await invoke<string>("read_shortcuts_overrides"));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     return Object.fromEntries(Object.entries(parsed).filter(([, v]) => typeof v === "string")) as ShortcutMap;
   } catch {
@@ -108,7 +120,9 @@ export async function loadShortcutOverrides(): Promise<ShortcutMap> {
 }
 
 export async function saveShortcutOverrides(overrides: ShortcutMap): Promise<void> {
-  await invoke("write_shortcuts_overrides", { contents: JSON.stringify(overrides, null, 2) });
+  const contents = JSON.stringify(overrides, null, 2);
+  if (isWeb) writeString(WEB_OVERRIDES_KEY, contents);
+  else await invoke("write_shortcuts_overrides", { contents });
 }
 
 /** Normalizes a KeyboardEvent into the same "Ctrl+Shift+L" shape used by config JSON. */

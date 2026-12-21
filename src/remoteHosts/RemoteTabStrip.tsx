@@ -17,7 +17,7 @@ import { ProjectLauncher, useFolderFirst } from "./ProjectLauncher";
 import { groupAttention, isTabColor } from "../tabs/tabGroups";
 import type { TabGroupInfo } from "../../shared/remote-types";
 import "../terminal/tabstrip.css";
-import { useNewTabRequest } from "../web/flowSpace/flowState";
+import { takeNewTabRequest, useNewTabRequest } from "../web/flowSpace/flowState";
 import "./remote-hosts.css";
 
 type Attention = "waiting" | "busy" | "idle";
@@ -71,7 +71,7 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
   // Flow's "Nuova chat" / "Nuovo terminale" / "Apri cartella" intents open the same dialog as the "+" (hidden inside Flow).
   const newRequest = useNewTabRequest();
   useEffect(() => {
-    if (newRequest > 0) setNewDialog(true);
+    if (takeNewTabRequest(newRequest)) setNewDialog(true);
   }, [newRequest]);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");

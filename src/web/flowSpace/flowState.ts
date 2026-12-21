@@ -17,6 +17,13 @@ export const useInFlow = inFlowStore.use;
 export const useFlowScheme = schemeStore.use;
 export const useNewTabRequest = newTabStore.use;
 export const requestNewTabDialog = () => newTabStore.update((n) => n + 1);
+let newTabSeen = 0;
+/** Whether request `n` is new: true once, so a strip that mounts later still opens it and a remount does not reopen it. */
+export function takeNewTabRequest(n: number): boolean {
+  if (n <= newTabSeen) return false;
+  newTabSeen = n;
+  return true;
+}
 
 /** The page protocol client, once Flow answered; null standalone. */
 export const flowClient = (): SpaceClient | null => client;

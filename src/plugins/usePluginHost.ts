@@ -13,6 +13,10 @@ import {
 import { useI18n } from "../i18n";
 import { builtinPlugins, examplePlugins } from "./registry";
 import type { PluginDef, PluginManifest } from "./types";
+import { isWeb } from "../web/isWeb";
+
+/** What a plugin can do in the web build: no local terminal to type into, no local programs to run. */
+const WEB_ACTIONS: ReadonlySet<PluginDef["action"]> = new Set(["newTerminal", "clearTerminal", "toggleSidebar", "toggleAgentsSidebar", "toggleBrowser", "notify", "dialog"]);
 
 /** The plugin list (built-in + the user's files), the toast and the dialog the
  * plugins raise, and the seeding/add/delete of the plugin files. */
@@ -135,7 +139,7 @@ export function usePluginHost(
 
   // Built-in labels come from t(), so a language change rebuilds them.
   const allPlugins = useMemo<PluginDef[]>(
-    () => [...builtinPlugins(), ...customPlugins],
+    () => [...builtinPlugins(), ...customPlugins].filter((p) => !isWeb || WEB_ACTIONS.has(p.action)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [customPlugins, language],
   );

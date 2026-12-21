@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSPropertie
 import { pushAgentMessagesConfig } from "./agents/agentToolsSettings";
 import { getVersion } from "@tauri-apps/api/app";
 import { isWeb, WEB_HOST_ID } from "./web/isWeb";
+import { requestNewTabDialog } from "./web/flowSpace/flowState";
 import { FlowBridge } from "./web/flowSpace/useSpace";
 import { AgentPanelHostContext } from "./agents/agentPanelState";
 import { openFileInPreview, setBrowserOpen } from "./browser/browserStore";
@@ -207,9 +208,9 @@ function Shell() {
     clearTerminal: () => shortcutTerm()?.clear(),
     copy: () => shortcutTerm()?.copySelection(),
     paste: () => shortcutTerm()?.paste(),
-    newTab: () => (remote ? remoteShortcuts.newTab(remote) : openNewTab()),
+    newTab: () => S.newTabHere(),
     // Without any profile there is nothing to pick: same as a plain new tab.
-    newTabWithProfile: () => (remote ? remoteShortcuts.newTab(remote) : profiles.length > 0 ? setProfilePickerOpen(true) : openNewTab()),
+    newTabWithProfile: () => (isWeb ? S.newTabHere() : remote ? remoteShortcuts.newTab(remote) : profiles.length > 0 ? setProfilePickerOpen(true) : openNewTab()),
     closeTab: () => (remote ? remoteShortcuts.closeTab(remote) : closeTab(activeTabId)),
     toggleTheme: () => toggleTheme(),
     duplicateTab: () => !remote && duplicateTab(activeTabId),
@@ -227,15 +228,27 @@ function Shell() {
     selectTab7: () => (remote ? remoteShortcuts.select(remote, 6) : selectTabAt(6)),
     selectTab8: () => (remote ? remoteShortcuts.select(remote, 7) : selectTabAt(7)),
     lastTab: () => (remote ? remoteShortcuts.select(remote, -1) : selectLastTab()),
-    zoomIn: () => activeTermHandle() && zoomTabIn(activeTerminalId),
-    zoomOut: () => activeTermHandle() && zoomTabOut(activeTerminalId),
-    resetZoom: () => activeTermHandle() && resetTabZoom(activeTerminalId),
+    // The web build has no local terminal to zoom: the keys stay the browser's page zoom.
+    ...(isWeb ? {} : {
+      zoomIn: () => activeTermHandle() && zoomTabIn(activeTerminalId),
+      zoomOut: () => activeTermHandle() && zoomTabOut(activeTerminalId),
+      resetZoom: () => activeTermHandle() && resetTabZoom(activeTerminalId),
+    }),
     toggleAgents: () => S.toggleAgentTab(),
     toggleBrowser: () => togglePanel("browser"),
     openSettings: () => openSettings(),
     showShortcuts: () => setShortcutsDialogOpen((o) => !o),
   });
   S.activeTermHandle = activeTermHandle;
+  S.shortcutTerm = shortcutTerm;
+  S.newTabHere = () => {
+    // The web build opens new tabs with the project launcher, like its "+".
+    if (isWeb) {
+      setActiveHost(WEB_HOST_ID);
+      requestNewTabDialog();
+    } else if (remote) remoteShortcuts.newTab(remote);
+    else openNewTab();
+  };
 
   // What a path link in a chat or terminal can do in the app; one object for
   // the window's life (the handlers it calls are read fresh each time).
