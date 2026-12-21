@@ -891,6 +891,45 @@ const COVERS = {
     for (const [x, y] of [[18, 40], [60, 62], [154, 26]]) firefly(c, x, y);
     return c;
   },
+  /** 0.50.0 "Draw it out": the frog on its pad shows a picture of a pond page with a
+   * red circle drawn round the lily pad and a yellow arrow pointing at it (drawing on
+   * attached images before sending them to the agent). */
+  "v0.50.0"() {
+    const c = nightPond(500);
+    wordmark(c, "0.50.0");
+    reeds(c, 6, 86, 22, 1); reeds(c, 154, 86, 18, -1);
+    lilyPad(c, 30, 83, 22, 5);
+    frog(c, 21, 64, { cols: 18, rows: 14 });
+    c.dots(curve(40, 64, 58, 52, 76, 54), 3, C.moss);
+    // the picture: a light frame holding a page with a tiny pond
+    const L = 80, T = 28, Wd = 72, Ht = 48;
+    c.rect(L - 1, T - 1, Wd + 2, Ht + 2, C.shadow);
+    c.rect(L, T, Wd, Ht, "#e9dfcc");
+    c.rect(L + 3, T + 3, Wd - 6, Ht - 6, "#f3ead6");
+    c.rect(L + 6, T + 6, 26, 3, "#d9ccb2");
+    c.rect(L + 6, T + 11, 18, 2, "#d9ccb2");
+    c.rect(L + 6, T + 18, Wd - 12, 22, C.water[2]);
+    c.hline(L + 8, L + Wd - 9, T + 36, C.rippleHi);
+    c.rect(L + 40, T + 27, 13, 3, C.padHi);
+    c.rect(L + 41, T + 30, 11, 1, C.padDark);
+    // the marks: a red circle round the pad, a yellow arrow and a scribble
+    for (let a = 0; a < 360; a += 3) {
+      const r = (a * Math.PI) / 180;
+      for (const k of [0, 1]) c.set(Math.round(L + 46 + (12 - k) * Math.cos(r)), Math.round(T + 28 + (7 - k) * Math.sin(r)), "#ff3b30");
+    }
+    c.line(L + 14, T + 24, L + 31, T + 27, "#ffd60a");
+    c.line(L + 14, T + 25, L + 31, T + 28, "#ffd60a");
+    c.line(L + 31, T + 27, L + 27, T + 24, "#ffd60a");
+    c.line(L + 31, T + 28, L + 28, T + 31, "#ffd60a");
+    c.dots(curve(L + 8, T + 15, L + 20, T + 12, L + 30, T + 16), 1, "#0a84ff");
+    // a pencil resting on the frame's corner
+    c.line(L + Wd - 2, T + Ht + 3, L + Wd + 6, T + Ht - 5, C.amber);
+    c.line(L + Wd - 1, T + Ht + 3, L + Wd + 7, T + Ht - 5, C.amber);
+    c.set(L + Wd - 3, T + Ht + 4, C.ink);
+    c.hline(8, 44, 90, C.ripple); c.hline(56, 100, 89, C.rippleHi); c.hline(110, 150, 90, C.ripple);
+    for (const [x, y] of [[18, 40], [62, 64], [156, 22]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
