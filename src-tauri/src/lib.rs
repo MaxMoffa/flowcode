@@ -469,6 +469,7 @@ pub fn run() {
             preview::preview_file_mtime,
             system::system_info,
             system::open_with_default_app,
+            system::open_with_chooser,
             system::open_in_system_browser,
             system::wsl_default_distro,
             system::wsl_home_dir,

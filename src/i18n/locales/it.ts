@@ -191,6 +191,7 @@ export const it = {
   "pathLink.openInPreview": "Apri nell'anteprima",
   "pathLink.openInSystemBrowser": "Apri nel browser di sistema",
   "pathLink.openDefault": "Apri con l'app predefinita",
+  "pathLink.openWith": "Apri con…",
   "pathLink.openFolder": "Apri cartella",
   "pathLink.openInExplorer": "Apri nel pannello esplora file",
   "pathLink.reveal": "Mostra nella cartella",

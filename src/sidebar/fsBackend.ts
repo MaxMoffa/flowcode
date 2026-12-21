@@ -24,6 +24,8 @@ export interface FsBackend {
   reveal?: (path: string) => void;
   /** What the Info dialog shows for `path`. Absent: no Info item. */
   info?: (path: string) => Promise<FileInfo>;
+  /** Shows the OS app chooser for a file. Absent: no item. */
+  openWith?: (path: string) => void;
 }
 
 /** A file or folder's details (this PC's `get_file_info`, or another PC's through the `info` fs op). */
@@ -60,6 +62,7 @@ const localFs: FsBackend = {
   duplicate: (path) => invoke("duplicate_entry", { path }),
   reveal: (path) => void revealItemInDir(path).catch(() => {}),
   info: (path) => invoke<FileInfo>("get_file_info", { path }),
+  openWith: (path) => void invoke("open_with_chooser", { path }).catch(() => {}),
 };
 
 export const FsBackendContext = createContext<FsBackend>(localFs);

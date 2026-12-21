@@ -193,6 +193,7 @@ export const en: Record<MessageKey, string> = {
   "pathLink.openInPreview": "Open in preview",
   "pathLink.openInSystemBrowser": "Open in system browser",
   "pathLink.openDefault": "Open with default app",
+  "pathLink.openWith": "Open with…",
   "pathLink.openFolder": "Open folder",
   "pathLink.openInExplorer": "Open in the explorer panel",
   "pathLink.reveal": "Show in folder",

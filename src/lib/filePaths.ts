@@ -51,7 +51,7 @@ const EXECUTABLE_EXT = new Set(
   ).split(" "),
 );
 
-const SAFE_OPEN_EXT = new Set("txt md markdown json jsonc toml yaml yml ini cfg conf log csv tsv xml css scss sass less ts tsx jsx rs go c cc cpp h hpp cs fs java kt swift sql graphql proto vue svelte astro pdf png jpg jpeg gif webp bmp ico avif tif tiff mp3 wav flac ogg m4a mp4 webm mov mkv zip tar gz tgz 7z docx xlsx pptx odt ods odp".split(" "));
+const SAFE_OPEN_EXT = new Set("txt md markdown json jsonc toml yaml yml ini cfg conf log csv tsv xml css scss sass less ts tsx jsx rs go c cc cpp h hpp cs fs java kt swift sql graphql proto vue svelte astro pdf png jpg jpeg gif webp bmp ico avif tif tiff mp3 wav flac ogg m4a mp4 webm mov mkv zip tar gz tgz 7z docx xlsx pptx odt ods odp stl obj fbx glb gltf 3mf ply dae step stp iges igs dxf dwg skp usd usdz usda usdc".split(" "));
 
 const LEADING = /[([{*]/;
 const TRAILING = /[.,;:!?)\]}>]/;
@@ -77,6 +77,12 @@ export function isExecutablePath(path: string): boolean {
   if (/[. ]$/.test(path)) return true;
   const ext = extension(path);
   return EXECUTABLE_EXT.has(ext) || (ext !== "" && !SAFE_OPEN_EXT.has(ext));
+}
+
+/** What "Open with..." refuses: names that could smuggle a program (trailing dot/space, which Windows trims, or a
+ * program/script extension). Mirrors the backend's `is_denied_name` - the user picks the app, so unlisted extensions pass. */
+export function isDeniedOpenPath(path: string): boolean {
+  return /[. ]$/.test(path) || EXECUTABLE_EXT.has(extension(path));
 }
 
 /** One candidate taken as a whole: the path it names (and line/column), or null when it doesn't look like one. */

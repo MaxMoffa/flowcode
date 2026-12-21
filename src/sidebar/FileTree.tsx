@@ -14,6 +14,7 @@ import { iconSvg, MenuIcons } from "../context-menu/menuIcons";
 import type { GitDecor } from "../git/gitDecor";
 import { isPreviewableFile, openFileInPreview } from "../browser/browserStore";
 import { useFsBackend, type FsEntry } from "./fsBackend";
+import { isDeniedOpenPath } from "../lib/filePaths";
 
 /** A rejection as text: a Tauri command rejects with a string, a remote request with an Error. */
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -540,6 +541,10 @@ export function FileTree({
       items.push({ label: t("files.open"), icon: Icons.open, onSelect: () => onOpenFile(entry.path) });
       if (openInPreview && isPreviewableFile(entry.path)) {
         items.push({ label: t("pathLink.openInPreview"), icon: MenuIcons.globe, onSelect: () => openFileInPreview(entry.path) });
+      }
+      if (fs.openWith && !isDeniedOpenPath(entry.path)) {
+        const openWith = fs.openWith;
+        items.push({ label: t("pathLink.openWith"), icon: MenuIcons.openExternal, onSelect: () => openWith(entry.path) });
       }
     } else if (onOpenTerminal) {
       items.push({

@@ -7,7 +7,7 @@ import { useContextMenu, type ContextMenuItem } from "../context-menu/ContextMen
 import { iconSvg, MenuIcons } from "../context-menu/menuIcons";
 import { t } from "../i18n";
 import { toWindowsPath } from "../terminal/wslPath";
-import { isExecutablePath, type ParsedPath } from "./filePaths";
+import { isDeniedOpenPath, isExecutablePath, type ParsedPath } from "./filePaths";
 import { basename } from "./path";
 import { useNearViewport } from "../../shared/useNearViewport";
 
@@ -171,6 +171,15 @@ function pathMenuItems(target: PathTarget, actions: FileLinkActions | null, line
       icon: MenuIcons.openExternal,
       onSelect: () => {
         invoke("open_with_default_app", { path: target.path }).catch(() => {});
+      },
+    });
+  }
+  if (!remote && isFile && !isDeniedOpenPath(target.path)) {
+    items.push({
+      label: t("pathLink.openWith"),
+      icon: MenuIcons.openExternal,
+      onSelect: () => {
+        invoke("open_with_chooser", { path: target.path }).catch(() => {});
       },
     });
   }

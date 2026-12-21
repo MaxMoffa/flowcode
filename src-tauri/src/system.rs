@@ -247,6 +247,132 @@ fn open_with_default_app_blocking(path: String) -> Result<(), String> {
     tauri_plugin_opener::open_path(target, None::<&str>).map_err(|e| e.to_string())
 }
 
+/// `openable_path` for the "Open with..." chooser: the user picks the app, so
+/// only names that could smuggle a program (see `is_denied_name`) are refused -
+/// not unlisted extensions, not the Unix exec bit. Directories are refused too.
+fn chooser_openable_path(path: &str) -> Result<std::path::PathBuf, String> {
+    use flowcode_shared::i18n::tr;
+    let not_local = || tr("Flowcode apre solo file locali o di WSL.", "Flowcode only opens local or WSL files.").to_string();
+    let executable = || {
+        tr(
+            "Per sicurezza Flowcode non apre file eseguibili: aprilo dal terminale se ti fidi.",
+            "For safety Flowcode doesn't open executable files: run it from the terminal if you trust it.",
+        )
+        .to_string()
+    };
+    let asked = std::path::Path::new(path);
+    if !crate::fs::is_local_path(asked, true) || !crate::fs::links_stay_local(asked) {
+        return Err(not_local());
+    }
+    if is_denied_name(asked) {
+        return Err(executable());
+    }
+    let real = std::fs::canonicalize(asked).map_err(|e| e.to_string())?;
+    if !crate::fs::is_local_path(&real, true) {
+        return Err(not_local());
+    }
+    if is_denied_name(&real) {
+        return Err(executable());
+    }
+    if !real.is_file() {
+        return Err("Not a file.".into());
+    }
+    Ok(strip_verbatim(real))
+}
+
+/// Shows the OS "Open with" chooser for a file and opens it with the app the
+/// user picks. Cancelling is not an error.
+#[tauri::command]
+pub async fn open_with_chooser(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let file = chooser_openable_path(&path)?;
+    #[cfg(target_os = "windows")]
+    {
+        let _ = app;
+        crate::blocking(move || open_with_chooser_windows(&file)).await
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        crate::blocking(move || open_with_chooser_macos(&file)).await
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // GTK must run on the main thread. No `run()`: that would nest a loop inside the event handler.
+        app.run_on_main_thread(move || {
+            use gtk::gio::prelude::*;
+            use gtk::prelude::*;
+            let gfile = gtk::gio::File::for_path(&file);
+            let dlg = gtk::AppChooserDialog::new(None::<&gtk::Window>, gtk::DialogFlags::MODAL, &gfile);
+            dlg.connect_response(move |d, resp| {
+                if resp == gtk::ResponseType::Ok {
+                    if let Some(info) = d.app_info() {
+                        let _ = info.launch(&[gfile.clone()], None::<&gtk::gio::AppLaunchContext>);
+                    }
+                }
+                d.close();
+            });
+            dlg.show();
+        })
+        .map_err(|e| e.to_string())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        let _ = (app, file);
+        Err("Not supported.".into())
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn open_with_chooser_windows(file: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::{HRESULT, PCWSTR};
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::{SHOpenWithDialog, OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO};
+    // HRESULT_FROM_WIN32(ERROR_CANCELLED): the user closed the dialog.
+    const CANCELLED: HRESULT = HRESULT(0x800704C7u32 as i32);
+    let wide: Vec<u16> = file.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    // SAFETY: `wide` is NUL-terminated and outlives the call; COM is balanced below.
+    unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let info = OPENASINFO {
+            pcszFile: PCWSTR(wide.as_ptr()),
+            pcszClass: PCWSTR::null(),
+            oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_EXEC,
+        };
+        // No parent window on purpose: a modal owned by the UI thread, shown from a worker, risks input deadlocks.
+        let res = SHOpenWithDialog(None, &info);
+        if com {
+            CoUninitialize();
+        }
+        match res {
+            Err(e) if e.code() != CANCELLED => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn open_with_chooser_macos(file: &std::path::Path) -> Result<(), String> {
+    let prompt = flowcode_shared::i18n::tr("Scegli l'app con cui aprire il file", "Choose the app to open the file with")
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    let script = format!("POSIX path of (choose application with prompt \"{prompt}\" as alias)");
+    let out = std::process::Command::new("/usr/bin/osascript").arg("-e").arg(script).output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        // -128: the user cancelled.
+        if String::from_utf8_lossy(&out.stderr).contains("-128") {
+            return Ok(());
+        }
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    let app_path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if app_path.is_empty() {
+        return Ok(());
+    }
+    let status = std::process::Command::new("/usr/bin/open").arg("-a").arg(app_path).arg(file).env_remove("BROWSER").status().map_err(|e| e.to_string())?;
+    if status.success() { Ok(()) } else { Err("open failed.".into()) }
+}
+
 /// "Open in the system browser" for a page of the built-in browser: a web
 /// address, or a local file (an artifact `.html`/`.svg` included, which
 /// `open_with_default_app` refuses). Pages a browser renders are opened as
@@ -356,7 +482,7 @@ const DENIED_OPEN_EXT: &str = concat!(
     "library-ms searchconnector-ms settingcontent-ms iso img vhd vhdx desktop appimage run bin deb rpm pkg dmg apk tool workflow",
 );
 
-const SAFE_OPEN_EXT: &str = "txt md markdown json jsonc toml yaml yml ini cfg conf log csv tsv xml css scss sass less ts tsx jsx rs go c cc cpp h hpp cs fs java kt swift sql graphql proto vue svelte astro pdf png jpg jpeg gif webp bmp ico avif tif tiff mp3 wav flac ogg m4a mp4 webm mov mkv zip tar gz tgz 7z docx xlsx pptx odt ods odp";
+const SAFE_OPEN_EXT: &str = "txt md markdown json jsonc toml yaml yml ini cfg conf log csv tsv xml css scss sass less ts tsx jsx rs go c cc cpp h hpp cs fs java kt swift sql graphql proto vue svelte astro pdf png jpg jpeg gif webp bmp ico avif tif tiff mp3 wav flac ogg m4a mp4 webm mov mkv zip tar gz tgz 7z docx xlsx pptx odt ods odp stl obj fbx glb gltf 3mf ply dae step stp iges igs dxf dwg skp usd usdz usda usdc";
 
 /// Whether opening `path` with the OS default handler would run code. Judged
 /// by extension (case-insensitive) everywhere, plus the exec bit on Unix. A
@@ -380,18 +506,23 @@ pub(crate) fn is_executable_name(name: &str) -> bool {
     is_executable_name_inner(std::path::Path::new(name))
 }
 
-fn is_executable_name_inner(p: &std::path::Path) -> bool {
+/// Names no app should be handed: a trailing `.`/space (Windows trims it, so
+/// `run.exe.` opens `run.exe`), an alternate data stream (`a.txt:x.exe`), or a
+/// program/script extension. Unlike `is_executable_name` it doesn't require the
+/// extension to be on the safe list.
+fn is_denied_name(p: &std::path::Path) -> bool {
     let name = p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
     if name.ends_with('.') || name.ends_with(' ') || name.contains(':') {
         return true;
     }
-    if p.extension().is_some_and(|e| DENIED_OPEN_EXT.split(' ').any(|d| e.eq_ignore_ascii_case(d))) {
+    p.extension().is_some_and(|e| DENIED_OPEN_EXT.split(' ').any(|d| e.eq_ignore_ascii_case(d)))
+}
+
+fn is_executable_name_inner(p: &std::path::Path) -> bool {
+    if is_denied_name(p) {
         return true;
     }
-    if p.extension().is_some_and(|e| !SAFE_OPEN_EXT.split(' ').any(|safe| e.eq_ignore_ascii_case(safe))) {
-        return true;
-    }
-    false
+    p.extension().is_some_and(|e| !SAFE_OPEN_EXT.split(' ').any(|safe| e.eq_ignore_ascii_case(safe)))
 }
 
 /// How long one `wsl.exe` call may take: a wedged WSL service must not hang
@@ -634,6 +765,16 @@ mod tests {
         assert!(!is_uuid_like("abc; rm -rf /"));
         assert!(!is_uuid_like("ABC"));
         assert!(!is_uuid_like("a b"));
+    }
+
+    #[test]
+    fn denied_name_ignores_the_safe_list() {
+        for n in ["model.stl", "x.rdp", "y.unknown"] {
+            assert!(!is_denied_name(Path::new(n)), "{n}");
+        }
+        for n in ["a.exe", "b.BAT", "c.txt.", "d.txt:x.exe"] {
+            assert!(is_denied_name(Path::new(n)), "{n}");
+        }
     }
 
     #[test]
