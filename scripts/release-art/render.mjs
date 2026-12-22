@@ -930,6 +930,34 @@ const COVERS = {
     for (const [x, y] of [[18, 40], [62, 64], [156, 22]]) firefly(c, x, y);
     return c;
   },
+  /** 0.51.0 "Pass it on": a green frog on the left pad tosses its chat (a speech bubble
+   * full of lines) along a dotted arc to an amber frog on the right pad, who carries on
+   * the same conversation (handing a chat over to another agent in one timeline). */
+  "v0.51.0"() {
+    const c = nightPond(510);
+    wordmark(c, "0.51.0");
+    reeds(c, 4, 86, 20, 1); reeds(c, 152, 86, 18, -1);
+    lilyPad(c, 28, 82, 20, 5);
+    lilyPad(c, 132, 82, 20, 5);
+    frog(c, 19, 64, { cols: 18, rows: 14 });
+    frog(c, 123, 64, { cols: 18, rows: 14, flip: true, cursor: false, pal: { green: "#e0a66b", dark: "#4a2e1e", white: "#ebebeb" } });
+    // the arc the chat flies along
+    c.dots(curve(38, 62, 86, 28, 122, 62), 3, C.moss);
+    // the chat: a speech bubble with message lines, its tail pointing back down
+    const L = 72, T = 36, Wd = 32, Ht = 18;
+    c.rect(L - 1, T - 1, Wd + 2, Ht + 2, C.shadow);
+    c.rect(L, T, Wd, Ht, "#f3ead6");
+    c.rect(L + 4, T + Ht, 4, 2, "#f3ead6"); c.set(L + 4, T + Ht + 2, "#f3ead6");
+    c.hline(L + 3, L + 20, T + 4, C.screenEdgeDark);
+    c.hline(L + 3, L + 26, T + 8, C.inkDim);
+    c.hline(L + 10, L + 28, T + 12, "#e0a66b");
+    c.hline(L + 3, L + 16, T + 15, C.inkDim);
+    // a few sparks trailing behind it
+    for (const [x, y] of [[64, 44], [60, 48], [110, 40]]) c.set(x, y, C.amber);
+    c.hline(8, 44, 90, C.ripple); c.hline(60, 100, 89, C.rippleHi); c.hline(114, 152, 90, C.ripple);
+    for (const [x, y] of [[16, 40], [80, 64], [150, 30]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
