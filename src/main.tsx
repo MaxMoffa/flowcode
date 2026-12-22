@@ -6,6 +6,7 @@ import { I18nProvider } from "./i18n";
 import { startDiagPing } from "./diagPing";
 import { isWeb } from "./web/isWeb";
 import { WebErrorBoundary } from "./web/WebErrorBoundary";
+import { AppErrorBoundary } from "./crash/AppErrorBoundary";
 
 // A separate root, not a route inside <App/>: the installer boots before
 // Flowcode itself is set up, so it must never mount the main shell's own
@@ -38,10 +39,16 @@ function render() {
               <Root />
             </Suspense>
           </WebErrorBoundary>
-        ) : (
+        ) : isInstaller || isMenuPopup ? (
           <Suspense fallback={null}>
             <Root />
           </Suspense>
+        ) : (
+          <AppErrorBoundary>
+            <Suspense fallback={null}>
+              <Root />
+            </Suspense>
+          </AppErrorBoundary>
         )}
       </I18nProvider>
     </React.StrictMode>,

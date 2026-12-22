@@ -18,6 +18,9 @@
 //! - `diagnosis-<id>.json` what an agent concluded about that report (see `attach_diagnosis`)
 //! - `muted.json`          signatures the user asked never to be told about
 //!
+//! The page dying while the backend lives (webview_health.rs) is reported at once,
+//! for the running session (`record_webview`).
+//!
 //! Evidence of a crash, in order: a panic file, a Windows "Application Error"
 //! event, a signal file, a systemd-coredump entry (Linux, `coredumpctl`), a fatal
 //! GTK/GLib line in the captured stderr or an exit marker (a library calling `_exit`).
@@ -140,8 +143,11 @@ pub struct CrashReport {
     pub avx512: Option<bool>,
     pub started_at: u64,
     pub crashed_at: Option<u64>,
-    /// "panic" or "native".
+    /// "panic", "native" or "webview".
     pub kind: String,
+    /// "webview" only: open files had unsaved changes, which the reload dropped.
+    #[serde(default)]
+    pub unsaved_editors: bool,
     pub panic: Option<PanicInfo>,
     pub native: Option<NativeInfo>,
     pub signature: String,
@@ -1199,6 +1205,41 @@ fn session_memory_lines(path: &Path, pid: u32, n: usize) -> Option<String> {
     (!tail.trim().is_empty()).then_some(tail)
 }
 
+struct SystemFacts {
+    cpu: String,
+    cores: usize,
+    ram_gb: f64,
+    avx2: Option<bool>,
+    avx512: Option<bool>,
+}
+
+fn push_system(body: &mut String, version: &str, f: &SystemFacts) {
+    let yn = |v: Option<bool>| match v {
+        Some(true) => "yes",
+        Some(false) => "no",
+        None => "n/a",
+    };
+    body.push_str(&format!(
+        "\n### System\n- Flowcode: {version}\n- OS: {}\n- Arch: {}\n- CPU: {}\n- Cores: {}\n- RAM: {} GB\n- AVX2: {}\n- AVX-512: {}\n",
+        sys_os(),
+        std::env::consts::ARCH,
+        f.cpu,
+        f.cores,
+        f.ram_gb,
+        yn(f.avx2),
+        yn(f.avx512),
+    ));
+}
+
+fn push_logs(body: &mut String, memory_log: &Path, pid: u32, log_path: &Path) {
+    if let Some(mem) = session_memory_lines(memory_log, pid, 10) {
+        body.push_str(&format!("\n### Memory log\n```\n{mem}\n```\n"));
+    }
+    if let Some(log) = last_lines(log_path, 20) {
+        body.push_str(&format!("\n### Recent log\n```\n{log}\n```\n"));
+    }
+}
+
 fn build_report(
     marker: &Marker,
     panic: Option<PanicFile>,
@@ -1217,6 +1258,7 @@ fn build_report(
     let cpu = sys.cpus().first().map(|c| c.brand().trim().to_string()).unwrap_or_default();
     let ram_gb = (sys.total_memory() as f64 / 1_073_741_824.0 * 10.0).round() / 10.0;
     let (avx2, avx512) = cpu_features();
+    let facts = SystemFacts { cpu: cpu.clone(), cores: sys.cpus().len(), ram_gb, avx2, avx512 };
 
     let panic_info = panic.as_ref().map(|p| PanicInfo {
         message: scrub(&p.message, &ctx),
@@ -1347,26 +1389,8 @@ fn build_report(
             body.push_str(&format!("- Module: {}\n", n.module));
         }
     }
-    let yn = |v: Option<bool>| match v {
-        Some(true) => "yes",
-        Some(false) => "no",
-        None => "n/a",
-    };
-    body.push_str(&format!(
-        "\n### System\n- Flowcode: {version}\n- OS: {}\n- Arch: {}\n- CPU: {}\n- Cores: {}\n- RAM: {ram_gb} GB\n- AVX2: {}\n- AVX-512: {}\n",
-        sys_os(),
-        std::env::consts::ARCH,
-        cpu,
-        sys.cpus().len(),
-        yn(avx2),
-        yn(avx512),
-    ));
-    if let Some(mem) = session_memory_lines(memory_log, marker.pid, 10) {
-        body.push_str(&format!("\n### Memory log\n```\n{mem}\n```\n"));
-    }
-    if let Some(log) = last_lines(log_path, 20) {
-        body.push_str(&format!("\n### Recent log\n```\n{log}\n```\n"));
-    }
+    push_system(&mut body, &version, &facts);
+    push_logs(&mut body, memory_log, marker.pid, log_path);
     if let Some(t) = &stderr_tail {
         body.push_str(&format!("\n### Last stderr lines\n```\n{t}\n```\n"));
     }
@@ -1391,12 +1415,114 @@ fn build_report(
         started_at: marker.started_at,
         crashed_at,
         kind: kind.to_string(),
+        unsaved_editors: false,
         panic: panic_info,
         native: native_info,
         signature: scrub(&signature, &ctx),
         title,
         body: scrub(&body, &ctx),
     }
+}
+
+// ---------------------------------------------------------------- webview
+
+/// A report repeating the previous one this soon is the same incident (windows sharing a process).
+const WEBVIEW_BURST_MS: u64 = 5_000;
+const UI_MESSAGE_MAX: usize = 3000;
+
+/// The report of a page that died (`reason`, e.g. "RENDER_PROCESS_EXITED (crashed)") or whose
+/// UI crashed (`message`, the error and component stack) while this session goes on.
+fn build_webview_report(
+    marker: &Marker,
+    reason: &str,
+    exit_code: Option<i32>,
+    message: Option<&str>,
+    unsaved_editors: bool,
+    log_path: &Path,
+    memory_log: &Path,
+) -> CrashReport {
+    let ctx = ScrubCtx::from_env();
+    let mut sys = System::new();
+    sys.refresh_cpu_all();
+    sys.refresh_memory();
+    let (avx2, avx512) = cpu_features();
+    let facts = SystemFacts {
+        cpu: sys.cpus().first().map(|c| c.brand().trim().to_string()).unwrap_or_default(),
+        cores: sys.cpus().len(),
+        ram_gb: (sys.total_memory() as f64 / 1_073_741_824.0 * 10.0).round() / 10.0,
+        avx2,
+        avx512,
+    };
+    let at = now_ms();
+    let version = marker.version.clone();
+    let code = exit_code.map(|c| format!("0x{:08x}", c as u32)).unwrap_or_default();
+    // The first line of a UI error tells crashes apart; a process death has only its reason.
+    let first = message.and_then(|m| m.lines().next()).map(|l| l.chars().take(TITLE_MAX).collect::<String>());
+    let signature = match &first {
+        Some(line) => format!("webview {reason}: {line}"),
+        None => format!("webview {reason}"),
+    };
+    let title = format!("Crash: interface {reason} (v{version})");
+
+    let mut body = format!("### What happened\n- Kind: webview (the app kept running)\n- Time: {}\n", format_utc(at));
+    body.push_str(&format!("- Uptime: {}\n", format_uptime(at.saturating_sub(marker.started_at))));
+    body.push_str(&format!("- Unsaved editor changes lost: {}\n", if unsaved_editors { "yes" } else { "no" }));
+    body.push_str(&format!("\n### Interface crash\n- Reason: `{reason}`\n"));
+    if !code.is_empty() {
+        body.push_str(&format!("- Exit code: `{code}`\n"));
+    }
+    if let Some(m) = message {
+        body.push_str(&format!("- Error:\n```\n{}\n```\n", m.chars().take(UI_MESSAGE_MAX).collect::<String>()));
+    }
+    push_system(&mut body, &version, &facts);
+    push_logs(&mut body, memory_log, marker.pid, log_path);
+    body.push_str(&format!("\n### Signature\n`{signature}`\n\n<!-- flowcode-crash-signature: {signature} -->"));
+
+    CrashReport {
+        id: uuid::Uuid::new_v4().to_string(),
+        version,
+        os: System::long_os_version(),
+        arch: std::env::consts::ARCH.to_string(),
+        cpu: facts.cpu,
+        cores: facts.cores,
+        ram_gb: facts.ram_gb,
+        avx2,
+        avx512,
+        started_at: marker.started_at,
+        crashed_at: Some(at),
+        kind: "webview".to_string(),
+        unsaved_editors,
+        panic: None,
+        native: Some(NativeInfo {
+            exception_code: reason.to_string(),
+            exception_name: "The app's interface stopped while the app kept running".to_string(),
+            module: "webview".to_string(),
+            module_version: String::new(),
+            offset: code,
+        }),
+        signature: scrub(&signature, &ctx),
+        title: scrub(&title, &ctx),
+        body: scrub(&body, &ctx),
+    }
+}
+
+/// Files a pending report for this session's dead page. The session marker stays:
+/// a clean exit still counts as clean, and a later real crash is its own report.
+pub(crate) fn record_webview(app: &tauri::AppHandle, reason: &str, exit_code: Option<i32>, message: Option<&str>, unsaved_editors: bool) {
+    static LAST: std::sync::Mutex<Option<(String, u64)>> = std::sync::Mutex::new(None);
+    let Some(dir) = CRASH_DIR.get() else { return };
+    let pid = std::process::id();
+    let Some(marker) = read_json::<Marker>(&marker_path(dir, pid)) else { return };
+    let log_dir = app.path().app_config_dir().unwrap_or_default();
+    let memory_log = dir.parent().map(|p| p.join("memory.log")).unwrap_or_default();
+    let report = build_webview_report(&marker, reason, exit_code, message, unsaved_editors, &log_dir.join("remote.log"), &memory_log);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let repeat = last.as_ref().is_some_and(|(s, at)| *s == report.signature && now_ms().saturating_sub(*at) < WEBVIEW_BURST_MS);
+    if (repeat && !unsaved_editors) || read_muted(dir).contains(&report.signature) {
+        return;
+    }
+    *last = Some((report.signature.clone(), now_ms()));
+    let _ = write_json(&dir.join(format!("pending-{}.json", report.id)), &report);
 }
 
 fn sys_os() -> String {
@@ -1881,7 +2007,11 @@ pub fn crash_issue_url(title: String, body: String) -> String {
 /// aborts, leaving the session marker behind just as a real release crash does.
 #[cfg(debug_assertions)]
 #[tauri::command]
-pub fn crash_simulate(kind: String) -> Result<(), String> {
+pub fn crash_simulate(webview: tauri::Webview, kind: String) -> Result<(), String> {
+    // Only the page dies: the app is expected to record it and reload.
+    if kind == "renderer" {
+        return crate::webview_health::kill_renderer(&webview);
+    }
     if kind == "panic" {
         write_panic_file("simulated crash", "src/crash.rs:0:0", "main", true);
     }
@@ -1997,6 +2127,22 @@ mod tests {
         abrt.signal = 6;
         let r = build_report(&marker(), Some(p), None, Some(abrt), None, None, None, Path::new("/nonexistent"), Path::new("/nonexistent"));
         assert_eq!(r.kind, "panic");
+    }
+
+    #[test]
+    fn webview_reports_have_their_own_kind() {
+        let none = Path::new("/nonexistent");
+        let r = build_webview_report(&marker(), "RENDER_PROCESS_EXITED (crashed)", Some(-1073741819), None, false, none, none);
+        assert_eq!(r.kind, "webview");
+        assert_eq!(r.signature, "webview RENDER_PROCESS_EXITED (crashed)");
+        assert_eq!(r.native.as_ref().unwrap().offset, "0xc0000005");
+        assert!(r.body.contains("- Exit code: `0xc0000005`"));
+        assert!(r.body.contains("- Unsaved editor changes lost: no"));
+
+        let r = build_webview_report(&marker(), "UI_RENDER_ERROR", None, Some("TypeError: x\n at Foo"), true, none, none);
+        assert_eq!(r.signature, "webview UI_RENDER_ERROR: TypeError: x");
+        assert!(r.unsaved_editors);
+        assert!(r.body.contains("TypeError: x\n at Foo"));
     }
 
     #[test]

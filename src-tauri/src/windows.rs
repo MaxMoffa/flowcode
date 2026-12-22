@@ -18,6 +18,11 @@ use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, State, WebviewUr
 pub struct WindowInits(Mutex<HashMap<String, Value>>);
 
 impl WindowInits {
+    /// What the window's next page load starts with (see webview_health.rs).
+    pub fn set(&self, label: &str, init: Value) {
+        lock(&self.0).insert(label.to_string(), init);
+    }
+
     pub fn forget(&self, label: &str) {
         lock(&self.0).remove(label);
     }

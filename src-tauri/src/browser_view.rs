@@ -1693,6 +1693,14 @@ pub fn forget_window(app: &AppHandle, window: &str) {
     }
 }
 
+/// The window stays but its page is reloaded: the children would outlive the page that placed them.
+pub fn close_window(app: &AppHandle, window: &str) {
+    let gone = lock(&app.state::<BrowserViews>().0).remove(window).unwrap_or_default();
+    for e in gone {
+        destroy(app, &e.label);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

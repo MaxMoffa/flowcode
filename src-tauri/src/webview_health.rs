@@ -1,51 +1,427 @@
-//! Linux: the app windows' WebKit web process dying. WebKitGTK keeps the
-//! window but leaves it frozen and deaf to input, so the only trace used to be
-//! stall.log's "invoke from the windows stalled" (2026-12-02, Omarchy: no core
-//! dump, no OOM killer - an exit or a SIGKILL, maybe WebKit's own memory
-//! limit). This logs why it died to stall.log and restarts the app.
+//! The app windows' own page dying while the backend lives (WebView2 ProcessFailed,
+//! WebKitGTK `web-process-terminated`, WKWebView's content process termination),
+//! and a React render crash reported by the frontend. The window is left blank
+//! or frozen; here a crash report is recorded and the page is reloaded.
 //!
-//! Not a page reload: chats and PTYs outlive the web process, and a reloaded
-//! page runs the global session restore again (new shells and chats beside
-//! the live ones, secondary windows reopened twice). A restart goes through
-//! the normal exit (chats and PTYs shut down) and the normal restore. At most
-//! `MAX_RESTARTS` in `RESTART_WINDOW_MS` - the times are kept in a file, since
-//! the counter has to outlive the restart - then an error page instead of a
-//! loop. Browser panel children (`fcb-*`) have their own handler in
-//! browser_view.rs. The /proc helpers also let the stall watch say whether the
-//! web processes are still there.
+//! A bare reload would run the global session restore again (new shells and
+//! chats beside the live ones, extra windows reopened twice). So first what the
+//! old page owned is released (its terminals, chats, browser pages: the new page
+//! knows none of their ids) and the window is handed its own part of the saved
+//! session, like a restored window. Other windows are left alone.
+//!
+//! When reloading cannot help (WebView2's browser process is gone) or keeps
+//! failing (`MAX_DEATHS` in `DEATH_WINDOW_MS`), a native box offers a restart.
+//! Browser panel children (`fcb-*`) have their own handlers in browser_view.rs.
+//! The /proc helpers also let the stall watch say whether the web processes are
+//! still there.
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-const MAX_RESTARTS: usize = 3;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-const RESTART_WINDOW_MS: u64 = 120_000;
+use flowcode_shared::i18n::tr;
+use tauri::{AppHandle, Emitter, Manager};
+
+const MAX_DEATHS: usize = 3;
+const DEATH_WINDOW_MS: u64 = 60_000;
 
 /// The last termination, for the stall watch's note.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 static LAST: Mutex<Option<String>> = Mutex::new(None);
 
-/// Whether one more restart fits the budget; records it when it does.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn allow_restart(times: &mut Vec<u64>, now: u64) -> bool {
-    times.retain(|&t| now.saturating_sub(t) < RESTART_WINDOW_MS);
-    if times.len() >= MAX_RESTARTS {
-        return false;
-    }
-    times.push(now);
-    true
+/// Window label -> when its page recently died.
+static DEATHS: std::sync::LazyLock<Mutex<HashMap<String, Vec<u64>>>> = std::sync::LazyLock::new(Default::default);
+/// Set once the app is on its way out: processes ending then are not crashes.
+static EXITING: AtomicBool = AtomicBool::new(false);
+/// One restart box at a time (every window reports the same dead browser process).
+static ASKING: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_exiting() {
+    EXITING.store(true, Ordering::SeqCst);
 }
 
-/// `allow_restart` over the times kept in `path` (a JSON array of ms).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn allow_restart_in(path: &std::path::Path, now: u64) -> bool {
-    let mut times: Vec<u64> =
-        std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-    let allowed = allow_restart(&mut times, now);
-    if let Ok(json) = serde_json::to_string(&times) {
-        let _ = std::fs::write(path, json);
+/// Records a death; false once there were too many to keep reloading.
+fn should_reload(times: &mut Vec<u64>, now: u64) -> bool {
+    times.retain(|&t| now.saturating_sub(t) < DEATH_WINDOW_MS);
+    times.push(now);
+    times.len() < MAX_DEATHS
+}
+
+/// The webviews watched here: the app windows and their menu popups.
+#[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))]
+fn watched(label: &str) -> bool {
+    crate::menu_popup::is_app_window(label) || label.starts_with("menu-popup-")
+}
+
+fn shutting_down(app: &AppHandle) -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
+        // SAFETY: a plain getter.
+        if unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) } != 0 {
+            return true;
+        }
     }
-    allowed
+    EXITING.load(Ordering::SeqCst) || app.state::<crate::session::SessionStore>().is_quitting()
+}
+
+fn log(app: &AppHandle, text: &str) {
+    crate::stall_watch::append(app, text);
+}
+
+/// The page's process of the webview `label` is gone. Returns at once: callers
+/// are engine callbacks, which must not be blocked or re-entered.
+#[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))]
+fn page_died(app: &AppHandle, label: &str, reason: String, exit_code: Option<i32>) {
+    let (app, label) = (app.clone(), label.to_string());
+    std::thread::spawn(move || {
+        if shutting_down(&app) {
+            return;
+        }
+        let now = crate::util::now_ms();
+        if let Ok(mut last) = LAST.lock() {
+            *last = Some(format!("{reason} in {label} at {}", crate::remote::connlog::format_utc(now)));
+        }
+        let reload = DEATHS.lock().map(|mut d| should_reload(d.entry(label.clone()).or_default(), now)).unwrap_or(false);
+        let action = if reload { "reloading" } else { "died too often, not reloading" };
+        log(&app, &format!("web process of {label} terminated: {reason}, exit code {exit_code:?}; {action}"));
+        // A menu popup is a hidden helper with nothing to lose: no report, no box.
+        if !crate::menu_popup::is_app_window(&label) {
+            if reload {
+                if let Some(wv) = app.get_webview(&label) {
+                    let _ = wv.reload();
+                }
+            }
+            return;
+        }
+        let unsaved = app.state::<crate::session::SessionStore>().has_dirty_editors(Some(&label));
+        // Written before the reload: the new page looks for it as it mounts.
+        crate::crash::record_webview(&app, &reason, exit_code, None, unsaved);
+        let _ = app.emit("crash-recorded", ());
+        if reload {
+            reload_window(&app, &label);
+        } else {
+            ask_restart(&app, Some(label));
+        }
+    });
+}
+
+/// WebView2's browser process is gone, and every webview with it: only a restart helps.
+#[cfg(windows)]
+fn browser_died(app: &AppHandle, reason: String, exit_code: Option<i32>) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        // A moment for an exit or a logoff that took the browser first to show itself.
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if shutting_down(&app) || ASKING.load(Ordering::SeqCst) {
+            return;
+        }
+        log(&app, &format!("webview browser process terminated: {reason}, exit code {exit_code:?}"));
+        let unsaved = app.state::<crate::session::SessionStore>().has_dirty_editors(None);
+        crate::crash::record_webview(&app, &reason, exit_code, None, unsaved);
+        ask_restart(&app, None);
+    });
+}
+
+/// Releases what the window's page owned and loads it again on its saved tabs.
+fn reload_window(app: &AppHandle, label: &str) {
+    let Some(webview) = app.get_webview(label) else { return };
+    let snapshot = app.state::<crate::session::SessionStore>().take_for_reload(label);
+    crate::release_window(app, label);
+    if let Some(window) = app.get_window(label) {
+        // Linux/macOS: a page stacked under the app webview leaves an input hole behind.
+        let _ = tauri::async_runtime::block_on(crate::browser_underlay::browser_view_set_underlay(window, false));
+    }
+    crate::browser_view::close_window(app, label);
+    if let Some(popup) = app.get_window(&format!("menu-popup-{label}")) {
+        let _ = popup.hide();
+    }
+    app.state::<crate::windows::WindowTabs>().forget(label);
+    // With nothing reported yet, a main window would restore every saved window
+    // again while the others are still open: give it an empty part instead.
+    let others = app.windows().keys().any(|l| l != label && crate::menu_popup::is_app_window(l));
+    let part = snapshot.or_else(|| (label == "main" && others).then(|| serde_json::json!({ "activeIndex": 0, "tabs": [] })));
+    if let Some(part) = part {
+        app.state::<crate::windows::WindowInits>().set(label, serde_json::json!({ "kind": "restore", "window": part }));
+    }
+    if let Err(e) = webview.reload() {
+        log(app, &format!("reloading {label} failed: {e}"));
+    }
+}
+
+/// The native box. `window`: the one that keeps dying; `None` when every webview is gone.
+fn ask_restart(app: &AppHandle, window: Option<String>) {
+    if ASKING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let text = match window {
+        Some(_) => tr(
+            "L'interfaccia di questa finestra si è interrotta più volte di seguito.\n\nRiavviare Flowcode? I programmi e gli agenti in esecuzione verranno fermati.\n\nNo chiude solo questa finestra.",
+            "This window's interface stopped several times in a row.\n\nRestart Flowcode? Running programs and agents will be stopped.\n\nNo closes this window only.",
+        ),
+        None => tr(
+            "L'interfaccia di Flowcode si è interrotta e non può essere ricaricata.\n\nRiavviare Flowcode ora? I programmi e gli agenti in esecuzione verranno fermati.\n\nNo chiude l'app.",
+            "Flowcode's interface stopped and can't be reloaded.\n\nRestart Flowcode now? Running programs and agents will be stopped.\n\nNo closes the app.",
+        ),
+    };
+    let handle = app.clone();
+    confirm(app, text, move |restart| {
+        ASKING.store(false, Ordering::SeqCst);
+        let store = handle.state::<crate::session::SessionStore>();
+        if restart {
+            // Keeps every window's part of the session through the teardown.
+            store.set_quitting();
+            // Not `restart()`: from the main thread it skips RunEvent::Exit, where chats and PTYs shut down.
+            handle.request_restart();
+        } else if let Some(label) = window {
+            if let Some(w) = handle.get_window(&label) {
+                let _ = w.destroy();
+            }
+        } else {
+            store.set_quitting();
+            handle.exit(0);
+        }
+    });
+}
+
+/// A yes/no error box that works with every webview dead.
+#[cfg(windows)]
+fn confirm(_app: &AppHandle, text: &str, answer: impl FnOnce(bool) + Send + 'static) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONERROR, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO};
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (text, title) = (wide(text), wide("Flowcode"));
+    std::thread::spawn(move || {
+        // SAFETY: both strings are NUL-terminated and outlive the call.
+        let pressed = unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST) };
+        answer(pressed == IDYES);
+    });
+}
+
+/// Not compiled on the Windows dev machine: typed against gtk 0.18.
+#[cfg(target_os = "linux")]
+fn confirm(app: &AppHandle, text: &'static str, answer: impl FnOnce(bool) + Send + 'static) {
+    let _ = app.run_on_main_thread(move || {
+        use gtk::prelude::*;
+        let dialog = gtk::MessageDialog::new(
+            None::<&gtk::Window>,
+            gtk::DialogFlags::empty(),
+            gtk::MessageType::Error,
+            gtk::ButtonsType::YesNo,
+            text,
+        );
+        dialog.set_title("Flowcode");
+        let answer = std::cell::Cell::new(Some(answer));
+        dialog.connect_response(move |dialog, response| {
+            if let Some(answer) = answer.take() {
+                answer(response == gtk::ResponseType::Yes);
+            }
+            dialog.close();
+        });
+        dialog.show_all();
+    });
+}
+
+/// Not compiled on the Windows dev machine: NSAlert through objc2 0.6.
+#[cfg(target_os = "macos")]
+fn confirm(app: &AppHandle, text: &'static str, answer: impl FnOnce(bool) + Send + 'static) {
+    let _ = app.run_on_main_thread(move || {
+        use objc2::rc::Retained;
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        use objc2_foundation::NSString;
+        // SAFETY: NSAlert's documented methods, on the main thread.
+        let yes = unsafe {
+            let alert: Retained<AnyObject> = msg_send![class!(NSAlert), new];
+            let _: () = msg_send![&*alert, setMessageText: &*NSString::from_str(text)];
+            for title in [tr("Sì", "Yes"), "No"] {
+                let _: *mut AnyObject = msg_send![&*alert, addButtonWithTitle: &*NSString::from_str(title)];
+            }
+            let pressed: isize = msg_send![&*alert, runModal];
+            // NSAlertFirstButtonReturn
+            pressed == 1000
+        };
+        answer(yes);
+    });
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+fn confirm(_app: &AppHandle, _text: &str, answer: impl FnOnce(bool) + Send + 'static) {
+    answer(false);
+}
+
+/// The frontend's error boundary caught a render crash.
+#[tauri::command]
+pub async fn ui_crash_record(app: AppHandle, window: tauri::Window, message: String) -> Result<(), String> {
+    crate::blocking(move || {
+        let unsaved = app.state::<crate::session::SessionStore>().has_dirty_editors(Some(window.label()));
+        crate::crash::record_webview(&app, "UI_RENDER_ERROR", None, Some(&message), unsaved);
+        Ok(())
+    })
+    .await
+}
+
+/// The error boundary's Reload button: a bare `location.reload()` would duplicate what the window owns.
+#[tauri::command]
+pub async fn ui_reload(app: AppHandle, window: tauri::Window) -> Result<(), String> {
+    // Not `crate::blocking`: `reload_window` itself blocks on the runtime.
+    std::thread::spawn(move || reload_window(&app, window.label()));
+    Ok(())
+}
+
+/// Debug-only: ends the calling webview's page process, as a real crash would.
+#[cfg(debug_assertions)]
+pub(crate) fn kill_renderer(webview: &tauri::Webview) -> Result<(), String> {
+    webview
+        .with_webview(|pw| {
+            #[cfg(windows)]
+            // SAFETY: COM calls on the live controller, on the main thread.
+            unsafe {
+                use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
+                use windows::core::HSTRING;
+                let Ok(core) = pw.controller().CoreWebView2() else { return };
+                let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+                let _ = core.CallDevToolsProtocolMethod(&HSTRING::from("Page.crash"), &HSTRING::from("{}"), &handler);
+            }
+            #[cfg(target_os = "linux")]
+            {
+                use webkit2gtk::WebViewExt;
+                pw.inner().terminate_web_process();
+            }
+            #[cfg(target_os = "macos")]
+            // SAFETY: `inner()` is the live WKWebView, on the main thread; a private WebKit method, debug builds only.
+            unsafe {
+                let view = pw.inner() as *mut objc2::runtime::AnyObject;
+                let _: () = objc2::msg_send![view, _killWebContentProcess];
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
+/// macOS (tauri's `on_web_content_process_terminate`; its default is a bare reload).
+#[cfg(target_os = "macos")]
+pub(crate) fn content_process_terminated(webview: &tauri::Webview) {
+    if watched(webview.label()) {
+        page_died(webview.app_handle(), webview.label(), "WEB_CONTENT_PROCESS_TERMINATED".to_string(), None);
+    } else {
+        let _ = webview.reload();
+    }
+}
+
+/// Hooks the engine view behind a watched webview. Called on every page load
+/// (lib.rs `on_page_load`), connected once per view.
+#[cfg(target_os = "linux")]
+pub(crate) fn attach(webview: &tauri::Webview) {
+    let label = webview.label().to_string();
+    if !watched(&label) {
+        return;
+    }
+    let app = webview.app_handle().clone();
+    let _ = webview.with_webview(move |pw| {
+        use webkit2gtk::glib::object::ObjectExt;
+        use webkit2gtk::WebViewExt;
+        const HOOKED: &str = "flowcode-web-process-hooked";
+        let view = pw.inner();
+        // SAFETY: the key is only ever set to a `bool`, here.
+        unsafe {
+            if view.data::<bool>(HOOKED).is_some() {
+                return;
+            }
+            view.set_data(HOOKED, true);
+        }
+        view.connect_web_process_terminated(move |_, reason| {
+            let rss = self_rss_mib().map_or(String::new(), |m| format!(", app RSS {m} MiB"));
+            page_died(&app, &label, format!("{reason:?}{rss}"), None);
+        });
+    });
+}
+
+/// Webviews already hooked (labels are not reused while their window lives).
+#[cfg(windows)]
+static HOOKED: std::sync::LazyLock<Mutex<std::collections::HashSet<String>>> = std::sync::LazyLock::new(Default::default);
+
+/// A destroyed window's label may be built again (a menu popup): hook it anew.
+pub(crate) fn forget(label: &str) {
+    #[cfg(windows)]
+    if let Ok(mut hooked) = HOOKED.lock() {
+        hooked.remove(label);
+    }
+    if let Ok(mut deaths) = DEATHS.lock() {
+        deaths.remove(label);
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn attach(webview: &tauri::Webview) {
+    let label = webview.label().to_string();
+    if !watched(&label) || !HOOKED.lock().is_ok_and(|mut h| h.insert(label.clone())) {
+        return;
+    }
+    let (app, webview) = (webview.app_handle().clone(), webview.clone());
+    // Queued from another thread: run inline, it would re-enter the runtime from its own page-load callback.
+    std::thread::spawn(move || {
+        // SAFETY: COM calls on the live controller, on the main thread.
+        let _ = webview.with_webview(move |pw| unsafe { attach_webview2(pw, app, label) });
+    });
+}
+
+#[cfg(windows)]
+unsafe fn attach_webview2(pw: tauri::webview::PlatformWebview, app: AppHandle, label: String) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use webview2_com::ProcessFailedEventHandler;
+    use windows::core::Interface;
+
+    let Ok(core) = pw.controller().CoreWebView2() else { return };
+    // A hang repeats the event every few seconds: logged once a minute.
+    let hung_at = std::sync::atomic::AtomicU64::new(0);
+    let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND(0);
+        if args.ProcessFailedKind(&mut kind).is_err() {
+            return Ok(());
+        }
+        let (mut why, mut exit_code) = (String::new(), None);
+        if let Ok(args) = args.cast::<ICoreWebView2ProcessFailedEventArgs2>() {
+            let mut reason = COREWEBVIEW2_PROCESS_FAILED_REASON(0);
+            if args.Reason(&mut reason).is_ok() {
+                why = format!(" ({})", reason_name(reason.0));
+            }
+            let mut code = 0i32;
+            if args.ExitCode(&mut code).is_ok() {
+                exit_code = Some(code);
+            }
+        }
+        match kind {
+            COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => {
+                browser_died(&app, format!("BROWSER_PROCESS_EXITED{why}"), exit_code)
+            }
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => {
+                page_died(&app, &label, format!("RENDER_PROCESS_EXITED{why}"), exit_code)
+            }
+            // A frame's process only takes an iframe with it.
+            COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED => {}
+            // Not reloaded: that would destroy work over a hang that may pass.
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => {
+                let now = crate::util::now_ms();
+                if now.saturating_sub(hung_at.load(Ordering::Relaxed)) >= 60_000 {
+                    hung_at.store(now, Ordering::Relaxed);
+                    log(&app, &format!("web process of {label} unresponsive"));
+                }
+            }
+            // GPU, utility and the other helpers: WebView2 restarts them itself.
+            _ => log(&app, &format!("webview helper process failed: kind {}{why}, exit code {exit_code:?}", kind.0)),
+        }
+        Ok(())
+    }));
+    // The token is dropped on purpose: the handler lives as long as the view.
+    let mut token = Default::default();
+    let _ = core.add_ProcessFailed(&handler, &mut token);
+}
+
+/// COREWEBVIEW2_PROCESS_FAILED_REASON, in its declaration order.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn reason_name(reason: i32) -> &'static str {
+    const NAMES: [&str; 7] = ["unexpected", "unresponsive", "terminated", "crashed", "launch failed", "out of memory", "profile deleted"];
+    usize::try_from(reason).ok().and_then(|i| NAMES.get(i)).copied().unwrap_or("unknown")
 }
 
 /// `(pid, ppid, comm)` from a `/proc/<pid>/stat` line. `comm` sits in
@@ -123,110 +499,19 @@ pub(crate) fn web_processes_note() -> String {
     String::new()
 }
 
-/// Hooks the WebKit view behind an app window. Called on every page load
-/// (lib.rs `on_page_load`), connected once per view.
-#[cfg(target_os = "linux")]
-pub(crate) fn attach(webview: &tauri::Webview) {
-    use tauri::Manager;
-    let label = webview.label().to_string();
-    if label.starts_with("fcb-") {
-        return;
-    }
-    let app = webview.app_handle().clone();
-    let _ = webview.with_webview(move |pw| {
-        use webkit2gtk::glib::object::ObjectExt;
-        use webkit2gtk::WebViewExt;
-        const HOOKED: &str = "flowcode-web-process-hooked";
-        let view = pw.inner();
-        // SAFETY: the key is only ever set to a `bool`, here.
-        unsafe {
-            if view.data::<bool>(HOOKED).is_some() {
-                return;
-            }
-            view.set_data(HOOKED, true);
-        }
-        view.connect_web_process_terminated(move |view, reason| on_terminated(&app, &label, view, reason));
-    });
-}
-
-#[cfg(target_os = "linux")]
-fn on_terminated(
-    app: &tauri::AppHandle,
-    label: &str,
-    view: &webkit2gtk::WebView,
-    reason: webkit2gtk::WebProcessTerminationReason,
-) {
-    use tauri::Manager;
-    use webkit2gtk::glib::object::ObjectExt;
-    use webkit2gtk::WebViewExt;
-    const ERROR_SHOWN: &str = "flowcode-web-process-error-page";
-    let now = crate::util::now_ms();
-    let rss = self_rss_mib().map_or(String::new(), |m| format!(", app RSS {m} MiB"));
-    if let Ok(mut last) = LAST.lock() {
-        *last = Some(format!("{reason:?} in {label} at {}", crate::remote::connlog::format_utc(now)));
-    }
-    // SAFETY: the key is only ever set to a `bool`, here.
-    if unsafe { view.data::<bool>(ERROR_SHOWN).is_some() } {
-        crate::stall_watch::append(app, &format!("web process of window {label} terminated again on the error page: {reason:?}{rss}"));
-        return;
-    }
-    let allowed = app.path().app_data_dir().is_ok_and(|d| allow_restart_in(&d.join("webview-restarts.json"), now));
-    let action = if allowed { "restarting the app" } else { "restarted too often, showing the error page" };
-    crate::stall_watch::append(app, &format!("web process of window {label} terminated: {reason:?}{rss}; {action}"));
-    if allowed {
-        // Not `restart()`: from the main thread it skips RunEvent::Exit, where chats and PTYs shut down.
-        app.request_restart();
-    } else {
-        // SAFETY: as above.
-        unsafe { view.set_data(ERROR_SHOWN, true) };
-        view.load_html(&error_page(&format!("{reason:?}")), None);
-    }
-}
-
-/// Shown when restarting keeps killing the page. No retry link: the page
-/// would boot again inside the same backend (see the module docs).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn error_page(reason: &str) -> String {
-    use flowcode_shared::i18n::tr;
-    let esc = |s: &str| s.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;");
-    format!(
-        "<!doctype html><meta charset=utf-8><body style=\"font:14px system-ui;background:#16161a;color:#ddd;display:grid;place-items:center;height:100vh;margin:0\"><div style=\"max-width:420px;text-align:center\"><h2>{}</h2><p>{}</p><p style=\"opacity:.6\">{}</p></div>",
-        tr("La finestra si è interrotta", "The window stopped working"),
-        tr(
-            "Il processo della pagina è terminato più volte di seguito. Chiudi e riapri Flowcode. Il motivo è scritto in stall.log.",
-            "The page's process ended several times in a row. Close and reopen Flowcode. The reason is in stall.log."
-        ),
-        esc(reason),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn restarts_are_capped() {
+    fn reloads_are_capped() {
         let mut t = Vec::new();
-        assert!(allow_restart(&mut t, 0));
-        assert!(allow_restart(&mut t, 1_000));
-        assert!(allow_restart(&mut t, 2_000));
-        assert!(!allow_restart(&mut t, 3_000));
-        // The first one leaves the window: one more fits.
-        assert!(allow_restart(&mut t, RESTART_WINDOW_MS + 500));
-        assert!(!allow_restart(&mut t, RESTART_WINDOW_MS + 600));
-    }
-
-    #[test]
-    fn restart_budget_survives_in_the_file() {
-        let p = std::env::temp_dir().join(format!("fc-restarts-{}.json", std::process::id()));
-        let _ = std::fs::remove_file(&p);
-        assert!(allow_restart_in(&p, 0));
-        assert!(allow_restart_in(&p, 1));
-        assert!(allow_restart_in(&p, 2));
-        assert!(!allow_restart_in(&p, 3));
-        std::fs::write(&p, "garbage").unwrap();
-        assert!(allow_restart_in(&p, 4));
-        let _ = std::fs::remove_file(&p);
+        assert!(should_reload(&mut t, 0));
+        assert!(should_reload(&mut t, 1_000));
+        assert!(!should_reload(&mut t, 2_000));
+        assert!(!should_reload(&mut t, 3_000));
+        // All of them out of the window: reloading again.
+        assert!(should_reload(&mut t, DEATH_WINDOW_MS + 3_000));
     }
 
     #[test]
@@ -248,11 +533,5 @@ mod tests {
         ];
         assert_eq!(web_process_pids(&procs, 10), vec![13]);
         assert!(web_process_pids(&procs, 99).is_empty());
-    }
-
-    #[test]
-    fn error_page_escapes() {
-        let html = error_page("<Crashed>");
-        assert!(html.contains("&lt;Crashed&gt;"));
     }
 }

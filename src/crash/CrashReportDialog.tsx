@@ -197,6 +197,26 @@ export function CrashReportDialog() {
     setBody(found.report.body);
   }, []);
 
+  // A page of this run died (another window's, or this one's before the listener): show it now,
+  // unless a report is being investigated.
+  const busyWithReport = useRef(false);
+  busyWithReport.current = parked || analysis.kind !== "idle";
+  useEffect(() => {
+    let live = true;
+    const unlisten = listen("crash-recorded", () => {
+      void fetchPendingCrash().then(
+        (found) => {
+          if (live && found && !busyWithReport.current) show(found);
+        },
+        (err: unknown) => console.warn("crash_pending failed", err),
+      );
+    });
+    return () => {
+      live = false;
+      void unlisten.then((off) => off());
+    };
+  }, [show]);
+
   // Initial lookup, plus one delayed retry when nothing was found.
   useEffect(() => {
     let cancelled = false;
@@ -504,8 +524,8 @@ export function CrashReportDialog() {
                   </svg>
                 </div>
                 <div>
-                  <h3 id="crash-dialog-title">{t("crash.title")}</h3>
-                  <p>{t("crash.lead")}</p>
+                  <h3 id="crash-dialog-title">{t(report.kind === "webview" ? "crash.webview.title" : "crash.title")}</h3>
+                  <p>{t(report.kind === "webview" ? "crash.webview.lead" : "crash.lead")}</p>
                 </div>
               </div>
 
@@ -519,6 +539,7 @@ export function CrashReportDialog() {
                 <dt>{t("crash.code")}</dt>
                 <dd className="crash-mono">{technicalLine(report)}</dd>
               </dl>
+              {report.unsavedEditors && <div className="crash-more">{t("crash.webview.unsaved")}</div>}
               {otherCount > 0 && <div className="crash-more">{t("crash.others", { count: otherCount })}</div>}
 
               <div className="crash-field">

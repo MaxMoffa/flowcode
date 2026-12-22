@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { MessageKey } from "../i18n";
 
-/** A crash of the previous run, as collected by the backend. */
+/** A crash of the previous run, or of this run's page ("webview"), as collected by the backend. */
 export type CrashReport = {
   id: string;
   version: string;
@@ -14,7 +14,9 @@ export type CrashReport = {
   avx512: boolean | null;
   startedAt: number;
   crashedAt: number | null;
-  kind: "panic" | "native";
+  kind: "panic" | "native" | "webview";
+  /** "webview" only: unsaved editor changes were lost with the page. */
+  unsavedEditors?: boolean;
   panic: { message: string; location: string; thread: string } | null;
   native: { exceptionCode: string; exceptionName: string; module: string; moduleVersion: string; offset: string } | null;
   signature: string;
@@ -81,13 +83,14 @@ const NATIVE_CAUSES: Record<string, MessageKey> = {
 /** Message key of the human cause line shown in the dialog. */
 export function causeKey(report: CrashReport): MessageKey {
   if (report.kind === "panic") return "crash.cause.panic";
+  if (report.kind === "webview") return "crash.cause.webview";
   return NATIVE_CAUSES[report.native?.exceptionCode ?? ""] ?? "crash.cause.unknown";
 }
 
 /** Technical line shown under the cause: the exception code for native
  * crashes, the source location for panics. */
 export function technicalLine(report: CrashReport): string {
-  if (report.kind === "native" && report.native) {
+  if (report.kind !== "panic" && report.native) {
     return `${report.native.exceptionCode} · ${report.native.module}`;
   }
   return report.panic?.location ?? "";
@@ -123,7 +126,7 @@ export function diagnosisPrompt(pending: PendingCrash, languageName: string): st
     ...(memoryLog ? [`- ${memoryLog}: Flowcode's memory log (free RAM over time before the crash).`] : []),
   ];
   return [
-    "Flowcode, a desktop app for coding agents, closed unexpectedly on this computer. Find out whether the crash comes from this computer or from a bug in Flowcode.",
+    `Flowcode, a desktop app for coding agents, ${report.kind === "webview" ? "had its interface (webview) crash" : "closed unexpectedly"} on this computer. Find out whether the crash comes from this computer or from a bug in Flowcode.`,
     "",
     `Report title: ${report.title}`,
     "",

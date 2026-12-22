@@ -95,6 +95,17 @@ fn set_ui_language(language: String) {
     flowcode_shared::i18n::set_language(&language);
 }
 
+/// Releases what the page of window `label` owned: the window was destroyed, or
+/// its page is about to be reloaded after a crash (webview_health.rs).
+pub(crate) fn release_window(app: &tauri::AppHandle, label: &str) {
+    app.state::<PtyState>().kill_owned_by(label);
+    provider_auth::cancel_owner(&format!("desktop:{label}"));
+    app.state::<chat::ChatState>().kill_owned_by(label);
+    app.state::<std::sync::Arc<remote_client::RemoteClients>>().forget_window(label);
+    app.state::<dictation::DictationState>().forget(label);
+    app.state::<watcher::DirWatchers>().forget(label);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // First, so a panic anywhere later (even in startup) is recorded for the
@@ -106,7 +117,11 @@ pub fn run() {
     if headless::active() {
         headless::agents_prefix::init();
     }
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // The other platforms hook the engine per webview (see `on_page_load`).
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(webview_health::content_process_terminated);
+    builder
         .plugin(tauri_plugin_opener::init())
         // Serves installed agent view plugins to their sandboxed iframes (see
         // view_plugins.rs). The app CSP's `frame-src` (tauri.conf.json, which
@@ -131,6 +146,9 @@ pub fn run() {
         // Linux: every webview's 2D canvases drawn on the CPU (see gpu.rs).
         // At load start, before the page's scripts create any canvas.
         .on_page_load(|_webview, payload| {
+            // Recover a dead or crashed page (see webview_health.rs).
+            #[cfg(windows)]
+            webview_health::attach(_webview);
             #[cfg(target_os = "linux")]
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 // Not the browser children (`fcb-*`): they render untrusted sites,
@@ -138,7 +156,6 @@ pub fn run() {
                 if !_webview.label().starts_with("fcb-") {
                     gpu::linux_webview_settings(_webview);
                 }
-                // Log and recover a dead web process (see webview_health.rs).
                 webview_health::attach(_webview);
             }
             #[cfg(not(target_os = "linux"))]
@@ -218,23 +235,19 @@ pub fn run() {
             if let tauri::WindowEvent::Destroyed = event {
                 let app = window.app_handle();
                 let label = window.label();
+                webview_health::forget(label);
                 // A menu popup holds none of the state cleaned up below.
                 if !menu_popup::is_app_window(label) {
                     return;
                 }
                 // A closed window takes its terminals with it - nothing is
                 // left to show them in.
-                app.state::<PtyState>().kill_owned_by(label);
-                provider_auth::cancel_owner(&format!("desktop:{label}"));
-                app.state::<chat::ChatState>().kill_owned_by(label);
-                app.state::<std::sync::Arc<remote_client::RemoteClients>>().forget_window(label);
-                app.state::<dictation::DictationState>().forget(label);
+                release_window(app, label);
                 app.state::<session::SessionStore>().forget_window(app, label);
                 app.state::<windows::WindowInits>().forget(label);
                 app.state::<windows::WindowTabs>().forget(label);
                 #[cfg(target_os = "windows")]
                 windows::forget_minimized(label);
-                app.state::<watcher::DirWatchers>().forget(label);
                 browser_view::forget_window(app, label);
             }
         })
@@ -294,6 +307,8 @@ pub fn run() {
             crash::crash_dismiss,
             crash::crash_dismiss_all,
             crash::crash_issue_url,
+            webview_health::ui_crash_record,
+            webview_health::ui_reload,
             #[cfg(debug_assertions)]
             crash::crash_simulate,
             gpu::get_hardware_acceleration,
@@ -529,6 +544,10 @@ pub fn run() {
                 if headless::active() {
                     api.prevent_exit();
                 }
+            }
+            // Web processes ending from here on are the shutdown, not a crash.
+            if matches!(event, tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. }) {
+                webview_health::set_exiting();
             }
             if matches!(event, tauri::RunEvent::Exit) {
                 crash::end_session();

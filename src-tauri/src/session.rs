@@ -44,6 +44,23 @@ impl SessionStore {
         self.quitting.store(true, Ordering::SeqCst);
     }
 
+    pub fn is_quitting(&self) -> bool {
+        self.quitting.load(Ordering::SeqCst)
+    }
+
+    /// Whether the window `label` (any window for `None`) last reported unsaved editor buffers.
+    pub fn has_dirty_editors(&self, label: Option<&str>) -> bool {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.dirty_editors.iter().any(|(l, dirty)| *dirty && label.is_none_or(|want| l == want))
+    }
+
+    /// The window's page is about to be reloaded: its saved part, for the new page to restore.
+    pub fn take_for_reload(&self, label: &str) -> Option<Value> {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.forget_live_window(label);
+        inner.windows.iter().find(|(l, _)| l == label).map(|(_, v)| v.clone())
+    }
+
     /// A window was destroyed: its part goes, unless it was the last one open
     /// (the app is quitting with it) or the app is exiting for an update.
     pub fn forget_window(&self, app: &AppHandle, label: &str) {
