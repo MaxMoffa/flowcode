@@ -21,6 +21,7 @@ import { RemoteChatConnectorsRow } from "../connectors/RemoteChatConnectorsRow";
 import { useOutsideClose } from "../hooks/useOutsideClose";
 import type { AgentViewProps } from "../agentViews/types";
 import { AskComposer } from "./AskComposer";
+import { SpellLayer } from "../spellcheck/SpellLayer";
 import { OfflineIcon } from "../net/OfflineIcon";
 import { GoalChip } from "./GoalChip";
 import { useCacheWarning } from "./useCacheWarning";
@@ -341,6 +342,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   const contentRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const resumeEditRef = useRef<HTMLTextAreaElement>(null);
   // Set when a dictation ended with auto-send on; the effect below sends once the final phrase is in the draft.
   const autoSendRef = useRef(false);
   // Whether the current dictation put any words in the draft (a cough or a filtered hallucination doesn't).
@@ -1417,7 +1419,9 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
               <div className={`chat-pending${resumeDraft !== null ? " is-editing" : ""}`}>
                 <div className="chat-user is-pending is-resume">
                   {resumeDraft !== null ? (
+                    <>
                     <textarea
+                      ref={resumeEditRef}
                       className="chat-resume-edit"
                       value={resumeDraft}
                       rows={3}
@@ -1430,6 +1434,8 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                         }
                       }}
                     />
+                    <SpellLayer fieldRef={resumeEditRef} text={resumeDraft} />
+                    </>
                   ) : (
                     <UserText text={model.resume.text} />
                   )}
@@ -1864,6 +1870,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                   onKeyDown={onComposerKeyDown}
                   onPaste={onPaste}
                 />
+                <SpellLayer fieldRef={inputRef} text={draft} />
               </div>
               <div className="chat-composer-actions">
                 {/* One pill, three segments (+, mode, model); each menu opens from its own segment. */}

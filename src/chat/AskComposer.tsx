@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { useI18n } from "../i18n";
 import { buildAskContent, missingRequired, type AskAnswer, type AskOption, type AskQuestion } from "./askQuestions";
 import type { ChatItem } from "./chatModel";
+import { SpellLayer } from "../spellcheck/SpellLayer";
 
 type AskItem = Extract<ChatItem, { type: "ask" }>;
 type Answer = (requestId: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>) => void | Promise<unknown>;
@@ -309,6 +310,7 @@ function AskSteps({ questions, autoFocus, look, onSkip, onSend }: { questions: A
                 placeholder={t("chat.ask.other")}
                 onChange={(e) => update(step, q.multi ? { custom: e.target.value } : { custom: e.target.value, picked: [] })}
               />
+              <SpellLayer fieldRef={otherRef} text={customText} />
             </div>}
           </div>
           <div className="chat-ask-actions">

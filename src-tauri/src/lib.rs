@@ -68,6 +68,7 @@ mod browser_control;
 mod menu_popup;
 mod browser_downloads;
 mod diagnostics;
+mod spellcheck;
 
 use pty::PtyState;
 use tauri::Manager;
@@ -297,6 +298,11 @@ pub fn run() {
             browser_downloads::browser_downloads_clear,
             browser_downloads::browser_download_retry,
             set_ui_language,
+            spellcheck::spell_languages,
+            spellcheck::spell_check,
+            spellcheck::spell_suggest,
+            spellcheck::spell_add,
+            spellcheck::spell_open_language_settings,
             crash::crash_pending,
             diagnostics::diag_summary,
             diagnostics::diag_open_folder,

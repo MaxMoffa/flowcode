@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useI18n } from "../i18n";
 import { MenuIcons } from "./menuIcons";
 import { canUsePopup, hidePopupMenu, listenPopupEvents, openPopupMenu, refocusOwner } from "./menuPopupClient";
+import { misspellingAt } from "../spellcheck/spellcheck";
+import { spellMenuItems } from "../spellcheck/spellMenu";
 import "./context-menu.css";
 
 export interface ContextMenuItem {
@@ -212,9 +214,20 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
   const tRef = useRef(t);
   tRef.current = t;
   useEffect(() => {
+    let latest = 0;
     const onContextMenu = (e: MouseEvent) => {
       e.preventDefault();
-      const items = fallbackMenuItems(e.target, tRef.current);
+      const turn = ++latest;
+      const { target, clientX, clientY } = e;
+      const misspelling = misspellingAt(target, clientX, clientY);
+      if (misspelling) {
+        // The corrections come from the backend: the menu opens with them, a few ms later.
+        void spellMenuItems(misspelling, tRef.current).then((rows) => {
+          if (turn === latest) show(clientX, clientY, [...rows, { label: "spell-separator", separator: true }, ...fallbackMenuItems(target, tRef.current)]);
+        });
+        return;
+      }
+      const items = fallbackMenuItems(target, tRef.current);
       if (items.length > 0) show(e.clientX, e.clientY, items);
       else hide();
     };
@@ -295,7 +308,8 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
         </div>
       ) : (
         <button
-          key={item.label}
+          // The index too: a correction may read like another row ("Copia").
+          key={`${i}-${item.label}`}
           type="button"
           role="menuitem"
           aria-haspopup={item.submenu ? "menu" : undefined}

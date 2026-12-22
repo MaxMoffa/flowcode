@@ -637,6 +637,11 @@
   resize: vertical;
 }
 
+.chat-pending.is-editing .chat-user,
+.chat-ask-card.is-other {
+  position: relative;
+}
+
 .chat-pending.is-editing {
   width: 70%;
 }
@@ -2257,6 +2262,7 @@ summary.chat-step-row {
 
 /* The chip sits ahead of the text, on the same line while it fits. */
 .chat-input-row {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;

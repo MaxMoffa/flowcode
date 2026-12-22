@@ -45,6 +45,7 @@ import { DEFAULT_ACP_VIEW, useAgentViews } from "../agentViews/registry";
 import { setDefaultAgentView, useDefaultAgentView } from "../agentViews/defaultView";
 import { AgentViewPicker } from "./AgentViewPicker";
 import { DictationSettings } from "./DictationSettings";
+import { SpellcheckSettings } from "../spellcheck/SpellcheckSettings";
 import { AgentUpdatesSection } from "./AgentUpdatesSection";
 import { AgentToolsSettings } from "./AgentToolsSettings";
 import { ConnectorsSettings } from "../connectors/ConnectorsSettings";
@@ -599,6 +600,7 @@ export function SettingsPage({
                   stateLabels={onOff}
                 />
               </SettingRow>
+              {!isWeb && <SpellcheckSettings />}
             </SettingsGroup>
           </>
         )}

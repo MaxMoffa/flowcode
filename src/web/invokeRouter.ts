@@ -25,6 +25,8 @@ const DEFAULTS: Record<string, () => unknown> = {
   dictation_models: () => [],
   dictation_gpus: () => [],
   browser_downloads_list: () => [],
+  // None: the fields keep the browser's own spell checking.
+  spell_languages: () => [],
   powershell_history: () => [],
   history_titles: () => ({}),
   agent_versions: () => null,

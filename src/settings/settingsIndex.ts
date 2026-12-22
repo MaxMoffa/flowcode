@@ -92,6 +92,8 @@ const WEB_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
   "autoResume",
   "autoResumeMessage",
   "chatHibernate",
+  "spellcheck",
+  "spellcheckLanguages",
 ]);
 /** Account pages exist only where there are accounts: the Docker web build. ("users" and "server" are further limited to admins by the nav and the page.) */
 const WEB_ONLY_SECTIONS: readonly SettingsSection[] = ["account", "users", "server"];
@@ -128,6 +130,8 @@ const ALL_SETTINGS: readonly SettingEntry[] = [
   { id: "chatWebImages", section: "terminal", label: "settings.chatWebImages.label", desc: "settings.chatWebImages.desc", keywords: "immagini immagine web internet chat agente agent images image remote url privacy ip rete network tracciamento tracking" },
   { id: "chatMcpIcons", section: "terminal", label: "settings.chatMcpIcons.label", desc: "settings.chatMcpIcons.desc", keywords: "icone icona mcp server connettori connector favicon logo servizi services privacy rete network" },
   { id: "linkPreviews", section: "terminal", label: "settings.linkPreviews.label", desc: "settings.linkPreviews.desc", keywords: "anteprima anteprime preview previews link url chat agente agent privacy rete network" },
+  { id: "spellcheck", section: "terminal", label: "settings.spellcheck.label", desc: "settings.spellcheck.desc", keywords: "ortografia ortografico correttore errori grammatica spelling spell check checker grammar typo chat" },
+  { id: "spellcheckLanguages", section: "terminal", label: "settings.spellcheckLanguages.label", desc: "settings.spellcheckLanguages.desc", keywords: "ortografia lingua lingue dizionario italiano inglese spelling spell check language languages dictionary english italian" },
   { id: "startDir", section: "startup", label: "settings.startDir.label", desc: "settings.startDir.desc", keywords: "cartella folder directory home percorso path" },
   { id: "shellStartDir", section: "startup", label: "settings.shellStartDir.label", desc: "settings.shellStartDir.desc", keywords: "cartella folder directory shell wsl percorso path" },
   { id: "restore", section: "startup", label: "settings.restore.label", desc: "settings.restore.desc", keywords: "ripristina restore sessione session schede tabs riavvio" },
