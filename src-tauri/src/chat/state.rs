@@ -554,34 +554,35 @@ pub(super) fn wsl_script(agent: &str) -> Option<(String, String)> {
     wsl_script_with(agent, None)
 }
 
-/// The shell snippet that resolves the distro's own codex into `CODEX_PATH` (see `local_codex`);
-/// the distro's own only (not a Windows one seen through /mnt). Runs `codex --version`.
-fn wsl_codex_probe() -> String {
+/// The shell snippet that resolves the distro's own CLI of `cli` into its env var (see `local_cli`);
+/// the distro's own only (not a Windows one seen through /mnt). Runs `<bin> --version`.
+fn wsl_cli_probe(cli: &LocalCli) -> String {
+    let LocalCli { env, unix, min, .. } = cli;
     format!(
-        "[ -n \"$CODEX_PATH\" ] || {{ c=$(command -v codex 2>/dev/null); case \"$c\" in /mnt/*) ;; /*) \
-         v=$(timeout 10 \"$c\" --version 2>/dev/null | awk '{{print $NF}}'); \
-         [ \"$(printf '%s\\n' {MIN_LOCAL_CODEX} \"$v\" | sort -V | head -n1)\" = {MIN_LOCAL_CODEX} ] && export CODEX_PATH=\"$c\";; esac; }}; "
+        "[ -n \"${env}\" ] || {{ c=$(command -v {unix} 2>/dev/null); case \"$c\" in /mnt/*) ;; /*) \
+         v=$(timeout 10 \"$c\" --version 2>/dev/null | grep -oE '[0-9]+\\.[0-9]+\\.[0-9]+' | head -n1); \
+         [ -n \"$v\" ] && [ \"$(printf '%s\\n' {min} \"$v\" | sort -V | head -n1)\" = {min} ] && export {env}=\"$c\";; esac; }}; "
     )
 }
 
-/// `codex_cached`: `Some(path)` when a recent probe of the distro already resolved codex (`""`: none
-/// usable), so the script skips `codex --version`; `None` probes inline.
-fn wsl_script_with(agent: &str, codex_cached: Option<&str>) -> Option<(String, String)> {
+/// `cli_cached`: `Some(path)` when a recent probe of the distro already resolved the agent's own CLI
+/// (`""`: none usable), so the script skips `<bin> --version`; `None` probes inline.
+fn wsl_script_with(agent: &str, cli_cached: Option<&str>) -> Option<(String, String)> {
     let (program, args) = launch_command(agent)?;
     let fallback = std::iter::once(program).chain(args.iter().copied()).collect::<Vec<_>>().join(" ");
     let version = crate::acp_adapters::package_spec(agent).and_then(|spec| spec.rsplit_once('@')).map(|(_, version)| version).unwrap_or_default();
-    let codex = match (agent == "codex", codex_cached) {
-        (false, _) => String::new(),
-        (true, None) => wsl_codex_probe(),
-        (true, Some("")) => String::new(),
+    let local = match (local_cli_spec(agent), cli_cached) {
+        (None, _) => String::new(),
+        (Some(cli), None) => wsl_cli_probe(&cli),
+        (Some(_), Some("")) => String::new(),
         // Only plain paths are put in the script (quoted), anything odd is probed inline.
-        (true, Some(path)) if path.starts_with('/') && !path.contains(['\'', '\n', '\0']) => format!("[ -n \"$CODEX_PATH\" ] || export CODEX_PATH='{path}'; "),
-        (true, Some(_)) => wsl_codex_probe(),
+        (Some(cli), Some(path)) if path.starts_with('/') && !path.contains(['\'', '\n', '\0']) => format!("[ -n \"${env}\" ] || export {env}='{path}'; ", env = cli.env),
+        (Some(cli), Some(_)) => wsl_cli_probe(&cli),
     };
     Some(match crate::acp_adapters::package(agent) {
         Some(_) => (
             format!(
-                "{codex}d=\"$HOME/.local/share/flowcode/acp-adapters/{agent}\"; e=$(cat \"$d/current\" 2>/dev/null); \
+                "{local}d=\"$HOME/.local/share/flowcode/acp-adapters/{agent}\"; e=$(cat \"$d/current\" 2>/dev/null); \
                  case \"$e\" in \"$d/{version}/\"*) if [ -f \"$e\" ]; then exec node \"$e\"; fi;; esac; mkdir -p \"$HOME/.local/share/flowcode/adapter-launch\"; cd \"$HOME/.local/share/flowcode/adapter-launch\" || exit 1; exec {fallback}"
             ),
             format!("wsl: node <adapter> || {fallback}"),
@@ -590,29 +591,52 @@ fn wsl_script_with(agent: &str, codex_cached: Option<&str>) -> Option<(String, S
     })
 }
 
-/// The user's own `codex`, for codex-acp to run (`CODEX_PATH`) instead of the
-/// copy bundled with the pinned adapter: the models OpenAI lists depend on the
-/// client's version, and the bundled one lags behind (new models showed in the
-/// terminal's codex but not in chat). Absolute, since the adapter's Windows
-/// PATH lookup tries the cwd (the project) first. `None`: the bundled one runs
-/// (also when the user's is older than it, see `MIN_LOCAL_CODEX`).
-fn local_codex() -> Option<std::path::PathBuf> {
-    let names: &[&str] = if cfg!(windows) { &["codex.exe", "codex.cmd"] } else { &["codex"] };
+/// The user's own CLI an agent's pinned adapter can run instead of the copy it
+/// bundles: the models the provider lists depend on the client's version, and
+/// the bundled one lags behind (new models showed in the terminal's CLI but
+/// not in chat).
+struct LocalCli {
+    /// The env var the adapter takes the binary from.
+    env: &'static str,
+    /// Its file names on Windows, in lookup order: only what the adapter can
+    /// spawn (claude-agent-acp needs the native `claude.exe`, not an npm shim).
+    windows: &'static [&'static str],
+    /// Its name on Unix (and in a WSL distro).
+    unix: &'static str,
+    /// The oldest version the pinned adapter works with: the one it bundles (bump with the pin).
+    min: &'static str,
+}
+
+fn local_cli_spec(agent: &str) -> Option<LocalCli> {
+    match agent {
+        // `@openai/codex` in codex-acp's package.json. Older ones lack
+        // app-server methods it calls on every session (`permissionProfile/list`).
+        "codex" => Some(LocalCli { env: "CODEX_PATH", windows: &["codex.exe", "codex.cmd"], unix: "codex", min: MIN_LOCAL_CODEX }),
+        // The `claude.exe` of `@anthropic-ai/claude-agent-sdk-<platform>` under claude-agent-acp.
+        "claude" => Some(LocalCli { env: "CLAUDE_CODE_EXECUTABLE", windows: &["claude.exe"], unix: "claude", min: MIN_LOCAL_CLAUDE }),
+        _ => None,
+    }
+}
+
+const MIN_LOCAL_CODEX: &str = "0.166.0";
+const MIN_LOCAL_CLAUDE: &str = "2.1.318";
+
+/// The user's own CLI of `agent` (see `LocalCli`), for its adapter to run
+/// through `env`. Absolute, since the adapters' Windows PATH lookup tries the
+/// cwd (the project) first. `None`: the bundled one runs (also when the user's
+/// is older than it).
+fn local_cli(cli: &LocalCli) -> Option<std::path::PathBuf> {
+    let names: &[&str] = if cfg!(windows) { cli.windows } else { std::slice::from_ref(&cli.unix) };
     let paths = std::env::var_os("PATH")?;
     std::env::split_paths(&paths)
         .filter(|dir| dir.is_absolute())
         .find_map(|dir| names.iter().map(|name| dir.join(name)).find(|path| path.is_file()))
-        .filter(|path| codex_recent_enough(path))
+        .filter(|path| cli_recent_enough(path, cli.min))
 }
 
-/// The oldest codex the pinned codex-acp works with: the one it bundles
-/// (`@openai/codex` in its package.json; bump with the pin). Older ones lack
-/// app-server methods it calls on every session (`permissionProfile/list`).
-const MIN_LOCAL_CODEX: &str = "0.166.0";
-
-/// Whether `codex --version` at `path` is at least `MIN_LOCAL_CODEX`; asked
-/// once per binary (path and mtime, so an upgrade is asked again).
-fn codex_recent_enough(path: &std::path::Path) -> bool {
+/// Whether `<path> --version` is at least `min`; asked once per binary (path
+/// and mtime, so an upgrade is asked again).
+fn cli_recent_enough(path: &std::path::Path, min: &str) -> bool {
     type Seen = Mutex<HashMap<(std::path::PathBuf, Option<std::time::SystemTime>), bool>>;
     static SEEN: std::sync::OnceLock<Seen> = std::sync::OnceLock::new();
     let key = (path.to_path_buf(), std::fs::metadata(path).and_then(|m| m.modified()).ok());
@@ -623,33 +647,35 @@ fn codex_recent_enough(path: &std::path::Path) -> bool {
     cmd.arg("--version");
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
-    let ok = crate::acp_adapters::run_with_timeout(cmd, "codex --version", std::time::Duration::from_secs(10))
-        .is_ok_and(|out| version_at_least(&out, MIN_LOCAL_CODEX));
+    let ok = crate::acp_adapters::run_with_timeout(cmd, "cli --version", std::time::Duration::from_secs(10))
+        .is_ok_and(|out| version_at_least(&out, min));
     lock(SEEN.get_or_init(Default::default)).insert(key, ok);
     ok
 }
 
-/// Whether the last word of `output` (`codex-cli 0.167.0`) is a version >= `min`.
+/// Whether the first version-looking word of `output` (`codex-cli 0.167.0`,
+/// `2.1.354 (Claude Code)`) is a version >= `min`.
 fn version_at_least(output: &str, min: &str) -> bool {
     let parse = |s: &str| -> Option<Vec<u64>> { s.split('.').map(|part| part.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).collect() };
-    let Some(have) = output.split_whitespace().last().and_then(parse) else { return false };
+    let Some(have) = output.split_whitespace().filter(|w| w.contains('.')).find_map(parse) else { return false };
     parse(min).is_some_and(|min| have >= min)
 }
 
-/// The distro's usable codex (`""`: none), probed in one login-shell `wsl.exe` call and remembered for
-/// `WSL_CODEX_TTL`, so later starts don't run `codex --version` (a node startup) each time. `None`: the
-/// probe failed (the script then probes inline).
+/// The distro's usable CLI of `agent` (`""`: none), probed in one login-shell `wsl.exe` call and remembered for
+/// `WSL_CLI_TTL`, so later starts don't run `<bin> --version` each time. `None`: the probe failed (the script
+/// then probes inline) or the agent has no local CLI.
 #[cfg(target_os = "windows")]
-fn wsl_codex_cached(distro: Option<&str>) -> Option<String> {
-    const WSL_CODEX_TTL: std::time::Duration = std::time::Duration::from_secs(600);
-    type Seen = Mutex<HashMap<Option<String>, (std::time::Instant, String)>>;
+fn wsl_cli_cached(agent: &str, distro: Option<&str>) -> Option<String> {
+    const WSL_CLI_TTL: std::time::Duration = std::time::Duration::from_secs(600);
+    type Seen = Mutex<HashMap<(String, Option<String>), (std::time::Instant, String)>>;
     static SEEN: std::sync::OnceLock<Seen> = std::sync::OnceLock::new();
+    let cli = local_cli_spec(agent)?;
     if !crate::util::wsl_present() {
         return None;
     }
-    let key = distro.map(str::to_string);
+    let key = (agent.to_string(), distro.map(str::to_string));
     if let Some((at, path)) = lock(SEEN.get_or_init(Default::default)).get(&key) {
-        if at.elapsed() < WSL_CODEX_TTL {
+        if at.elapsed() < WSL_CLI_TTL {
             return Some(path.clone());
         }
     }
@@ -658,11 +684,11 @@ fn wsl_codex_cached(distro: Option<&str>) -> Option<String> {
     if let Some(distro) = distro {
         cmd.arg("-d").arg(distro);
     }
-    cmd.arg("--exec").args(["bash", "-lc"]).arg(format!("{}printf %s \"$CODEX_PATH\"", wsl_codex_probe()));
+    cmd.arg("--exec").args(["bash", "-lc"]).arg(format!("{}printf %s \"${}\"", wsl_cli_probe(&cli), cli.env));
     cmd.creation_flags(CREATE_NO_WINDOW);
-    let out = crate::acp_adapters::run_with_timeout(cmd, "wsl codex probe", std::time::Duration::from_secs(15)).ok()?;
+    let out = crate::acp_adapters::run_with_timeout(cmd, "wsl cli probe", std::time::Duration::from_secs(15)).ok()?;
     let path = out.trim().to_string();
-    eprintln!("chat: wsl codex probe ({}) took {} ms: {}", distro.unwrap_or("default"), started.elapsed().as_millis(), if path.is_empty() { "none" } else { &path });
+    eprintln!("chat: wsl {agent} probe ({}) took {} ms: {}", distro.unwrap_or("default"), started.elapsed().as_millis(), if path.is_empty() { "none" } else { &path });
     lock(SEEN.get_or_init(Default::default)).insert(key, (std::time::Instant::now(), path.clone()));
     Some(path)
 }
@@ -677,7 +703,7 @@ pub(super) fn spawn_agent(app: &AppHandle, agent: &str, cwd: &str, profile: Opti
         if !crate::util::wsl_present() {
             return Err("WSL is not installed on this PC".to_string());
         }
-        let cached =(agent == "codex").then(|| wsl_codex_cached(wsl.distro.as_deref())).flatten();
+        let cached = wsl_cli_cached(agent, wsl.distro.as_deref());
         let (script, line) = wsl_script_with(agent, cached.as_deref()).ok_or_else(|| format!("unknown agent: {agent}"))?;
         crate::acp_adapters::refresh_wsl_in_background(wsl.distro.clone(), agent);
         let mut cmd = Command::new("wsl.exe");
@@ -784,9 +810,11 @@ pub(super) fn spawn_agent(app: &AppHandle, agent: &str, cwd: &str, profile: Opti
     cmd.current_dir(if program == "npx" && installed.is_none() && crate::headless::child_identity(cwd).is_none() { neutral.as_path() } else { std::path::Path::new(cwd) })
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let env = crate::homectx::run(crate::headless::home_for_cwd(cwd), || crate::profiles::env_for_cli(app, profile, agent));
-    if agent == "codex" && std::env::var_os("CODEX_PATH").is_none() && !env.iter().any(|(k, _)| k.as_str() == "CODEX_PATH") {
-        if let Some(codex) = local_codex() {
-            cmd.env("CODEX_PATH", codex);
+    if let Some(cli) = local_cli_spec(agent) {
+        if std::env::var_os(cli.env).is_none() && !env.iter().any(|(k, _)| k.as_str() == cli.env) {
+            if let Some(path) = local_cli(&cli) {
+                cmd.env(cli.env, path);
+            }
         }
     }
     for (k, v) in env {
@@ -1343,22 +1371,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_codex_wsl_script_picks_the_distro_codex() {
+    fn the_wsl_scripts_pick_the_distro_cli() {
         let (codex, _) = wsl_script("codex").unwrap();
-        assert!(codex.starts_with("[ -n \"$CODEX_PATH\" ] ||") && codex.contains("/mnt/*) ;;") && codex.contains("exec node"));
-        assert!(codex.contains("awk '{print $NF}'") && codex.contains(&format!("printf '%s\\n' {MIN_LOCAL_CODEX} \"$v\"")));
+        assert!(codex.starts_with("[ -n \"$CODEX_PATH\" ] ||") && codex.contains("command -v codex") && codex.contains("/mnt/*) ;;") && codex.contains("exec node"));
+        assert!(codex.contains("grep -oE '[0-9]+\\.[0-9]+\\.[0-9]+'") && codex.contains(&format!("printf '%s\\n' {MIN_LOCAL_CODEX} \"$v\"")));
         let (claude, _) = wsl_script("claude").unwrap();
-        assert!(!claude.contains("CODEX_PATH"));
+        assert!(claude.starts_with("[ -n \"$CLAUDE_CODE_EXECUTABLE\" ] ||") && claude.contains("command -v claude") && !claude.contains("CODEX_PATH"));
+        assert!(claude.contains(&format!("printf '%s\\n' {MIN_LOCAL_CLAUDE} \"$v\"")) && claude.contains("export CLAUDE_CODE_EXECUTABLE=\"$c\""));
+        let (cached, _) = wsl_script_with("claude", Some("/home/u/.local/bin/claude")).unwrap();
+        assert!(cached.starts_with("[ -n \"$CLAUDE_CODE_EXECUTABLE\" ] || export CLAUDE_CODE_EXECUTABLE='/home/u/.local/bin/claude'; "));
+        let (none, _) = wsl_script_with("claude", Some("")).unwrap();
+        assert!(!none.contains("CLAUDE_CODE_EXECUTABLE"));
+        assert!(local_cli_spec("gemini").is_none());
     }
 
     #[test]
-    fn compares_codex_versions() {
+    fn compares_cli_versions() {
         assert!(version_at_least("codex-cli 0.167.0\n", "0.166.0"));
         assert!(version_at_least("codex-cli 0.166.0", "0.166.0"));
         assert!(version_at_least("codex-cli 0.170.0-alpha.3", "0.166.0"));
         assert!(!version_at_least("codex-cli 0.165.2", "0.166.0"));
         assert!(!version_at_least("", "0.166.0"));
         assert!(!version_at_least("codex-cli unknown", "0.166.0"));
+        assert!(version_at_least("2.1.354 (Claude Code)\n", MIN_LOCAL_CLAUDE));
+        assert!(version_at_least("2.1.318 (Claude Code)", MIN_LOCAL_CLAUDE));
+        assert!(!version_at_least("2.1.300 (Claude Code)", MIN_LOCAL_CLAUDE));
+        assert!(!version_at_least("(Claude Code)", MIN_LOCAL_CLAUDE));
     }
 
     #[test]
