@@ -8,6 +8,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { pruneIncremental } from "./prune-incremental.mjs";
 
 /** Directories of a WinGet package whose folder name starts with `prefix`, plus `sub`. */
 function wingetDirs(prefix, sub) {
@@ -61,6 +62,12 @@ if (process.platform === "win32") {
     if (newest) env.VULKAN_SDK = join(sdkRoot, newest);
   }
   if (env.VULKAN_SDK) env[pathKey] = [join(env.VULKAN_SDK, "Bin"), env[pathKey]].join(delimiter);
+}
+
+try {
+  pruneIncremental();
+} catch (err) {
+  console.warn(`Old build caches not pruned: ${err.message}`);
 }
 
 const bin = join("node_modules", ".bin", process.platform === "win32" ? "tauri.cmd" : "tauri");

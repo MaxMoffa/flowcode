@@ -14,6 +14,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "tauri": "node scripts/tauri.mjs",
+    "clean:incremental": "node scripts/prune-incremental.mjs",
     "build:view-sdk": "vite build --config sdk/agent-view/vite.config.ts",
     "mobile:vite": "vite --config mobile/vite.config.ts",
     "mobile:vite:build": "npm run typecheck:mobile && vite build --config mobile/vite.config.ts",

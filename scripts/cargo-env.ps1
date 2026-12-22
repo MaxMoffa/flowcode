@@ -21,3 +21,5 @@ if (-not $env:VULKAN_SDK) {
   if ($sdk) { $env:VULKAN_SDK = $sdk.FullName }
 }
 if ($env:VULKAN_SDK -and ($env:PATH -notlike "*$env:VULKAN_SDK\Bin*")) { $env:PATH = "$env:VULKAN_SDK\Bin;$env:PATH" }
+# Old incremental caches pile up by the GB: keep the newest few.
+if (Get-Command node -ErrorAction SilentlyContinue) { node (Join-Path $PSScriptRoot 'prune-incremental.mjs') }
