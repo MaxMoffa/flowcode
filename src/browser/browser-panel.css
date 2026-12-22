@@ -445,6 +445,8 @@
 /* Web pages assume a white canvas: show it behind them, not behind the empty state. */
 .browser-panel-viewport.has-page {
   background: #fff;
+  /* What covers that canvas (error page, PDF and image viewers, pause) must not let the white through. */
+  --bg-elevated: var(--menu-surface);
 }
 
 .browser-panel-frame {

@@ -8,7 +8,7 @@
   --modal-pad: 0;
   overflow: hidden;
   border-radius: 14px;
-  background: var(--bg-elevated, var(--surface));
+  background: var(--menu-surface);
 }
 
 .crash-main {

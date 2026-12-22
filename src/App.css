@@ -255,7 +255,7 @@ body:has(.quick-actions.is-reordering) .plugin-usage-popover {
 .quick-action.is-dragging > :first-child {
   position: relative;
   z-index: 1;
-  background: var(--bg-elevated);
+  background: var(--menu-surface);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35), 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
   cursor: grabbing;
   transition: none;

@@ -263,7 +263,7 @@
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-ctl);
-  background: var(--bg-elevated);
+  background: var(--menu-surface);
   color: var(--fg);
   font-size: 12px;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);

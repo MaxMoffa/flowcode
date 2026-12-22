@@ -58,12 +58,12 @@ export const cmChromeTheme = EditorView.theme({
     outline: "1px solid var(--border)",
   },
   ".cm-tooltip": {
-    backgroundColor: "var(--bg-elevated)",
+    backgroundColor: "var(--menu-surface)",
     border: "1px solid var(--border)",
     color: "var(--fg)",
   },
   ".cm-tooltip-lint": {
-    backgroundColor: "var(--bg-elevated)",
+    backgroundColor: "var(--menu-surface)",
   },
   ".cm-diagnostic": {
     fontSize: "12px",

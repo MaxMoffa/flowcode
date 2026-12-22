@@ -3443,6 +3443,11 @@ summary.chat-step-row {
   color: var(--fg-muted);
 }
 
+/* Above the composer the messages scroll underneath; the timeline's own notices (.chat-stop) stay as they are. */
+.chat-notice:not(.chat-stop) {
+  background: color-mix(in srgb, var(--fg) 5%, var(--menu-surface));
+}
+
 .chat-notice-text {
   flex: 1 1 auto;
   min-width: 0;
