@@ -958,6 +958,37 @@ const COVERS = {
     for (const [x, y] of [[16, 40], [80, 64], [150, 30]]) firefly(c, x, y);
     return c;
   },
+  /** 0.52.0 "Mind your spelling": the frog on its pad looks at a chat box where a
+   * misspelled word has a red squiggle, with the right-click menu offering the right
+   * spelling (spell checking in the chat). */
+  "v0.52.0"() {
+    const c = nightPond(520);
+    wordmark(c, "0.52.0");
+    reeds(c, 4, 86, 20, 1); reeds(c, 152, 86, 18, -1);
+    lilyPad(c, 30, 83, 22, 5);
+    frog(c, 21, 64, { cols: 18, rows: 14 });
+    c.dots(curve(40, 62, 50, 50, 64, 48), 3, C.moss);
+    // the chat box with the misspelled word and its squiggle
+    const L = 68, T = 37, Wd = 78, Ht = 20;
+    c.rect(L - 1, T - 1, Wd + 2, Ht + 2, C.shadow);
+    c.rect(L, T, Wd, Ht, "#f3ead6");
+    text(c, "RIBITT", L + 5, T + 5, C.screenEdgeDark);
+    for (let x = L + 5; x < L + 40; x++) c.set(x, T + 14 + (Math.floor(x / 2) % 2), "#ff3b30");
+    c.hline(L + 45, L + 58, T + 11, "#c9bfae");
+    c.rect(L + Wd - 11, T + 6, 7, 7, C.moss);
+    c.line(L + Wd - 8, T + 7, L + Wd - 8, T + 11, C.shadow);
+    for (const k of [1, 2]) { c.set(L + Wd - 8 - k, T + 7 + k, C.shadow); c.set(L + Wd - 8 + k, T + 7 + k, C.shadow); }
+    // the menu under it: the correction highlighted, then a dimmer entry
+    const mL = 82, mT = 60;
+    c.rect(mL - 1, mT - 1, 54, 24, C.shadow);
+    c.rect(mL, mT, 52, 22, C.screenEdgeDark);
+    c.rect(mL + 1, mT + 1, 50, 12, C.padDark);
+    text(c, "RIBBIT", mL + 5, mT + 3, C.prompt);
+    c.hline(mL + 5, mL + 30, mT + 17, C.inkDim);
+    c.hline(8, 44, 90, C.ripple); c.hline(60, 100, 89, C.rippleHi); c.hline(114, 152, 90, C.ripple);
+    for (const [x, y] of [[16, 42], [62, 70], [152, 30]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
