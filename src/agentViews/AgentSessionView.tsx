@@ -256,6 +256,17 @@ function AgentSessionViewInner({
       unlisten.then((off) => off());
     };
   }, [chatId, tabId, handoffAllowed]);
+  const handoffPanelOf = (onBack: () => void, onDone: () => void) => (
+    <HandoffPanel
+      agent={agent}
+      profileId={chat.profileId}
+      canStart={canHandOver(model.status, model.items)}
+      onBack={onBack}
+      onStart={(entry, mode) => {
+        if (handoffStartRef.current?.(entry, mode)) onDone();
+      }}
+    />
+  );
   const { close: closeChat, restart: restartChat, send: sendChat } = chat;
   // A phone reopening this chat (the agent restarts on the same session, re-reading its connectors).
   const reopenRef = useRef(restartChat);
@@ -325,24 +336,14 @@ function AgentSessionViewInner({
       <LocalChatImageProvider chatId={chat.chatId}>
         <LocalMcpIconProvider chatId={chat.chatId}>
         <div className="chat-view" style={hidden ? { display: "none" } : undefined} onKeyDown={onViewKeyDown}>
-          <AgentHeader icon={agentCliIcon(agent)} title={title} subtitle={subtitle} status={status} extra={<AgentContextPill tabId={tabId} />} openSignal={menuSignal} onMenuOpen={(open) => !open && setHandoffPanel(false)} subagent={subHeader} tag={model.task ? { text: t("chat.delegate.from", { agent: cliName(model.task.parentAgent) }), title: t("chat.delegate.fromHint") } : null}>
+          <AgentHeader icon={agentCliIcon(agent)} title={title} subtitle={subtitle} status={status} extra={<AgentContextPill tabId={tabId} />} openSignal={menuSignal} onMenuOpen={(open) => { if (!open) setHandoffPanel(false); }} subagent={subHeader} tag={model.task ? { text: t("chat.delegate.from", { agent: cliName(model.task.parentAgent) }), title: t("chat.delegate.fromHint") } : null}>
             {(close) => {
               const menuAction = (action: () => void) => {
                 close();
                 action();
               };
               if (handoffPanel) {
-                return (
-                  <HandoffPanel
-                    agent={agent}
-                    profileId={chat.profileId}
-                    canStart={canHandOver(model.status, model.items)}
-                    onBack={() => setHandoffPanel(false)}
-                    onStart={(entry, mode) => {
-                      if (handoffStartRef.current?.(entry, mode)) close();
-                    }}
-                  />
-                );
+                return handoffPanelOf(() => setHandoffPanel(false), close);
               }
               return (
                 <>
@@ -404,7 +405,7 @@ function AgentSessionViewInner({
             <div style={{ display: showView ? "contents" : "none" }}>
             {View && (
               <Suspense fallback={null}>
-                <View session={chat} agent={agent} hidden={hidden || !showView} cwd={cwd} title={title} onSwitchView={switchView} onOpenFile={onOpenFile} openSubagent={nav.sub} onOpenSubagent={nav.open} onOpenDelegate={onOpenDelegate ? (delegate) => onOpenDelegate(delegate, chat.wslDistro) : undefined} rotations={rotations} onSwitchAccount={onSwitchAccount} onHandoffAgent={onHandoffAgent} onSwitchSettled={onSwitchSettled} onOpenPrevious={onOpenPrevious} handoffStartRef={handoffStartRef} onOpenHandoff={handoffAllowed ? openHandoff : undefined} />
+                <View session={chat} agent={agent} hidden={hidden || !showView} cwd={cwd} title={title} onSwitchView={switchView} onOpenFile={onOpenFile} openSubagent={nav.sub} onOpenSubagent={nav.open} onOpenDelegate={onOpenDelegate ? (delegate) => onOpenDelegate(delegate, chat.wslDistro) : undefined} rotations={rotations} onSwitchAccount={onSwitchAccount} onHandoffAgent={onHandoffAgent} onSwitchSettled={onSwitchSettled} onOpenPrevious={onOpenPrevious} handoffStartRef={handoffStartRef} renderHandoff={handoffAllowed ? ({ onBack, onDone }) => handoffPanelOf(onBack, onDone) : undefined} />
               </Suspense>
             )}
             </div>

@@ -984,6 +984,7 @@ export const en: Record<MessageKey, string> = {
   "remoteHosts.newFolder": "Folder on the other PC",
   "remoteHosts.terminalClosed": "Terminal closed",
   "remoteHosts.chatGone": "This chat is no longer open on the other PC.",
+  "remoteHosts.handoffFailed": "The other PC ({name}) did not complete the handover. The chat goes on with the same agent.",
   "remoteHosts.openAsTerminal": "Open as terminal",
   "remoteHosts.history.error": "Could not read the history of the other PC.",
   "remoteHosts.explorer.project": "Project folder",

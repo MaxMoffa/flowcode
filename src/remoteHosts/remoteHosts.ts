@@ -9,7 +9,9 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { ChatInfo, ClientMsg, MirroredSettings, ProfileAccounts, ProfileCli, ProfileEntryWire, ProfileInfo, RemoteUser, ServerMsg, Tab } from "../../shared/remote-types";
 import { remoteEntries, type RemoteEntry } from "../../shared/remoteEntries";
+import { stepItems, tabMoveOp, windowEntries, type MoveOp } from "./remoteReorder";
 import { isAgentBusy, isAgentExited } from "../chat/chatModel";
+import { cliName } from "../agents/cliInfo";
 import { t } from "../i18n";
 import { isWeb, WEB_HOST_ID } from "../web/isWeb";
 
@@ -84,6 +86,24 @@ export interface PendingTab {
   cwd?: string;
   /** The tab that was in front before the ghost, restored when the wait ends without a new tab. */
   prevKey: string | null;
+  /** The ghost takes the place of a chat whose tab gets a new conversation, instead of a place of its own. */
+  standIn?: StandIn;
+}
+
+interface StandIn {
+  /** The entry it hides, and where that was in the strip (it may leave the list before the new one comes). */
+  replaces: string;
+  at: number;
+  /** What the strip shows there meanwhile. */
+  entry: RemoteEntry;
+}
+
+/** The strip's entries, a pending conversation shown in place of the chat it takes the tab of. */
+export function shownEntries(entries: RemoteEntry[], pending: PendingTab | null): RemoteEntry[] {
+  const s = pending?.standIn;
+  if (!s) return entries;
+  const rest = entries.filter((e) => e.key !== s.replaces);
+  return [...rest.slice(0, s.at), s.entry, ...rest.slice(s.at)];
 }
 
 /** Key prefix of the ghost tab. */
@@ -100,6 +120,8 @@ const EMPTY_STATE: HostState = { tabs: [], chats: [], settings: null, profiles: 
 
 /** How long after "new terminal"/"new chat" the first tab to appear is taken as the new one. */
 const NEW_TAB_WAIT_MS = 10_000;
+/** The same for a conversation started in a chat's own tab: that tab is away from the list until the new agent is up. */
+const IN_PLACE_WAIT_MS = 45_000;
 
 export { remoteEntries, type RemoteEntry };
 
@@ -239,6 +261,30 @@ function patchState(hostId: string, fn: (s: HostState) => HostState) {
   if (next !== prev) commit({ ...snap, state: { ...snap.state, [hostId]: next } });
 }
 
+/** Chats asked to go on with another agent or account (`chathandoff`), by host and chat id: the agent coming, and until when it is waited for. */
+const handedOver = new Map<string, { agent: string; until: number }>();
+const HANDOFF_WAIT_MS = 5 * 60_000;
+
+/** The PC was asked to hand `chatId` over to `agent`: when that chat leaves the list, its tab waits for the new one instead of closing. */
+export function followHandoff(hostId: string, chatId: string, agent: string) {
+  handedOver.set(closingKey(hostId, chatId), { agent, until: Date.now() + HANDOFF_WAIT_MS });
+}
+
+/** The handoff didn't happen after all. */
+export const forgetHandoff = (hostId: string, chatId: string) => void handedOver.delete(closingKey(hostId, chatId));
+
+/** The chat in front was handed over and is gone from `chats`: its tab shows the wait for the one that takes its place. */
+function awaitHandedOver(hostId: string, chats: ChatInfo[]) {
+  const s = snap.state[hostId];
+  const old = s?.chats.find((c) => s.activeKey === `chat:${c.chatId}`);
+  if (!old || chats.some((c) => c.chatId === old.chatId)) return;
+  const h = handedOver.get(closingKey(hostId, old.chatId));
+  if (!h) return;
+  forgetHandoff(hostId, old.chatId);
+  if (Date.now() > h.until || closing.has(closingKey(hostId, `chat:${old.chatId}`))) return;
+  expectNewTab(hostId, chatLike(h.agent, old.cwd, old.chatId), undefined, old.chatId);
+}
+
 /** Folds the messages that describe a host (tabs, chats, settings) into the store. */
 export function applyMessages(hostId: string, msgs: ServerMsg[], cached = false) {
   for (const m of msgs) {
@@ -247,6 +293,7 @@ export function applyMessages(hostId: string, msgs: ServerMsg[], cached = false)
       continue;
     }
     if (m.t !== "tabs" && m.t !== "chats" && m.t !== "settings") continue;
+    if (m.t === "chats" && !cached) awaitHandedOver(hostId, m.chats);
     patchState(hostId, (s) => {
       const next = m.t === "tabs" ? { ...s, tabs: m.tabs } : m.t === "chats" ? { ...s, chats: m.chats, ...(cached ? {} : { chatsFresh: true }) } : { ...s, settings: m.settings };
       if (m.t === "settings") return next;
@@ -479,16 +526,27 @@ export function selectRemoteKey(hostId: string, key: string) {
 
 let expectSeq = 0;
 
+function standInFor(s: HostState, chatId: string, ghostKey: string, agent: string | undefined): StandIn | undefined {
+  const entries = remoteEntries(s.tabs, s.chats);
+  const at = entries.findIndex((e) => e.kind === "chat" && e.chat.chatId === chatId);
+  const old = entries[at];
+  if (old?.kind !== "chat") return undefined;
+  const name = agent ?? old.chat.agent;
+  return { replaces: old.key, at, entry: { key: ghostKey, kind: "chat", chat: { ...old.chat, agent: name, label: cliName(name), status: "starting", sessionId: undefined } } };
+}
+
 /** Call right before asking a host for a new tab or chat: the first one to appear next is brought to the front.
  * `match` says what the request should produce (its kind, agent, folder), so a tab someone else opens meanwhile is left alone;
- * `owner` names who asked, to withdraw the wait with `cancelExpectedTab` once their request is known to have made no new tab. */
-export function expectNewTab(hostId: string, match?: EntryMatch, owner?: string): number {
+ * `owner` names who asked, to withdraw the wait with `cancelExpectedTab` once their request is known to have made no new tab.
+ * `inChat`: the request starts a conversation in that chat's tab, so the ghost stands in its place. */
+export function expectNewTab(hostId: string, match?: EntryMatch, owner?: string, inChat?: string): number {
   // A request still waiting is replaced; its ghost goes unless this one makes a ghost of its own (that one keeps the real tab to return to).
   const prev = pendingNew.get(hostId);
   clearPending(hostId);
   if (prev?.ghost && !(!owner && match?.ghost)) dropGhost(hostId, prev.ghost);
   const s = snap.state[hostId] ?? EMPTY_STATE;
-  const entry: NonNullable<ReturnType<typeof pendingNew.get>> = { before: new Set(remoteEntries(s.tabs, s.chats).map((e) => e.key)), until: Date.now() + NEW_TAB_WAIT_MS, match, owner, token: ++expectSeq };
+  const wait = inChat ? IN_PLACE_WAIT_MS : NEW_TAB_WAIT_MS;
+  const entry: NonNullable<ReturnType<typeof pendingNew.get>> = { before: new Set(remoteEntries(s.tabs, s.chats).map((e) => e.key)), until: Date.now() + wait, match, owner, token: ++expectSeq };
   pendingNew.set(hostId, entry);
   // Without an owner (a /clear usually keeps its tab) a ghost tab answers at once while the host thinks.
   if (!owner && match?.ghost) {
@@ -498,8 +556,8 @@ export function expectNewTab(hostId: string, match?: EntryMatch, owner?: string)
     const launcherFront = !!s.launcherTab && s.activeKey === s.launcherTab.key;
     const prevKey = launcherFront ? s.launcherTab!.prevKey : s.pendingTab ? s.pendingTab.prevKey : s.activeKey;
     entry.ghost = key;
-    entry.timer = setTimeout(() => dropGhost(hostId, key), NEW_TAB_WAIT_MS);
-    patchState(hostId, (st) => ({ ...st, pendingTab: { key, ...match.ghost!, prevKey }, launcherTab: launcherFront ? null : st.launcherTab, activeKey: key }));
+    entry.timer = setTimeout(() => dropGhost(hostId, key), wait);
+    patchState(hostId, (st) => ({ ...st, pendingTab: { key, ...match.ghost!, prevKey, standIn: inChat ? standInFor(s, inChat, key, match.ghost!.agent) : undefined }, launcherTab: launcherFront ? null : st.launcherTab, activeKey: key }));
   }
   return entry.token!;
 }
@@ -586,6 +644,11 @@ export function closeRemoteEntry(hostId: string, entry: RemoteEntry) {
   }
 }
 
+/** Asks the PC to move a tab (or, from any of its tabs, a group). */
+export function sendTabMove(hostId: string, entry: RemoteEntry, op: MoveOp): Promise<boolean> {
+  return sendToHost(hostId, { t: "tabop", target: entry.kind === "pty" ? { ptyId: entry.tab.ptyId } : { chatId: entry.chat.chatId }, op });
+}
+
 /** Keyboard shortcuts while a PC is in front: the same gestures as on local tabs, on its tabs. */
 export const remoteShortcuts = {
   newTab(hostId: string) {
@@ -615,6 +678,16 @@ export const remoteShortcuts = {
     if (keys.length === 0) return;
     const at = Math.max(0, keys.indexOf(s.activeKey ?? ""));
     selectRemoteKey(hostId, keys[(at + delta + keys.length) % keys.length]);
+  },
+  /** Moves the tab in front one place along its window's strip. */
+  move(hostId: string, delta: -1 | 1) {
+    const s = snap.state[hostId] ?? EMPTY_STATE;
+    if (!s.activeKey || !snap.hosts[hostId]?.caps.includes("tabOps")) return;
+    const entries = windowEntries(remoteEntries(s.tabs, s.chats), s.activeKey);
+    const entry = entries.find((e) => e.key === s.activeKey);
+    const after = entry && stepItems(entries, entry.key, delta);
+    const op = after && tabMoveOp(entries, after, entry.key);
+    if (op) void sendTabMove(hostId, entry, op);
   },
   /** `index` -1 = the last tab. */
   select(hostId: string, index: number) {

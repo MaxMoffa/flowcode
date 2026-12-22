@@ -270,7 +270,7 @@ impl Conn {
                     let _ = out.send(ServerMsg::HostInfo { request_id, result, error }).await;
                 });
             }
-            ClientMsg::NewChat { cli, cwd, profile } => {
+            ClientMsg::NewChat { cli, cwd, profile, in_chat } => {
                 let cwd = cwd.filter(|c| !c.trim().is_empty());
                 if !self.new_target_ok(&cwd, Some(&cli), &profile) {
                     return;
@@ -279,7 +279,16 @@ impl Conn {
                     self.error(tr("Nessuna finestra aperta", "No window is open"), None);
                     return;
                 };
-                let payload = serde_json::json!({ "cwd": cwd, "cli": cli, "profile": profile });
+                // In the tab of a chat: the window showing that one does it.
+                let host_chat = match &in_chat {
+                    Some(id) => match self.chat(id) {
+                        Some(chat) => Some(chat),
+                        None => return,
+                    },
+                    None => None,
+                };
+                let window = host_chat.as_ref().map_or(window, |c| c.window.clone());
+                let payload = serde_json::json!({ "cwd": cwd, "cli": cli, "profile": profile, "tabId": host_chat.map(|c| c.tab_id) });
                 if crate::headless::active() {
                     crate::headless::new_chat(&self.shared.app, self.user.as_deref(), payload);
                     return;
@@ -498,7 +507,7 @@ impl Conn {
             }
             ClientMsg::TabOp { target, op } => {
                 match &op {
-                    TabOp::Move { index } if *index > 1000 => return,
+                    TabOp::Move { index, group, .. } if *index > 1000 || group.as_ref().is_some_and(|g| g.len() > 64) => return,
                     TabOp::Color { color: Some(c) } if c.len() > 64 => return,
                     TabOp::GroupMove { group_id } if group_id.len() > 64 => return,
                     TabOp::GroupUpdate { name, color } => {
@@ -521,6 +530,13 @@ impl Conn {
                         (chat.window.clone(), serde_json::json!({ "tabId": chat.tab_id }))
                     }
                 };
+                if crate::headless::active() {
+                    // No window here: moving is the one strip action this host does itself (it has no groups or colours).
+                    if let TabOp::Move { index, whole_group: false, .. } = op {
+                        crate::headless::move_tab(&self.shared.app, payload["ptyId"].as_str(), payload["tabId"].as_str(), index as usize);
+                    }
+                    return;
+                }
                 payload["op"] = serde_json::to_value(&op).unwrap_or_default();
                 let _ = self.shared.app.emit_to(window.as_str(), EVT_TAB_OP, payload);
             }

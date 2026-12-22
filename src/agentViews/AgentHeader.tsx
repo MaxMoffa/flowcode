@@ -37,7 +37,11 @@ export function AgentHeader({ icon, title, subtitle, status, children, keepFocus
   useEffect(() => {
     if (openSignal !== firstSignal.current) setMenuOpen(true);
   }, [openSignal]);
-  useEffect(() => onMenuOpen?.(menuOpen), [menuOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Braces matter: a value returned by the callback would become the effect's cleanup, and React calling a non-function there takes the whole window down.
+  useEffect(() => {
+    onMenuOpen?.(menuOpen);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menuOpen]);
 
   useOutsideClose(menuOpen, [menuRef], () => setMenuOpen(false), { escape: true });
 

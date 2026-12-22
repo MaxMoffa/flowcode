@@ -6,7 +6,7 @@ import { isPhoneAction } from "../plugins/remotePublish";
 import { addProfileAccount, getProfilesState, profileForPath, profileRefExists } from "../profiles/profiles";
 import { useRemoteWindowEvents, type RemoteNewTabLaunch, type RemoteTabOp } from "./useRemoteWindowEvents";
 import { listedTabs } from "../tabs/tabState";
-import { isTabColor, type TabColor } from "../tabs/tabGroups";
+import { isTabColor, placeGroup, placeTab, type TabColor } from "../tabs/tabGroups";
 import { AGENT_CLIS, type AgentCli } from "../agents/cliInfo";
 import type { ShellCtx } from "./shellContext";
 
@@ -14,8 +14,8 @@ import type { ShellCtx } from "./shellContext";
 export function useRemoteHandlers(S: ShellCtx) {
   const {
     addTab, adoptTabRef, allPlugins, closeTab, duplicateTab, homeDir, latestRef, launchAgentInNewTab, loginProfile,
-    openChatTab, pendingCommandsRef, pendingRemoteRunRef, pendingTypedCommandsRef, quickActionIds, renameTab, reorderTab, resumeAgentSession,
-    runPlugin, selectTabRef, switchChatToTerminal, switchTerminalToChat, termRefs, toggleTabNotifications, setTabGroups,
+    openChatTab, startChatInTab, pendingCommandsRef, pendingRemoteRunRef, pendingTypedCommandsRef, quickActionIds, renameTab, reorderTab, resumeAgentSession,
+    runPlugin, selectTabRef, switchChatToTerminal, switchTerminalToChat, termRefs, toggleTabNotifications, setTabGroups, setTabs,
     setTabColor, createGroup, moveTabIntoGroup, removeTabFromGroup, updateGroup, ungroupGroup,
   } = S;
   // The phone-triggered action runner and what it needs, kept current each
@@ -34,7 +34,7 @@ export function useRemoteHandlers(S: ShellCtx) {
   const remoteChatRenameRef = useRef<(tabId: string, label: string) => void>(() => {});
   const remoteChatCloseRef = useRef<(tabId: string) => void>(() => {});
   const remoteTabOpRef = useRef<(target: { ptyId?: string; tabId?: string }, op: RemoteTabOp) => void>(() => {});
-  const remoteNewChatRef = useRef<(cwd: string | null, cli: string, profile: string | null | undefined) => void>(() => {});
+  const remoteNewChatRef = useRef<(cwd: string | null, cli: string, profile: string | null | undefined, inTab?: string) => void>(() => {});
   const remoteResumeRef = useRef<(cwd: string, sessionId: string, cli: string, wslDistro: string | null | undefined, profile: string | null | undefined, view?: "chat" | "terminal") => void>(() => {});
 
   useRemoteWindowEvents({
@@ -96,12 +96,17 @@ export function useRemoteHandlers(S: ShellCtx) {
     resumeAgentSession(cwd, sessionId, cli as AgentCli, wslDistro ?? undefined, remoteProfileId(profile) ?? undefined, undefined, view);
   };
 
-  remoteNewChatRef.current = (cwd, cli, profile) => {
+  remoteNewChatRef.current = (cwd, cli, profile, inTab) => {
     if (!(AGENT_CLIS as readonly string[]).includes(cli)) return;
     const profileId = remoteProfileId(profile);
     const dir = cwd ?? homeDir;
     const pick = profileId !== undefined ? Promise.resolve(profileId) : profileForPath(dir);
-    void pick.then((id) => openChatTab(cli as AgentCli, dir, { profileId: id ?? undefined }));
+    void pick.then((id) => {
+      // A new conversation asked from a chat stays in that chat's tab, like the History's "new session" here.
+      const host = inTab ? latestRef.current.tabs.find((t) => t.id === inTab) : undefined;
+      if (host?.kind === "chat" && !host.delegate) void startChatInTab(host.id, { agent: cli as AgentCli, profileId: id ?? undefined });
+      else void openChatTab(cli as AgentCli, dir, { profileId: id ?? undefined });
+    });
   };
 
   remoteChatTerminalRef.current = (tabId) => {
@@ -157,9 +162,19 @@ export function useRemoteHandlers(S: ShellCtx) {
     } else if (op.kind === "notify") {
       if ((tab.kind === "terminal" || tab.kind === "chat") && !!tab.notifyMuted === op.on) toggleTabNotifications(tab.id);
     } else if (op.kind === "move") {
-      // `index` counts the strip's listed tabs; reorderTab works on all of them.
+      // `index` counts the strip's listed tabs; the moves work on all of them.
       const strip = listedTabs(latestRef.current.tabs);
       const dest = strip[Math.min(op.index, strip.length - 1)];
+      if (dest && op.wholeGroup) {
+        if (tab.group) setTabs((prev) => placeGroup(prev, tab.group!, dest.id));
+        return;
+      }
+      if (dest && op.group !== undefined) {
+        const { tabGroups } = latestRef.current;
+        const group = op.group || undefined;
+        if (!group || tabGroups.some((g) => g.id === group)) setTabs((prev) => placeTab(prev, tabGroups, tab.id, dest.id, group));
+        return;
+      }
       const to = dest ? latestRef.current.tabs.findIndex((t) => t.id === dest.id) : -1;
       if (to !== -1) reorderTab(tab.id, to);
     } else if (op.kind === "groupCollapse") {

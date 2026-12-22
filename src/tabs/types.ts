@@ -119,7 +119,7 @@ export interface ChatTab extends TabDeco {
   delegate?: DelegateTab;
   /** Stable key of the conversation shown (its view keeps running across swaps); absent = the tab id. Not saved. */
   paneKey?: string;
-  /** Other conversations of this tab (same agent, folder, profile and shell), kept running in the background
+  /** Other conversations of this tab (same folder and shell, each with its own agent and profile), kept running in the background
    * while another is shown; picking one in the History swaps it in. Not saved. */
   parked?: ChatPane[];
   /** Where the chat moved to another account (or agent) of its profile, in order; drawn as a divider in the timeline. Saved. */
@@ -148,6 +148,8 @@ export interface RotationMarker {
   /** A handoff: what the new agent was given, shown on the "context passed" card. */
   brief?: string;
   mode?: "summary" | "transcript";
+  /** The accounts as their own PC names them: set on the markers of another PC's chat, whose profiles this one can't look up. */
+  names?: { from: string; to: string };
 }
 
 /** What makes a chat tab a delegated child's view. */
@@ -164,6 +166,11 @@ interface DelegateTab {
 /** The per-conversation fields of a chat tab: those of the shown one live on the tab itself, parked ones here. */
 export interface ChatPane {
   paneKey: string;
+  agent: AgentCli;
+  profileId?: string;
+  rotations?: RotationMarker[];
+  firstPrompt?: string;
+  diagnosis?: ChatDiagnosis;
   label: string;
   sessionId?: string;
   viewId?: string;

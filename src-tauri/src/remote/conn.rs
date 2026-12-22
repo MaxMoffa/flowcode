@@ -98,7 +98,7 @@ pub(super) async fn run_link(
         host_name: shared.host_name(),
         app_version: Some(env!("CARGO_PKG_VERSION").to_string()),
         proto: Some(proto::PROTOCOL_VERSION),
-        caps: proto::CAPABILITIES.iter().map(|c| c.to_string()).chain(crate::headless::users_mode().then(|| "users".to_string())).chain(agent_admin_cap()).collect(),
+        caps: proto::CAPABILITIES.iter().filter(|c| **c != "chatHandoff" || !crate::headless::active()).map(|c| c.to_string()).chain(crate::headless::users_mode().then(|| "users".to_string())).chain(agent_admin_cap()).collect(),
         user: conn.ready_user(),
     });
     // A desktop app takes the first `ready` for its handshake and never shows it: it hears who it is once more.

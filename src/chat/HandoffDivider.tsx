@@ -30,14 +30,14 @@ export function HandoffDivider({ marker, onOpenPrevious }: { marker: RotationMar
 }
 
 /** The pill of a handoff being prepared: a spinner and "{from} is preparing the handover to {to}…", with a way out. */
-export function HandoffPending({ from, to, moving, onCancel }: { from: string; to: string; moving: boolean; onCancel: () => void }) {
+export function HandoffPending({ from, to, moving, onCancel }: { from: string; to: string; moving: boolean; onCancel?: () => void }) {
   const { t } = useI18n();
   return (
     <div className="chat-handoff-divider" role="status">
       <span className="chat-handoff-pill is-busy">
         <span className="chat-spinner" aria-hidden="true" />
         <span>{moving ? t("chat.handoff.moving") : t("chat.handoff.preparing", { from, to })}</span>
-        {!moving && (
+        {!moving && onCancel && (
           <button type="button" className="chat-handoff-abort" onClick={onCancel}>
             {t("chat.handoff.abort")}
           </button>

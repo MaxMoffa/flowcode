@@ -1,7 +1,7 @@
-import type { AppTab, ChatPane, ChatTab } from "./types";
+import type { AppTab, ChatPane, ChatTab, RotationMarker } from "./types";
 import { newTabId } from "./tabId";
 import { basename } from "../lib/path";
-import { CLI_INFO } from "../agents/cliInfo";
+import { CLI_INFO, type AgentCli } from "../agents/cliInfo";
 
 /** Patches a chat tab's fields as its view reports them. */
 export function patchChatTab(tabs: AppTab[], id: string, patch: Partial<ChatTab>): AppTab[] {
@@ -17,19 +17,30 @@ export function patchChatPane(tabs: AppTab[], tabId: string, paneKey: string, pa
   });
 }
 
-/** `next` becomes the conversation shown in chat tab `t`; the one shown until now is parked, its agent keeps running. */
-export function swapChatPane(t: ChatTab, next: ChatPane): ChatTab {
-  const current: ChatPane = { paneKey: t.paneKey ?? t.id, label: t.label, sessionId: t.sessionId, viewId: t.viewId, status: t.status, talked: t.talked, lastActiveAt: t.lastActiveAt, acpVersion: t.acpVersion };
+/** `next` becomes the conversation shown in chat tab `t`; the one shown until now is parked, its agent keeps running (`park` false: it leaves the tab, so its agent ends). */
+export function swapChatPane(t: ChatTab, next: ChatPane, park = true): ChatTab {
+  const current: ChatPane = {
+    paneKey: t.paneKey ?? t.id, agent: t.agent, profileId: t.profileId, label: t.label, sessionId: t.sessionId, viewId: t.viewId, status: t.status, talked: t.talked,
+    lastActiveAt: t.lastActiveAt, acpVersion: t.acpVersion, rotations: t.rotations, firstPrompt: t.firstPrompt, diagnosis: t.diagnosis,
+  };
+  const others = (t.parked ?? []).filter((p) => p.paneKey !== next.paneKey);
   return {
     ...t,
     paneKey: next.paneKey,
+    agent: next.agent,
+    profileId: next.profileId,
     label: next.label,
     sessionId: next.sessionId,
     viewId: next.viewId,
     status: next.status,
     talked: next.talked,
     lastActiveAt: next.lastActiveAt,
-    parked: [...(t.parked ?? []).filter((p) => p.paneKey !== next.paneKey), current],
+    acpVersion: next.acpVersion,
+    rotations: next.rotations,
+    firstPrompt: next.firstPrompt,
+    diagnosis: next.diagnosis,
+    accountSwitch: undefined,
+    parked: park ? [...others, current] : others,
   };
 }
 
@@ -39,11 +50,27 @@ export function showChatSession(tabs: AppTab[], tabId: string, sessionId: string
   return tabs.map((t) => {
     if (t.id !== tabId || t.kind !== "chat" || t.sessionId === sessionId) return t;
     const found = t.parked?.find((p) => p.sessionId === sessionId);
-    return swapChatPane(t, found ?? { paneKey: newTabId("chat"), label: basename(t.cwd) || CLI_INFO[t.agent].name, sessionId, viewId: t.viewId, lastActiveAt });
+    return swapChatPane(t, found ?? { paneKey: newTabId("chat"), agent: t.agent, profileId: t.profileId, label: basename(t.cwd) || CLI_INFO[t.agent].name, sessionId, viewId: t.viewId, lastActiveAt });
   });
 }
 
-/** Starts a fresh conversation in chat tab `tabId`, beside the one shown (which keeps running in the background). */
-export function newChatPane(tabs: AppTab[], tabId: string): AppTab[] {
-  return tabs.map((t) => (t.id === tabId && t.kind === "chat" ? swapChatPane(t, { paneKey: newTabId("chat"), label: basename(t.cwd) || CLI_INFO[t.agent].name, viewId: t.viewId, talked: false }) : t));
+/** What a fresh conversation in a chat tab is started with; absent = like the one shown. */
+export interface NewPane {
+  agent: AgentCli;
+  profileId?: string;
+  label?: string;
+  firstPrompt?: string;
+  rotations?: RotationMarker[];
+  /** The conversation shown ends instead of going on in the background (it was handed over to this one). */
+  replace?: boolean;
+}
+
+/** Starts a fresh conversation in chat tab `tabId`. The one shown keeps running in the background, unless nothing was ever said in it. */
+export function newChatPane(tabs: AppTab[], tabId: string, pane?: NewPane): AppTab[] {
+  return tabs.map((t) => {
+    if (t.id !== tabId || t.kind !== "chat") return t;
+    const { agent, profileId, label, firstPrompt, rotations, replace } = pane ?? { agent: t.agent, profileId: t.profileId };
+    const untouched = t.talked === false && t.status !== "busy" && t.status !== "waiting";
+    return swapChatPane(t, { paneKey: newTabId("chat"), agent, profileId, label: label ?? (basename(t.cwd) || CLI_INFO[agent].name), viewId: t.viewId, talked: false, firstPrompt, rotations }, !replace && !untouched);
+  });
 }

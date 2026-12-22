@@ -18,6 +18,7 @@ import { ProfileSelect } from "../profiles/ProfileSelect";
 import { ChangelogIcon, ChatIcon, GearIcon } from "../app/icons";
 import { SWEEP_DASHES } from "../../shared/busySweep";
 import { useTerminalSettings } from "./TerminalSettingsContext";
+import { GroupChipBody, GroupMembers, groupChipTitle, useActiveTabSlide } from "./TabGroupParts";
 import "./tabstrip.css";
 
 interface TabStripProps {
@@ -614,6 +615,7 @@ export function TabStrip({
   // Groups change the row's width too (chips, collapsed members).
   const rowContent = useMemo(() => ({ tabs, groups }), [tabs, groups]);
   const { canScrollLeft, canScrollRight } = useRowOverflow(viewportRef, rowContent);
+  useActiveTabSlide(viewportRef, activeId);
   const { tabOffscreenGlow } = useTerminalSettings();
   const toolSettings = useAgentToolsSettings();
   // The tabs an agent is calling the user from (see src/calls): their logo pulses.
@@ -1200,8 +1202,7 @@ export function TabStrip({
 
   function renderChip(group: TabGroup, members: AppTab[]) {
     const status = group.collapsed ? groupAttention(members.map(attentionOf)) : null;
-    const name = group.name || t("tabs.group.unnamed");
-    const title = `${name} - ${t("tabs.group.tabCount", { count: members.length })}`;
+    const title = groupChipTitle(group.name, members.length, status);
     return (
       <div
         role="button"
@@ -1247,9 +1248,7 @@ export function TabStrip({
         }}
         onMouseLeave={scheduleHidePeek}
       >
-        {group.name && <span className="term-tab-group-name">{group.name}</span>}
-        {group.collapsed && <span className="term-tab-group-count">{members.length}</span>}
-        {status && <span className={"term-tab-group-status is-" + status}>{status === "waiting" ? "?" : null}</span>}
+        <GroupChipBody name={group.name} count={members.length} status={status} />
       </div>
     );
   }
@@ -1271,11 +1270,13 @@ export function TabStrip({
       <div
         key={"group-" + group.id}
         data-group-id={group.id}
-        className={"term-tab-group" + (group.collapsed ? " is-collapsed" : "") + (draggedGroupId === group.id ? " is-dragging" : "")}
+        className={"term-tab-group" + (group.collapsed ? " is-collapsed" : "") + (members.some((x) => x.id === activeId) ? " has-active" : "") + (draggedGroupId === group.id ? " is-dragging" : "")}
         style={{ "--group-color": colorVar(group.color) } as CSSProperties}
       >
         {renderChip(group, members)}
-        {!group.collapsed && members.map(renderTab)}
+        <GroupMembers collapsed={group.collapsed} count={members.length} still={!!drag?.dragging}>
+          {members.map(renderTab)}
+        </GroupMembers>
       </div>,
     );
   }

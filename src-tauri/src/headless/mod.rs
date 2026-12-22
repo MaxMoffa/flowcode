@@ -363,10 +363,14 @@ pub fn pty_exited(app: &AppHandle, pty_id: &str) {
 // ---- chats ------------------------------------------------------------------------------------------------
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct NewChat {
     cwd: Option<String>,
     cli: String,
     profile: Option<String>,
+    /// The chat tab that takes the new conversation; `None` = a new tab.
+    #[serde(default)]
+    tab_id: Option<String>,
 }
 
 /// A client's "new chat tab" (the payload of the `remote://new-chat` event).
@@ -388,7 +392,7 @@ pub(crate) fn auto_permissions(app: &AppHandle) -> bool {
 
 /// Opens a chat tab of agent `cli` in `cwd` for the MCP server; the chat's id.
 async fn open_chat_tab(app: &AppHandle, cli: &str, cwd: String) -> Result<String, String> {
-    crate::homectx::scope(owner_home(None), open_chat(app, None, NewChat { cwd: Some(cwd), cli: cli.to_string(), profile: None })).await
+    crate::homectx::scope(owner_home(None), open_chat(app, None, NewChat { cwd: Some(cwd), cli: cli.to_string(), profile: None, tab_id: None })).await
 }
 
 /// Closes the chat `chat_id` and its tab, whoever opened it.
@@ -418,9 +422,69 @@ async fn open_chat(app: &AppHandle, user: Option<&str>, req: NewChat) -> Result<
     let started = crate::chat::start_headless_chat(app.clone(), req.cli.clone(), cwd, profile, cfg.shell, cfg.tools, true).await?;
     // The session id is known from the start: the tab can be listed at once (a window learns it the same way).
     let chat_id = started.chat_id.clone();
-    add(app, Tab::Chat { tab_id: uuid::Uuid::new_v4().to_string(), chat_id: started.chat_id, label: req.cli, session_id: started.session_id, owner });
+    let new = Tab::Chat { tab_id: uuid::Uuid::new_v4().to_string(), chat_id: started.chat_id, label: req.cli, session_id: started.session_id, owner };
+    match req.tab_id {
+        Some(tab_id) => put_in_tab(app, &tab_id, new),
+        None => add(app, new),
+    }
     watch_chats(app);
     Ok(chat_id)
+}
+
+/// Puts chat `new` in chat tab `tab_id`, whose conversation ends (it stays in the History). A conversation still
+/// working is not cut short: the new one then gets a tab of its own, right after it.
+fn put_in_tab(app: &AppHandle, tab_id: &str, new: Tab) {
+    let live = app.state::<crate::chat::ChatState>().list();
+    let working = |id: &str| live.iter().any(|c| c.chat_id == id && matches!(c.status, crate::chat::ChatStatus::Busy | crate::chat::ChatStatus::Waiting));
+    let old = {
+        let mut tabs = lock(&TABS);
+        replace_or_insert(&mut tabs, tab_id, new, working)
+    };
+    report(app);
+    if let Some(Tab::Chat { chat_id, .. }) = old {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = crate::chat::chat_close(app, chat_id).await;
+        });
+    }
+}
+
+/// The list side of `put_in_tab`: the chat that left the list, if one did.
+fn replace_or_insert(tabs: &mut Vec<Tab>, tab_id: &str, mut new: Tab, working: impl Fn(&str) -> bool) -> Option<Tab> {
+    let at = tabs.iter().position(|t| matches!(t, Tab::Chat { tab_id: id, .. } if id == tab_id));
+    match at {
+        Some(i) if !matches!(&tabs[i], Tab::Chat { chat_id, .. } if working(chat_id)) => {
+            if let Tab::Chat { tab_id: id, .. } = &mut new {
+                *id = tab_id.to_string();
+            }
+            Some(std::mem::replace(&mut tabs[i], new))
+        }
+        Some(i) => {
+            tabs.insert(i + 1, new);
+            None
+        }
+        None => {
+            tabs.push(new);
+            None
+        }
+    }
+}
+
+/// A client moving a tab to position `index` of the list (the `order` clients are told).
+pub fn move_tab(app: &AppHandle, pty_id: Option<&str>, tab_id: Option<&str>, index: usize) {
+    {
+        let mut tabs = lock(&TABS);
+        let Some(from) = tabs.iter().position(|t| match t {
+            Tab::Terminal { pty_id: id, .. } => pty_id == Some(id.as_str()),
+            Tab::Chat { tab_id: id, .. } => tab_id == Some(id.as_str()),
+        }) else {
+            return;
+        };
+        let tab = tabs.remove(from);
+        let to = index.min(tabs.len());
+        tabs.insert(to, tab);
+    }
+    report(app);
 }
 
 /// Closes every terminal and chat of `user` (their account was turned off or removed).
@@ -493,6 +557,21 @@ fn sync_chats(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn chat(tab: &str, chat: &str) -> Tab {
+        Tab::Chat { tab_id: tab.into(), chat_id: chat.into(), label: String::new(), session_id: String::new(), owner: String::new() }
+    }
+
+    #[test]
+    fn a_new_conversation_takes_the_chats_tab_unless_it_works() {
+        let mut tabs = vec![chat("t1", "c1"), chat("t2", "c2")];
+        let old = replace_or_insert(&mut tabs, "t1", chat("new", "c3"), |_| false);
+        assert!(matches!(old, Some(Tab::Chat { chat_id, .. }) if chat_id == "c1"));
+        assert_eq!(tabs.iter().map(Tab::tab_id).collect::<Vec<_>>(), ["t1", "t2"]);
+        let old = replace_or_insert(&mut tabs, "t1", chat("new", "c4"), |id| id == "c3");
+        assert!(old.is_none());
+        assert_eq!(tabs.iter().map(Tab::tab_id).collect::<Vec<_>>(), ["t1", "new", "t2"]);
+    }
 
     #[test]
     fn prompts_are_recognised_by_their_last_character() {

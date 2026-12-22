@@ -1,4 +1,4 @@
-import { Suspense, type KeyboardEvent } from "react";
+import { Suspense, useCallback, useState, type KeyboardEvent } from "react";
 import { useI18n } from "../i18n";
 import { AGENT_CLIS, CLI_INFO, type AgentCli } from "../agents/cliInfo";
 import { agentCliIcon } from "../plugins/icons";
@@ -8,7 +8,10 @@ import type { ChatStatus } from "../chat/chatTypes";
 import "../chat/chat.css";
 import "../agentViews/builtins";
 import { AgentHeader } from "../agentViews/AgentHeader";
-import { ChatViewIcon, CopyIcon, SessionMenuHead, StopIcon, TerminalViewIcon, ViewSwitch } from "../agentViews/SessionMenu";
+import { HandoffPanel } from "../chat/HandoffPanel";
+import { canHandOver } from "../chat/handoffFlow";
+import { useRemoteHandoff } from "./useRemoteHandoff";
+import { ChatViewIcon, CopyIcon, HandoffIcon, SessionMenuHead, StopIcon, TerminalViewIcon, ViewSwitch } from "../agentViews/SessionMenu";
 import { agentView, resolveAcpView } from "../agentViews/registry";
 import { dropGhost, expectNewTab, terminalLike, selectRemoteKey, sendToHost, useHost, useHostState } from "./remoteHosts";
 import { useRemoteChat } from "./useRemoteChat";
@@ -31,6 +34,13 @@ export function RemoteChatView({ hostId, chatId, hidden }: { hostId: string; cha
   const View = resolveAcpView(undefined).component;
   const { model, sessionId } = chat;
   const nav = useOpenSubagent(model.items, hidden);
+  const handoff = useRemoteHandoff(hostId, info, model.status);
+  const handoffAllowed = handoff.available && !model.task;
+  const [handoffPanel, setHandoffPanel] = useState(false);
+  const [menuSignal, setMenuSignal] = useState(0);
+  const onMenuOpen = useCallback((open: boolean) => {
+    if (!open) setHandoffPanel(false);
+  }, []);
 
   if (!info) return <div className="chat-view remote-empty" style={hidden ? { display: "none" } : undefined}>{t("remoteHosts.chatGone")}</div>;
 
@@ -55,11 +65,31 @@ export function RemoteChatView({ hostId, chatId, hidden }: { hostId: string; cha
 
   // Same shortcut as a local chat: Ctrl+` hands the session to a terminal (not mid-turn).
   function onViewKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.ctrlKey && e.shiftKey && e.code === "KeyH" && handoffAllowed) {
+      e.preventDefault();
+      setHandoffPanel(true);
+      setMenuSignal((n) => n + 1);
+      return;
+    }
     if (e.ctrlKey && e.key === "`" && canTerminal && online && !working) {
       e.preventDefault();
       toTerminal();
     }
   }
+
+  const handoffPanelOf = (onBack: () => void, onDone: () => void) => (
+    <HandoffPanel
+      agent={agent}
+      profileId={info.profile}
+      source={handoff.source}
+      canStart={!handoff.pending && canHandOver(status, model.items)}
+      onBack={onBack}
+      onStart={(entry, mode) => {
+        handoff.start(entry, mode);
+        onDone();
+      }}
+    />
+  );
 
   /** A view asking for another one; the terminal is the other PC's own tab. */
   function switchView(id: string) {
@@ -71,12 +101,13 @@ export function RemoteChatView({ hostId, chatId, hidden }: { hostId: string; cha
     <RemoteChatImageProvider hostId={hostId} chatId={chatId}>
       <RemoteLinks hostId={hostId} chatId={chatId} cwd={info.cwd}>
       <div className="chat-view" style={hidden ? { display: "none" } : undefined} onKeyDown={onViewKeyDown}>
-        <AgentHeader icon={agentCliIcon(agent)} title={info.label} subtitle={`${label} · ${basename(info.cwd)} · ${host?.hostName ?? ""}`} status={status} subagent={nav.sub ? subagentHeader(nav.sub, nav.back) : null} extra={<RemoteContextPill hostId={hostId} chatId={chatId} cli={agent} profile={info.profile} label={info.label} busy={working} />}>
+        <AgentHeader icon={agentCliIcon(agent)} title={info.label} subtitle={`${label} · ${basename(info.cwd)} · ${host?.hostName ?? ""}`} status={status} subagent={nav.sub ? subagentHeader(nav.sub, nav.back) : null} extra={<RemoteContextPill hostId={hostId} chatId={chatId} cli={agent} profile={info.profile} label={info.label} busy={working} />} openSignal={menuSignal} onMenuOpen={onMenuOpen}>
           {(close) => {
             const menuAction = (action: () => void) => {
               close();
               action();
             };
+            if (handoffPanel && handoffAllowed) return handoffPanelOf(() => setHandoffPanel(false), close);
             return (
               <>
                 <SessionMenuHead title={info.label} lines={[`${label} · ${basename(info.cwd)}`, host?.hostName ?? ""]} path={info.cwd} />
@@ -88,6 +119,13 @@ export function RemoteChatView({ hostId, chatId, hidden }: { hostId: string; cha
                   ]}
                 />
                 <div className="chat-menu-sep" role="separator" />
+                {handoff.supported && (
+                  <button type="button" role="menuitem" className="chat-menu-item" disabled={!handoffAllowed} onClick={() => setHandoffPanel(true)}>
+                    <HandoffIcon />
+                    <span>{t("chat.handoff.menu")}</span>
+                    <kbd className="chat-menu-kbd">Ctrl+Shift+H</kbd>
+                  </button>
+                )}
                 <button type="button" role="menuitem" className="chat-menu-item" disabled={!sessionId} onClick={() => menuAction(() => sessionId && void navigator.clipboard.writeText(sessionId).catch(() => {}))}>
                   <CopyIcon />
                   <span>{t("chat.menu.copyId")}</span>
@@ -111,10 +149,16 @@ export function RemoteChatView({ hostId, chatId, hidden }: { hostId: string; cha
           </div>
         )}
 
+        {handoff.failed && (
+          <div className="chat-offline-strip" role="alert" style={{ margin: "0 12px 6px" }}>
+            <span>{t("remoteHosts.handoffFailed", { name: host?.hostName ?? "" })}</span>
+          </div>
+        )}
+
         {chat.phase === "ready" ? (
           View && (
             <Suspense fallback={null}>
-              <View session={chat} agent={agent} hidden={hidden} cwd={info.cwd} title={info.label} onSwitchView={switchView} onOpenFile={(path) => openRemoteFile({ hostId, path })} openSubagent={nav.sub} onOpenSubagent={nav.open} onOpenDelegate={openDelegate} />
+              <View session={chat} agent={agent} hidden={hidden} cwd={info.cwd} title={info.label} onSwitchView={switchView} onOpenFile={(path) => openRemoteFile({ hostId, path })} openSubagent={nav.sub} onOpenSubagent={nav.open} onOpenDelegate={openDelegate} rotations={handoff.rotations} renderHandoff={handoffAllowed ? ({ onBack, onDone }) => handoffPanelOf(onBack, onDone) : undefined} handoffPending={handoff.pending} loadPrior={handoff.loadPrior} />
             </Suspense>
           )
         ) : (

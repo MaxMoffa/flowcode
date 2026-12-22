@@ -983,6 +983,7 @@ export const it = {
   "remoteHosts.newFolder": "Cartella sull'altro PC",
   "remoteHosts.terminalClosed": "Terminale chiuso",
   "remoteHosts.chatGone": "Questa chat non è più aperta sull'altro PC.",
+  "remoteHosts.handoffFailed": "L'altro PC ({name}) non ha completato il passaggio. La chat continua con lo stesso agente.",
   "remoteHosts.openAsTerminal": "Apri come terminale",
   "remoteHosts.history.error": "Impossibile leggere la cronologia dell'altro PC.",
   "remoteHosts.explorer.project": "Cartella del progetto",

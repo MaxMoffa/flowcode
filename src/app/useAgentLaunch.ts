@@ -13,6 +13,7 @@ import { accountText, baseProfileId, profileForPath, type ProfileEntry } from ".
 import type { AgentSession } from "../agents/agentSessions";
 import { historySessionPath } from "../agents/historyDelete";
 import { autoResumeMessage } from "../agents/autoResumeSettings";
+import { newChatPane, type NewPane } from "../tabs/chatPanes";
 import { handoffPrompt } from "../../shared/handoff";
 import type { SwitchInfo } from "../agentViews/types";
 import { openProviderAuth } from "../profiles/providerAuth";
@@ -354,6 +355,22 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
     return true;
   }
 
+  /** Starts a new conversation of `pane.agent` in chat tab `tabId` instead of a new tab: the one it shows goes on in the background and
+   * stays in the History (see `newChatPane`). Resolves false, nothing changed, when the agent can't start or the tab can't take it. */
+  async function startChatInTab(tabId: string, pane: NewPane): Promise<boolean> {
+    // A delegate's tab is its child's; one taking over a terminal is still loading that session.
+    const find = () => latestRef.current.tabs.find((x): x is ChatTab => x.id === tabId && x.kind === "chat" && !x.delegate && !x.handoffFrom);
+    const tab = find();
+    if (!tab) return false;
+    const inWsl = !!wslDistroOfPath(tab.cwd) || wslDistroOfShell(tab.shell) !== undefined;
+    if (!inWsl && !(await ensureCliReady(pane.agent, pane.profileId))) return false;
+    if (!inWsl && pane.agent === "vibe") await invoke("vibe_ensure_model", { profile: pane.profileId ?? null }).catch(() => {});
+    if (!find()) return false;
+    setTabs((prev) => newChatPane(prev, tabId, pane));
+    recordRecentAgent(tab.cwd, tab.shell, "chat", pane.agent);
+    return true;
+  }
+
   /** Moves chat tab `tabId` to another account of its agent: the profile changes, so the chat restarts on the same session. A divider is recorded. */
   async function switchChatAccount(tabId: string, toRef: string | null, info: SwitchInfo): Promise<boolean> {
     const tab = latestRef.current.tabs.find((x): x is ChatTab => x.id === tabId && x.kind === "chat");
@@ -388,8 +405,8 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
     patchChatTab(tabId, { profileId: tab.accountSwitch.fromRef ?? undefined, accountSwitch: undefined, rotations });
   }
 
-  /** Moves chat tab `tabId`'s work to another agent of its profile: a new chat of `entry` takes the tab's place and is told where
-   * the old transcript is. False (nothing changed) when the transcript can't be located. */
+  /** Moves chat tab `tabId`'s work to another agent of its profile: a new conversation of `entry` takes the old one's place
+   * in the same tab and is told where the old transcript is. False (nothing changed) when the transcript can't be located. */
   async function handoffChatAgent(tabId: string, entry: ProfileEntry, info: SwitchInfo): Promise<boolean> {
     const tab = latestRef.current.tabs.find((x): x is ChatTab => x.id === tabId && x.kind === "chat");
     if (!tab || !info.sessionId) return false;
@@ -417,13 +434,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
       mode: brief ? "summary" : "transcript",
     };
     const rotations = [...(tab.rotations ?? []).filter((m) => m.prevSession), marker];
-    return openChatTab(entry.cli, tab.cwd, {
-      profileId: entry.ref ?? undefined,
-      replaceTabId: tabId,
-      shell: tab.shell,
-      firstPrompt,
-      onCreated: (id) => patchChatTab(id, { rotations }),
-    });
+    return startChatInTab(tabId, { agent: entry.cli, profileId: entry.ref ?? undefined, label: tab.label, firstPrompt, rotations, replace: true });
   }
 
   /** The account's name in the "continued with" toast: its sign-in, with the agent first when it is another one. */
@@ -819,7 +830,7 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
   }
   return {
     resumeAgentSession, checkCliAndMaybeLaunch, loginProfile, launchAgentInNewTab, launchAgentFromNewTab,
-    openChatTab, switchChatAccount, settleChatAccountSwitch, handoffChatAgent, rotateTerminalAccount, browserHintFolder, openDelegateTab, stableChatCallbacks, switchChatToTerminal,
+    openChatTab, startChatInTab, switchChatAccount, settleChatAccountSwitch, handoffChatAgent, rotateTerminalAccount, browserHintFolder, openDelegateTab, stableChatCallbacks, switchChatToTerminal,
     switchTerminalToChat, finishHandoff, failHandoff,
   };
 }

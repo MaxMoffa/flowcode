@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tab raggruppate · nuovo aspetto</title>
+<style>
+  :root { --bg:#15110e; --surface:#1f1a16; --bar:#1a1612; --fg:#ece4da; --fg-muted:#a39887; --border:rgba(236,228,218,.1); --accent:#d9a35b; --on-accent:#1a140f; --busy:#7fb0e0; --wait:#e3c35a; --done:#8fb98a;
+    --red:#e07a6c; --orange:#e39a56; --green:#7fbf7a; --teal:#5fbfb0; --blue:#6fa3e0; --purple:#a58ae0; --pink:#e07fb0; --chip-fg:#16110d; }
+  body.carta { --bg:#f3ece1; --surface:#fdf8f0; --bar:#efe6d8; --fg:#2b241d; --fg-muted:#7a6d5d; --border:rgba(43,36,29,.13); --accent:#b07a2f; --on-accent:#fff; --busy:#3f78b5; --wait:#b08a12; --done:#4f8a49;
+    --red:#c4513f; --orange:#c77526; --green:#4f8f48; --teal:#2f8f84; --blue:#3f72b5; --purple:#7a5cc0; --pink:#c0508a; --chip-fg:#fff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 "Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--fg); padding:28px 32px 80px; }
+  main { max-width:1120px; margin:0 auto; }
+  h1 { margin:0 0 6px; font-size:22px; }
+  .lead { margin:0; color:var(--fg-muted); max-width:76ch; }
+  .ctl { position:sticky; top:0; z-index:5; display:flex; gap:18px; flex-wrap:wrap; padding:14px 0; margin-bottom:14px; background:var(--bg); }
+  .ctl div { display:flex; gap:6px; align-items:center; }
+  .ctl span { font-size:12px; color:var(--fg-muted); }
+  .ctl button { font:inherit; font-size:12.5px; padding:5px 11px; border-radius:8px; border:0; cursor:pointer; color:var(--fg); background:color-mix(in srgb,var(--fg) 8%,transparent); }
+  .ctl button.on { color:var(--on-accent); background:var(--accent); }
+  section { margin:0 0 44px; }
+  h2 { margin:0 0 4px; font-size:17px; }
+  h2 i { font-style:normal; display:inline-block; min-width:26px; padding:1px 8px; margin-right:9px; border-radius:6px; background:var(--accent); color:var(--on-accent); font-size:12.5px; text-align:center; }
+  h2 em { font-style:normal; font-size:12px; font-weight:600; color:var(--accent); margin-left:8px; }
+  .d { margin:0 0 12px; color:var(--fg-muted); max-width:86ch; font-size:13px; }
+  .cap { margin:12px 0 5px; font-size:12px; color:var(--fg-muted); }
+  .notes { margin:10px 0 0; font-size:12.5px; color:var(--fg-muted); max-width:92ch; }
+  .notes b { color:var(--fg); }
+
+  /* la barra, come nell'app */
+  .bar { height:44px; display:flex; align-items:flex-end; gap:2px; padding:0 8px 6px; background:var(--bar); border-radius:12px; box-shadow:0 0 0 1px var(--border); overflow-x:auto; overflow-y:hidden; scrollbar-width:none; }
+  .t { position:relative; display:flex; align-items:center; gap:7px; height:30px; padding:0 10px; width:146px; flex:none; border-radius:10px; border:1px solid var(--border); background:rgba(0,0,0,.03); color:var(--fg-muted); font:500 12px/1 "JetBrains Mono",ui-monospace,Consolas,monospace; white-space:nowrap; cursor:pointer; }
+  .small .t { width:104px; }
+  .t span.l { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; line-height:1.4; }
+  .t .x { opacity:.5; }
+  .t.on { background:color-mix(in srgb,var(--accent) 22%,transparent); border-color:color-mix(in srgb,var(--accent) 55%,transparent); color:var(--fg); font-weight:700; }
+  .t.busy { border-color:color-mix(in srgb,var(--busy) 60%,transparent); }
+  .t.wait { border-color:color-mix(in srgb,var(--wait) 65%,transparent); }
+  .ag { flex:none; width:14px; height:14px; border-radius:4px; display:grid; place-items:center; font:800 8.5px/1 "Segoe UI",sans-serif; color:#fff; }
+  .cl { background:#c8623f; } .cx { background:#5b5750; } .ge { background:#3d70c0; } .sh { color:var(--fg-muted); box-shadow:inset 0 0 0 1px var(--fg-muted); }
+  .t.busy .ag::after, .t.wait .ag::after { content:""; position:absolute; left:20px; top:5px; width:6px; height:6px; border-radius:50%; background:var(--busy); box-shadow:0 0 0 2px var(--bar); }
+  .t.wait .ag::after { background:var(--wait); }
+
+  .g { display:flex; align-items:flex-end; gap:2px; flex:none; }
+  .g > button { font:inherit; border:0; background:none; color:inherit; cursor:pointer; position:relative; display:flex; align-items:center; gap:6px; flex:none; user-select:none; white-space:nowrap; }
+  .g > button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .g .nm { max-width:110px; overflow:hidden; text-overflow:ellipsis; line-height:1.4; }
+  .small .g .nm { max-width:70px; }
+  .g .ct { display:none; }
+  .g.shut .ct { display:inline; }
+  .g.shut .t { display:none; }
+  .st { display:none; }
+  .g.shut .st { display:block; position:absolute; top:-3px; right:-3px; width:9px; height:9px; border-radius:50%; background:var(--busy); box-shadow:0 0 0 2px var(--bar); }
+  .g.shut .st.w { background:var(--wait); }
+  .dot { display:none; flex:none; width:8px; height:8px; border-radius:50%; background:var(--gc); }
+  .chev { display:none; flex:none; width:9px; height:9px; }
+  .g.shut .chev { transform:rotate(-90deg); }
+
+  /* oggi */
+  .v0 .g { margin:0 5px; box-shadow:0 4.5px 0 -2px var(--gc); }
+  .v0 .g > button { height:24px; margin:0 2px 3px 0; padding:0 9px; border-radius:8px; background:var(--gc); color:var(--chip-fg); font:700 11.5px/1 "Segoe UI",sans-serif; }
+  .v0 .g.anon:not(.shut) > button { width:16px; padding:0; }
+  .v0 .g.anon .nm { display:none; }
+  .v0 .ct { padding:2px 5px; border-radius:5px; background:rgba(0,0,0,.16); font-size:10.5px; }
+
+  /* A vassoio: 30px come le tab sciolte; dentro, 2px di margine e tab da 26 */
+  body { --ms:220ms; --ease:cubic-bezier(.2,.8,.2,1); }
+  body.slow { --ms:1100ms; }
+  .vA .g { height:30px; margin:0 3px; padding:2px; gap:0; align-items:center; border-radius:10px; background:color-mix(in srgb,var(--gc) 14%,transparent); transition:background var(--ms) var(--ease); }
+  .vA .g:hover { background:color-mix(in srgb,var(--gc) 19%,transparent); }
+  .vA .g > button { height:26px; padding:0 8px; border-radius:8px; font:600 12px/1 "Segoe UI",sans-serif; color:color-mix(in srgb,var(--gc) 55%,var(--fg)); transition:background var(--ms) var(--ease); }
+  .vA .g > button:hover { background:color-mix(in srgb,var(--gc) 16%,transparent); }
+  .vA .g.shut.has-on > button { background:color-mix(in srgb,var(--gc) 32%,var(--surface)); }
+  .vA .g.anon .nm { display:none; }
+  /* il pallino c'è solo a gruppo chiuso; senza nome resta sempre, o non ci sarebbe niente da cliccare */
+  .vA .dot { display:block; width:8px; height:8px; transition:width var(--ms) var(--ease),margin var(--ms) var(--ease),opacity var(--ms),transform var(--ms) var(--ease); }
+  .vA .g:not(.shut):not(.anon) .dot { width:0; margin-right:-6px; opacity:0; transform:scale(0); }
+  .vA .ct { display:block; width:0; margin-left:-6px; opacity:0; transform:scale(.5); overflow:hidden; color:var(--fg-muted); font-weight:500; line-height:1.4; transition:width var(--ms) var(--ease),margin var(--ms) var(--ease),opacity var(--ms),transform var(--ms) var(--ease); }
+  .vA .g.shut .ct { display:block; width:8px; margin-left:0; opacity:1; transform:none; }
+  .vA .st { display:block; position:absolute; top:-3px; right:-3px; width:9px; height:9px; border-radius:50%; background:var(--busy); box-shadow:0 0 0 2px var(--bar); transform:scale(0); transition:transform var(--ms) var(--ease); }
+  .vA .st.w { background:var(--wait); }
+  .vA .g.shut .st { transform:scale(1); animation:pulse 1.4s ease-in-out infinite; }
+  .vA .tabs { position:relative; display:flex; gap:2px; height:26px; margin-left:2px; transition:margin var(--ms) var(--ease); }
+  .vA .g.shut .tabs { width:0; margin-left:0; overflow:hidden; }
+  .vA .g .t { height:26px; border-color:transparent; border-radius:8px; background:transparent; transition:background var(--ms) var(--ease),color var(--ms),opacity var(--ms),transform var(--ms) var(--ease); }
+  .vA .g.shut .t { display:flex; opacity:0; transform:translateX(-14px); }
+  .vA .g .t:nth-of-type(2) { transition-delay:35ms; } .vA .g .t:nth-of-type(3) { transition-delay:70ms; }
+  .vA .g .t:hover:not(.on) { background:color-mix(in srgb,var(--gc) 12%,transparent); }
+  .vA .g .t.on { background:transparent; }
+  /* il fondo della tab attiva: uno per gruppo, scorre da una tab all'altra */
+  .vA .hl { position:absolute; top:0; left:0; height:26px; border-radius:8px; background:color-mix(in srgb,var(--gc) 34%,var(--surface)); opacity:0; transition:transform var(--ms) var(--ease),width var(--ms) var(--ease),opacity var(--ms); }
+  .vA .t.busy .ag::after { animation:pulse 1.4s ease-in-out infinite; }
+  .vA .t.wait .ag::after { animation:ring 1.6s ease-out infinite; }
+  .vA .t .ag::after { top:3px; }
+  @keyframes pulse { 50% { opacity:.4; } }
+  @keyframes ring { 0% { box-shadow:0 0 0 0 var(--wait); } 70%,100% { box-shadow:0 0 0 6px transparent; } }
+  @media (prefers-reduced-motion:reduce) { body, body.slow { --ms:1ms; } .vA * { animation:none !important; } }
+  details > summary { cursor:pointer; margin:0 0 24px; padding:10px 0; font-weight:600; border-top:1px solid var(--border); }
+
+  /* B sottotono */
+  .vB .g { margin:0 7px; }
+  .vB .g > button { height:30px; padding:0 7px 0 4px; font:600 12px/1 "Segoe UI",sans-serif; color:var(--fg-muted); }
+  .vB .g > button:hover { color:var(--fg); }
+  .vB .g .chev { display:block; color:var(--gc); }
+  .vB .g.anon .nm { display:none; }
+  .vB .g .t { border-color:color-mix(in srgb,var(--gc) 34%,transparent); }
+  .vB .g .t.on { background:color-mix(in srgb,var(--gc) 24%,transparent); border-color:color-mix(in srgb,var(--gc) 70%,transparent); }
+  .vB .g .t.busy { border-color:color-mix(in srgb,var(--busy) 60%,transparent); }
+  .vB .g .t.wait { border-color:color-mix(in srgb,var(--wait) 65%,transparent); }
+  .vB .ct { color:var(--gc); }
+
+  /* C pezzo unico */
+  .vC .g { gap:0; margin:0 5px; height:30px; border-radius:10px; box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gc) 48%,transparent); }
+  .vC .g > button { height:30px; padding:0 10px; border-radius:10px 0 0 10px; background:color-mix(in srgb,var(--gc) 22%,transparent); color:color-mix(in srgb,var(--gc) 45%,var(--fg)); font:600 12px/1 "Segoe UI",sans-serif; }
+  .vC .g.shut > button { border-radius:10px; }
+  .vC .g.anon .nm { display:none; }
+  .vC .g.anon .dot { display:block; }
+  .vC .g .t { border:0; border-radius:0; background:none; }
+  .vC .g .t::before { content:""; position:absolute; left:0; top:7px; bottom:7px; width:1px; background:color-mix(in srgb,var(--gc) 30%,transparent); }
+  .vC .g .t:last-child { border-radius:0 10px 10px 0; }
+  .vC .g .t.on { background:color-mix(in srgb,var(--gc) 30%,transparent); }
+  .vC .ct { opacity:.75; font-weight:500; }
+
+  /* D cartella: nome sopra */
+  .vD .g { position:relative; margin:0 5px; }
+  .vD .g:not(.shut) { padding-top:12px; }
+  .vD .g:not(.shut) > button { position:absolute; top:0; left:3px; height:12px; padding:0; gap:4px; font:600 10.5px/1 "Segoe UI",sans-serif; color:color-mix(in srgb,var(--gc) 70%,var(--fg)); }
+  .vD .g:not(.shut) .nm { max-width:190px; line-height:12px; }
+  .vD .g:not(.shut) .t { height:26px; border-radius:8px; border-top:2px solid var(--gc); }
+  .vD .g .t.on { background:color-mix(in srgb,var(--gc) 26%,transparent); }
+  .vD .g.anon:not(.shut) .dot { display:block; width:6px; height:6px; }
+  .vD .g.anon .nm { display:none; }
+  .vD .g.shut > button { height:26px; padding:0 9px; border-radius:8px; border-top:2px solid var(--gc); background:color-mix(in srgb,var(--gc) 14%,transparent); font:600 12px/1 "Segoe UI",sans-serif; }
+  .vD .g.shut.anon .dot { display:block; }
+  .vD .ct { color:var(--fg-muted); font-weight:500; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tab raggruppate: nuovo aspetto</h1>
+  <p class="lead">Variante A scelta, ora animata e alta quanto le tab normali. Clicca il nome di un gruppo per chiuderlo o aprirlo, una tab per portarla davanti, la × per chiuderla.</p>
+  <div class="ctl">
+    <div data-k="theme"><span>Tema</span><button class="on" data-v="">Scuro</button><button data-v="carta">Carta</button></div>
+    <div data-k="size"><span>Tab</span><button class="on" data-v="">Normali</button><button data-v="small">Compatte</button></div>
+    <div data-k="speed"><span>Animazioni</span><button class="on" data-v="">Normali</button><button data-v="slow">Rallentate</button></div>
+    <div><button id="add">Aggiungi tab al primo gruppo</button></div>
+  </div>
+  <div id="list"></div>
+</main>
+<script>
+const VARIANTS = [
+  { k:"vA", n:"A", rec:1, t:"Vassoio animato", d:"Il gruppo è un fondo tenue alto 30px, come le tab accanto. Nome e tab stanno dentro, a 2px dal bordo.", p:"<b>Apri/chiudi:</b> il vassoio scorre in larghezza, le tab entrano una dopo l'altra, compaiono il pallino colorato e il numero; riaprendo spariscono. Un gruppo senza nome tiene il pallino anche da aperto, per poterlo chiudere. <b>Cambio tab:</b> il fondo della tab attiva scorre fino a quella nuova. <b>Stato:</b> pallino che pulsa se l'agente lavora, con un anello se aspetta te; a gruppo chiuso passa sull'angolo del nome. <b>Chiuso con la tab attiva dentro:</b> il nome si riempie di colore. Con le animazioni ridotte di sistema i cambi sono immediati." },
+  { k:"v0", n:"Oggi", t:"Blocco pieno e sottolineatura", d:"Com'è adesso, per confronto.", p:"Il blocco colorato pesa più della tab attiva, è più basso delle tab accanto e porta un terzo stile (pieno, grassetto) in una barra fatta di contorni leggeri. La linea sotto resta staccata dalle tab." },
+  { k:"vB", n:"B", t:"Sottotono", d:"Nessun blocco: una freccia colorata, il nome in grigio, e il bordo delle tab prende il colore del gruppo.", p:"<b>A favore:</b> la più leggera, le tab restano identiche a quelle sciolte. <b>Contro:</b> i confini del gruppo si leggono meno, e il bordo è già usato per lo stato dell'agente: su quelle tab il colore del gruppo sparisce." },
+  { k:"vC", n:"C", t:"Pezzo unico", d:"Nome e tab uniti in un solo controllo con un contorno comune e divisori sottili.", p:"<b>A favore:</b> compatta, fa risparmiare spazio, ordinata con molte tab. <b>Contro:</b> le singole tab si distinguono meno, e trascinarne una fuori è meno intuitivo." },
+  { k:"vD", n:"D", t:"Nome sopra", d:"Il nome sta in piccolo sopra la prima tab, con una riga colorata sul bordo alto di ogni tab.", p:"<b>A favore:</b> il nome non occupa posto in larghezza. <b>Contro:</b> testo piccolo (10,5px), tab più basse di 4px rispetto a quelle sciolte, bersaglio piccolo per chiudere il gruppo." },
+];
+const T = (l, a, c = "") => ({ l, a, c });
+const BARS = [
+  ["Gruppo aperto, gruppo senza nome, gruppo chiuso con un agente che aspetta te", [
+    T("flowcode", "sh"),
+    { name:"Backend", col:"teal", tabs:[T("api auth", "cl", "on"), T("migrazioni", "cx", "busy"), T("test db", "sh")] },
+    { name:"", col:"pink", tabs:[T("bozza logo", "ge"), T("icone", "cl")] },
+    { name:"Documenti", col:"blue", shut:1, st:"w", tabs:[T("guida", "cl", "wait"), T("note", "cl"), T("sito", "cx")] },
+    T("prove", "cl"),
+  ]],
+  ["Due gruppi attaccati, uno chiuso al lavoro, nome lungo", [
+    { name:"Rilascio", col:"orange", tabs:[T("changelog", "cl"), T("firma", "sh", "wait")] },
+    { name:"Interfaccia telefono", col:"purple", tabs:[T("home", "cl"), T("drawer", "cl", "on")] },
+    { name:"Bug", col:"red", shut:1, st:"b", tabs:[T("crash", "cx", "busy"), T("blocco", "cl")] },
+    { name:"", col:"green", shut:1, tabs:[T("a", "sh"), T("b", "sh")] },
+    T("terminale", "sh"),
+  ]],
+];
+const LET = { cl:"C", cx:"X", ge:"G", sh:"›" };
+const tab = (x) => `<div class="t ${x.c}"><span class="ag ${x.a}">${LET[x.a]}</span><span class="l">${x.l}</span><span class="x">×</span></div>`;
+const group = (g, A) => `<div class="g${g.shut ? " shut" : ""}${g.name ? "" : " anon"}" style="--gc:var(--${g.col})"><button aria-expanded="${!g.shut}" aria-label="Gruppo ${g.name || "senza nome"}"><svg class="chev" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 3.5 5 7l3.5-3.5"/></svg><span class="dot"></span><span class="nm">${g.name}</span><span class="ct">${g.tabs.length}</span>${g.st ? `<span class="st ${g.st}"></span>` : ""}</button>${A ? `<div class="tabs"><span class="hl"></span>${g.tabs.map(tab).join("")}</div>` : g.tabs.map(tab).join("")}</div>`;
+const section = (v) => `<section class="${v.k}"><h2><i>${v.n}</i>${v.t}${v.rec ? "<em>scelta</em>" : ""}</h2><p class="d">${v.d}</p>${BARS.map(([cap, items]) => `<p class="cap">${cap}</p><div class="bar">${items.map((x) => (x.tabs ? group(x, v.k === "vA") : tab(x))).join("")}</div>`).join("")}<p class="notes">${v.p}</p></section>`;
+document.getElementById("list").innerHTML = section(VARIANTS[0]) + section(VARIANTS[1]) + `<details><summary>Varianti scartate (B, C, D)</summary>${VARIANTS.slice(2).map(section).join("")}</details>`;
+
+const ms = () => parseFloat(getComputedStyle(document.body).getPropertyValue("--ms"));
+/** Mette il fondo attivo sotto la tab attiva del gruppo; senza `slide` ci arriva di colpo. */
+function place(g, slide = true) {
+  const hl = g.querySelector(".hl"), on = g.querySelector(".t.on");
+  g.classList.toggle("has-on", !!on);
+  if (!hl) return;
+  if (!on) return void (hl.style.opacity = 0);
+  if (!slide || hl.style.opacity !== "1") { hl.style.transition = "opacity var(--ms)"; }
+  hl.style.width = on.offsetWidth + "px";
+  hl.style.transform = `translateX(${on.offsetLeft}px)`;
+  hl.offsetWidth;
+  hl.style.transition = "";
+  hl.style.opacity = 1;
+}
+const placeAll = (slide) => document.querySelectorAll(".vA .g").forEach((g) => place(g, slide));
+/** Anima la larghezza di `el` da quella che ha ora a quella che avrà dopo `change`. */
+function resize(el, change) {
+  const from = el.getBoundingClientRect().width;
+  el.getAnimations().forEach((a) => a.id === "w" && a.cancel());
+  change();
+  const to = el.getBoundingClientRect().width;
+  const a = el.animate([{ width: from + "px", overflow: "hidden" }, { width: to + "px", overflow: "hidden" }], { duration: ms(), easing: "cubic-bezier(.2,.8,.2,1)" });
+  a.id = "w";
+  return a;
+}
+function closeTab(t) {
+  const g = t.closest(".g");
+  t.style.minWidth = "0";
+  t.style.pointerEvents = "none";
+  const wasOn = t.classList.contains("on");
+  const next = t.nextElementSibling?.matches(".t") ? t.nextElementSibling : t.previousElementSibling?.matches(".t") ? t.previousElementSibling : null;
+  const a = t.animate([{ width: t.offsetWidth + "px", opacity: 1 }, { width: 0, opacity: 0, paddingLeft: 0, paddingRight: 0 }], { duration: ms(), easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" });
+  a.onfinish = () => {
+    t.remove();
+    if (wasOn && next) next.classList.add("on");
+    if (!g) return;
+    const n = g.querySelectorAll(".t").length;
+    if (!n) return g.remove();
+    g.querySelector(".ct").textContent = n;
+    place(g);
+  };
+}
+document.getElementById("add").addEventListener("click", () => {
+  const g = document.querySelector(".vA .g");
+  if (!g) return;
+  if (g.classList.contains("shut")) g.querySelector("button").click();
+  const box = g.querySelector(".tabs");
+  resize(box, () => box.insertAdjacentHTML("beforeend", tab(T("nuova", "cl"))));
+  box.lastElementChild.animate([{ opacity: 0, transform: "translateX(-14px)" }, { opacity: 1, transform: "none" }], { duration: ms(), easing: "ease-out" });
+  g.querySelector(".ct").textContent = g.querySelectorAll(".t").length;
+});
+document.addEventListener("click", (e) => {
+  const chip = e.target.closest(".g > button");
+  if (chip) {
+    const g = chip.parentElement, box = g.querySelector(".tabs");
+    const flip = () => chip.setAttribute("aria-expanded", String(!g.classList.toggle("shut")));
+    if (box) { resize(box, flip); place(g, false); } else flip();
+    return;
+  }
+  const t = e.target.closest(".t");
+  if (t && e.target.closest(".x") && t.closest(".vA")) return closeTab(t);
+  if (t) {
+    const bar = t.closest(".bar");
+    bar.querySelectorAll(".t.on").forEach((x) => x.classList.remove("on"));
+    t.classList.add("on");
+    if (t.closest(".vA")) bar.querySelectorAll(".g").forEach((g) => place(g));
+    return;
+  }
+  const b = e.target.closest(".ctl button[data-v]");
+  if (!b) return;
+  b.parentElement.querySelectorAll("button").forEach((x) => { x.classList.toggle("on", x === b); if (x.dataset.v) document.body.classList.toggle(x.dataset.v, x === b); });
+  placeAll(false);
+});
+placeAll(false);
+</script>
+</body>
+</html>

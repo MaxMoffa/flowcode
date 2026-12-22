@@ -7,12 +7,14 @@ import { FileTypeIcon } from "../sidebar/fileIcons";
 import { basename } from "../lib/path";
 import { useConfirmDialog } from "../dialog/ConfirmDialogContext";
 import { BusySweep, ColorSwatch, GroupEditor, TabScrollArrows, useRowOverflow } from "../terminal/TabStrip";
+import { GroupChipBody, GroupMembers, groupChipTitle, useActiveTabSlide } from "../terminal/TabGroupParts";
 import { MenuIcons } from "../context-menu/menuIcons";
 import { useOpenContextMenu, type ContextMenuItem } from "../context-menu/ContextMenuContext";
-import { closeLauncherTab, closeRemoteEntry, connectHost, openLauncherTab, remoteCallTabId, remoteEntries, selectRemoteKey, sendToHost, useHost, useHostState, type RemoteEntry } from "./remoteHosts";
+import { closeLauncherTab, closeRemoteEntry, connectHost, openLauncherTab, remoteCallTabId, remoteEntries, selectRemoteKey, sendToHost, shownEntries, useHost, useHostState, type RemoteEntry } from "./remoteHosts";
 import { statusLabel } from "./HostSelector";
 import { closeRemoteEditor, showRemoteEditor, useRemoteEditors } from "./remoteFiles";
 import { RemoteNewTab } from "./RemoteNewTab";
+import { useRemoteTabDrag } from "./useRemoteTabDrag";
 import { useFolderFirst } from "./ProjectLauncher";
 import { groupAttention, isTabColor, TAB_COLORS, type TabColor } from "../tabs/tabGroups";
 import type { ClientMsg, TabGroupInfo } from "../../shared/remote-types";
@@ -70,7 +72,9 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
   const editors = useRemoteEditors(hostId);
   const confirm = useConfirmDialog();
   const openMenu = useOpenContextMenu();
-  const entries = remoteEntries(tabs, chats);
+  const drag = useRemoteTabDrag(hostId, shownEntries(remoteEntries(tabs, chats), pendingTab), (host?.caps ?? []).includes("tabOps"));
+  const { entries, viewportRef } = drag;
+  useActiveTabSlide(viewportRef, activeKey && !editors.front ? remoteCallTabId(hostId, activeKey) : null);
   const caps = host?.caps ?? [];
   const [newDialog, setNewDialog] = useState(false);
   const folderFirst = useFolderFirst(hostId);
@@ -89,7 +93,6 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
   // A group collapsed/expanded from here, until the other PC's next report says so.
   const [collapsedOverride, setCollapsedOverride] = useState<ReadonlyMap<string, boolean>>(new Map());
   const inputRef = useRef<HTMLInputElement>(null);
-  const viewportRef = useRef<HTMLDivElement>(null);
   const { canScrollLeft, canScrollRight } = useRowOverflow(viewportRef, entries.map((e) => `${e.key}:${entryLabel(e)}`).join("|") + "|" + editors.tabs.map((e) => e.path).join("|"));
 
   useEffect(() => {
@@ -266,26 +269,34 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
             const label = entryLabel(entry);
             const cwd = entry.kind === "pty" ? entry.tab.cwd : entry.chat.cwd;
             const win = entry.kind === "pty" ? entry.tab.window : entry.chat.window;
-            const closable = entry.kind === "pty" ? caps.includes("closeTab") : caps.includes("chatCloseTab");
+            // A conversation still starting in this tab: nothing to act on yet.
+            const ghost = entry.key === pendingTab?.key;
+            const closable = !ghost && (entry.kind === "pty" ? caps.includes("closeTab") : caps.includes("chatCloseTab"));
             const deco = entryDeco(entry).color;
             const color = isTabColor(deco) ? deco : undefined;
             return (
               <div
                 key={entry.key}
                 data-tab-id={remoteCallTabId(hostId, entry.key)}
-                className={"term-tab" + (entry.key === activeKey && !editors.front ? " is-active" : "") + (color ? " has-color" : "") + " attn-" + attention}
+                data-entry-key={ghost ? undefined : entry.key}
+                className={"term-tab" + (entry.key === activeKey && !editors.front ? " is-active" : "") + (color ? " has-color" : "") + (ghost ? " is-ghost" : "") + (drag.dragging === entry.key ? " is-dragging" : "") + " attn-" + attention}
                 style={color ? ({ "--tab-color": `var(--tab-color-${color})` } as CSSProperties) : undefined}
                 title={`${label}\n${win} · ${cwd}`}
+                onPointerDown={(e) => {
+                  if (!ghost && editing !== entry.key && !(e.target as HTMLElement).closest(".term-tab-close, input")) drag.start(e, { kind: "tab", id: entry.key });
+                }}
                 onClick={() => {
+                  if (drag.justDragged()) return;
                   selectRemoteKey(hostId, entry.key);
                   showRemoteEditor(hostId, null);
                 }}
                 onDoubleClick={(e) => {
+                  if (ghost) return;
                   if ((e.target as HTMLElement).closest(".term-tab-close, input")) return;
                   startEditing(entry);
                 }}
                 onContextMenu={(e) => {
-                  const items = entryMenuItems(entry);
+                  const items = ghost ? [] : entryMenuItems(entry);
                   if (items.length) openMenu(e, items);
                   else e.preventDefault();
                 }}
@@ -342,19 +353,23 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
       while (i < entries.length && entryDeco(entries[i]).group?.id === group.id) members.push(entries[i++]);
       const collapsed = collapsedOverride.get(group.id) ?? group.collapsed;
       const status = collapsed ? groupAttention(members.map(attentionOf)) : null;
-      const name = group.name || t("tabs.group.unnamed");
-      const title = `${name} - ${t("tabs.group.tabCount", { count: members.length })}`;
+      const title = groupChipTitle(group.name, members.length, status);
+      const hasActive = !editors.front && members.some((e) => e.key === activeKey);
       const toggle = () => toggleGroup(members[0], group, collapsed);
       out.push(
-        <div key={"group:" + group.id} className={"term-tab-group" + (collapsed ? " is-collapsed" : "")} data-group-id={group.id} style={{ "--group-color": `var(--tab-color-${group.color})` } as CSSProperties}>
+        <div key={"group:" + group.id} className={"term-tab-group" + (collapsed ? " is-collapsed" : "") + (hasActive ? " has-active" : "") + (drag.dragging === "group:" + group.id ? " is-dragging" : "")} data-group-id={group.id} style={{ "--group-color": `var(--tab-color-${group.color})` } as CSSProperties}>
           <div
             role="button"
             tabIndex={0}
             aria-expanded={!collapsed}
             aria-label={title}
             title={title}
-            className={"term-tab-group-chip" + (group.name ? "" : " is-nameless") + (collapsed ? " is-collapsed" : "") + (status === "busy" ? " attn-busy" : "")}
-            onClick={toggle}
+            className={"term-tab-group-chip" + (group.name ? "" : " is-nameless") + (collapsed ? " is-collapsed" : "") + (status === "busy" ? " attn-busy" : "") + (drag.dropGroup === group.id ? " is-drop-target" : "") + (drag.dragging === "group:" + group.id ? " is-dragging" : "")}
+            data-chip-group={group.id}
+            onPointerDown={(e) => drag.start(e, { kind: "group", id: group.id })}
+            onClick={() => {
+              if (!drag.justDragged()) toggle();
+            }}
             onContextMenu={(e) => {
               if (caps.includes("tabDeco")) openMenu(e, groupMenuItems(members, group, collapsed));
               else e.preventDefault();
@@ -365,11 +380,11 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
               toggle();
             }}
           >
-            {group.name && <span className="term-tab-group-name">{group.name}</span>}
-            {collapsed && <span className="term-tab-group-count">{members.length}</span>}
-            {status && <span className={"term-tab-group-status is-" + status}>{status === "waiting" ? "?" : null}</span>}
+            <GroupChipBody name={group.name} count={members.length} status={status} />
           </div>
-          {!collapsed && members.map(renderEntry)}
+          <GroupMembers collapsed={collapsed} count={members.length} still={!!drag.dragging}>
+            {members.map(renderEntry)}
+          </GroupMembers>
         </div>,
       );
     }
@@ -421,7 +436,7 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
               </button>
             </div>
           )}
-          {pendingTab && (
+          {pendingTab && !pendingTab.standIn && (
             <div
               key={pendingTab.key}
               className={"term-tab is-ghost" + (pendingTab.key === activeKey && !editors.front ? " is-active" : "")}

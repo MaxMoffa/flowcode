@@ -5,8 +5,8 @@
   gap: 2px;
   flex: 1 1 auto;
   min-width: 0;
-  /* The 7px below the tabs (cancelled by the margin, so nothing moves) is
-     where a group's underline is drawn: overflow would clip it otherwise. */
+  /* Room under the tabs (cancelled by the margin, so nothing moves) for a
+     dragged tab's shadow: overflow would clip it otherwise. */
   padding: 0 4px 7px;
   margin-bottom: -7px;
   overflow: hidden;
@@ -671,28 +671,33 @@
   outline-offset: -3px;
 }
 
-/* ---- Tab groups (variant A: a chip, and a line under the group's tabs) ---- */
+/* ---- Tab groups: a tinted tray, as tall as a tab, holding the group's name
+   and its tabs (variant A of docs/design/tab-groups-look-variants.html; the
+   motion that needs measuring is in TabGroupParts.tsx) ---- */
 
 .tab-strip {
   --strip-bg: var(--chrome, var(--bg-elevated));
+  --group-ms: 220ms;
+  --group-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-/* Not positioned: the tabs' offsetLeft is measured from the viewport (see
-   TabStrip). The underline is a shadow 2px under the group's box - drawn in
-   the room the strip and the viewport keep below the tabs - so grouped tabs
-   sit level with the others. */
+/* Not positioned, like the box of its tabs: their offsetLeft is measured from
+   the viewport (see TabStrip). */
 .term-tab-group {
+  box-sizing: border-box;
   display: flex;
-  align-items: flex-end;
-  gap: 2px;
+  align-items: center;
   flex: 0 0 auto;
-  margin: 0 5px;
-  border-radius: 0;
-  box-shadow: 0 4.5px 0 -2px var(--group-color);
+  height: 30px;
+  margin: 0 3px;
+  padding: 2px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--group-color) 14%, transparent);
+  transition: background var(--group-ms) var(--group-ease);
 }
 
-.term-tab-group.is-collapsed .term-tab-group-chip {
-  margin-right: 0;
+.term-tab-group:hover {
+  background: color-mix(in srgb, var(--group-color) 19%, transparent);
 }
 
 .term-tab-group.is-dragging {
@@ -704,42 +709,61 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
   flex: 0 0 auto;
-  height: 24px;
-  max-width: 130px;
-  margin: 0 2px 3px 0;
-  padding: 0 9px;
+  height: 26px;
+  max-width: 150px;
+  padding: 0 8px;
   border-radius: 8px;
-  background: var(--group-color);
-  color: #16110d;
-  font: 700 11.5px/1 "Segoe UI", system-ui, sans-serif;
+  color: color-mix(in srgb, var(--group-color) 55%, var(--fg));
+  font: 600 12px/1 "Segoe UI", system-ui, sans-serif;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
-}
-
-:root[data-theme="light"] .term-tab-group-chip {
-  color: #fff;
+  transition: background var(--group-ms) var(--group-ease);
 }
 
 .tab-strip.is-compact .term-tab-group-chip {
-  max-width: 90px;
+  max-width: 105px;
 }
 
 .term-tab-group-chip:hover {
-  filter: brightness(1.08);
+  background: color-mix(in srgb, var(--group-color) 16%, transparent);
 }
 
 .term-tab-group-chip:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
-/* No name: just the colour. */
-.term-tab-group-chip.is-nameless:not(.is-collapsed) {
-  width: 16px;
-  padding: 0;
+/* Collapsed over the tab in front (another PC's strip allows it). */
+.term-tab-group.is-collapsed.has-active .term-tab-group-chip {
+  background: color-mix(in srgb, var(--group-color) 34%, transparent);
+}
+
+/* Only a collapsed group has the dot; a nameless one keeps it open too, or
+   there would be nothing to click. */
+.term-tab-group-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--group-color);
+  transition:
+    width var(--group-ms) var(--group-ease),
+    margin var(--group-ms) var(--group-ease),
+    opacity var(--group-ms) ease,
+    transform var(--group-ms) var(--group-ease);
+}
+
+.term-tab-group-chip:not(.is-collapsed) .term-tab-group-dot {
+  margin-right: 0;
+}
+
+.term-tab-group-chip:not(.is-collapsed):not(.is-nameless) .term-tab-group-dot {
+  width: 0;
+  opacity: 0;
+  transform: scale(0);
 }
 
 .term-tab-group-name {
@@ -747,47 +771,62 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 1.4;
 }
 
 .term-tab-group-count {
   flex: 0 0 auto;
-  padding: 2px 5px;
-  border-radius: 5px;
-  background: rgba(0, 0, 0, 0.16);
-  font-size: 10.5px;
+  max-width: 4ch;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-weight: 500;
+  line-height: 1.4;
+  transition:
+    max-width var(--group-ms) var(--group-ease),
+    margin var(--group-ms) var(--group-ease),
+    opacity var(--group-ms) ease;
 }
 
-:root[data-theme="light"] .term-tab-group-count {
-  background: rgba(255, 255, 255, 0.22);
+.term-tab-group-name + .term-tab-group-count {
+  margin-left: 6px;
+}
+
+.term-tab-group-chip:not(.is-collapsed) .term-tab-group-count {
+  max-width: 0;
+  margin-left: 0;
+  opacity: 0;
 }
 
 .term-tab-group-chip.is-dragging {
-  box-shadow: var(--drop-shadow, 0 4px 14px rgba(0, 0, 0, 0.18));
   cursor: grabbing;
 }
 
 .term-tab-group-chip.is-drop-target {
-  box-shadow: 0 0 0 2px var(--strip-bg), 0 0 0 4px var(--fg);
+  background: color-mix(in srgb, var(--group-color) 34%, transparent);
+  box-shadow: inset 0 0 0 2px var(--group-color);
 }
 
 .term-tab-group-chip.is-editing {
-  box-shadow: 0 0 0 2px var(--strip-bg), 0 0 0 3.5px var(--group-color);
+  box-shadow: inset 0 0 0 1.5px var(--group-color);
 }
 
 /* A collapsed group's state, in the chip's corner. */
 .term-tab-group-status {
   position: absolute;
-  top: -4px;
-  right: -4px;
-  width: 10px;
-  height: 10px;
+  top: -2px;
+  right: -2px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   box-shadow: 0 0 0 2px var(--strip-bg);
+  animation: term-tab-group-status-in var(--group-ms) var(--group-ease);
 }
 
 .term-tab-group-status.is-busy {
   background: var(--ansi-bright-blue);
-  animation: term-tab-group-pulse 1.3s ease-in-out infinite;
+  animation:
+    term-tab-group-status-in var(--group-ms) var(--group-ease),
+    term-tab-group-pulse 1.4s ease-in-out infinite;
 }
 
 .term-tab-group-status.is-done {
@@ -795,20 +834,145 @@
 }
 
 .term-tab-group-status.is-waiting {
-  top: -7px;
-  right: -7px;
-  width: 15px;
-  height: 15px;
   background: var(--ansi-bright-yellow);
-  color: #1a140f;
-  font: 800 10px/15px "Segoe UI", system-ui, sans-serif;
-  text-align: center;
+}
+
+@keyframes term-tab-group-status-in {
+  from {
+    transform: scale(0);
+  }
 }
 
 /* Like the tab's sweep, no reduced-motion rule: it is the cue that an agent works. */
 @keyframes term-tab-group-pulse {
   50% {
-    opacity: 0.45;
+    opacity: 0.4;
+  }
+}
+
+.term-tab-group-members {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  margin-left: 2px;
+}
+
+.term-tab-group-members.is-moving {
+  overflow: hidden;
+}
+
+/* In a group the tabs are flat; the one in front is a fill of the group's
+   colour. The fill is a pseudo-element so it can slide over from the tab that
+   was in front (useActiveTabSlide), under the others' text on the way. */
+/* Three classes: over the borders of a coloured tab's state. */
+.term-tab-group .term-tab-group-members .term-tab {
+  z-index: 1;
+  height: 26px;
+  border-color: transparent;
+  border-radius: 8px;
+}
+
+.term-tab-group .term-tab:not(.has-color),
+.term-tab-group .term-tab.is-active {
+  background: transparent;
+}
+
+.term-tab-group .term-tab:not(.has-color):not(.is-active):hover {
+  background: color-mix(in srgb, var(--group-color) 12%, transparent);
+}
+
+.term-tab-group .term-tab.is-active {
+  z-index: 0;
+  color: var(--fg);
+}
+
+.term-tab-group .term-tab.is-active::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -1px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--tab-color, var(--group-color)) 34%, transparent);
+}
+
+.term-tab-group .term-tab.is-dragging {
+  z-index: 2;
+}
+
+.term-tab-group .term-tab.is-dragging:not(.is-active) {
+  background: color-mix(in srgb, var(--group-color) 22%, transparent);
+}
+
+.term-tab-group-members.is-opening .term-tab {
+  animation: term-tab-group-tab-in var(--group-ms) var(--group-ease) backwards;
+}
+
+.term-tab-group-members.is-opening .term-tab:nth-child(2) {
+  animation-delay: 35ms;
+}
+
+.term-tab-group-members.is-opening .term-tab:nth-child(n + 3) {
+  animation-delay: 70ms;
+}
+
+.term-tab-group-members.is-closing .term-tab {
+  opacity: 0;
+  transition: opacity var(--group-ms) ease;
+}
+
+@keyframes term-tab-group-tab-in {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+
+/* No outline in a group, so no sweep around it either: the agent's state is a
+   dot on its icon. */
+.term-tab-group .term-tab-sweep {
+  display: none;
+}
+
+.term-tab-group .term-tab-agent {
+  position: relative;
+}
+
+.term-tab-group .term-tab.attn-busy .term-tab-agent::after,
+.term-tab-group .term-tab.attn-waiting .term-tab-agent::after,
+.term-tab-group .term-tab.attn-done .term-tab-agent::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ansi-bright-green);
+}
+
+.term-tab-group .term-tab.attn-busy .term-tab-agent::after {
+  background: var(--ansi-bright-blue);
+  animation: term-tab-group-pulse 1.4s ease-in-out infinite;
+}
+
+.term-tab-group .term-tab.attn-waiting .term-tab-agent::after {
+  background: var(--ansi-bright-yellow);
+  animation: term-tab-group-ring 1.6s ease-out infinite;
+}
+
+@keyframes term-tab-group-ring {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ansi-bright-yellow) 70%, transparent);
+  }
+  70%,
+  to {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-strip {
+    --group-ms: 1ms;
   }
 }
 

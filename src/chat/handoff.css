@@ -65,3 +65,8 @@
 /* The model menu's last row. */
 .chat-model-handoff .chat-model-more { padding: 7px 12px; color: var(--fg); font-size: 13px; text-align: left; }
 .chat-model-handoff .chat-model-more:hover { background: var(--sidebar-hover); }
+
+/* The panel in a popover of the composer: over the model pill, or over the limit card's buttons. */
+.chat-menu.chat-mode-menu.is-handoff { width: 380px; max-height: min(520px, calc(100vh - 180px)); overflow-y: auto; padding: 8px; }
+.chat-limit-handoff { position: relative; height: 0; }
+.chat-limit-handoff > .chat-menu.chat-mode-menu { left: 50%; right: auto; bottom: 58px; transform: translateX(-50%); }

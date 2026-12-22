@@ -133,8 +133,10 @@ export function RemoteHistoryPanel({ hostId, agent, visible }: { hostId: string;
       void sendToHost(hostId, { t: "newtab", cli, cwd, ...(profile != null && host?.caps.includes("newTabProfile") ? { profile } : {}) }).then(failed(token));
       return;
     }
-    const token = expectNewTab(hostId, chatLike(cli, cwd));
-    void sendToHost(hostId, { t: "newchat", cli, cwd, ...(profile != null ? { profile } : {}) }).then(failed(token));
+    // From a chat the new conversation takes its tab, the one it shows stays in the History (an older PC opens a new tab).
+    const inChat = front?.kind === "chat" ? front.chat.chatId : undefined;
+    const token = expectNewTab(hostId, chatLike(cli, cwd, inChat), undefined, inChat);
+    void sendToHost(hostId, { t: "newchat", cli, cwd, ...(profile != null ? { profile } : {}), ...(inChat ? { inChat } : {}) }).then(failed(token));
   };
 
   return (

@@ -6,6 +6,7 @@ import { readJson, writeJson } from "../lib/storage";
 import type { ChatModelOption } from "./chatTypes";
 import { GROUP_MIN, groupModels, matchesModel } from "./modelGroups";
 import { splitModelVersions } from "./modelVersions";
+import type { HandoffPanelSlot } from "../agentViews/types";
 import type { ChatSession } from "./useChat";
 
 /** Everything the arrow keys visit: the model rows, the "older versions" row and the current thinking level (Left/Right move inside that group). */
@@ -33,11 +34,13 @@ function ChipIcon({ size }: { size: number }) {
 /** The composer's model pill (beside the mode one) and the menu it opens
  * upward: the models, then the thinking level. Hidden unless the agent offers
  * a choice of either (with levels only, the pill shows just the level). */
-export default function ChatModelSelect({ chat, agent, onHandoff }: { chat: Pick<ChatSession, "models" | "setModel" | "model" | "thought" | "setThought">; agent: AgentCli; /** Opens the "continue with another agent" panel: the menu's last row. */ onHandoff?: () => void }) {
+export default function ChatModelSelect({ chat, agent, renderHandoff }: { chat: Pick<ChatSession, "models" | "setModel" | "model" | "thought" | "setThought">; agent: AgentCli; /** The "continue with another agent" panel, opened by the menu's last row in the menu's own place. */ renderHandoff?: HandoffPanelSlot }) {
   const { t } = useI18n();
   const models = chat.models;
   const thought = chat.thought;
   const [open, setOpen] = useState(false);
+  /** The open menu shows the handoff panel instead of the models. */
+  const [handing, setHanding] = useState(false);
   const anchorRef = useRef<HTMLDivElement>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -53,7 +56,14 @@ export default function ChatModelSelect({ chat, agent, onHandoff }: { chat: Pick
   const searchable = !!models && models.availableModels.length >= GROUP_MIN;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setHanding(false);
+      return;
+    }
+    if (handing) {
+      menuRef.current?.querySelector<HTMLElement>('.chat-handoff-cell[aria-checked="true"], .chat-handoff-back')?.focus();
+      return;
+    }
     const items = menuRef.current?.querySelectorAll<HTMLElement>(NAV);
     if (searchRef.current) searchRef.current.focus();
     else if (items?.length) {
@@ -61,7 +71,7 @@ export default function ChatModelSelect({ chat, agent, onHandoff }: { chat: Pick
       (current ?? items[0]).focus();
     }
     menuRef.current?.querySelector<HTMLElement>(".chat-mode-row.is-selected")?.scrollIntoView({ block: "nearest" });
-  }, [open]);
+  }, [open, handing]);
 
   if ((!models || !split) && !thought) return null;
   const currentId = models?.currentModelId ?? null;
@@ -269,7 +279,23 @@ export default function ChatModelSelect({ chat, agent, onHandoff }: { chat: Pick
         <span className="chat-mode-name">{models ? (grouped?.names.get(currentId ?? "") ?? current?.name ?? currentId) : (level?.name ?? thought?.currentId)}</span>
         {models && level && <span className="chat-model-level">· {level.name}</span>}
       </button>
-      {open && (
+      {open && handing && renderHandoff && (
+        <div
+          className="chat-menu chat-mode-menu is-handoff"
+          role="dialog"
+          aria-label={t("chat.handoff.title")}
+          ref={menuRef}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            e.stopPropagation();
+            close();
+          }}
+        >
+          {renderHandoff({ onBack: () => setHanding(false), onDone: close })}
+        </div>
+      )}
+      {open && !(handing && renderHandoff) && (
         <div className="chat-menu chat-mode-menu chat-model-menu" role="menu" aria-label={t(models ? "chat.menu.model" : "chat.menu.thinking")} ref={menuRef} onKeyDown={onMenuKeyDown}>
           <div className="chat-model-head">
             {searchable && models ? (
@@ -424,7 +450,7 @@ export default function ChatModelSelect({ chat, agent, onHandoff }: { chat: Pick
               </div>
             </div>
           )}
-          {onHandoff && (
+          {renderHandoff && (
             <div className="chat-model-handoff">
               <div className="chat-model-sep" role="separator" />
               <button
@@ -432,10 +458,7 @@ export default function ChatModelSelect({ chat, agent, onHandoff }: { chat: Pick
                 role="menuitem"
                 data-nav=""
                 className="chat-model-more"
-                onClick={() => {
-                  setOpen(false);
-                  onHandoff();
-                }}
+                onClick={() => setHanding(true)}
               >
                 {t("chat.handoff.modelRow")}
               </button>

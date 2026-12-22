@@ -180,7 +180,7 @@ ${projectCwd}`;
       open.push({ cli: tab.agent, sessionId: tab.sessionId ?? "", title: tab.label, cwd: tab.cwd, at: null, profile: tab.profileId ?? null, wslDistro: null, tabId: tab.id, status: statusOf(tab.status) });
       // Conversations of the tab running in the background.
       for (const pane of tab.parked ?? []) {
-        open.push({ cli: tab.agent, sessionId: pane.sessionId ?? "", title: pane.label, cwd: tab.cwd, at: null, profile: tab.profileId ?? null, wslDistro: null, tabId: tab.id, status: statusOf(pane.status) });
+        open.push({ cli: pane.agent, sessionId: pane.sessionId ?? "", title: pane.label, cwd: tab.cwd, at: null, profile: pane.profileId ?? null, wslDistro: null, tabId: tab.id, status: statusOf(pane.status) });
       }
     }
     for (const session of sessions ?? []) {

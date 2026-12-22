@@ -15,7 +15,7 @@ export function renderSidebarPanel(S: ShellCtx): ReactNode {
   const {
     activeAgent, activeHost, activeTab, activeTerminal, addTab, agentPinned, agentSessions, browseExplorer,
     chatClosersRef, chatTabs, delegateTabs, editorRefs, explorerLinkMode, frontTab, historyAgent,
-    launchAgentInNewTab, newChatPane, openChatTab, openDelegateTab, openDiff, openFile, openHistoryTab,
+    launchAgentInNewTab, newChatPane, openChatTab, startChatInTab, openDelegateTab, openDiff, openFile, openHistoryTab,
     renderAgentPanel, resolveStartDir, resumeAgentSession, setExplorerLinkMode, setSidebarTab, shellId, sidebarCwd,
     sidebarTab, tabShell, termRefs, terminalTabs,
   } = S;
@@ -92,7 +92,9 @@ export function renderSidebarPanel(S: ShellCtx): ReactNode {
                     // Mid-turn it must not end: it goes on in the background, found again in the History.
                     if (closer && (chat.status === "busy" || chat.status === "waiting")) newChatPane(chat.id);
                     else if (closer) closer.clear();
-                    // Otherwise a new tab, of the same kind as the one the History is shown for: a chat's opens a chat
+                    // Another agent or profile: still this tab, the conversation it shows stays in the History.
+                    else if (frontTab?.kind === "chat" && !frontTab.delegate) void startChatInTab(frontTab.id, { agent: cli, profileId });
+                    // Otherwise a new tab, of the same kind as the one the History is shown for: a delegate's opens a chat
                     // (in the same shell, so a WSL chat stays in its distro), a terminal's a terminal.
                     else if (frontTab?.kind === "chat") void openChatTab(cli, cwd, { profileId, shell: frontTab.shell });
                     // A WSL agent's new session stays in its distro (its cwd is a Linux path).

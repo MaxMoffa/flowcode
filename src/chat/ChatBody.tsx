@@ -265,7 +265,7 @@ function PriorSegment({ marker, items, onOpenPrevious }: { marker: RotationMarke
 
 /** The built-in "chat" view: the conversation as a timeline (messages, tool
  * activity on a rail, permission requests) and a floating composer under it. */
-export default function ChatBody({ session: chat, agent, hidden, cwd, openSubagent: sub = null, onOpenSubagent, onOpenDelegate, rotations, onSwitchAccount, onSwitchSettled, onHandoffAgent, onOpenPrevious, handoffStartRef, onOpenHandoff }: AgentViewProps) {
+export default function ChatBody({ session: chat, agent, hidden, cwd, openSubagent: sub = null, onOpenSubagent, onOpenDelegate, rotations, onSwitchAccount, onSwitchSettled, onHandoffAgent, onOpenPrevious, handoffStartRef, renderHandoff: handoffSlot, handoffPending, loadPrior }: AgentViewProps) {
   const { t, language } = useI18n();
   const { model, phase, queued } = chat;
   // The connection came back after a drop: a green "back online" strip for a moment.
@@ -505,7 +505,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   }, [sub, rotations, timeline, olderHas, startIdx]);
   const priors = useMemo(() => priorMarkers(rotations), [rotations]);
   const showPriors = !sub && !attached && priors.length > 0 && !olderHas && startIdx === 0;
-  const priorItems = usePriorSegments(priors.map((m) => m.prevSession.sessionId), showPriors);
+  const priorItems = usePriorSegments(priors.map((m) => m.prevSession.sessionId), showPriors, loadPrior);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const windowState = useRef({ timeline, startIdx, olderHas, olderLoading, load: olderApi?.load });
   windowState.current = { timeline, startIdx, olderHas, olderLoading, load: olderApi?.load };
@@ -604,7 +604,15 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
     };
   }, [handoffStartRef, handoffSkip]);
   const limitChips = useLimitChips(agent, chat.profileId, showLimit && !handoffSkip);
-  const handoffBusy = handoff.stage !== "idle";
+  const handoffBusy = handoff.stage !== "idle" || !!handoffPending;
+  // A subagent's chat isn't the one to hand over.
+  const renderHandoff = sub ? undefined : handoffSlot;
+  const [limitHandoff, setLimitHandoff] = useState(false);
+  const limitHandoffRef = useRef<HTMLDivElement>(null);
+  useOutsideClose(limitHandoff, [limitHandoffRef], () => setLimitHandoff(false), { escape: true, ignore: (el) => !!el.closest("[data-limit-handoff]") });
+  useEffect(() => {
+    if (!showLimit) setLimitHandoff(false);
+  }, [showLimit]);
   // The limit's reset schedules the "continue" message: the backend sends it by itself once the limit is over (this view only arms it, once per limit).
   const autoResume = useAutoResumeSettings();
   const armedLimit = useRef<string | null>(null);
@@ -1345,6 +1353,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
           {handoffBusy && handoff.target && (
             <HandoffPending from={CLI_INFO[agent].name} to={CLI_INFO[handoff.target.cli].name} moving={handoff.stage === "moving"} onCancel={handoff.cancel} />
           )}
+          {handoffPending && <HandoffPending from={CLI_INFO[agent].name} to={CLI_INFO[handoffPending.to].name} moving={handoffPending.moving} />}
           {showLive && (
             <div className="chat-working">
               <FrogThinking
@@ -1512,6 +1521,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
             )}
           </ChatPondEnd>
         ) : showLimit ? (
+          <>
           <ChatPondEnd kind="limit" resetAt={limitResetAt} hidden={hidden} note={model.resume ? t("chat.resume.pondNote") : undefined}>
             {limitChips.map((entry) => {
               const account = accountText(entry.ident, t("profiles.apiKey"), false);
@@ -1522,8 +1532,8 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                 </button>
               );
             })}
-            {onOpenHandoff && !handoffSkip && (
-              <button type="button" className="chat-btn" onClick={onOpenHandoff}>
+            {renderHandoff && !handoffBusy && (
+              <button type="button" className="chat-btn" data-limit-handoff="" aria-haspopup="dialog" aria-expanded={limitHandoff} onClick={() => setLimitHandoff((on) => !on)}>
                 {t("chat.handoff.other")}
               </button>
             )}
@@ -1531,6 +1541,15 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
               {t("chat.pond.limit.write")}
             </button>
           </ChatPondEnd>
+          {limitHandoff && renderHandoff && (
+            // Beside the card, not in it: the pond clips what leaves its box.
+            <div className="chat-limit-handoff" ref={limitHandoffRef}>
+              <div className="chat-menu chat-mode-menu is-handoff" role="dialog" aria-label={t("chat.handoff.title")}>
+                {renderHandoff({ onBack: () => setLimitHandoff(false), onDone: () => setLimitHandoff(false) })}
+              </div>
+            </div>
+          )}
+          </>
         ) : (
           <div className={"chat-composer-wrap is-stack" + (composerSwapped ? " has-swap" : "")}>
             {offline ? (
@@ -1851,7 +1870,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                 <div className="chat-seg">
                   {chat.canAttach && <ChatAttachMenu disabled={phase !== "ready"} onPickFile={() => fileInputRef.current?.click()} onPasteImage={() => void pasteImage()} extraItems={connectorsRow} />}
                   <ChatModeSelect chat={chat} agent={agent} />
-                  <ChatModelSelect chat={chat} agent={agent} onHandoff={handoffSkip || !onOpenHandoff ? undefined : onOpenHandoff} />
+                  <ChatModelSelect chat={chat} agent={agent} renderHandoff={renderHandoff} />
                 </div>
                 <span className="chat-actions-spacer" />
                 {chat.canAttach && (

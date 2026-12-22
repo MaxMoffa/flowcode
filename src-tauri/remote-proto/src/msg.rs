@@ -140,7 +140,7 @@ pub enum BrowserOp {
 
 /// What a `TabOp` does: `duplicate`, `notify` (`on`: false mutes the tab's agent
 /// notifications) or `move` (`index`: the new position in the tab's window strip,
-/// terminals and chats together; at most 1000) or `groupCollapse` (`collapsed`:
+/// terminals and chats together; at most 1000; with `group` / `wholeGroup`, see there) or `groupCollapse` (`collapsed`:
 /// collapses or expands the group the target tab belongs to; ignored for an
 /// ungrouped tab). With `tabDeco`: `color` (`color`: a tab colour name, null clears),
 /// `groupNew` (a new group holding just the tab), `groupMove` (`groupId`: an
@@ -151,7 +151,15 @@ pub enum BrowserOp {
 pub enum TabOp {
     Duplicate,
     Notify { on: bool },
-    Move { index: u32 },
+    Move {
+        index: u32,
+        /// The group the tab ends up in there (`""` = none); absent = its group is left alone. Older desktops ignore it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group: Option<String>,
+        /// Moves the tab's whole group instead, to the side of the tab at `index`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        whole_group: bool,
+    },
     GroupCollapse { collapsed: bool },
     Color { color: Option<String> },
     GroupNew,
@@ -421,6 +429,9 @@ pub enum ClientMsg {
         /// Account profile id; `""` = the default profile; absent = automatic.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         profile: Option<String>,
+        /// The chat whose tab takes the new conversation (the one it showed stays in the History); absent = a new tab.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        in_chat: Option<String>,
     },
     /// List the agent view plugins a phone may show (answered with `ServerMsg::Views`).
     Views,
@@ -1400,7 +1411,7 @@ mod tests {
         let msg: ClientMsg = serde_json::from_str(r#"{"t":"chatthought","chatId":"c1","value":"high"}"#).unwrap();
         assert_eq!(msg, ClientMsg::ChatThought { chat_id: "c1".into(), value: "high".into() });
         let msg: ClientMsg = serde_json::from_str(r#"{"t":"newchat","cli":"claude"}"#).unwrap();
-        assert_eq!(msg, ClientMsg::NewChat { cli: "claude".into(), cwd: None, profile: None });
+        assert_eq!(msg, ClientMsg::NewChat { cli: "claude".into(), cwd: None, profile: None, in_chat: None });
         let events = vec![serde_json::json!({ "seq": 1 })];
         let json = serde_json::to_value(ServerMsg::ChatEvents { chat_id: "c1".into(), events, replay: true, partial: false, has_more: None, first_seq: None }).unwrap();
         assert_eq!(json, serde_json::json!({ "t": "chatevents", "chatId": "c1", "events": [{ "seq": 1 }], "replay": true }));
@@ -1626,11 +1637,13 @@ mod tests {
         let json = serde_json::to_value(ClientMsg::TabOp { target: TabTarget::Chat { chat_id: "c1".into() }, op: TabOp::Notify { on: false } }).unwrap();
         assert_eq!(json, serde_json::json!({ "t": "tabop", "target": { "chatId": "c1" }, "op": { "kind": "notify", "on": false } }));
         let msg: ClientMsg = serde_json::from_str(r#"{"t":"tabop","target":{"ptyId":"p"},"op":{"kind":"move","index":3}}"#).unwrap();
-        assert_eq!(msg, ClientMsg::TabOp { target: TabTarget::Pty { pty_id: "p".into() }, op: TabOp::Move { index: 3 } });
+        assert_eq!(msg, ClientMsg::TabOp { target: TabTarget::Pty { pty_id: "p".into() }, op: TabOp::Move { index: 3, group: None, whole_group: false } });
         assert!(serde_json::from_str::<ClientMsg>(r#"{"t":"tabop","target":{},"op":{"kind":"duplicate"}}"#).is_err());
         for (json, op) in [
             (r#"{"kind":"color","color":"red"}"#, TabOp::Color { color: Some("red".into()) }),
             (r#"{"kind":"color","color":null}"#, TabOp::Color { color: None }),
+            (r#"{"kind":"move","index":2,"group":""}"#, TabOp::Move { index: 2, group: Some(String::new()), whole_group: false }),
+            (r#"{"kind":"move","index":2,"wholeGroup":true}"#, TabOp::Move { index: 2, group: None, whole_group: true }),
             (r#"{"kind":"groupNew"}"#, TabOp::GroupNew),
             (r#"{"kind":"groupMove","groupId":"g1"}"#, TabOp::GroupMove { group_id: "g1".into() }),
             (r#"{"kind":"ungroup"}"#, TabOp::Ungroup),

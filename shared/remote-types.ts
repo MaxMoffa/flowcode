@@ -624,7 +624,7 @@ export type ServerMsg =
 /** Which tab a `tabop` acts on. */
 type TabTarget = { ptyId: string } | { chatId: string };
 /** `tabop` actions (`tabOps` cap; `color` and the `group*` / `ungroup` ones need `tabDeco`): `notify` `on: false` mutes; `move` `index` is the position in the tab's window strip, terminals and chats together (at most 1000). */
-type TabOp = { kind: "duplicate" } | { kind: "notify"; on: boolean } | { kind: "move"; index: number } | { kind: "groupCollapse"; collapsed: boolean } | { kind: "color"; color: string | null } | { kind: "groupNew" } | { kind: "groupMove"; groupId: string } | { kind: "ungroup" } | { kind: "groupUpdate"; name?: string; color?: string } | { kind: "groupDissolve" };
+type TabOp = { kind: "duplicate" } | { kind: "notify"; on: boolean } | { kind: "move"; index: number; /** The group the tab ends up in ("" = none); absent = left alone. Older desktops ignore it. */ group?: string; /** Moves the tab's whole group instead. */ wholeGroup?: boolean } | { kind: "groupCollapse"; collapsed: boolean } | { kind: "color"; color: string | null } | { kind: "groupNew" } | { kind: "groupMove"; groupId: string } | { kind: "ungroup" } | { kind: "groupUpdate"; name?: string; color?: string } | { kind: "groupDissolve" };
 
 export type ClientMsg =
   | { t: "tabop"; target: TabTarget; op: TabOp }
@@ -719,7 +719,7 @@ export type ClientMsg =
   /** Closes the desktop chat tab (not the last one of its window). */
   | { t: "chatclosetab"; chatId: string }
   /** Opens a new desktop chat tab for `cli` in `cwd` (else the start folder). */
-  | { t: "newchat"; cli: string; cwd?: string; /** "" = the default profile; absent = automatic. */ profile?: string }
+  | { t: "newchat"; cli: string; cwd?: string; /** "" = the default profile; absent = automatic. */ profile?: string; /** The chat whose tab takes the new conversation; absent (or an older desktop) = a new tab. */ inChat?: string }
   | { t: "views" }
   /** Asks for one file of a view plugin; answered with its `viewfile` chunks. */
   | { t: "viewfile"; viewId: string; path: string }

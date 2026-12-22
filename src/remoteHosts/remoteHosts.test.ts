@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatInfo, Tab } from "../../shared/remote-types";
-import { abortExpectedTab, applyMessages, chatLike, dropGhost, expectNewTab, GHOST_PREFIX, hostStateOf, selectRemoteKey, claimBusyRefusal, errorNotice, firstNewEntry, firstNewKey, terminalLike, pickActiveKey, rememberVisit, remoteEntries, remoteCallTabId, parseRemoteCallTab, setPromptInFlight } from "./remoteHosts";
+import { abortExpectedTab, applyMessages, chatLike, dropGhost, expectNewTab, GHOST_PREFIX, hostStateOf, selectRemoteKey, claimBusyRefusal, errorNotice, firstNewEntry, firstNewKey, followHandoff, shownEntries, terminalLike, pickActiveKey, rememberVisit, remoteEntries, remoteCallTabId, parseRemoteCallTab, setPromptInFlight } from "./remoteHosts";
 
 const tab = (ptyId: string, window: string): Tab => ({ ptyId, tabId: "t" + ptyId, window, label: ptyId, cwd: "/", cols: 80, rows: 24 });
 const chat = (chatId: string, window: string): ChatInfo => ({ chatId, tabId: "t" + chatId, window, label: chatId, agent: "claude", cwd: "/" });
@@ -184,5 +184,60 @@ describe("ghost tab while a new tab is opened", () => {
     vi.advanceTimersByTime(10_001);
     expect(hostStateOf(host).pendingTab).toBeNull();
     expect(hostStateOf(host).activeKey).toBe("pty:b");
+  });
+});
+
+describe("a conversation that takes a chat's tab", () => {
+  const strip = (h: string) => {
+    const s = hostStateOf(h);
+    return shownEntries(remoteEntries(s.tabs, s.chats), s.pendingTab).map((e) => (e.kind === "chat" ? `${e.chat.agent}:${e.chat.label}` : e.key));
+  };
+  const setUp = (h: string) => {
+    applyMessages(h, [{ t: "tabs", tabs: [{ ...tab("a", "w"), order: 0 }, { ...tab("b", "w"), order: 2 }] }, { t: "chats", chats: [{ ...chat("x", "w"), order: 1 }] }]);
+    selectRemoteKey(h, "chat:x");
+  };
+  const codex = { ...chat("y", "w"), agent: "codex", order: 1 };
+
+  it("shows the new one in place of the old, even while the chat is away from the list", () => {
+    const h = "in-place-1";
+    setUp(h);
+    expectNewTab(h, chatLike("codex", "/", "x"), undefined, "x");
+    expect(strip(h)).toEqual(["pty:a", "codex:Codex", "pty:b"]);
+    applyMessages(h, [{ t: "chats", chats: [] }]);
+    expect(strip(h)).toEqual(["pty:a", "codex:Codex", "pty:b"]);
+    applyMessages(h, [{ t: "chats", chats: [codex] }]);
+    expect(strip(h)).toEqual(["pty:a", "codex:y", "pty:b"]);
+    expect(hostStateOf(h).activeKey).toBe("chat:y");
+  });
+
+  it("an older PC that opens a new tab gives the old chat back", () => {
+    const h = "in-place-2";
+    setUp(h);
+    expectNewTab(h, chatLike("codex", "/", "x"), undefined, "x");
+    applyMessages(h, [{ t: "chats", chats: [{ ...chat("x", "w"), order: 1 }, { ...codex, order: 3 }] }]);
+    expect(strip(h)).toEqual(["pty:a", "claude:x", "pty:b", "codex:y"]);
+    expect(hostStateOf(h).activeKey).toBe("chat:y");
+  });
+
+  it("follows a chat handed to another agent", () => {
+    const h = "handoff-1";
+    setUp(h);
+    followHandoff(h, "x", "codex");
+    // Still there while the brief is written.
+    applyMessages(h, [{ t: "chats", chats: [{ ...chat("x", "w"), order: 1, status: "busy" }] }]);
+    expect(hostStateOf(h).activeKey).toBe("chat:x");
+    applyMessages(h, [{ t: "chats", chats: [] }]);
+    expect(hostStateOf(h).pendingTab?.standIn?.replaces).toBe("chat:x");
+    applyMessages(h, [{ t: "chats", chats: [codex] }]);
+    expect(hostStateOf(h).activeKey).toBe("chat:y");
+  });
+
+  it("follows it too when the swap comes in one message", () => {
+    const h = "handoff-2";
+    setUp(h);
+    followHandoff(h, "x", "codex");
+    applyMessages(h, [{ t: "chats", chats: [codex] }]);
+    expect(hostStateOf(h).activeKey).toBe("chat:y");
+    expect(hostStateOf(h).pendingTab).toBeNull();
   });
 });

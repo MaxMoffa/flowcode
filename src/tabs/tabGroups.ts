@@ -160,6 +160,25 @@ export function moveTabNextTo<T extends Groupable>(
   return normalized.length === tabs.length && normalized.every((t, i) => t === tabs[i]) ? tabs : normalized;
 }
 
+/** Moves tab `id` to where tab `targetId` is (past it when it is further right), joining `group` (undefined: none). On its own
+ * place only its group changes. How a remote client's drag arrives. */
+export function placeTab<T extends Groupable>(tabs: T[], groups: readonly TabGroup[], id: string, targetId: string, group: string | undefined): T[] {
+  const from = tabs.findIndex((t) => t.id === id);
+  const to = tabs.findIndex((t) => t.id === targetId);
+  if (from === -1 || to === -1) return tabs;
+  if (from !== to) return moveTabNextTo(tabs, groups, id, targetId, to < from, group);
+  if (tabs[from].group === group) return tabs;
+  return normalizeGroups(tabs.map((t) => (t.id === id ? withGroup(t, group) : t)), groups);
+}
+
+/** Moves group `groupId` to the side of tab `targetId` it isn't on yet. */
+export function placeGroup<T extends Groupable>(tabs: T[], groupId: string, targetId: string): T[] {
+  const from = tabs.findIndex((t) => t.group === groupId);
+  const to = tabs.findIndex((t) => t.id === targetId);
+  if (from === -1 || to === -1 || tabs[to].group === groupId) return tabs;
+  return moveGroupTo(tabs, groupId, to < from ? { before: targetId } : { after: targetId });
+}
+
 /** Moves tab `id` to the very end of the strip, out of any group. */
 export function moveTabToEnd<T extends Groupable>(tabs: T[], id: string): T[] {
   const tab = tabs.find((t) => t.id === id);

@@ -14,7 +14,7 @@ describe("chatPanes", () => {
   });
 
   it("patchChatPane patches the shown pane on the tab and a parked pane in parked", () => {
-    const tabs: AppTab[] = [chat({ paneKey: "p1", parked: [{ paneKey: "p2", label: "two", sessionId: "s2" }] })];
+    const tabs: AppTab[] = [chat({ paneKey: "p1", parked: [{ paneKey: "p2", agent: "claude", label: "two", sessionId: "s2" }] })];
     const shown = patchChatPane(tabs, "c1", "p1", { label: "new" })[0] as ChatTab;
     expect(shown.label).toBe("new");
     const parked = patchChatPane(tabs, "c1", "p2", { label: "newer" })[0] as ChatTab;
@@ -23,14 +23,14 @@ describe("chatPanes", () => {
   });
 
   it("swapChatPane shows next and parks the current one", () => {
-    const out = swapChatPane(chat(), { paneKey: "p9", label: "nine", sessionId: "s9" });
+    const out = swapChatPane(chat(), { paneKey: "p9", agent: "claude", label: "nine", sessionId: "s9" });
     expect(out.paneKey).toBe("p9");
     expect(out.sessionId).toBe("s9");
     expect(out.parked).toEqual([expect.objectContaining({ paneKey: "c1", sessionId: "s1", label: "one" })]);
   });
 
   it("showChatSession swaps in a parked conversation of that session", () => {
-    const tabs: AppTab[] = [chat({ parked: [{ paneKey: "p2", label: "two", sessionId: "s2" }] })];
+    const tabs: AppTab[] = [chat({ parked: [{ paneKey: "p2", agent: "claude", label: "two", sessionId: "s2" }] })];
     const out = showChatSession(tabs, "c1", "s2")[0] as ChatTab;
     expect(out.sessionId).toBe("s2");
     expect(out.paneKey).toBe("p2");
@@ -52,5 +52,24 @@ describe("chatPanes", () => {
     expect(out.sessionId).toBeUndefined();
     expect(out.talked).toBe(false);
     expect(out.parked?.[0].sessionId).toBe("s1");
+  });
+
+  it("newChatPane can start another agent; coming back restores the first one's agent, profile and dividers", () => {
+    const rotations = [{ at: 1, reason: "manual" as const, fromCli: "claude" as const, toCli: "claude" as const }];
+    const tabs = newChatPane([chat({ profileId: "work", rotations })], "c1", { agent: "codex", profileId: "home" });
+    const out = tabs[0] as ChatTab;
+    expect(out).toMatchObject({ id: "c1", agent: "codex", profileId: "home", talked: false });
+    expect(out.rotations).toBeUndefined();
+    const back = showChatSession(tabs, "c1", "s1")[0] as ChatTab;
+    expect(back).toMatchObject({ agent: "claude", profileId: "work", rotations });
+  });
+
+  it("newChatPane drops an untouched conversation, and the shown one when it is replaced", () => {
+    const untouched = newChatPane([chat({ talked: false, status: "idle" })], "c1", { agent: "codex" })[0] as ChatTab;
+    expect(untouched.parked).toEqual([]);
+    const parked = [{ paneKey: "p2", agent: "claude" as const, label: "two", sessionId: "s2" }];
+    const handed = newChatPane([chat({ parked })], "c1", { agent: "codex", firstPrompt: "go", replace: true })[0] as ChatTab;
+    expect(handed.firstPrompt).toBe("go");
+    expect(handed.parked?.map((p) => p.sessionId)).toEqual(["s2"]);
   });
 });

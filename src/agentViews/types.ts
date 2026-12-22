@@ -1,4 +1,5 @@
-import type { ComponentType, MutableRefObject } from "react";
+import type { ComponentType, MutableRefObject, ReactNode } from "react";
+import type { ChatEvent } from "../chat/chatTypes";
 import type { AgentCli } from "../agents/cliInfo";
 import type { MessageKey } from "../i18n";
 import type { ChatSession } from "../chat/useChat";
@@ -59,9 +60,16 @@ export interface AgentViewProps {
   onOpenPrevious?: (prev: NonNullable<RotationMarker["prevSession"]>) => void;
   /** The view registers here how to start a handoff of this chat (the session menu's panel and a phone's request call it); false = it can't start now. */
   handoffStartRef?: MutableRefObject<((entry: ProfileEntry, mode: HandoffMode | "native") => boolean) | null>;
-  /** Opens the session menu on its "continue with another agent" panel. */
-  onOpenHandoff?: () => void;
+  /** The "continue with another agent" panel, for the places in the view that open it; absent when the chat can't be handed over. */
+  renderHandoff?: HandoffPanelSlot;
+  /** A handoff the view doesn't run itself (the chat of another PC, which does it there): what the timeline says meanwhile. */
+  handoffPending?: { to: AgentCli; moving: boolean } | null;
+  /** Reads the saved events of a chat a handoff left behind (null = none saved); absent: from this PC. */
+  loadPrior?: (sessionId: string) => Promise<ChatEvent[] | null>;
 }
+
+/** Draws the handoff panel inside a popover of the caller: `onBack` returns to what it showed, `onDone` closes it. */
+export type HandoffPanelSlot = (slot: { onBack: () => void; onDone: () => void }) => ReactNode;
 
 /** One way to look at an agent session, picked from the registry. */
 export interface AgentViewDef {

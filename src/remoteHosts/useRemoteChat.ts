@@ -25,7 +25,7 @@ import { openUrlInPreview } from "../browser/browserStore";
 import { getBrowserSettings } from "../browser/browserSettings";
 import { isWeb } from "../web/isWeb";
 import { newQueueId } from "../chat/useChat";
-import { cancelExpectedTab, chatLike, claimBusyRefusal, expectNewTab, onHostMessages, remoteCallTabId, sendToHost, setPromptInFlight, showRemoteNotice, useHost, useHostLink, useHostState } from "./remoteHosts";
+import { cancelExpectedTab, chatLike, claimBusyRefusal, abortExpectedTab, expectNewTab, onHostMessages, remoteCallTabId, sendToHost, setPromptInFlight, showRemoteNotice, useHost, useHostLink, useHostState } from "./remoteHosts";
 
 const queueIds = new WeakMap<object, string>();
 /** A list key for a queued message of the shared reducer (its items carry none): kept per item object. */
@@ -479,8 +479,11 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
   useEffect(() => (canClear ? registerRemoteChatClear(hostId, chatId, clear) : undefined), [canClear, hostId, chatId, clear]);
   const newChat = useCallback(() => {
     if (!infoAgent || !infoCwd) return;
-    expectNewTab(hostId, chatLike(infoAgent, infoCwd, chatId));
-    void sendToHost(hostId, { t: "newchat", cli: infoAgent, cwd: infoCwd, ...(infoProfile != null ? { profile: infoProfile } : {}) });
+    // In this chat's own tab: the conversation it shows stays in the History.
+    const token = expectNewTab(hostId, chatLike(infoAgent, infoCwd, chatId), undefined, chatId);
+    void sendToHost(hostId, { t: "newchat", cli: infoAgent, cwd: infoCwd, ...(infoProfile != null ? { profile: infoProfile } : {}), inChat: chatId }).then((ok) => {
+      if (!ok) abortExpectedTab(hostId, token);
+    });
   }, [hostId, chatId, infoAgent, infoCwd, infoProfile]);
   // The cache lifetime comes from the transcript, which only the host can read.
   const canCacheInfo = !!host?.caps.includes("chatCacheInfo");

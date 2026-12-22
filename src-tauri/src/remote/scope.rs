@@ -101,6 +101,7 @@ pub(super) fn check(msg: &ClientMsg, scope: &dyn Scope) -> Verdict {
             BrowserOp::OpenFile { root: BrowserRoot::Pty { pty_id }, .. } if pty(pty_id) => Verdict::Allow,
             _ => NOT_ALLOWED,
         },
+        ClientMsg::NewChat { in_chat: Some(id), .. } if !chat(id) => NOT_YOURS,
         ClientMsg::NewTab { cwd, .. } | ClientMsg::NewChat { cwd, .. } => within(cwd.as_deref().is_none_or(|c| c.trim().is_empty() || path_ok(c))),
         // The folder to read has to be the account's; the destination is always its own `~/progetti`, and the
         // jobs (finish / cancel) are looked up by token and owner inside `project_move`.
@@ -362,7 +363,7 @@ mod tests {
         assert!(allowed(check(&C::ChatPrompt { chat_id: "c-mine".into(), text: "hi".into(), request_id: None, attachments: Vec::new() }, &s)));
         assert!(!allowed(check(&C::ChatOpen { chat_id: "c-theirs".into(), after_seq: 0, paged: false }, &s)));
         assert!(!allowed(check(&C::ChatCancel { chat_id: "c-theirs".into() }, &s)));
-        assert!(!allowed(check(&C::TabOp { target: TabTarget::Chat { chat_id: "c-theirs".into() }, op: flowcode_remote_proto::TabOp::Move { index: 0 } }, &s)));
+        assert!(!allowed(check(&C::TabOp { target: TabTarget::Chat { chat_id: "c-theirs".into() }, op: flowcode_remote_proto::TabOp::Move { index: 0, group: None, whole_group: false } }, &s)));
         assert!(allowed(check(&C::Action { id: "a".into(), pty_id: None }, &s)));
         assert!(!allowed(check(&C::Action { id: "a".into(), pty_id: Some("theirs".into()) }, &s)));
     }
@@ -376,7 +377,7 @@ mod tests {
         assert!(!allowed(check(&C::Fs { request_id: "r".into(), request: F::Move { path: p(&mine.join("a")), destination: p(&theirs) } }, &s)));
         assert!(!allowed(check(&C::Fs { request_id: "r".into(), request: F::Search { path: "/".into(), query: "x".into(), dirs_only: false, max_depth: None, show_hidden: false } }, &s)));
         assert!(allowed(check(&C::NewTab { cwd: None, cli: None, profile: None, shell: None, command: None, type_only: false }, &s)));
-        assert!(!allowed(check(&C::NewChat { cli: "claude".into(), cwd: Some(p(&theirs)), profile: None }, &s)));
+        assert!(!allowed(check(&C::NewChat { cli: "claude".into(), cwd: Some(p(&theirs)), profile: None, in_chat: None }, &s)));
         assert!(!allowed(check(&C::History { request_id: "r".into(), cwd: "/etc".into() }, &s)));
         assert!(!allowed(check(&C::Git { request_id: "r".into(), request: GitRequest::Status { root: p(&theirs) } }, &s)));
         // The explorer's roots are answered with the account's home only.

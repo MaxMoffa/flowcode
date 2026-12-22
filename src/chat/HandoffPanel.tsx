@@ -5,16 +5,24 @@ import { useAvailableClis } from "../agents/useAvailableClis";
 import { agentCliIcon } from "../plugins/icons";
 import { accountBlockedLookup } from "../notifications/limitResetWatcher";
 import { rotationCandidates } from "../profiles/rotation";
-import { accountText, baseProfileId, entriesOf, entryForRef, useProfiles, type ProfileEntry } from "../profiles/profiles";
+import { accountText, baseProfileId, entriesOf, entryForRef, useProfiles, type ProfileEntry, type ProfilesState } from "../profiles/profiles";
 import type { HandoffMode } from "../../shared/handoff";
 import "./handoff.css";
 
 export const sameEntry = (a: ProfileEntry, b: ProfileEntry) => a.cli === b.cli && a.account === b.account;
 
+/** Where the panel's accounts come from: another PC's profiles and agents, for a chat that runs there. */
+export interface HandoffSource {
+  profiles: Pick<ProfilesState, "profiles" | "default_entries">;
+  installed: readonly AgentCli[];
+}
+
 /** The entries a chat of `agent` under `profileId` can be handed to (installed and signed in), and the one it is on. */
-export function useHandoffEntries(agent: AgentCli, profileId: string | null | undefined) {
-  const profiles = useProfiles();
-  const installed = useAvailableClis();
+export function useHandoffEntries(agent: AgentCli, profileId: string | null | undefined, source?: HandoffSource) {
+  const ownProfiles = useProfiles();
+  const ownInstalled = useAvailableClis();
+  const profiles = source?.profiles ?? ownProfiles;
+  const installed = source?.installed ?? ownInstalled;
   return useMemo(() => {
     const entries = entriesOf(profiles, baseProfileId(profileId)).filter((e) => e.logged_in && installed.includes(e.cli));
     const current = entryForRef(profiles, profileId, agent);
@@ -38,15 +46,16 @@ export function useLimitChips(agent: AgentCli, profileId: string | null | undefi
 }
 
 /** "Continue this chat with…": where the chat goes and what the new agent gets to know. Replaces the session menu in its popover. */
-export function HandoffPanel({ agent, profileId, canStart, onStart, onBack }: {
+export function HandoffPanel({ agent, profileId, canStart, source, onStart, onBack }: {
   agent: AgentCli;
   profileId: string | null | undefined;
   canStart: boolean;
+  source?: HandoffSource;
   onStart: (entry: ProfileEntry, mode: HandoffMode | "native") => void;
   onBack: () => void;
 }) {
   const { t } = useI18n();
-  const { entries, current, others } = useHandoffEntries(agent, profileId);
+  const { entries, current, others } = useHandoffEntries(agent, profileId, source);
   const [picked, setPicked] = useState<ProfileEntry | null>(null);
   const [mode, setMode] = useState<HandoffMode>("summary");
   const selected = picked ?? others[0] ?? null;

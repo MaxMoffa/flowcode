@@ -26,7 +26,7 @@ export function renderTabStack(S: ShellCtx): ReactNode {
     activeTabId, addPlugin, allPlugins, chatClosersRef, deletePlugin, dismissNewTabDialog, editorRefs,
     explicitProfileRef, failHandoff, favoritesButtonVisible, finishHandoff, getTabFontSize, handleDirtyChange,
     handleEditorRenamed, handoffs, homeDir, launchAgentFromNewTab, launchFromNewTab, loginProfile, openChangelog,
-    handoffChatAgent, openDelegateTab, openFile, patchChatPane, patchChatTab, pendingAttachRef, pendingCommandsRef,
+    handoffChatAgent, openDelegateTab, openFile, patchChatPane, pendingAttachRef, pendingCommandsRef,
     pendingEditorContentRef, pendingShellOverrideRef, pendingTypedCommandsRef, previewNewTabShell, quickActionIds,
     restoredContentRef, sessionByTab, setFavoritesButtonVisible, setHandoffs, setShortcutsDialogOpen,
     resumeAgentSession, setSidebarMode, setTabs, shellId, sidebarMode, settleChatAccountSwitch, stableChatCallbacks, switchChatAccount, switchChatToTerminal, switchTerminalToChat,
@@ -142,7 +142,7 @@ export function renderTabStack(S: ShellCtx): ReactNode {
       if (tab.kind === "chat") {
         // The shown conversation (its fields are the tab's) and the parked ones, all mounted: a hidden one keeps its agent running.
         const panes: (ChatPane & { shown: boolean })[] = [
-          { paneKey: tab.paneKey ?? tab.id, label: tab.label, sessionId: tab.sessionId, viewId: tab.viewId, status: tab.status, talked: tab.talked, lastActiveAt: tab.lastActiveAt, acpVersion: tab.acpVersion, shown: true },
+          { paneKey: tab.paneKey ?? tab.id, agent: tab.agent, profileId: tab.profileId, rotations: tab.rotations, firstPrompt: tab.firstPrompt, diagnosis: tab.diagnosis, label: tab.label, sessionId: tab.sessionId, viewId: tab.viewId, status: tab.status, talked: tab.talked, lastActiveAt: tab.lastActiveAt, acpVersion: tab.acpVersion, shown: true },
           ...(tab.parked ?? []).map((p) => ({ ...p, shown: false })),
         ];
         return (
@@ -152,7 +152,7 @@ export function renderTabStack(S: ShellCtx): ReactNode {
               // Stable callbacks (the memoized view must not re-render with every App render); they call through to this render's closures.
               const cb = stableChatCallbacks(pane.paneKey, {
                 onOpenDelegate: (delegate, wslDistro) => openDelegateTab(tab.id, delegate, wslDistro),
-                onFirstPromptSent: () => patchChatTab(tab.id, { firstPrompt: undefined }),
+                onFirstPromptSent: () => patchChatPane(tab.id, pane.paneKey, { firstPrompt: undefined }),
                 onSessionId: (sessionId) => {
                   patchChatPane(tab.id, pane.paneKey, { sessionId });
                   if (handoff) finishHandoff(tab.id, handoff);
@@ -178,7 +178,7 @@ export function renderTabStack(S: ShellCtx): ReactNode {
                 },
                 onSwitchToTerminal: (sessionId, wslDistro) => switchChatToTerminal(tab, sessionId, wslDistro),
                 onOpenFile: openFile,
-                onOpenLogin: () => { void openProviderAuth(tab.agent, tab.profileId); },
+                onOpenLogin: () => { void openProviderAuth(pane.agent, pane.profileId); },
                 onSwitchAccount: (toRef, info) => switchChatAccount(tab.id, toRef, info),
                 onHandoffAgent: (entry, info) => handoffChatAgent(tab.id, entry, info),
                 onSwitchSettled: (ok) => settleChatAccountSwitch(tab.id, ok),
@@ -189,9 +189,9 @@ export function renderTabStack(S: ShellCtx): ReactNode {
                   {/* Paths in this chat resolve against its folder and open on this PC. */}
                   <FileLinkCwdContext.Provider value={tab.cwd}>
                   <AgentSessionView
-                    agent={tab.agent}
+                    agent={pane.agent}
                     cwd={tab.cwd}
-                    profileId={tab.profileId}
+                    profileId={pane.profileId}
                     resumeSessionId={pane.sessionId}
                     strictResume={!!handoff || (pane.shown && !!tab.accountSwitch)}
                     shell={tab.shell}
@@ -202,8 +202,8 @@ export function renderTabStack(S: ShellCtx): ReactNode {
                     openTabId={tab.id}
                     onOpenDelegate={cb.onOpenDelegate}
                     viewId={pane.viewId}
-                    diagnosis={pane.shown ? tab.diagnosis : undefined}
-                    firstPrompt={pane.shown ? tab.firstPrompt : undefined}
+                    diagnosis={pane.diagnosis}
+                    firstPrompt={pane.firstPrompt}
                     onFirstPromptSent={cb.onFirstPromptSent}
                     hidden={tab.id !== activeTabId || !pane.shown}
                     title={pane.label}
@@ -216,7 +216,7 @@ export function renderTabStack(S: ShellCtx): ReactNode {
                     onSwitchToTerminal={cb.onSwitchToTerminal}
                     onOpenFile={cb.onOpenFile}
                     onOpenLogin={cb.onOpenLogin}
-                    rotations={pane.shown ? tab.rotations : undefined}
+                    rotations={pane.rotations}
                     onSwitchAccount={pane.shown ? cb.onSwitchAccount : undefined}
                     onHandoffAgent={pane.shown ? cb.onHandoffAgent : undefined}
                     onSwitchSettled={pane.shown ? cb.onSwitchSettled : undefined}

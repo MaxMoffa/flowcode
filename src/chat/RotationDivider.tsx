@@ -14,8 +14,8 @@ export function RotationDivider({ marker, onOpenPrevious }: { marker: RotationMa
     // Across agents the account alone is ambiguous: the agent comes first.
     return other ? [CLI_INFO[cli].name, account].filter(Boolean).join(" · ") : (account ?? CLI_INFO[cli].name);
   };
-  const to = name(marker.toCli, marker.toRef);
-  const from = name(marker.fromCli, marker.fromRef);
+  const to = marker.names?.to ?? name(marker.toCli, marker.toRef);
+  const from = marker.names?.from ?? name(marker.fromCli, marker.fromRef);
   const time = marker.resetAt ? new Date(marker.resetAt).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" }) : null;
   const text = marker.failed
     ? t("chat.rotation.failed", { from })

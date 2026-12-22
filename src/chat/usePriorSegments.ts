@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { withoutBriefTurns } from "../../shared/handoff";
 import { applyEvents, initialChat, settleChat, type ChatItem } from "./chatModel";
@@ -18,19 +18,25 @@ export function itemsOfEvents(events: readonly ChatEvent[]): ChatItem[] {
   return withoutBriefTurns(settleChat(applyEvents(initialChat(), events)).items);
 }
 
+type LoadPrior = (sessionId: string) => Promise<ChatEvent[] | null>;
+const loadLocal: LoadPrior = (sessionId) => invoke<ChatEvent[] | null>("chat_handoff_history", { sessionId });
+
 /** Loads the snapshots of `sessionIds` (the chats before each handoff). `undefined` in the map = still loading. */
-export function usePriorSegments(sessionIds: string[], enabled: boolean): Map<string, ChatItem[] | null | undefined> {
+export function usePriorSegments(sessionIds: string[], enabled: boolean, load: LoadPrior = loadLocal): Map<string, ChatItem[] | null | undefined> {
   const [, bump] = useState(0);
+  /** Could not be read this time (a PC out of reach): shown as missing, asked again when `load` changes. */
+  const failed = useRef(new Set<string>());
   const key = sessionIds.join("\n");
   useEffect(() => {
     if (!enabled) return;
     let live = true;
+    failed.current.clear();
     for (const sessionId of sessionIds) {
       if (loaded.has(sessionId)) continue;
-      void invoke<ChatEvent[] | null>("chat_handoff_history", { sessionId })
+      void load(sessionId)
         .then(
           (events) => remember(sessionId, events && events.length > 0 ? itemsOfEvents(events) : null),
-          () => remember(sessionId, null),
+          () => void (live && failed.current.add(sessionId)),
         )
         .then(() => live && bump((n) => n + 1));
     }
@@ -38,6 +44,6 @@ export function usePriorSegments(sessionIds: string[], enabled: boolean): Map<st
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, enabled]);
-  return new Map(sessionIds.map((id) => [id, loaded.get(id)]));
+  }, [key, enabled, load]);
+  return new Map(sessionIds.map((id) => [id, loaded.has(id) ? loaded.get(id) : failed.current.has(id) ? null : undefined]));
 }

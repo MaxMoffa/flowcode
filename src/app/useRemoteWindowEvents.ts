@@ -16,7 +16,7 @@ const appWindow = getCurrentWindow();
 export interface RemoteNewTabLaunch { shell?: string; command?: string; typeOnly?: boolean }
 
 /** A phone's tab-strip action (the `tabop` message's `op`). */
-export type RemoteTabOp = { kind: "duplicate" } | { kind: "notify"; on: boolean } | { kind: "move"; index: number } | { kind: "groupCollapse"; collapsed: boolean } | { kind: "color"; color: string | null } | { kind: "groupNew" } | { kind: "groupMove"; groupId: string } | { kind: "ungroup" } | { kind: "groupUpdate"; name?: string; color?: string } | { kind: "groupDissolve" };
+export type RemoteTabOp = { kind: "duplicate" } | { kind: "notify"; on: boolean } | { kind: "move"; index: number; group?: string; wholeGroup?: boolean } | { kind: "groupCollapse"; collapsed: boolean } | { kind: "color"; color: string | null } | { kind: "groupNew" } | { kind: "groupMove"; groupId: string } | { kind: "ungroup" } | { kind: "groupUpdate"; name?: string; color?: string } | { kind: "groupDissolve" };
 
 interface RemoteWindowEventRefs {
   remoteTabOpRef: MutableRefObject<(target: { ptyId?: string; tabId?: string }, op: RemoteTabOp) => void>;
@@ -34,7 +34,7 @@ interface RemoteWindowEventRefs {
   remoteTypedAgentRef: MutableRefObject<(ptyId: string, line: string) => void>;
   remoteChatRenameRef: MutableRefObject<(tabId: string, label: string) => void>;
   remoteChatCloseRef: MutableRefObject<(tabId: string) => void>;
-  remoteNewChatRef: MutableRefObject<(cwd: string | null, cli: string, profile: string | null | undefined) => void>;
+  remoteNewChatRef: MutableRefObject<(cwd: string | null, cli: string, profile: string | null | undefined, inTab?: string) => void>;
   remoteResumeRef: MutableRefObject<(cwd: string, sessionId: string, cli: string, wslDistro: string | null | undefined, profile: string | null | undefined, view?: "chat" | "terminal") => void>;
 }
 
@@ -118,8 +118,8 @@ export function useRemoteWindowEvents(refs: RemoteWindowEventRefs) {
       remoteTabOpRef.current({ ptyId: e.payload.ptyId, tabId: e.payload.tabId }, e.payload.op),
     );
     // A phone asking for a new chat tab here.
-    const unlistenNewChat = webview.listen<{ cwd?: string | null; cli: string; profile?: string | null }>("remote://new-chat", (e) => {
-      remoteNewChatRef.current(e.payload.cwd ?? null, e.payload.cli, e.payload.profile ?? undefined);
+    const unlistenNewChat = webview.listen<{ cwd?: string | null; cli: string; profile?: string | null; tabId?: string | null }>("remote://new-chat", (e) => {
+      remoteNewChatRef.current(e.payload.cwd ?? null, e.payload.cli, e.payload.profile ?? undefined, e.payload.tabId ?? undefined);
     });
     // A phone resuming an agent session from the history.
     const unlistenResume = webview.listen<{ cwd: string; sessionId: string; cli: string; wslDistro?: string | null; profile?: string | null; view?: string | null }>(
