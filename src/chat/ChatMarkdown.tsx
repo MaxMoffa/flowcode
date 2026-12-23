@@ -1,5 +1,5 @@
 import { memo, useMemo, type ReactNode } from "react";
-import { useLinkMenu, useOpenLink } from "../terminal/useOpenLink";
+import { useLinkMenu, useLinkTitle, useOpenLink } from "../terminal/useOpenLink";
 import { markdownImageRef, splitLinks } from "./chatLinks";
 import { ChatImageView } from "./ChatImage";
 import { MarkdownText, type MarkdownAdapters } from "../../shared/Markdown";
@@ -13,11 +13,12 @@ type OpenLink = ReturnType<typeof useOpenLink>;
 /** A link in the text: opens through the app's own link path (the terminal's, with its "ask first" menu), never by navigating the window. */
 function ChatLink({ url, open, children }: { url: string; open: OpenLink; children: ReactNode }) {
   const menu = useLinkMenu();
+  const title = useLinkTitle();
   return (
     <a
       className="chat-link"
       href={url}
-      title={url}
+      title={title(url)}
       onClick={(e) => {
         e.preventDefault();
         open(e, url);

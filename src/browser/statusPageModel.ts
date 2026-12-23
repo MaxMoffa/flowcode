@@ -7,8 +7,9 @@ import { isLocalUrl } from "./browserStore";
 
 export type StatusPageId = ArtId;
 
-/** The page an error is shown with. A refused connection to a loopback address is "the dev server is down". */
-export function statusPageFor(error: PageError): StatusPageId {
+/** The page an error is shown with. A refused connection to a loopback address is "the dev server is down"; so is any failed connection to another PC's server (`remote`), which comes through a listener of ours. */
+export function statusPageFor(error: PageError, remote = false): StatusPageId {
+  if (remote && error.kind === "offline") return "local";
   switch (error.kind) {
     case "refused":
       return isLocalUrl(error.url) ? "local" : "offline";

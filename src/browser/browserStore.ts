@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { createStore } from "../lib/externalStore";
 import { readBool, writeBool } from "../lib/storage";
 import { isPdfTarget } from "../../shared/agentOpen";
-import { isLoopbackHost } from "../../shared/loopback";
+import { isLoopbackHost, loopbackPort } from "../../shared/loopback";
 import { addCall, removeCallByKey } from "../calls/callStore";
 import { t } from "../i18n";
 import { basename } from "../lib/path";
@@ -50,8 +50,6 @@ export interface MirrorTag {
   key: string;
   /** The address this end really loads (a tunnel address for a page of the other PC's loopback): a change of it (a new tunnel) reloads the page. */
   local?: string;
-  /** The other PC's own address of a url page; with `local` it maps a tunnel address back. */
-  origin?: string;
 }
 
 export type PreviewPage =
@@ -613,6 +611,16 @@ export function syncPageUrl(id: string, url: string) {
     if (p.forward[0] === url) return { ...base, back: [...p.back, p.url], forward: p.forward.slice(1) };
     return { ...base, back: [...p.back, p.url], forward: [] };
   });
+}
+
+/** A tunnel came back on another local port: the pages opened through the old one follow it (mirrored tabs are moved by their mirror). */
+export function movePagesToPort(from: number, to: number) {
+  for (const p of store.get().pages) {
+    if (p.kind !== "url" || p.mirror || loopbackPort(p.url) !== from) continue;
+    const u = new URL(p.url);
+    u.port = String(to);
+    navigatePage(p.id, u.toString());
+  }
 }
 
 // ---- load errors ----

@@ -11,7 +11,7 @@ import { useTheme } from "../themes/ThemeContext";
 import { findPalette, resolveTerminalPalette } from "../themes/palettes";
 import { readTermColors } from "../terminal/termColors";
 import { useTerminalSettings } from "../terminal/TerminalSettingsContext";
-import { useLinkMenu, useOpenLink } from "../terminal/useOpenLink";
+import { useLinkMenu, useLinkTitle, useOpenLink } from "../terminal/useOpenLink";
 import { defaultOpensChat } from "../agentViews/defaultView";
 import { BrowserControlCards } from "../browser/BrowserControlCard";
 import { applyBrowserConsent, BROWSER_CONSENT_METHOD, type BrowserConsentInfo } from "../browser/consentRemote";
@@ -89,6 +89,9 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
   // The link under the pointer: a right click on it opens its menu (as in a local terminal).
   const hoverLinkRef = useRef<{ uri: string } | { target: PathTarget; line?: number } | null>(null);
   const linkMenu = useLinkMenu();
+  const linkTitle = useLinkTitle();
+  const linkTitleRef = useRef(linkTitle);
+  linkTitleRef.current = linkTitle;
   const pathMenu = usePathMenu();
   const pathClickRef = useRef<(event: MouseEvent, target: PathTarget, line?: number) => void>(() => {});
   pathClickRef.current = (event, target, line) => {
@@ -129,7 +132,16 @@ export function RemoteTerminalView({ hostId, ptyId, visible, cwd, agentCli }: Re
       minimumContrastRatio: 4.5,
     });
     // OSC 8 hyperlinks: http(s) only, through the app's own link menu - never xterm's default confirm() + window.open.
-    const hoverUri = { hover: (_e: MouseEvent, uri: string) => (hoverLinkRef.current = { uri }), leave: () => (hoverLinkRef.current = null) };
+    const hoverUri = {
+      hover: (_e: MouseEvent, uri: string) => {
+        hoverLinkRef.current = { uri };
+        el.title = linkTitleRef.current(uri);
+      },
+      leave: () => {
+        hoverLinkRef.current = null;
+        el.removeAttribute("title");
+      },
+    };
     term.options.linkHandler = { activate: (event, uri) => openLinkRef.current(event, uri), ...hoverUri };
     // Plain addresses in the text (its dev servers go through the tunnel, see LinkRewriteContext); only the left button opens them.
     term.loadAddon(new WebLinksAddon((event, uri) => event.button === 0 && openLinkRef.current(event, uri), hoverUri));

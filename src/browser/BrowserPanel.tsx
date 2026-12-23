@@ -49,7 +49,13 @@ import type { PresenceState } from "../hooks/usePresence";
 import { useExitGhost } from "../hooks/useExitGhost";
 import { DUR_OUT } from "../lib/motion";
 import { DownloadsBar, DownloadsButton, DownloadsPopover, useDownloads } from "./BrowserDownloads";
-import { toHostUrl } from "./mirrorUrl";
+import { remotePageOf, useRemoteEnds, type RemotePage } from "./remotePages";
+import { RemoteChip, RemotePopover } from "./RemotePageInfo";
+import { connectHost, hostNameOf, remoteShortcuts, setActiveHost, useHosts } from "../remoteHosts/remoteHosts";
+import { MonitorIcon } from "../remoteHosts/HostSelector";
+import { tunnelUrl } from "../remoteHosts/remoteTunnel";
+import { loopbackPort } from "../../shared/loopback";
+import { readBool, writeBool } from "../lib/storage";
 import { setNativeViewLive } from "./nativeLive";
 import { prewarmMenuPopup } from "../context-menu/menuPopupClient";
 import { isWeb } from "../web/isWeb";
@@ -198,13 +204,20 @@ const ServerIcon = () =>
     </>,
   );
 
-/** The address split the way the field shows it: a bold part and a muted one. */
-function describePage(page: PreviewPage): { bold: string; muted: string; full: string } {
-  // A page of another PC's browser shows that PC's address, not our end of the tunnel.
-  if (page.kind === "url" && page.mirror) page = { ...page, url: toHostUrl(page.url, page.mirror) };
+/** The "how a page of another PC gets here" popover opened by itself once. */
+const REMOTE_SEEN_KEY = "flowcode.browser.remoteSeen";
+/** How long after the page is in: the native view may take the focus while it settles, which closes popovers. */
+const REMOTE_INTRO_MS = 900;
+
+/** The address a page really loads from, when it has one. */
+const pageAddress = (page: PreviewPage): string | null => (page.kind === "url" ? page.url : page.kind === "pdf" && /^https?:\/\//i.test(page.src) ? page.src : null);
+
+/** The address split the way the field shows it: a bold part and a muted one. A page of another PC shows that PC's address, not our end of the tunnel. */
+function describePage(page: PreviewPage, remote: RemotePage | null): { bold: string; muted: string; full: string } {
+  if (remote?.port === null) return { bold: basename(remote.address), muted: remote.address.includes("/") ? parentPath(remote.address) : "", full: remote.address };
   if (page.kind === "file") return { bold: basename(page.path), muted: parentPath(page.path), full: page.path };
   if (page.kind === "pdf" && !/^https?:\/\//i.test(page.src)) return { bold: basename(page.src), muted: parentPath(page.src), full: page.src };
-  const url = page.kind === "pdf" ? page.src : page.url;
+  const url = remote?.address ?? (page.kind === "pdf" ? page.src : page.url);
   // Web build: a file of the host's tunnels shows as its path, a dev server as `localhost:<port>`.
   const shown = isWeb ? displayOf(url) : url;
   if (shown !== url && !/^https?:\/\//i.test(shown)) return { bold: basename(shown), muted: shown.includes("/") ? parentPath(shown) : "", full: url };
@@ -217,11 +230,12 @@ function describePage(page: PreviewPage): { bold: string; muted: string; full: s
 }
 
 /** A page's name in the tab list: the file name, or the site plus its last path segment. */
-function tabLabel(page: PreviewPage): string {
+function tabLabel(page: PreviewPage, remote: RemotePage | null): string {
   if (page.kind === "file") return basename(page.path);
   if (page.kind === "url" && page.title) return page.title;
   if (page.kind === "pdf" && !/^https?:\/\//i.test(page.src)) return basename(page.src);
-  const url = page.kind === "pdf" ? page.src : page.url;
+  if (remote?.port === null) return basename(remote.address);
+  const url = remote?.address ?? (page.kind === "pdf" ? page.src : page.url);
   if (isWeb) {
     const shown = displayOf(url);
     if (shown !== url && !/^https?:\/\//i.test(shown)) return basename(shown);
@@ -316,6 +330,20 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   const { artifactScripts, autoReloadArtifacts, control: controlSetting, pauseOnUser } = useBrowserSettings();
   const controlOwners = useControlOwners();
   const page = pages.find((p) => p.id === activeId) ?? null;
+  // Which pages are another PC's. While that PC is away its port may have gone to a server of this one.
+  const remoteEnds = useRemoteEnds();
+  const hosts = useHosts();
+  const remoteOf = (url: string | null): RemotePage | null => {
+    const found = url === null ? null : remotePageOf(url, remoteEnds);
+    const host = found && hosts.find((h) => h.id === found.hostId);
+    if (!found || !host) return null;
+    return host.status !== "online" && servers.some((s) => s.port === found.local) ? null : found;
+  };
+  const pageUrl = page ? pageAddress(page) : null;
+  const remote = remoteOf(pageUrl);
+  const [remoteOpen, setRemoteOpen] = useState(false);
+  const remoteRef = useRef<HTMLDivElement>(null);
+  const remoteButtonRef = useRef<HTMLButtonElement>(null);
 
   const frameRef = useRef<HTMLIFrameElement>(null);
   const loadSequence = useRef(0);
@@ -418,6 +446,8 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
     return () => clearTimeout(timer);
   }, [closedToast]);
   usePopoverDismiss(menuOpen, () => setMenuOpen(false), menuRef, menuButtonRef);
+  usePopoverDismiss(remoteOpen, () => setRemoteOpen(false), remoteRef, remoteButtonRef);
+  useEffect(() => setRemoteOpen(false), [activeId]);
   usePopoverDismiss(dlShown, () => setDlOpen(false), dlRef, dlButtonRef);
   useEffect(() => {
     if (!menuOpen) {
@@ -465,9 +495,17 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
         } catch {
           /* show the raw text */
         }
-        // A page opening popups in a loop is ignored (see openPopupFromPage).
-        if (!openPopupFromPage(pageId, url)) return;
-        setToast({ sourceId: pageId, host });
+        const show = (target: string) => {
+          // A page opening popups in a loop is ignored (see openPopupFromPage).
+          if (openPopupFromPage(pageId, target)) setToast({ sourceId: pageId, host });
+        };
+        // `localhost` in a page of another PC is that PC, on whatever port.
+        const source = getBrowser().pages.find((p) => p.id === pageId);
+        const from = source ? remotePageOf(pageAddress(source) ?? "") : null;
+        const to = remotePageOf(url);
+        if (to?.port) host = new URL(to.address).host;
+        if (from && !to && loopbackPort(url) !== null) void tunnelUrl(from.hostId, url).then(show, () => {});
+        else show(url);
       }),
     ];
     return () => offs.forEach((off) => off());
@@ -633,10 +671,12 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
     invoke("open_in_system_browser", { target }).catch((e) => setOpenError(String(e)));
   };
 
-  const info = page ? describePage(page) : null;
+  const info = page ? describePage(page, remote) : null;
+  // What the field edits: a file of another PC has no address there, only the one it loads from here.
+  const editable = remote?.port === null ? (pageUrl ?? "") : (info?.full ?? "");
   const startEditing = () => {
     setNewTab(false);
-    setDraft(info?.full ?? "");
+    setDraft(editable);
     setEditing(true);
   };
   const startNewTab = () => {
@@ -651,10 +691,16 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   };
   const commit = () => {
     stopEditing();
-    if (!newTab && draft === (info?.full ?? "")) return;
+    if (!newTab && draft === editable) return;
     const typed = normalizeTypedUrl(draft);
     if (!typed) return;
     const url = isLocalUrl(typed) ? normalizeLocalUrl(typed) : typed;
+    // In a page of another PC `localhost` is that PC (a mirrored tab goes there by itself).
+    if (!newTab && page?.kind === "url" && !page.mirror && remote && loopbackPort(url) !== null && !(remote.port === null && remotePageOf(url)?.hostId === remote.hostId)) {
+      const { id } = page;
+      void tunnelUrl(remote.hostId, url).then((u) => navigatePage(id, u), () => {});
+      return;
+    }
     // Web build: an outside site cannot be framed, it opens in a new browser tab.
     if (isWeb && frameSrc(url) === null) return openWebExternal(url);
     // Web build: the frame cannot always say where it went (a sandboxed file page), so the address moves at once.
@@ -986,6 +1032,20 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   const copyAddress = () => {
     if (info) void navigator.clipboard.writeText(isWeb ? directOf(info.full) : info.full).catch(() => {});
   };
+  // The address another program of this PC can open.
+  const copyLocalAddress = () => {
+    if (pageUrl) void navigator.clipboard.writeText(pageUrl).catch(() => {});
+  };
+  // The first page of another PC ever shown explains itself.
+  const introduce = !!remote && !!urlPage && !urlPage.error && !loading;
+  useEffect(() => {
+    if (!introduce || readBool(REMOTE_SEEN_KEY, false)) return;
+    const timer = setTimeout(() => {
+      writeBool(REMOTE_SEEN_KEY, true);
+      setRemoteOpen(true);
+    }, REMOTE_INTRO_MS);
+    return () => clearTimeout(timer);
+  }, [introduce]);
   const clearSession = () => {
     if (!urlId) return;
     void nativeView
@@ -995,7 +1055,7 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
   };
   // The folder of a diagnosis or a terminal opened from a failed page follows the dev server's terminal, or the tab it was opened for.
   const hintTabId = () => {
-    if (!urlPage) return undefined;
+    if (!urlPage || remote) return undefined;
     const port = Number(portOfUrl(urlPage.error?.url ?? urlPage.url));
     return (isLocalUrl(urlPage.url) ? servers.find((s) => s.port === port)?.tabId : undefined) ?? urlPage.fromTabId;
   };
@@ -1028,6 +1088,19 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
         <button type="button" className="icon-button sm" disabled={!page} onClick={reload} title={t("browser.reload")} aria-label={t("browser.reload")}>
           <ReloadIcon />
         </button>
+        {remote && !(editing && newTab) && (
+          <RemoteChip
+            remote={remote}
+            open={remoteOpen}
+            buttonRef={remoteButtonRef}
+            onToggle={() => {
+              setMenuOpen(false);
+              setTabsOpen(false);
+              setDlOpen(false);
+              setRemoteOpen((o) => !o);
+            }}
+          />
+        )}
         {editing ? (
           <input
             className="browser-panel-url-input"
@@ -1050,7 +1123,7 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
           />
         ) : (
           <button type="button" className="browser-panel-url" onClick={startEditing} title={info?.full ?? t("browser.address")} aria-label={t("browser.address")}>
-            {page?.kind === "file" ? isImagePath(page.path) ? <ImageIcon /> : <FileIcon /> : page?.kind === "pdf" ? <PdfIcon /> : isWeb && urlPage && frameSrc(urlPage.url) !== null && !isPortPage(urlPage.url) ? <FileIcon /> : <GlobeIcon />}
+            {page?.kind === "file" ? isImagePath(page.path) ? <ImageIcon /> : <FileIcon /> : page?.kind === "pdf" ? <PdfIcon /> : remote ? (remote.port === null ? <FileIcon /> : null) : isWeb && urlPage && frameSrc(urlPage.url) !== null && !isPortPage(urlPage.url) ? <FileIcon /> : <GlobeIcon />}
             {info ? (
               <>
                 <span className="browser-panel-url-host">{info.bold}</span>
@@ -1144,10 +1217,16 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
           <BrowserStatusPage
             failure={urlPage?.error ? { pageId: urlPage.id, error: urlPage.error, retrying: !!urlPage.retrying } : null}
             servers={servers}
+            remote={urlPage?.error ? remoteOf(urlPage.error.url) : null}
             onReload={reload}
             onBack={leaveErrorPage}
             onOpenExternal={openExternal}
-            onOpenTerminal={() => openBrowserTerminal({ hintTabId: hintTabId() })}
+            onOpenTerminal={(hostId) => {
+              if (!hostId) return openBrowserTerminal({ hintTabId: hintTabId() });
+              setActiveHost(hostId);
+              remoteShortcuts.newTab(hostId);
+            }}
+            onReconnect={(hostId) => void connectHost(hostId)}
             onOpenUrl={(url) => openUrlInPreview(url)}
             onDiagnose={diagnose}
           />
@@ -1210,14 +1289,31 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
 
       {menuOpen && (
         <div ref={menuRef} className="browser-tabs-pop browser-menu-pop" role="menu" aria-label={t("browser.more")}>
-          <button type="button" role="menuitem" className="browser-menu-item" onClick={() => { setMenuOpen(false); openExternal(); }}>
+          <button type="button" role="menuitem" className={"browser-menu-item" + (remote ? " is-tall" : "")} onClick={() => { setMenuOpen(false); openExternal(); }}>
             <ExternalIcon />
-            {t("browser.openExternal")}
+            <span>
+              {t("browser.openExternal")}
+              {remote && <small>{t("browser.remote.opensAs", { address: `localhost:${remote.local}` })}</small>}
+            </span>
           </button>
-          <button type="button" role="menuitem" className="browser-menu-item" onClick={() => { setMenuOpen(false); copyAddress(); }}>
-            <CopyIcon />
-            {t("browser.menu.copy")}
-          </button>
+          {remote?.port !== null && (
+            <button type="button" role="menuitem" className={"browser-menu-item" + (remote ? " is-tall" : "")} onClick={() => { setMenuOpen(false); copyAddress(); }}>
+              <CopyIcon />
+              <span>
+                {t("browser.menu.copy")}
+                {remote && <small>{remote.port === remote.local ? t("browser.remote.copySame", { host: hostNameOf(remote.hostId) }) : t("browser.remote.copyHint", { address: `localhost:${remote.port}`, host: hostNameOf(remote.hostId) })}</small>}
+              </span>
+            </button>
+          )}
+          {remote && remote.port !== remote.local && (
+            <button type="button" role="menuitem" className="browser-menu-item is-tall" onClick={() => { setMenuOpen(false); copyLocalAddress(); }}>
+              <CopyIcon />
+              <span>
+                {t("browser.remote.copyLocal")}
+                <small>{t("browser.remote.copyLocalHint", { address: `localhost:${remote.local}` })}</small>
+              </span>
+            </button>
+          )}
           {controlSetting !== "off" && !isWeb && (
             <>
               {urlPage?.control ? (
@@ -1294,6 +1390,8 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
         </div>
       )}
 
+      {remoteOpen && remote && pageUrl && <RemotePopover remote={remote} url={pageUrl} popRef={remoteRef} />}
+
       {dlShown && <DownloadsPopover items={downloadItems} popRef={dlRef} close={() => setDlOpen(false)} />}
 
       {tabsOpen && (
@@ -1358,7 +1456,9 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
             <div className="browser-tabs-drawer-body">
               {pages.length === 0 && <div className="browser-menu-note">{t("browser.tabs.empty")}</div>}
               {shownPages.map((p) => {
-                const full = describePage(p).full;
+                const far = remoteOf(pageAddress(p));
+                const described = describePage(p, far).full;
+                const full = far ? `${hostNameOf(far.hostId)} · ${described.replace(/^https?:\/\//i, "")}` : described;
                 return (
                 <div key={p.id} className={"browser-tabs-row" + (p.id === activeId ? " is-active" : "")}>
                   <button
@@ -1371,9 +1471,16 @@ export function BrowserPanel({ dragging, motion = "open" }: { dragging: boolean;
                     title={full}
                     aria-current={p.id === activeId ? "page" : undefined}
                   >
-                    <TabBadge page={p} />
+                    {far ? (
+                      <span className="browser-tabs-badge-wrap">
+                        <TabBadge page={p} />
+                        <span className="browser-tabs-badge-host" aria-hidden="true"><MonitorIcon size={9} /></span>
+                      </span>
+                    ) : (
+                      <TabBadge page={p} />
+                    )}
                     <span className="browser-tabs-row-text">
-                      <span className="browser-tabs-row-title">{tabLabel(p)}</span>
+                      <span className="browser-tabs-row-title">{tabLabel(p, far)}</span>
                       <span className="browser-tabs-row-sub">{full}</span>
                     </span>
                     {p.kind === "url" && p.control && controlSetting !== "off" && <span className="bctl-who">{controlAgentName(p.control, t("browserControl.anAgent"))}</span>}

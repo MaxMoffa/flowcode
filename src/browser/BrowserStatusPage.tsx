@@ -8,6 +8,8 @@ import { agentCliIcon } from "../plugins/icons";
 import { defaultDiagnosisAgent, lastDiagnosisAgent, rememberDiagnosisAgent, useDiagnosisAgents } from "../crash/diagnosis";
 import type { BrowserState, PageError } from "./browserStore";
 import { ErrorArt } from "./errorArt";
+import type { RemotePage } from "./remotePages";
+import { useHost } from "../remoteHosts/remoteHosts";
 import { nativeView } from "./nativeView";
 import { codeMeaning, detailLines, detailsText, hostOfUrl, portOfUrl, statusPageFor, type StatusPageId } from "./statusPageModel";
 import "./browser-status.css";
@@ -15,7 +17,7 @@ import "./browser-status.css";
 /** How often a dead local server is asked whether it is back. */
 const PROBE_MS = 2000;
 
-type ActionId = "retry" | "reload" | "openTerminal" | "external" | "back" | "devtools";
+type ActionId = "reconnect" | "retry" | "reload" | "openTerminal" | "external" | "back" | "devtools";
 
 interface Content {
   title: MessageKey;
@@ -76,14 +78,32 @@ const CONTENT: Record<StatusPageId | "other", Content> = {
   },
 };
 
+/** A page of another PC that did not load, by what is missing: its server, or the PC itself. */
+const REMOTE_CONTENT: Record<"server" | "connecting" | "offline", Content> = {
+  server: {
+    title: "browser.remote.server.title",
+    text: "browser.remote.server.text",
+    actions: [
+      { id: "retry", label: "browser.page.retry", primary: true },
+      { id: "openTerminal", label: "browser.remote.openTerminal" },
+    ],
+  },
+  connecting: { title: "browser.remote.connecting.title", text: "browser.remote.away.text", actions: [] },
+  offline: { title: "browser.remote.offline.title", text: "browser.remote.away.text", actions: [{ id: "reconnect", label: "browser.remote.reconnect", primary: true }] },
+};
+
 export interface BrowserStatusPageProps {
   /** The failed page's error (with the page's id and retry state); null on the new tab page. */
   failure: { pageId: string; error: PageError; retrying: boolean } | null;
   servers: BrowserState["servers"];
+  /** The other PC's page the failed address stands for. */
+  remote: RemotePage | null;
   onReload: () => void;
   onBack: () => void;
   onOpenExternal: () => void;
-  onOpenTerminal: () => void;
+  /** `hostId`: on that PC instead of this one. */
+  onOpenTerminal: (hostId?: string) => void;
+  onReconnect: (hostId: string) => void;
   onOpenUrl: (url: string) => void;
   /** The agent was picked in the dialog: open its chat with `prompt` sent. */
   onDiagnose: (agent: AgentCli, prompt: string, host: string) => void;
@@ -117,16 +137,22 @@ function AgentMenu({ prompt, onPick }: { prompt: string; onPick: (cli: AgentCli)
   );
 }
 
-export function BrowserStatusPage({ failure, servers, onReload, onBack, onOpenExternal, onOpenTerminal, onOpenUrl, onDiagnose }: BrowserStatusPageProps) {
+export function BrowserStatusPage({ failure, servers, remote, onReload, onBack, onOpenExternal, onOpenTerminal, onReconnect, onOpenUrl, onDiagnose }: BrowserStatusPageProps) {
   const { t, language } = useI18n();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const error = failure?.error ?? null;
-  const pageId: StatusPageId = error ? statusPageFor(error) : "newtab";
-  const content = CONTENT[error?.kind === "other" ? "other" : pageId];
-  const host = error ? hostOfUrl(error.url) : "";
-  const port = error ? portOfUrl(error.url) : "";
+  const pageId: StatusPageId = error ? statusPageFor(error, !!remote) : "newtab";
+  const remoteHost = useHost(remote?.hostId ?? "");
+  const remoteState = !remote || pageId !== "local" ? null : remoteHost?.status === "online" ? "server" : remoteHost?.status === "connecting" ? "connecting" : "offline";
+  // A file has no server to start there: only the PC can be missing.
+  const content = remoteState && !(remoteState === "server" && remote?.port === null) ? REMOTE_CONTENT[remoteState] : CONTENT[error?.kind === "other" || remoteState ? "other" : pageId];
+  // What the page calls itself: the other PC's address for one of its pages.
+  const address = remote?.address ?? error?.url ?? "";
+  const pc = remoteHost?.hostName ?? "";
+  const host = !error ? "" : remote?.port === null ? remote.address : hostOfUrl(address);
+  const port = error ? portOfUrl(address) : "";
   const retrying = !!failure?.retrying;
   const alive = servers.filter((s) => s.alive);
 
@@ -139,11 +165,15 @@ export function BrowserStatusPage({ failure, servers, onReload, onBack, onOpenEx
   useEffect(() => {
     if (!errorUrl) return;
     let stale = false;
+    // One reload each time the port comes up: a server that answers and then breaks the page off is not hammered.
+    let armed = true;
     const timer = setInterval(() => {
       if (retryingRef.current) return;
       nativeView.probeLocal(errorUrl).then(
         (up) => {
-          if (up && !stale) reloadRef.current();
+          if (stale) return;
+          if (up && armed) reloadRef.current();
+          armed = !up;
         },
         () => {},
       );
@@ -170,18 +200,19 @@ export function BrowserStatusPage({ failure, servers, onReload, onBack, onOpenEx
 
   const kindLabel = error ? t(`browser.page.kind.${error.kind}` as MessageKey) : "";
   const code = error?.code ?? "about:blank";
-  const lines = detailLines(pageId, error, alive, language).map((l) => ({ label: t(l.label), value: l.value }));
-  const urlText = error?.url ?? t("browser.page.newtab.label");
+  const lines = detailLines(remote ? "offline" : pageId, error, alive, language).map((l) => ({ label: t(l.label), value: l.value }));
+  const urlText = error ? (remote ? `${pc} · ${address}` : error.url) : t("browser.page.newtab.label");
   const meaning = error ? codeMeaning(error.code) : null;
   const meaningRow = meaning ? [{ label: t("browser.page.detail.meaning"), value: t(meaning.key, { http: meaning.http ?? "" }) }] : [];
-  const detailRows = error ? [{ label: t("browser.page.detail.kind"), value: kindLabel }, { label: t("browser.page.detail.code"), value: error.code }, ...meaningRow, { label: t("browser.page.detail.address"), value: error.url }, ...lines] : lines;
+  const detailRows = error ? [{ label: t("browser.page.detail.kind"), value: kindLabel }, { label: t("browser.page.detail.code"), value: error.code }, ...meaningRow, { label: t("browser.page.detail.address"), value: urlText }, ...(remote ? [{ label: t("browser.remote.onThisPc"), value: error.url }] : []), ...lines] : lines;
   const prompt = error
-    ? t("browser.page.prompt", { url: error.url, kind: error.kind, code: error.code, details: lines.map((l) => `${l.label}: ${l.value}`).join("\n") })
+    ? t("browser.page.prompt", { url: remote ? t("browser.remote.linkOn", { address, host: pc }) : error.url, kind: error.kind, code: error.code, details: lines.map((l) => `${l.label}: ${l.value}`).join("\n") })
     : "";
 
   const run = (id: ActionId) => {
     if (id === "retry" || id === "reload") onReload();
-    else if (id === "openTerminal") onOpenTerminal();
+    else if (id === "openTerminal") onOpenTerminal(remote?.hostId);
+    else if (id === "reconnect" && remote) onReconnect(remote.hostId);
     else if (id === "external") onOpenExternal();
     else if (id === "back") onBack();
     else if (failure) void nativeView.devtools(failure.pageId).catch(() => {});
@@ -202,8 +233,8 @@ export function BrowserStatusPage({ failure, servers, onReload, onBack, onOpenEx
     <div className="bsp">
       <div className="bsp-main">
         <div className="bsp-art"><ErrorArt id={pageId} /></div>
-        <h4>{t(content.title, { host, port })}</h4>
-        <p>{t(content.text, { host, port })}</p>
+        <h4>{t(content.title, { host, port, pc })}</h4>
+        <p>{t(content.text, { host, port, pc })}</p>
         {content.actions.length > 0 && (
           <div className="bsp-actions">
             {content.actions.map((a) => {
@@ -211,7 +242,7 @@ export function BrowserStatusPage({ failure, servers, onReload, onBack, onOpenEx
               return (
                 <button key={a.id} type="button" className={"browser-panel-btn" + (a.primary ? " is-primary" : "")} disabled={spin} onClick={() => run(a.id)}>
                   {spin ? <span className="bsp-spin" aria-hidden="true" /> : a.id === "retry" || a.id === "reload" ? "↻" : null}
-                  {t(a.label)}
+                  {t(a.label, { pc })}
                 </button>
               );
             })}
@@ -220,7 +251,7 @@ export function BrowserStatusPage({ failure, servers, onReload, onBack, onOpenEx
         {pageId === "local" && (
           <div className="bsp-live">
             <i />
-            {t("browser.page.local.waiting")}
+            {t(remoteState === "connecting" || remoteState === "offline" ? "browser.remote.waiting" : "browser.page.local.waiting", { pc })}
           </div>
         )}
         {pageId === "newtab" && alive.length > 0 && (

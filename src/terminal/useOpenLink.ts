@@ -6,8 +6,21 @@ import { useContextMenu } from "../context-menu/ContextMenuContext";
 import { MenuIcons } from "../context-menu/menuIcons";
 import { t } from "../i18n";
 
-/** Where the links of a view come from another PC: its own addresses (a dev server on its localhost) are mapped to ones that work here (a tunnel). `null` = this PC's. */
-export const LinkRewriteContext = createContext<((url: string) => Promise<string>) | null>(null);
+/** For the links of a view of another PC: its own addresses (a dev server on its localhost) are mapped to ones that work here (a tunnel). */
+export interface LinkRewrite {
+  map: (url: string) => Promise<string>;
+  /** The PC, for what the link says about itself; null when there is none to name. */
+  hostName: string | null;
+}
+
+/** `null` = this PC's links. */
+export const LinkRewriteContext = createContext<LinkRewrite | null>(null);
+
+/** A link's tooltip: its address, and which PC a local one lives on. */
+export function useLinkTitle(): (uri: string) => string {
+  const host = useContext(LinkRewriteContext)?.hostName;
+  return useCallback((uri) => (host && isLocalUrl(uri) ? `${uri}\n${t("browser.remote.linkHint", { host })}` : uri), [host]);
+}
 
 /** Opens a web link the way a click on a terminal link does: in the in-app
  * browser, in the system one, or from a small menu at the click - as the
@@ -48,21 +61,23 @@ export function useOpenLink(): (
 }
 
 /** Runs `open` with `uri`, mapped first when the link comes from another PC (a failed mapping opens nothing: the page there is not this PC's). */
-function withRewrite(uri: string, rewrite: ((url: string) => Promise<string>) | null, open: (url: string) => void) {
+function withRewrite(uri: string, rewrite: LinkRewrite | null, open: (url: string) => void) {
   if (!rewrite || !isLocalUrl(uri)) open(uri);
-  else void rewrite(uri).then(open, () => {});
+  else void rewrite.map(uri).then(open, () => {});
 }
 
 /** The link menu: open in the app, open in the system browser, copy. */
-function linkMenuItems(uri: string, rewrite: ((url: string) => Promise<string>) | null = null) {
+function linkMenuItems(uri: string, rewrite: LinkRewrite | null = null) {
   const local = isLocalUrl(uri);
   const shown = uri.length > 60 ? `${uri.slice(0, 57)}…` : uri;
+  const far = local ? rewrite?.hostName : null;
   return [
-    { label: shown, icon: MenuIcons.globe, disabled: true },
+    { label: far ? t("browser.remote.linkOn", { address: shown.replace(/^https?:\/\//i, "").replace(/\/$/, ""), host: far }) : shown, icon: MenuIcons.globe, disabled: true },
     { label: "link-separator", separator: true },
     { label: t("link.openInPreview"), icon: MenuIcons.globe, onSelect: () => withRewrite(uri, rewrite, (u) => openUrlInPreview(local ? normalizeLocalUrl(u) : u)) },
     { label: t("link.open"), icon: MenuIcons.openExternal, onSelect: () => withRewrite(uri, rewrite, (u) => void openUrl(u).catch(() => {})) },
     { label: t("link.copy"), icon: MenuIcons.link, onSelect: () => void navigator.clipboard.writeText(uri).catch(() => {}) },
+    ...(far ? [{ label: t("browser.remote.copyLocal"), icon: MenuIcons.link, onSelect: () => withRewrite(uri, rewrite, (u) => void navigator.clipboard.writeText(u).catch(() => {})) }] : []),
   ];
 }
 

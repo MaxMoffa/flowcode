@@ -5,7 +5,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (cmd: string, args?: unknown) =
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
 import { browserTabsSnapshot, closePage, dropMirroredPages, getBrowser, navigatePage, openUrlOnMirrorHost, restorePages, closePages, setMirrorHooks, upsertMirroredPage, type MirrorTag } from "../browser/browserStore";
-import { toHostUrl } from "../browser/mirrorUrl";
+import { remotePageOf, setRemoteEnd } from "../browser/remotePages";
 import { createTargetCache, mirrorKey, mirrorTarget } from "./remoteBrowserMirror";
 
 const tag = (remoteId: string, key = "k"): MirrorTag => ({ hostId: "h1", remoteId, key });
@@ -61,20 +61,23 @@ describe("a remote browser tab as a page here", () => {
   });
 
   it("reloads a page whose tunnel moved even when the other PC did not change it", () => {
-    const id = upsertMirroredPage({ ...tag("p1", "url|a"), origin: "http://localhost:3000/" }, { kind: "url", url: "http://localhost:41000/" });
+    const id = upsertMirroredPage(tag("p1", "url|a"), { kind: "url", url: "http://localhost:41000/" });
     const page = () => getBrowser().pages.find((p) => p.id === id);
     expect(upsertMirroredPage(tag("p1", "url|a"), { kind: "url", url: "http://localhost:42000/" })).toBe(id);
     expect(page()).toMatchObject({ requestedUrl: "http://localhost:42000/", mirror: { key: "url|a", local: "http://localhost:42000/" } });
   });
 
   it("maps the tunnel address back to the other PC's, and shows it that way", () => {
-    const t = { local: "http://localhost:41000/", origin: "http://localhost:3000/" };
-    expect(toHostUrl("http://localhost:41000/x?y=1#z", t)).toBe("http://localhost:3000/x?y=1#z");
-    expect(toHostUrl("http://127.0.0.1:41000/x", t)).toBe("http://localhost:3000/x");
-    expect(toHostUrl("http://localhost:5000/x", t)).toBe("http://localhost:5000/x");
-    expect(toHostUrl("https://example.com:41000/", t)).toBe("https://example.com:41000/");
-    expect(toHostUrl("http://localhost:41000/", { local: "http://localhost:41000/", origin: "https://localhost/" })).toBe("https://localhost/");
-    expect(toHostUrl("http://localhost:41000/", {})).toBe("http://localhost:41000/");
+    setRemoteEnd(41000, { hostId: "h1", port: 3000 });
+    setRemoteEnd(41001, { hostId: "h2", port: 443 });
+    setRemoteEnd(41002, { hostId: "h1", port: null });
+    expect(remotePageOf("http://localhost:41000/x?y=1#z")).toEqual({ hostId: "h1", local: 41000, port: 3000, address: "http://localhost:3000/x?y=1#z" });
+    expect(remotePageOf("http://127.0.0.1:41000/x")?.address).toBe("http://127.0.0.1:3000/x");
+    expect(remotePageOf("https://localhost:41001/")?.address).toBe("https://localhost/");
+    expect(remotePageOf("http://localhost:41002/docs/my%20page.html")).toMatchObject({ port: null, address: "docs/my page.html" });
+    expect(remotePageOf("http://localhost:41002/")?.address).toBe("index.html");
+    expect(remotePageOf("http://localhost:5000/x")).toBeNull();
+    expect(remotePageOf("https://example.com:41000/")).toBeNull();
   });
 
   it("drops what the other PC closed or left, without telling it, and keeps other hosts' pages", () => {

@@ -10,7 +10,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { BrowserTabPage, BrowserTabsSnapshot, ServerMsg } from "../../shared/remote-types";
 import { dropMirroredPages, setMirrorHooks, upsertMirroredPage, type MirrorTarget } from "../browser/browserStore";
 import { onHostMessages, sendToHost, useHost, useHostLink } from "./remoteHosts";
-import { toHostUrl } from "../browser/mirrorUrl";
+import { remotePageOf } from "../browser/remotePages";
 import { browserPageFileUrl, tunnelUrl } from "./remoteTunnel";
 
 /** The other PC may use either separator. */
@@ -32,7 +32,7 @@ export async function mirrorTarget(hostId: string, page: BrowserTabPage): Promis
   return page.kind === "pdf" ? { kind: "pdf", src: url } : { kind: "url", url };
 }
 
-/** Remembers the target of each tab while its `mirrorKey` stays the same, so a snapshot that only changed a title or a back button does not ask the host for a tunnel again; `force` asks anyway (keepalive, new link). */
+/** Remembers the target of each tab while its `mirrorKey` stays the same, so a snapshot that only changed a title or a back button does not ask the host for a tunnel again; `force` asks anyway (new link). */
 export function createTargetCache(resolve: (page: BrowserTabPage) => Promise<MirrorTarget>) {
   const cache = new Map<string, { key: string; target: MirrorTarget }>();
   return {
@@ -64,11 +64,11 @@ setMirrorHooks({
   },
   close: (tag) => void sendToHost(tag.hostId, { t: "browserop", op: { op: "close", id: tag.remoteId } }),
   // An address on this end of the page's tunnel means the same port on the other PC.
-  navigate: (tag, url) => void sendToHost(tag.hostId, { t: "browserop", op: { op: "navigate", id: tag.remoteId, url: toHostUrl(url, tag) } }),
+  navigate: (tag, url) => {
+    const far = remotePageOf(url);
+    void sendToHost(tag.hostId, { t: "browserop", op: { op: "navigate", id: tag.remoteId, url: far?.port && far.hostId === tag.hostId ? far.address : url } });
+  },
 });
-
-/** The host keeps a tunnel only while it is used: touching it this often keeps the mirrored pages' addresses alive. */
-const KEEPALIVE_MS = 4 * 60_000;
 
 /** Mirrors `hostId`'s browser tabs into the panel until stopped; the pages go with it. `refresh` asks the tunnels again (after a new link). */
 function startBrowserMirror(hostId: string): { stop: () => void; refresh: () => void } {
@@ -103,7 +103,7 @@ function startBrowserMirror(hostId: string): { stop: () => void; refresh: () => 
     for (const { page, target } of resolved) {
       if (!target) continue;
       const activate = (wasFirst && page.id === snapshot.activeId) || page.id === asked;
-      upsertMirroredPage({ hostId, remoteId: page.id, key: mirrorKey(page), ...(page.kind === "url" ? { origin: page.url } : {}) }, target, activate);
+      upsertMirroredPage({ hostId, remoteId: page.id, key: mirrorKey(page) }, target, activate);
     }
   };
 
@@ -120,13 +120,11 @@ function startBrowserMirror(hostId: string): { stop: () => void; refresh: () => 
   const refresh = () => {
     if (last && last.pages.length > 0) void apply(last, true);
   };
-  const keepalive = setInterval(refresh, KEEPALIVE_MS);
 
   return {
     stop: () => {
       stopped = true;
       if (current?.hostId === hostId) current = null;
-      clearInterval(keepalive);
       off();
       dropMirroredPages(hostId);
     },
@@ -134,11 +132,12 @@ function startBrowserMirror(hostId: string): { stop: () => void; refresh: () => 
   };
 }
 
-/** Mounted while a PC is in front: its browser tabs appear in the Browser panel when it has them to share and is online. */
+/** Mounted while a PC is in front: its browser tabs appear in the Browser panel when it has them to share, until it is disconnected. */
 export function useRemoteBrowserMirror(hostId: string) {
   const host = useHost(hostId);
   // The web build has no native pages to mirror them into: its links open in new browser tabs.
-  const active = !isWeb && host?.status === "online" && host.caps.includes("browserTabs");
+  // A link being redialled keeps them: the chip says the PC is away, and the new link refreshes them.
+  const active = !isWeb && !!host && host.status !== "offline" && host.caps.includes("browserTabs");
   const refreshRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!active) return;
@@ -149,7 +148,7 @@ export function useRemoteBrowserMirror(hostId: string) {
       mirror.stop();
     };
   }, [hostId, active]);
-  // A new link: the tunnels of the old one may be gone; resolve the targets again (pages with a new address reload).
+  // A new link: the tunnels are gone if the user had disconnected; resolve the targets again (pages with a new address reload).
   const link = useHostLink(hostId);
   useEffect(() => refreshRef.current?.(), [link]);
 }

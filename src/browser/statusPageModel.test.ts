@@ -10,6 +10,11 @@ describe("statusPageFor", () => {
     expect(statusPageFor(err("refused", "http://127.0.0.1:3000/"))).toBe("local");
     expect(statusPageFor(err("refused"))).toBe("offline");
   });
+  it("a server of another PC that can't be reached is a dead server too, but other failures keep their page", () => {
+    expect(statusPageFor(err("offline", "http://localhost:5173/"), true)).toBe("local");
+    expect(statusPageFor(err("other", "http://localhost:5173/"), true)).toBe("offline");
+    expect(statusPageFor(err("cert", "https://localhost:5173/"), true)).toBe("cert");
+  });
   it("maps the other kinds", () => {
     expect(statusPageFor(err("dns"))).toBe("offline");
     expect(statusPageFor(err("offline"))).toBe("offline");

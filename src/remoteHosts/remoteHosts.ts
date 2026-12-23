@@ -412,6 +412,18 @@ export function showRemoteNotice(message: string) {
   notices.forEach((fn) => fn(message));
 }
 
+/** Calls `fn` with a PC's id each time a link to it becomes usable. Returns the unsubscribe. */
+export function onHostLink(fn: (hostId: string) => void): () => void {
+  const seen = new Map(Object.values(snap.hosts).map((h) => [h.id, h.link]));
+  return subscribe(() => {
+    for (const h of Object.values(snap.hosts)) {
+      if (h.status !== "online" || seen.get(h.id) === h.link) continue;
+      seen.set(h.id, h.link);
+      fn(h.id);
+    }
+  });
+}
+
 /** Calls `fn` once the PC stops being online or its link is replaced: what was sent over the old link will never be answered. Returns the unsubscribe. */
 export function onHostLeavesOnline(hostId: string, fn: () => void): () => void {
   const link = snap.hosts[hostId]?.link ?? 0;
