@@ -16,9 +16,8 @@ import type { TabAgent } from "../agents/agentSessions";
 import { profileById, useProfiles, type ProfileInfo } from "../profiles/profiles";
 import { ProfileSelect } from "../profiles/ProfileSelect";
 import { ChangelogIcon, ChatIcon, GearIcon } from "../app/icons";
-import { SWEEP_DASHES } from "../../shared/busySweep";
 import { useTerminalSettings } from "./TerminalSettingsContext";
-import { GroupChipBody, GroupMembers, groupChipTitle, useActiveTabSlide } from "./TabGroupParts";
+import { BusySweep, GroupChipBody, GroupMembers, groupChipTitle, useActiveTabSlide } from "./TabGroupParts";
 import "./tabstrip.css";
 
 interface TabStripProps {
@@ -380,17 +379,6 @@ function NewTabProfileRow({ onChange }: { onChange: (id: string | null | undefin
         }}
       />
     </div>
-  );
-}
-
-/** The busy tab's arc, run round the outline at a constant speed (see tabstrip.css). */
-export function BusySweep() {
-  return (
-    <svg className="term-tab-sweep" aria-hidden="true">
-      {SWEEP_DASHES.map((d, i) => (
-        <rect key={i} width="100%" height="100%" rx="9.25" pathLength="100" style={{ strokeDasharray: d.dasharray, opacity: d.opacity }} />
-      ))}
-    </svg>
   );
 }
 

@@ -1,0 +1,1266 @@
+<!doctype html>
+<html lang="it" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Caricamento nelle tab raggruppate</title>
+<style>
+/* ===== copia di src/terminal/tabstrip.css e dei colori di themes.css ===== */
+:root[data-theme="light"] {
+  
+  
+  --surface-rgb: 255 253 249;
+  --surface-alpha: 0.6;
+  --surface: rgb(var(--surface-rgb) / var(--surface-alpha));
+  
+  --chrome-rgb: 243 238 228;
+  --chrome: rgb(var(--chrome-rgb) / var(--surface-alpha));
+  --card-bg: rgba(58, 43, 23, 0.05);
+  --drop-shadow: none;
+  --bg-elevated: var(--surface);
+  --fg: #3a2b17;
+  --fg-muted: #8b7457;
+  --border: rgba(120, 80, 36, 0.16);
+  --window-border: rgba(58, 43, 23, 0.28);
+  --accent: #4f6e3a;
+  --accent-2: #a8683a;
+  
+  --danger: var(--ansi-red);
+  --ctrl-fg: rgba(50, 34, 16, 0.86);
+  --ctrl-hover-bg: rgba(140, 88, 32, 0.08);
+  --radius-ctl: 6px;
+  --glass-blur: 16px;
+  --sidebar-bg: var(--surface);
+  --sidebar-hover: rgba(140, 88, 32, 0.055);
+  --sidebar-selected-bg: rgba(79, 110, 58, 0.16);
+  --sidebar-selected-fg: #2c3a1e;
+  --term-bg: var(--surface);
+  --term-fg: #2b2013;
+
+  
+  --ansi-black: #3a2b17;
+  --ansi-red: #b33a3a;
+  --ansi-green: #4f6e3a;
+  --ansi-yellow: #8a6a1f;
+  --ansi-blue: #33618f;
+  --ansi-magenta: #8a4a86;
+  --ansi-cyan: #2f7d7d;
+  --ansi-white: #6b5a44;
+  --ansi-bright-black: #8b7457;
+  --ansi-bright-red: #d1544c;
+  --ansi-bright-green: #6d8f55;
+  --ansi-bright-yellow: #a67c2c;
+  --ansi-bright-blue: #4a7bab;
+  --ansi-bright-magenta: #a8639f;
+  --ansi-bright-cyan: #3a9b9b;
+  --ansi-bright-white: #2b2013;
+  --term-selection-bg: rgba(79, 110, 58, 0.25);
+}
+:root[data-theme="dark"] {
+  --surface-rgb: 14 10 7;
+  --surface-alpha: 0.6;
+  --surface: rgb(var(--surface-rgb) / var(--surface-alpha));
+  --chrome-rgb: 14 10 7;
+  --chrome: rgb(var(--chrome-rgb) / var(--surface-alpha));
+  --bg-elevated: var(--surface);
+  --fg: #e7d8c5;
+  --fg-muted: #a08a6f;
+  --border: rgba(232, 184, 128, 0.12);
+  --window-border: rgba(0, 0, 0, 0.55);
+  --accent: #9db984;
+  --accent-2: #c9975a;
+  --danger: var(--ansi-red);
+  --ctrl-fg: rgba(240, 224, 204, 0.85);
+  --ctrl-hover-bg: rgba(232, 184, 128, 0.12);
+  --radius-ctl: 6px;
+  --glass-blur: 16px;
+  --sidebar-bg: var(--surface);
+  --sidebar-hover: rgba(232, 184, 128, 0.07);
+  --sidebar-selected-bg: rgba(139, 168, 118, 0.22);
+  --sidebar-selected-fg: #eef2e6;
+  --term-bg: var(--surface);
+  --term-fg: #f2e6d6;
+
+  
+  --ansi-black: #3a2c1c;
+  --ansi-red: #e2645c;
+  --ansi-green: #9db984;
+  --ansi-yellow: #d1a752;
+  --ansi-blue: #6f9bcf;
+  --ansi-magenta: #c98fc4;
+  --ansi-cyan: #6fc2c2;
+  --ansi-white: #d9cdb8;
+  --ansi-bright-black: #a08a6f;
+  --ansi-bright-red: #f08079;
+  --ansi-bright-green: #b6d19d;
+  --ansi-bright-yellow: #e0bd72;
+  --ansi-bright-blue: #8fb4e0;
+  --ansi-bright-magenta: #ddabd8;
+  --ansi-bright-cyan: #8fd6d6;
+  --ansi-bright-white: #f2e6d6;
+  --term-selection-bg: rgba(139, 168, 118, 0.3);
+}
+:root { --accent-tint: var(--accent); --menu-surface: rgb(var(--surface-rgb)); }
+.tab-strip {
+  -webkit-app-region: no-drag;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  /* Room under the tabs (cancelled by the margin, so nothing moves) for a
+     dragged tab's shadow: overflow would clip it otherwise. */
+  padding: 0 4px 7px;
+  margin-bottom: -7px;
+  overflow: hidden;
+}
+
+/* The scrolling row plus the arrows' overlays laid over its edges. */
+.tab-strip-scroller {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  align-self: stretch;
+  align-items: flex-end;
+}
+
+/* Registered so the viewport's mask edges can animate (see below). */
+@property --tab-fade-left {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --tab-fade-right {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* All the tabs in one row that scrolls sideways (see TabStrip); the arrows
+   float over its edges (.term-tab-fade) and the "+" button sits outside it.
+   The 1px padding keeps the busy sweep, which spills 0.25px past the tab,
+   from being clipped - the negative margin cancels it out so the tabs don't
+   move. */
+.tab-strip-viewport {
+  position: relative; /* the tabs' offsetLeft is measured from here */
+  display: flex;
+  gap: 2px;
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 1px 0 7px;
+  margin: -1px 0 -7px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  /* The edges under the arrows fade the tabs out (see .term-tab-fade): a
+     mask rather than a gradient laid over them, since the bar behind is
+     translucent and a painted fade would never match it. */
+  --tab-fade-left: 0px;
+  --tab-fade-right: 0px;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent calc(var(--tab-fade-left) * 0.55),
+    #000 var(--tab-fade-left),
+    #000 calc(100% - var(--tab-fade-right)),
+    transparent calc(100% - var(--tab-fade-right) * 0.55)
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent calc(var(--tab-fade-left) * 0.55),
+    #000 var(--tab-fade-left),
+    #000 calc(100% - var(--tab-fade-right)),
+    transparent calc(100% - var(--tab-fade-right) * 0.55)
+  );
+  transition: --tab-fade-left 160ms ease, --tab-fade-right 160ms ease;
+}
+
+.tab-strip-viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.tab-strip-viewport.fade-left {
+  --tab-fade-left: 48px;
+}
+
+.tab-strip-viewport.fade-right {
+  --tab-fade-right: 48px;
+}
+
+/* Opt-in glow (Settings > Appearance, TabStrip's useHiddenBusySides): while an
+   agent works in a tab scrolled out of view, a soft wash of the busy colour
+   enters the bar from that side. No shape of its own - it fills the strip's
+   full height and dies out over 100px with a gaussian falloff (exp(-3.2 x²),
+   13 stops), so no edge shows; its outer end sits under the same fade as the
+   tabs (the arrows' edges), so the wash vanishes under the arrow like they do.
+   Breathes slowly while lit. */
+.term-tab-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  --tab-fade-left: 0px;
+  --tab-fade-right: 0px;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent calc(var(--tab-fade-left) * 0.55),
+    #000 var(--tab-fade-left),
+    #000 calc(100% - var(--tab-fade-right)),
+    transparent calc(100% - var(--tab-fade-right) * 0.55)
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent calc(var(--tab-fade-left) * 0.55),
+    #000 var(--tab-fade-left),
+    #000 calc(100% - var(--tab-fade-right)),
+    transparent calc(100% - var(--tab-fade-right) * 0.55)
+  );
+  transition: --tab-fade-left 160ms ease, --tab-fade-right 160ms ease;
+}
+
+.term-tab-glow.fade-left {
+  --tab-fade-left: 48px;
+}
+
+.term-tab-glow.fade-right {
+  --tab-fade-right: 48px;
+}
+
+/* The side fades in/out on .is-on; its ::before carries the light and the
+   breathing (an animation on the same element would override the fade). */
+.term-tab-glow-side {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 100px;
+  opacity: 0;
+  transition: opacity 450ms ease;
+  --tab-glow-peak: 0.32;
+}
+
+:root[data-theme="light"] .term-tab-glow-side {
+  --tab-glow-peak: 0.24;
+}
+
+.term-tab-glow-side.is-on {
+  opacity: 1;
+}
+
+.term-tab-glow-side::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: var(--tab-glow-peak);
+  animation: term-tab-glow-breathe 2.6s ease-in-out infinite;
+  /* A little brighter at the bottom, where the tabs sit. */
+  -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.35), rgb(0 0 0 / 0.8) 55%, #000);
+  mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.35), rgb(0 0 0 / 0.8) 55%, #000);
+}
+
+.term-tab-glow-side.is-left {
+  left: 0;
+}
+
+.term-tab-glow-side.is-left::before {
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--ansi-bright-blue) 100.0%, transparent) 0.0%,
+    color-mix(in srgb, var(--ansi-bright-blue) 97.8%, transparent) 8.3%,
+    color-mix(in srgb, var(--ansi-bright-blue) 91.4%, transparent) 16.7%,
+    color-mix(in srgb, var(--ansi-bright-blue) 81.6%, transparent) 25.0%,
+    color-mix(in srgb, var(--ansi-bright-blue) 69.6%, transparent) 33.3%,
+    color-mix(in srgb, var(--ansi-bright-blue) 56.7%, transparent) 41.7%,
+    color-mix(in srgb, var(--ansi-bright-blue) 43.9%, transparent) 50.0%,
+    color-mix(in srgb, var(--ansi-bright-blue) 32.3%, transparent) 58.3%,
+    color-mix(in srgb, var(--ansi-bright-blue) 22.3%, transparent) 66.7%,
+    color-mix(in srgb, var(--ansi-bright-blue) 14.2%, transparent) 75.0%,
+    color-mix(in srgb, var(--ansi-bright-blue) 8.0%, transparent) 83.3%,
+    color-mix(in srgb, var(--ansi-bright-blue) 3.4%, transparent) 91.7%,
+    color-mix(in srgb, var(--ansi-bright-blue) 0.0%, transparent) 100.0%
+  );
+}
+
+.term-tab-glow-side.is-right {
+  right: 0;
+}
+
+.term-tab-glow-side.is-right::before {
+  background: linear-gradient(
+    to left,
+    color-mix(in srgb, var(--ansi-bright-blue) 100.0%, transparent) 0.0%,
+    color-mix(in srgb, var(--ansi-bright-blue) 97.8%, transparent) 8.3%,
+    color-mix(in srgb, var(--ansi-bright-blue) 91.4%, transparent) 16.7%,
+    color-mix(in srgb, var(--ansi-bright-blue) 81.6%, transparent) 25.0%,
+    color-mix(in srgb, var(--ansi-bright-blue) 69.6%, transparent) 33.3%,
+    color-mix(in srgb, var(--ansi-bright-blue) 56.7%, transparent) 41.7%,
+    color-mix(in srgb, var(--ansi-bright-blue) 43.9%, transparent) 50.0%,
+    color-mix(in srgb, var(--ansi-bright-blue) 32.3%, transparent) 58.3%,
+    color-mix(in srgb, var(--ansi-bright-blue) 22.3%, transparent) 66.7%,
+    color-mix(in srgb, var(--ansi-bright-blue) 14.2%, transparent) 75.0%,
+    color-mix(in srgb, var(--ansi-bright-blue) 8.0%, transparent) 83.3%,
+    color-mix(in srgb, var(--ansi-bright-blue) 3.4%, transparent) 91.7%,
+    color-mix(in srgb, var(--ansi-bright-blue) 0.0%, transparent) 100.0%
+  );
+}
+
+@keyframes term-tab-glow-breathe {
+  0%,
+  100% {
+    opacity: calc(var(--tab-glow-peak) * 0.6);
+  }
+  50% {
+    opacity: var(--tab-glow-peak);
+  }
+}
+
+.term-tab {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.03);
+  border: 1px solid var(--border);
+  color: var(--fg-muted);
+  font: 500 12.5px/1 "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+  width: 160px;
+  flex: 0 0 160px;
+  cursor: pointer;
+  /* A press on a tab starts a drag (see TabStrip) - selecting its label's
+     text instead got in the way. Renaming re-enables it on its input. */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Narrow windows (TabStrip's `compact`): keep in sync with COMPACT_TAB_SLOT. */
+.tab-strip.is-compact .term-tab {
+  width: 120px;
+  flex-basis: 120px;
+}
+
+/* The selected tab is filled and outlined with the accent so it stands out
+   from the rest; the agent-status outlines below are declared after this and
+   still take over the border. */
+.term-tab.is-active {
+  background: color-mix(in srgb, var(--accent-tint) 22%, transparent);
+  border-color: color-mix(in srgb, var(--accent-tint) 55%, transparent);
+  color: var(--sidebar-selected-fg);
+  font-weight: 700;
+}
+
+.term-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent-2);
+  flex: 0 0 auto;
+}
+
+/* Account profile badge: a small dot in the profile's color on the corner of
+   the tab's icon. It lives on a wrapper around the icon; the ring keeps it
+   readable on any tab background. */
+.term-tab-profiled {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.term-tab-profile-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1.5px var(--surface);
+}
+
+/* A tab running an agent CLI: its logo in place of the dot, with the tab's
+   outline animating while the agent works, then, on a renamed tab only, "?"
+   while it waits on the user. */
+.term-tab-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+
+.term-tab-agent-logo {
+  display: inline-flex;
+  width: 13px;
+  height: 13px;
+}
+
+.term-tab-agent-logo svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* The tab's outline takes the same colour as its logo. Declared after
+   .is-active so it also shows on the tab being looked at. */
+.term-tab.attn-waiting {
+  border-color: color-mix(in srgb, var(--ansi-bright-yellow) 65%, transparent);
+}
+
+.term-tab.attn-busy {
+  border-color: color-mix(in srgb, var(--ansi-bright-blue) 25%, transparent);
+}
+
+/* While an agent works a bright arc runs clockwise around the tab's outline
+   (the icon stays still), at a constant speed along it: dashed strokes of a
+   rounded rect (pathLength 100) whose offset runs linearly. A rotating conic
+   gradient turns at a constant angle instead, so it rushed along the short
+   sides of a wide tab. The fading tail is many thin dashes of rising opacity
+   (see BusySweep). The stroke covers the outer 1.5px of the tab's border box:
+   its centre line sits 0.25px outside the padding box, radius 10 - 0.75. */
+.term-tab-sweep {
+  position: absolute;
+  top: -0.25px;
+  left: -0.25px;
+  width: calc(100% + 0.5px);
+  height: calc(100% + 0.5px);
+  overflow: visible;
+  pointer-events: none;
+}
+
+.term-tab-sweep rect {
+  fill: none;
+  stroke: var(--ansi-bright-blue);
+  stroke-width: 1.5;
+  animation: term-tab-sweep 1.6s linear infinite;
+}
+
+/* One fixed keyframe for every slice (TabStrip's SWEEP_DASHES): var() offsets in @keyframes don't animate. */
+@keyframes term-tab-sweep {
+  from {
+    stroke-dashoffset: 0px;
+  }
+  to {
+    stroke-dashoffset: -100px;
+  }
+}
+
+/* No prefers-reduced-motion rule on purpose: it is the only cue that an agent is working, and some Windows
+   machines report reduced motion without the user having asked for it. */
+
+.term-tab.attn-done {
+  border-color: color-mix(in srgb, var(--ansi-bright-green) 65%, transparent);
+}
+
+.term-tab-agent-logo.is-waiting {
+  color: var(--ansi-bright-yellow);
+}
+
+.term-tab-agent-logo.is-done,
+.term-tab-dot.is-done {
+  color: var(--ansi-bright-green);
+}
+
+.term-tab-dot.is-done {
+  background: var(--ansi-bright-green);
+}
+
+.term-tab-agent-question {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ansi-bright-yellow);
+}
+
+.term-tab-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.term-tab-rename-input {
+  user-select: text;
+  -webkit-user-select: text;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+}
+
+.term-tab-muted {
+  flex: 0 0 auto;
+  margin-left: 2px;
+  opacity: 0.55;
+}
+
+.term-tab-resume {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  margin-left: 4px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg-muted, var(--fg));
+  opacity: 0.8;
+  font: inherit;
+  font-size: 10px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.term-tab-resume:hover {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.term-tab-hibernated {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-left: 4px;
+  color: var(--fg-muted, var(--fg));
+  opacity: 0.8;
+}
+
+.term-tab-hibernated.is-waking {
+  color: var(--accent);
+  animation: term-tab-hibernated-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes term-tab-hibernated-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.term-tab-dirty-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent-2);
+  flex: 0 0 auto;
+  margin-left: 2px;
+}
+
+.term-tab-close {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  margin-left: 2px;
+  border: none;
+  background: transparent;
+  color: currentColor;
+  opacity: 0.55;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  flex: 0 0 auto;
+}
+
+.term-tab-close:hover {
+  opacity: 1;
+  background: var(--ctrl-hover-bg);
+}
+
+.term-tab-close svg {
+  width: 10px;
+  height: 10px;
+  stroke: currentColor;
+  fill: none;
+}
+
+.term-tab-new,
+.term-tab-scroll {
+  -webkit-app-region: no-drag;
+  width: 26px;
+  height: 26px;
+  margin-left: 2px;
+  margin-bottom: 2px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--ctrl-fg);
+  border-radius: var(--radius-ctl);
+  cursor: pointer;
+}
+
+.term-tab-scroll {
+  margin-left: 0;
+}
+
+/* Each arrow floats over an edge of the row, where the viewport's mask fades
+   the tabs out, so they slide under it instead of being cut off. Width
+   matches FADE_WIDTH in TabStrip and --tab-fade-* above. */
+.term-tab-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 48px;
+  display: flex;
+  align-items: flex-end;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 160ms ease, visibility 0s linear 160ms;
+}
+
+.term-tab-fade.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 160ms ease, visibility 0s;
+}
+
+.term-tab-fade.is-left {
+  left: 0;
+  justify-content: flex-start;
+}
+
+.term-tab-fade.is-right {
+  right: 0;
+  justify-content: flex-end;
+}
+
+.term-tab-fade .term-tab-scroll {
+  pointer-events: auto;
+}
+
+.term-tab-fade:not(.is-visible) .term-tab-scroll {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-strip-viewport,
+  .term-tab-fade,
+  .term-tab-fade.is-visible {
+    transition: none;
+  }
+}
+
+.term-tab-new:hover,
+.term-tab-scroll:hover {
+  background: var(--ctrl-hover-bg);
+}
+
+.term-tab-new svg,
+.term-tab-scroll svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+}
+
+/* Tab drag (see TabStrip's pointer handlers): lifted while sliding along the
+   strip, faded once pulled out of it - the ghost below follows the cursor. */
+.term-tab.is-dragging {
+  position: relative;
+  z-index: 1;
+  box-shadow: var(--drop-shadow, 0 4px 14px rgba(0, 0, 0, 0.18));
+  cursor: grabbing;
+}
+
+.term-tab.is-detached {
+  opacity: 0.4;
+}
+
+.tab-drag-ghost {
+  position: fixed;
+  z-index: 1200;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 160px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--menu-surface);
+  color: var(--fg);
+  font: 500 12.5px/1 "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+  box-shadow: var(--drop-shadow, 0 10px 28px rgba(0, 0, 0, 0.28));
+  opacity: 0.92;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+}
+
+/* ---- Tab colours (variant B: the whole tab takes a tint) ---- */
+
+:root {
+  --tab-color-red: #e07a6c;
+  --tab-color-orange: #e39a56;
+  --tab-color-yellow: #d9c25a;
+  --tab-color-green: #7fbf7a;
+  --tab-color-teal: #5fbfb0;
+  --tab-color-blue: #6fa3e0;
+  --tab-color-purple: #a58ae0;
+  --tab-color-pink: #e07fb0;
+  --tab-color-grey: #9a9086;
+}
+
+:root[data-theme="light"] {
+  --tab-color-red: #c4513f;
+  --tab-color-orange: #c77526;
+  --tab-color-yellow: #a88d12;
+  --tab-color-green: #4f8f48;
+  --tab-color-teal: #2f8f84;
+  --tab-color-blue: #3f72b5;
+  --tab-color-purple: #7a5cc0;
+  --tab-color-pink: #c0508a;
+  --tab-color-grey: #857a6e;
+}
+
+.term-tab.has-color {
+  background: color-mix(in srgb, var(--tab-color) 13%, transparent);
+  border-color: color-mix(in srgb, var(--tab-color) 30%, transparent);
+  color: color-mix(in srgb, var(--tab-color) 45%, var(--fg-muted));
+}
+
+.term-tab.is-active.has-color {
+  background: color-mix(in srgb, var(--tab-color) 30%, transparent);
+  border-color: color-mix(in srgb, var(--tab-color) 75%, transparent);
+  color: var(--fg);
+}
+
+/* The border is reserved for the agent's state: these win over the colour's
+   (same specificity as .is-active.has-color, declared after it). */
+.term-tab.has-color.attn-waiting {
+  border-color: color-mix(in srgb, var(--ansi-bright-yellow) 65%, transparent);
+}
+
+.term-tab.has-color.attn-busy {
+  border-color: color-mix(in srgb, var(--ansi-bright-blue) 25%, transparent);
+}
+
+.term-tab.has-color.attn-done {
+  border-color: color-mix(in srgb, var(--ansi-bright-green) 65%, transparent);
+}
+
+.tab-drag-ghost.has-color {
+  border-color: color-mix(in srgb, var(--tab-color) 75%, transparent);
+  background: color-mix(in srgb, var(--tab-color) 22%, var(--menu-surface));
+}
+
+.term-tab-color-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+}
+
+/* Picked with Ctrl/Cmd+click, to be grouped. Inside the tab: the row clips
+   anything outside it. */
+.term-tab.is-selected {
+  outline: 1.5px dashed var(--accent);
+  outline-offset: -3px;
+}
+
+/* ---- Tab groups: a tinted tray, as tall as a tab, holding the group's name
+   and its tabs (variant A of docs/design/tab-groups-look-variants.html; the
+   motion that needs measuring is in TabGroupParts.tsx) ---- */
+
+.tab-strip {
+  --strip-bg: var(--chrome, var(--bg-elevated));
+  --group-ms: 220ms;
+  --group-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Not positioned, like the box of its tabs: their offsetLeft is measured from
+   the viewport (see TabStrip). */
+.term-tab-group {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: 30px;
+  margin: 0 3px;
+  padding: 2px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--group-color) 14%, transparent);
+  transition: background var(--group-ms) var(--group-ease);
+}
+
+.term-tab-group:hover {
+  background: color-mix(in srgb, var(--group-color) 19%, transparent);
+}
+
+.term-tab-group.is-dragging {
+  opacity: 0.55;
+}
+
+.term-tab-group-chip {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: 26px;
+  max-width: 150px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: color-mix(in srgb, var(--group-color) 55%, var(--fg));
+  font: 600 12px/1 "Segoe UI", system-ui, sans-serif;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background var(--group-ms) var(--group-ease);
+}
+
+.tab-strip.is-compact .term-tab-group-chip {
+  max-width: 105px;
+}
+
+.term-tab-group-chip:hover {
+  background: color-mix(in srgb, var(--group-color) 16%, transparent);
+}
+
+.term-tab-group-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Collapsed over the tab in front (another PC's strip allows it). */
+.term-tab-group.is-collapsed.has-active .term-tab-group-chip {
+  background: color-mix(in srgb, var(--group-color) 34%, transparent);
+}
+
+/* Only a collapsed group has the dot; a nameless one keeps it open too, or
+   there would be nothing to click. */
+.term-tab-group-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--group-color);
+  transition:
+    width var(--group-ms) var(--group-ease),
+    margin var(--group-ms) var(--group-ease),
+    opacity var(--group-ms) ease,
+    transform var(--group-ms) var(--group-ease);
+}
+
+.term-tab-group-chip:not(.is-collapsed) .term-tab-group-dot {
+  margin-right: 0;
+}
+
+.term-tab-group-chip:not(.is-collapsed):not(.is-nameless) .term-tab-group-dot {
+  width: 0;
+  opacity: 0;
+  transform: scale(0);
+}
+
+.term-tab-group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+
+.term-tab-group-count {
+  flex: 0 0 auto;
+  max-width: 4ch;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-weight: 500;
+  line-height: 1.4;
+  transition:
+    max-width var(--group-ms) var(--group-ease),
+    margin var(--group-ms) var(--group-ease),
+    opacity var(--group-ms) ease;
+}
+
+.term-tab-group-name + .term-tab-group-count {
+  margin-left: 6px;
+}
+
+.term-tab-group-chip:not(.is-collapsed) .term-tab-group-count {
+  max-width: 0;
+  margin-left: 0;
+  opacity: 0;
+}
+
+.term-tab-group-chip.is-dragging {
+  cursor: grabbing;
+}
+
+.term-tab-group-chip.is-drop-target {
+  background: color-mix(in srgb, var(--group-color) 34%, transparent);
+  box-shadow: inset 0 0 0 2px var(--group-color);
+}
+
+.term-tab-group-chip.is-editing {
+  box-shadow: inset 0 0 0 1.5px var(--group-color);
+}
+
+/* A collapsed group's state, in the chip's corner. */
+.term-tab-group-status {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--strip-bg);
+  animation: term-tab-group-status-in var(--group-ms) var(--group-ease);
+}
+
+.term-tab-group-status.is-busy {
+  background: var(--ansi-bright-blue);
+  animation:
+    term-tab-group-status-in var(--group-ms) var(--group-ease),
+    term-tab-group-pulse 1.4s ease-in-out infinite;
+}
+
+.term-tab-group-status.is-done {
+  background: var(--ansi-bright-green);
+}
+
+.term-tab-group-status.is-waiting {
+  background: var(--ansi-bright-yellow);
+}
+
+@keyframes term-tab-group-status-in {
+  from {
+    transform: scale(0);
+  }
+}
+
+/* Like the tab's sweep, no reduced-motion rule: it is the cue that an agent works. */
+@keyframes term-tab-group-pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.term-tab-group-members {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  margin-left: 2px;
+}
+
+.term-tab-group-members.is-moving {
+  overflow: hidden;
+}
+
+/* In a group the tabs are flat; the one in front is a fill of the group's
+   colour. The fill is a pseudo-element so it can slide over from the tab that
+   was in front (useActiveTabSlide), under the others' text on the way. */
+/* Three classes: over the borders of a coloured tab's state. */
+.term-tab-group .term-tab-group-members .term-tab {
+  z-index: 1;
+  height: 26px;
+  border-color: transparent;
+  border-radius: 8px;
+}
+
+.term-tab-group .term-tab:not(.has-color),
+.term-tab-group .term-tab.is-active {
+  background: transparent;
+}
+
+.term-tab-group .term-tab:not(.has-color):not(.is-active):hover {
+  background: color-mix(in srgb, var(--group-color) 12%, transparent);
+}
+
+.term-tab-group .term-tab.is-active {
+  z-index: 0;
+  color: var(--fg);
+}
+
+.term-tab-group .term-tab.is-active::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -1px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--tab-color, var(--group-color)) 34%, transparent);
+}
+
+.term-tab-group .term-tab.is-dragging {
+  z-index: 2;
+}
+
+.term-tab-group .term-tab.is-dragging:not(.is-active) {
+  background: color-mix(in srgb, var(--group-color) 22%, transparent);
+}
+
+.term-tab-group-members.is-opening .term-tab {
+  animation: term-tab-group-tab-in var(--group-ms) var(--group-ease) backwards;
+}
+
+.term-tab-group-members.is-opening .term-tab:nth-child(2) {
+  animation-delay: 35ms;
+}
+
+.term-tab-group-members.is-opening .term-tab:nth-child(n + 3) {
+  animation-delay: 70ms;
+}
+
+.term-tab-group-members.is-closing .term-tab {
+  opacity: 0;
+  transition: opacity var(--group-ms) ease;
+}
+
+@keyframes term-tab-group-tab-in {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+
+/* No outline in a group, so no sweep around it either: the agent's state is a
+   dot on its icon. */
+.term-tab-group .term-tab-sweep {
+  display: none;
+}
+
+.term-tab-group .term-tab-agent {
+  position: relative;
+}
+
+.term-tab-group .term-tab.attn-busy .term-tab-agent::after,
+.term-tab-group .term-tab.attn-waiting .term-tab-agent::after,
+.term-tab-group .term-tab.attn-done .term-tab-agent::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ansi-bright-green);
+}
+
+.term-tab-group .term-tab.attn-busy .term-tab-agent::after {
+  background: var(--ansi-bright-blue);
+  animation: term-tab-group-pulse 1.4s ease-in-out infinite;
+}
+
+.term-tab-group .term-tab.attn-waiting .term-tab-agent::after {
+  background: var(--ansi-bright-yellow);
+  animation: term-tab-group-ring 1.6s ease-out infinite;
+}
+
+@keyframes term-tab-group-ring {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ansi-bright-yellow) 70%, transparent);
+  }
+  70%,
+  to {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-strip {
+    --group-ms: 1ms;
+  }
+}
+
+/* Hover over a collapsed chip: who is inside, and what they do. */
+.term-tab-group-peek {
+  min-width: 230px;
+  max-width: 320px;
+  z-index: 1100;
+}
+
+.term-tab-group-peek-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px 7px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.term-tab-group-peek-dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 3px;
+  background: var(--group-color);
+}
+
+.term-tab-group-peek-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  color: var(--fg);
+  font: 500 12px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  cursor: pointer;
+}
+
+.term-tab-group-peek-row:hover,
+.term-tab-group-peek-row:focus-visible {
+  background: var(--sidebar-selected-bg);
+  outline: none;
+}
+
+.term-tab-group-peek-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.term-tab-group-peek-state {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font: 600 10.5px "Segoe UI", system-ui, sans-serif;
+}
+
+.term-tab-group-peek-state.is-busy {
+  color: var(--ansi-bright-blue);
+}
+
+.term-tab-group-peek-state.is-waiting {
+  color: var(--ansi-bright-yellow);
+}
+
+.term-tab-group-peek-state.is-done {
+  color: var(--ansi-bright-green);
+}
+
+.term-tab-group-peek-hint {
+  margin-top: 4px;
+  padding: 6px 9px 3px;
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+
+/* The editor on top of a group's menu: name, then the nine colours. */
+.term-tab-group-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.term-tab-group-name-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.term-tab-group-name-input:focus {
+  border-color: var(--accent);
+}
+
+.term-tab-group-swatches {
+  display: flex;
+  gap: 6px;
+}
+
+.term-tab-group-swatch {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.term-tab-group-swatch.is-selected {
+  box-shadow: 0 0 0 2px var(--menu-surface), 0 0 0 3.5px var(--fg);
+}
+
+/* ===== pagina ===== */
+* { box-sizing:border-box; }
+:root { --page:#f3eee4; --card:#fffdf9; } :root[data-theme="dark"] { --page:#14100c; --card:#1d1813; }
+body { margin:0; padding:28px 32px 72px; background:var(--page); color:var(--fg); font:14px/1.5 "Segoe UI",system-ui,sans-serif; }
+main { max-width:1080px; margin:0 auto; }
+h1 { margin:0 0 6px; font-size:22px; } h2 { margin:0 0 4px; font-size:17px; } h2 em { margin-left:8px; font:600 12px "Segoe UI",sans-serif; color:var(--accent); }
+.lead,.d,.n { margin:0; max-width:80ch; color:var(--fg-muted); } .n { margin-top:10px; font-size:13px; } .n b { color:var(--fg); }
+.ctl { position:sticky; top:0; z-index:9; display:flex; flex-wrap:wrap; gap:10px 20px; padding:14px 0; margin-bottom:12px; background:var(--page); }
+.ctl div { display:flex; gap:6px; align-items:center; } .ctl span { font-size:12px; color:var(--fg-muted); }
+.ctl button { padding:5px 11px; border:0; border-radius:8px; font:12.5px "Segoe UI",sans-serif; color:var(--fg); background:color-mix(in srgb,var(--fg) 8%,transparent); cursor:pointer; }
+.ctl button[aria-pressed="true"] { background:var(--accent); color:var(--page); }
+.ctl button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+section { margin:0 0 36px; } .bar { margin-top:12px; padding:9px 6px; border-radius:12px; background:var(--card); box-shadow:0 0 0 1px var(--border); }
+.bar .tab-strip { margin-bottom:0; padding-bottom:0; } .bar .term-tab-label { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; line-height:1.4; }
+.cap { margin:12px 0 0; font-size:12px; color:var(--fg-muted); } .cap + .bar { margin-top:5px; }
+.term-tab-agent-logo { border-radius:4px; align-items:center; justify-content:center; font:800 8px/1 "Segoe UI",sans-serif; }
+.lg { width:13px; height:13px; border-radius:4px; display:grid; place-items:center; color:#fff !important; }
+.sweep-chip,.sweep-tray { display:none; position:absolute; overflow:visible; pointer-events:none; inset:.75px; width:calc(100% - 1.5px); height:calc(100% - 1.5px); }
+.sweep-chip rect,.sweep-tray rect { fill:none; stroke:var(--ansi-bright-blue); stroke-width:1.5; animation:term-tab-sweep 1.6s linear infinite; }
+
+/* ===== A: l'arco gira attorno a ogni tab al lavoro ===== */
+.vA .term-tab-group .term-tab-sweep { display:block; }
+.vA .term-tab-group .term-tab-sweep rect { rx:7.25px; }
+.vA .term-tab-group .term-tab-group-members .term-tab.attn-busy { border-color:color-mix(in srgb,var(--ansi-bright-blue) 25%,transparent); }
+.vA .term-tab-group .term-tab.attn-busy .term-tab-agent::after { display:none; }
+.vA .is-collapsed .sweep-chip { display:block; inset:-1.25px; width:calc(100% + 2.5px); height:calc(100% + 2.5px); } .vA .sweep-chip rect { rx:9.25px; } .vA .term-tab-group-status.is-busy { display:none; }
+/* ===== B: come A, ma resta anche il pallino ===== */
+.vB .term-tab-group .term-tab-sweep { display:block; }
+.vB .term-tab-group .term-tab-sweep rect { rx:7.25px; }
+.vB .term-tab-group .term-tab-group-members .term-tab.attn-busy { border-color:color-mix(in srgb,var(--ansi-bright-blue) 25%,transparent); }
+.vB .is-collapsed .sweep-chip { display:block; }
+/* ===== C: un solo arco attorno a tutto il gruppo ===== */
+.vC .term-tab-group { position:relative; } .vC .term-tab-group.works .sweep-tray { display:block; }
+.vC .term-tab-group.works .term-tab-group-status.is-busy { display:none; }
+</style></head><body><main>
+<h1>Caricamento nelle tab raggruppate</h1>
+<p class="lead">Oggi una tab fuori dai gruppi ha l'arco che gira quando l'agente lavora; dentro un gruppo c'è solo un pallino. Clicca una tab per portarla davanti, il nome del gruppo per chiuderlo o aprirlo.</p>
+<div class="ctl">
+<div data-k="theme"><span>Tema</span><button data-v="light">Carta</button><button data-v="dark">Scuro</button></div>
+<div data-k="busy"><span>Al lavoro nel gruppo</span><button data-v="1">1 tab</button><button data-v="3">Tutte</button><button data-v="0">Nessuna</button></div>
+<div data-k="size"><span>Tab</span><button data-v="">Normali</button><button data-v="is-compact">Compatte</button></div>
+</div><div id="list"></div></main>
+<script>
+const DASH = [{"dasharray":"0 0 45 55","opacity":0.011841535675862436},{"dasharray":"0 2.8125 42.1875 55","opacity":0.02434355296875157},{"dasharray":"0 5.625 39.375 55","opacity":0.03399917111310924},{"dasharray":"0 8.4375 36.5625 55","opacity":0.04310343961972529},{"dasharray":"0 11.25 33.75 55","opacity":0.05239315433819092},{"dasharray":"0 14.0625 30.9375 55","opacity":0.06237458027118192},{"dasharray":"0 16.875 28.125 55","opacity":0.07354438990357604},{"dasharray":"0 19.6875 25.3125 55","opacity":0.08650462181096119},{"dasharray":"0 22.5 22.5 55","opacity":0.10208564525782804},{"dasharray":"0 25.3125 19.6875 55","opacity":0.12154149503040745},{"dasharray":"0 28.125 16.875 55","opacity":0.1469235712876391},{"dasharray":"0 30.9375 14.0625 55","opacity":0.1818926778999821},{"dasharray":"0 33.75 11.25 55","opacity":0.2337422865740193},{"dasharray":"0 36.5625 8.4375 55","opacity":0.3194630617423154},{"dasharray":"0 39.375 5.625 55","opacity":0.48999614362047905},{"dasharray":"0 42.1875 2.8125 55","opacity":1}];
+const V = [
+ ["vA","A · Arco su ogni tab","scelta","Lo stesso arco delle tab sciolte, adattato all'altezza e agli angoli delle tab nel gruppo. Il pallino blu sparisce: direbbe la stessa cosa.","<b>A favore:</b> un solo segno per «sta lavorando», dentro e fuori dai gruppi, e si vede quale tab lavora. <b>A gruppo chiuso:</b> l'arco gira sul bordo del gruppo, alto come una tab. <b>Contro:</b> con molte tab al lavoro si muovono più archi vicini."],
+ ["vB","B · Arco più pallino","","Come A, ma il pallino pulsante resta sull'icona.","<b>A favore:</b> segnale più forte. <b>Contro:</b> due animazioni per lo stesso stato."],
+ ["vC","C · Un arco per tutto il gruppo","","L'arco gira attorno al vassoio se almeno una tab lavora; il pallino dice quale.","<b>A favore:</b> un solo movimento anche con tante tab. <b>Contro:</b> per capire quale tab lavora serve cercare il pallino, e diventa diverso dalle tab sciolte."],
+ ["v0","Oggi","per confronto","Nei gruppi l'arco è spento: solo il pallino blu sull'icona, o sull'angolo del nome a gruppo chiuso.",""]];
+const st = { theme:"light", busy:"1", size:"", active:"t2", shut:false };
+const sweep = (c, rx) => '<svg class="'+c+'" aria-hidden="true">'+DASH.map(d=>'<rect width="100%" height="100%" rx="'+rx+'" pathLength="100" style="stroke-dasharray:'+d.dasharray+';opacity:'+d.opacity+'"/>').join("")+'</svg>';
+const LG = { cl:["C","#c8623f"], cx:["X","#5b5750"], ge:["G","#3d70c0"] };
+const tab = (id,l,a,s) => '<div class="term-tab'+(st.active===id?" is-active":"")+' attn-'+s+'" data-t="'+id+'">'+(s==="busy"?sweep("term-tab-sweep",9.25):"")+'<span class="term-tab-agent"><span class="lg" style="font:800 8px/1 sans-serif;background:'+LG[a][1]+'">'+LG[a][0]+'</span></span><span class="term-tab-label">'+l+'</span></div>';
+function group(shut, name, color, tabs) {
+  const n = tabs.filter(t=>t[3]==="busy").length, wait = tabs.some(t=>t[3]==="waiting"), s = wait?"waiting":n?"busy":"";
+  return '<div class="term-tab-group'+(shut?" is-collapsed":"")+(n?" works":"")+'" style="--group-color:var(--tab-color-'+color+')">'+sweep("sweep-tray",9.25)+'<div class="term-tab-group-chip'+(shut?" is-collapsed":"")+'" data-g="1">'+(shut&&s==="busy"?sweep("sweep-chip",7.25):"")+'<span class="term-tab-group-dot"></span><span class="term-tab-group-name">'+name+'</span><span class="term-tab-group-count">'+tabs.length+'</span>'+(shut&&s?'<span class="term-tab-group-status is-'+s+'"></span>':"")+'</div>'+(shut?"":'<div class="term-tab-group-members">'+tabs.map(t=>tab(...t)).join("")+'</div>')+'</div>';
+}
+const bar = (h) => '<div class="bar"><div class="tab-strip '+st.size+'"><div class="tab-strip-viewport">'+h+'</div></div></div>';
+function draw() {
+  document.documentElement.dataset.theme = st.theme; const b = +st.busy, s = (i) => i < b ? "busy" : "idle";
+  const g = [["t1","api login","cl",s(0)],["t2","test e2e","cx",s(1)],["t3","docs","ge",s(2)]];
+  document.getElementById("list").innerHTML = V.map(([k,t,e,d,n]) => '<section class="'+k+'"><h2>'+t+(e?"<em>"+e+"</em>":"")+'</h2><p class="d">'+d+'</p>'+bar(tab("t0","fuori gruppo","cl","busy")+group(st.shut,"Sito","teal",g))+'<p class="cap">Gruppo chiuso, e gruppo con una tab che ti aspetta</p>'+bar(group(true,"Sito","teal",g)+group(false,"Server","purple",[["t5","deploy","cx",b?"busy":"idle"],["t6","backup","cl","waiting"]]))+(n?'<p class="n">'+n+'</p>':"")+'</section>').join("");
+  document.querySelectorAll(".ctl button").forEach(x => x.setAttribute("aria-pressed", st[x.parentNode.dataset.k] === x.dataset.v));
+}
+document.addEventListener("click", (e) => { const c = e.target.closest(".ctl button"), t = e.target.closest("[data-t]"), g = e.target.closest("[data-g]");
+  if (c) st[c.parentNode.dataset.k] = c.dataset.v; else if (t) st.active = t.dataset.t; else if (g) st.shut = !st.shut; else return; draw(); });
+draw();
+</script></body></html>

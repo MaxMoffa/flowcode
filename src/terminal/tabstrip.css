@@ -822,13 +822,6 @@
   animation: term-tab-group-status-in var(--group-ms) var(--group-ease);
 }
 
-.term-tab-group-status.is-busy {
-  background: var(--ansi-bright-blue);
-  animation:
-    term-tab-group-status-in var(--group-ms) var(--group-ease),
-    term-tab-group-pulse 1.4s ease-in-out infinite;
-}
-
 .term-tab-group-status.is-done {
   background: var(--ansi-bright-green);
 }
@@ -840,13 +833,6 @@
 @keyframes term-tab-group-status-in {
   from {
     transform: scale(0);
-  }
-}
-
-/* Like the tab's sweep, no reduced-motion rule: it is the cue that an agent works. */
-@keyframes term-tab-group-pulse {
-  50% {
-    opacity: 0.4;
   }
 }
 
@@ -927,17 +913,38 @@
   }
 }
 
-/* No outline in a group, so no sweep around it either: the agent's state is a
-   dot on its icon. */
-.term-tab-group .term-tab-sweep {
-  display: none;
+/* At work, a tab in a group has the same arc as one on its own (radius 8 - 0.75). */
+.term-tab-group .term-tab-group-members .term-tab.attn-busy {
+  border-color: color-mix(in srgb, var(--ansi-bright-blue) 25%, transparent);
 }
+
+.term-tab-group-members .term-tab-sweep rect {
+  rx: 7.25px;
+}
+
+/* A collapsed group has it on the edge of the tray, which is as tall as a tab: 2px (the tray's padding) outside the chip. */
+.term-tab-group-chip .term-tab-sweep {
+  top: -1.25px;
+  left: -1.25px;
+  width: calc(100% + 2.5px);
+  height: calc(100% + 2.5px);
+}
+
+.term-tab-group-chip.attn-busy::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border: 1px solid color-mix(in srgb, var(--ansi-bright-blue) 25%, transparent);
+  border-radius: 10px;
+  pointer-events: none;
+}
+
+/* The other states are a dot on the tab's icon. */
 
 .term-tab-group .term-tab-agent {
   position: relative;
 }
 
-.term-tab-group .term-tab.attn-busy .term-tab-agent::after,
 .term-tab-group .term-tab.attn-waiting .term-tab-agent::after,
 .term-tab-group .term-tab.attn-done .term-tab-agent::after {
   content: "";
@@ -948,11 +955,6 @@
   height: 7px;
   border-radius: 50%;
   background: var(--ansi-bright-green);
-}
-
-.term-tab-group .term-tab.attn-busy .term-tab-agent::after {
-  background: var(--ansi-bright-blue);
-  animation: term-tab-group-pulse 1.4s ease-in-out infinite;
 }
 
 .term-tab-group .term-tab.attn-waiting .term-tab-agent::after {

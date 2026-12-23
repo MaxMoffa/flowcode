@@ -1,6 +1,7 @@
 // What the local strip and another PC's share of a tab group's look and motion (docs/design/tab-groups-look-variants.html, variant A).
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { t } from "../i18n";
+import { SWEEP_DASHES } from "../../shared/busySweep";
 
 /** Kept in step with --group-ms / --group-ease in tabstrip.css. */
 const MOTION: KeyframeAnimationOptions = { duration: 220, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" };
@@ -17,14 +18,26 @@ export function groupChipTitle(name: string, count: number, status: GroupStatus 
   return [name || t("tabs.group.unnamed"), t("tabs.group.tabCount", { count }), word].filter(Boolean).join(" - ");
 }
 
-/** What a group's chip shows: its name and, collapsed, a dot of its colour, the number of tabs and their state. */
+/** The busy tab's arc, run round the outline at a constant speed (see tabstrip.css). */
+export function BusySweep() {
+  return (
+    <svg className="term-tab-sweep" aria-hidden="true">
+      {SWEEP_DASHES.map((d, i) => (
+        <rect key={i} width="100%" height="100%" rx="9.25" pathLength="100" style={{ strokeDasharray: d.dasharray, opacity: d.opacity }} />
+      ))}
+    </svg>
+  );
+}
+
+/** What a group's chip shows: its name and, collapsed, a dot of its colour, the number of tabs and their state: at work, the
+ * same arc as a tab, round the whole group. */
 export function GroupChipBody({ name, count, status }: { name: string; count: number; status: GroupStatus | null }) {
   return (
     <>
       <span className="term-tab-group-dot" />
       {name && <span className="term-tab-group-name">{name}</span>}
       <span className="term-tab-group-count">{count}</span>
-      {status && <span className={"term-tab-group-status is-" + status} />}
+      {status === "busy" ? <BusySweep /> : status && <span className={"term-tab-group-status is-" + status} />}
     </>
   );
 }
