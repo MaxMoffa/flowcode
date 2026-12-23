@@ -989,6 +989,44 @@ const COVERS = {
     for (const [x, y] of [[16, 42], [62, 70], [152, 30]]) firefly(c, x, y);
     return c;
   },
+  /** 0.53.0 "The pond next door": two frogs on two pads, each with its own computer. The
+   * same page (a sun over a tiny pond) is on both screens, travelling along a dotted
+   * line from the amber frog's PC to the green one's (pages of a connected PC). */
+  "v0.53.0"() {
+    const c = nightPond(530);
+    wordmark(c, "0.53.0");
+    reeds(c, 3, 86, 18, 1); reeds(c, 156, 86, 16, -1);
+    lilyPad(c, 38, 82, 32, 6);
+    lilyPad(c, 122, 82, 32, 6);
+    frog(c, 10, 64, { cols: 18, rows: 14 });
+    frog(c, 132, 64, { cols: 18, rows: 14, flip: true, cursor: false, pal: { green: "#e0a66b", dark: "#4a2e1e", white: "#ebebeb" } });
+    // one computer: a screen on a stand, showing the page under an address bar
+    const computer = (L, T, chip) => {
+      c.rect(L - 1, T - 1, 36, 28, C.shadow);
+      c.rect(L, T, 34, 26, C.screenEdge);
+      c.rect(L + 2, T + 2, 30, 22, "#f3ead6");
+      c.rect(L + 4, T + 4, 26, 3, "#d9ccb2");
+      c.rect(L + 5, T + 5, 5, 1, chip);
+      c.rect(L + 4, T + 9, 26, 13, C.water[2]);
+      c.ellipse(L + 24, T + 13, 2.5, 2.5, C.amber);
+      c.rect(L + 8, T + 17, 9, 2, C.padHi);
+      c.hline(L + 14, L + 27, T + 20, C.rippleHi);
+      c.rect(L + 14, T + 27, 6, 3, C.screenEdgeDark);
+      c.rect(L + 9, T + 30, 16, 2, C.screenEdge);
+    };
+    computer(33, 47, C.amber);
+    computer(93, 47, C.moss);
+    // the page on its way over
+    c.dots(curve(108, 43, 80, 26, 52, 43), 3, C.moss);
+    c.rect(88, 34, 11, 9, C.shadow);
+    c.rect(89, 35, 9, 7, "#f3ead6");
+    c.hline(90, 96, 36, "#d9ccb2");
+    c.rect(90, 38, 7, 3, C.water[2]);
+    c.set(95, 38, C.amber);
+    c.hline(8, 40, 89, C.ripple); c.hline(64, 96, 88, C.rippleHi); c.hline(118, 150, 89, C.ripple);
+    for (const [x, y] of [[14, 44], [80, 68], [150, 42]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
