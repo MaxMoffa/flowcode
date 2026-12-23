@@ -2,12 +2,13 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { AgentToolsConfig } from "../agents/agentToolsSettings";
 
 /** Mirrors `PtyEvent` in src-tauri/src/pty.rs. */
-type PtyEvent = { event: "output"; data: string; seq: number } | { event: "exit" } | { event: "ext"; method: string; params: unknown };
+type PtyEvent = { event: "output"; data: string; seq: number } | { event: "exit"; asked: boolean } | { event: "ext"; method: string; params: unknown };
 
 interface PtyHandlers {
   /** `seq` numbers each chunk in order - see `detachPty`. */
   onOutput: (data: string, seq: number) => void;
-  onExit?: () => void;
+  /** `asked`: the user ended the shell (`exit`, Ctrl+D), it did not die by itself. */
+  onExit?: (asked: boolean) => void;
   /** Flowcode's own MCP tools called by an agent in this tab (`_flowcode/open`, `_flowcode/call`). */
   onExt?: (method: string, params: unknown) => void;
 }
@@ -33,7 +34,7 @@ function eventChannel({ onOutput, onExit, onExt }: PtyHandlers): Channel<PtyEven
   channel.onmessage = (message) => {
     if (message.event === "output") onOutput(message.data, message.seq);
     else if (message.event === "ext") onExt?.(message.method, message.params);
-    else onExit?.();
+    else onExit?.(message.asked);
   };
   return channel;
 }

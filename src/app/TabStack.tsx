@@ -101,6 +101,7 @@ export function renderTabStack(S: ShellCtx): ReactNode {
                 onAnchor={callbacks.onAnchor}
                 onPromptShown={callbacks.onPromptShown}
                 onPtyReady={callbacks.onPtyReady}
+                onShellExit={callbacks.onShellExit}
                 wslDistro={wslDistroOfShell(tabShell(tab)) ?? null}
                 onOpenDelegate={callbacks.onOpenDelegate}
               />

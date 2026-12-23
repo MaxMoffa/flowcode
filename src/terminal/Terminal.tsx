@@ -105,6 +105,8 @@ interface TerminalViewProps {
   interceptCommandLine?: (line: string) => boolean;
   /** Fires once this tab's pty id is known (`getPtyId` is non-null from here). */
   onPtyReady?: () => void;
+  /** The user ended the shell (`exit`, Ctrl+D): the tab can go. */
+  onShellExit?: () => void;
   /** A command to type and submit the moment this tab's shell is ready -
    * for a freshly-opened tab meant to run one specific thing (e.g. a CLI's
    * install/login command from a setup prompt), not a general-purpose API.
@@ -151,7 +153,7 @@ interface TerminalViewProps {
 type HoverLink = { uri: string } | { target: PathTarget; line?: number };
 
 export const TerminalView = memo(forwardRef<TerminalHandle, TerminalViewProps>(
-  ({ tabId, cwd, hidden, onTitleChange, onBusyChange, onCommandLine, interceptCommandLine, onPtyReady, runOnStart, typeOnStart, onAnchor, onPromptShown, shellOverride, profileId, restoredContent, attach, wslDistro = null, onOpenDelegate }, ref) => {
+  ({ tabId, cwd, hidden, onTitleChange, onBusyChange, onCommandLine, interceptCommandLine, onPtyReady, onShellExit, runOnStart, typeOnStart, onAnchor, onPromptShown, shellOverride, profileId, restoredContent, attach, wslDistro = null, onOpenDelegate }, ref) => {
   const containerRef = useRef<HTMLDivElement>(null);
   // xterm mounts into this padding-free inner box, not the padded container:
   // FitAddon sizes the grid off its parent's computed height, which under
@@ -203,6 +205,8 @@ export const TerminalView = memo(forwardRef<TerminalHandle, TerminalViewProps>(
   interceptCommandLineRef.current = interceptCommandLine;
   const onPtyReadyRef = useRef(onPtyReady);
   onPtyReadyRef.current = onPtyReady;
+  const onShellExitRef = useRef(onShellExit);
+  onShellExitRef.current = onShellExit;
   const lineBufferRef = useRef("");
   const { theme, paletteId, terminalPaletteId, contrast } = useTheme();
   const terminalPalette = terminalPaletteId ? findPalette(terminalPaletteId) : undefined;
@@ -998,11 +1002,12 @@ export const TerminalView = memo(forwardRef<TerminalHandle, TerminalViewProps>(
           lastSeqRef.current = seq;
           if (!disposed) receive(data, seq);
         },
-        onExit: () => {
+        onExit: (asked) => {
           forgetPty(attached.ptyId);
           unregisterControlRef.current?.();
             if (!disposed) setPtyEnded(true);
           if (!disposed) term.write(`\r\n[${t("terminal.exited")}]\r\n`);
+          if (asked && !disposed) onShellExitRef.current?.();
         },
         onExt,
       })
@@ -1143,11 +1148,12 @@ export const TerminalView = memo(forwardRef<TerminalHandle, TerminalViewProps>(
             lastSeqRef.current = seq;
             if (!disposed) receive(data, seq);
           },
-          onExit: () => {
+          onExit: (asked) => {
             if (ptyIdRef.current) forgetPty(ptyIdRef.current);
             unregisterControlRef.current?.();
             if (!disposed) setPtyEnded(true);
             if (!disposed) term.write(`\r\n[${t("terminal.exited")}]\r\n`);
+            if (asked && !disposed) onShellExitRef.current?.();
           },
           onExt,
         });

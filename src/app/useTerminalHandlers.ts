@@ -55,6 +55,8 @@ export function useTerminalHandlers(S: TerminalHandlersCtx) {
     interceptCommandLine,
     patchHandoff,
     openDelegate: (...args: Parameters<TerminalHandlersCtx["openDelegateTab"]>) => S.openDelegateTab(...args),
+    // Never the window, even on its last tab: the `exit` may come from another device.
+    shellExit: (tabId: string) => void S.closeTabs([tabId]),
   });
   handlersRef.current = {
     title: handleTitleChange,
@@ -63,6 +65,8 @@ export function useTerminalHandlers(S: TerminalHandlersCtx) {
     interceptCommandLine,
     patchHandoff,
     openDelegate: (...args: Parameters<TerminalHandlersCtx["openDelegateTab"]>) => S.openDelegateTab(...args),
+    // Never the window, even on its last tab: the `exit` may come from another device.
+    shellExit: (tabId: string) => void S.closeTabs([tabId]),
   };
   function termCallbacks(tabId: string) {
     let callbacks = termCallbacksRef.current.get(tabId);
@@ -79,6 +83,7 @@ export function useTerminalHandlers(S: TerminalHandlersCtx) {
         onAnchor: (anchor) => handlersRef.current.patchHandoff(tabId, { anchor }),
         onPromptShown: (promptShown) => handlersRef.current.patchHandoff(tabId, { promptShown }),
         onPtyReady: () => setPtyVersion((v) => v + 1),
+        onShellExit: () => handlersRef.current.shellExit(tabId),
         onOpenDelegate: (delegate, wslDistro) => handlersRef.current.openDelegate(tabId, delegate, wslDistro),
       };
       termCallbacksRef.current.set(tabId, callbacks);

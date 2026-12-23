@@ -83,6 +83,24 @@ struct PtySession {
     screen: Option<Arc<Mutex<crate::headless::screen::Screen>>>,
     /// The input gate of a tab whose agent is hibernated (see `hibernate.rs`).
     hibernation: hibernate::Hibernation,
+    /// When an Enter or Ctrl+D last reached the shell (see `exit_asked`).
+    last_submit: Option<Instant>,
+}
+
+/// How long after an Enter the shell's end still counts as its doing.
+const ASKED_EXIT_WINDOW: Duration = Duration::from_secs(5);
+
+/// Input that can end a shell: a submitted line, or Ctrl+D.
+fn submits(data: &str) -> bool {
+    data.contains(['\r', '\n', '\u{4}'])
+}
+
+/// Whether a shell that ended at `now` did so because the user typed `exit`
+/// (its tab then closes) rather than on its own, e.g. a failed start or
+/// `wsl --shutdown` elsewhere (its tab stays, with what it printed). The exit
+/// code can't tell: a plain `exit` returns the last command's.
+fn exit_asked(last_submit: Option<Instant>, now: Instant) -> bool {
+    last_submit.is_some_and(|at| now.saturating_duration_since(at) <= ASKED_EXIT_WINDOW)
 }
 
 struct WslTag {
@@ -237,7 +255,7 @@ impl Sink {
             self.remote.retain(|sub| {
                 let out = match &event {
                     PtyEvent::Output { data, seq } => RemoteOut::Output { data: data.clone(), seq: *seq },
-                    PtyEvent::Exit => RemoteOut::Exit,
+                    PtyEvent::Exit { .. } => RemoteOut::Exit,
                     // Phones get only the events about the tab's agent tools.
                     PtyEvent::Ext { method, params } if remote_ext(method) => RemoteOut::Ext { method: method.clone(), params: params.clone() },
                     PtyEvent::Ext { .. } => return true,
@@ -357,7 +375,12 @@ impl PtyState {
         let mut sessions = lock(&self.0);
         let session = sessions.get_mut(id).ok_or("unknown pty session")?;
         match session.hibernation.on_input(data) {
-            hibernate::Input::Pass => queue_write(&session.ops, &session.queued, data),
+            hibernate::Input::Pass => {
+                if submits(data) {
+                    session.last_submit = Some(Instant::now());
+                }
+                queue_write(&session.ops, &session.queued, data)
+            }
             hibernate::Input::Ignored => Ok(()),
             hibernate::Input::Held { wake } => {
                 drop(sessions);
@@ -453,7 +476,8 @@ impl PtyState {
 #[serde(tag = "event", rename_all = "camelCase")]
 pub enum PtyEvent {
     Output { data: String, seq: u64 },
-    Exit,
+    /// The shell ended; `asked`: by the user's own `exit` (see `exit_asked`).
+    Exit { asked: bool },
     /// A message from Flowcode's own side to the tab (an agent's MCP tool call,
     /// see terminal_mcp.rs), shaped like a chat's `ext` event.
     Ext { method: String, params: serde_json::Value },
@@ -812,6 +836,7 @@ pub(crate) fn spawn(app: AppHandle, owner: String, opts: SpawnOpts, on_event: Op
             job,
             mcp,
             hibernation: Default::default(),
+            last_submit: None,
         },
     );
 
@@ -831,6 +856,24 @@ pub(crate) fn spawn(app: AppHandle, owner: String, opts: SpawnOpts, on_event: Op
         return Err("window_closed".into());
     }
     spawn_writer(writer, master, ops_rx, queued);
+
+    // ConPTY keeps the output open for as long as we hold the console, even
+    // with the shell gone: the reader below would never hear of the end. So
+    // wait for the shell itself and let the console go; what it printed last
+    // still reaches the reader. On Unix the output ends with the shell.
+    let asked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    #[cfg(windows)]
+    {
+        let (app, id, asked) = (app.clone(), id.clone(), Arc::clone(&asked));
+        std::thread::spawn(move || {
+            let _ = child.wait();
+            let gone = lock(&app.state::<PtyState>().0).remove(&id);
+            if let Some(session) = &gone {
+                asked.store(exit_asked(session.last_submit, Instant::now()), Ordering::Release);
+            }
+            drop(gone);
+        });
+    }
 
     let session_id = id.clone();
     std::thread::spawn(move || {
@@ -890,7 +933,11 @@ pub(crate) fn spawn(app: AppHandle, owner: String, opts: SpawnOpts, on_event: Op
         }
         drop(output_tx);
         let _ = output.join();
-        lock(&sink).push(PtyEvent::Exit);
+        // Still in the map: ended by itself, not by its tab closing.
+        if let Some(session) = lock(&app.state::<PtyState>().0).get(&session_id) {
+            asked.store(exit_asked(session.last_submit, Instant::now()), Ordering::Release);
+        }
+        lock(&sink).push(PtyEvent::Exit { asked: asked.load(Ordering::Acquire) });
         // The session is over either way (shell exited, or the tab killed it):
         // drop it from the map so its handles are released now rather than
         // whenever the tab happens to close, and reap the child so it doesn't
@@ -899,6 +946,7 @@ pub(crate) fn spawn(app: AppHandle, owner: String, opts: SpawnOpts, on_event: Op
         // dropping the session closes the pseudo console, which can be slow.
         let gone = lock(&app.state::<PtyState>().0).remove(&session_id);
         drop(gone);
+        #[cfg(unix)]
         let _ = child.wait();
         // No window will see the exit and drop the tab: the headless host's own list must.
         if headless {
@@ -1322,5 +1370,53 @@ mod tests {
         std::thread::sleep(Duration::from_secs(1));
         assert_eq!(kind(), ("posix", "bash".to_string()));
         writer.write_all(b"exit\n").unwrap();
+    }
+
+    #[test]
+    fn only_an_exit_right_after_an_enter_was_asked_for() {
+        assert!(submits("exit\r") && submits("\u{4}") && submits("a\nb"));
+        assert!(!submits("exit") && !submits("\u{1b}[1;1R"));
+        let now = Instant::now();
+        assert!(exit_asked(Some(now), now + Duration::from_secs(1)));
+        assert!(!exit_asked(Some(now), now + ASKED_EXIT_WINDOW + Duration::from_secs(1)));
+        assert!(!exit_asked(None, now));
+    }
+
+    /// ConPTY keeps the output open after the shell is gone: closing the
+    /// console is what ends it, and must not lose what was printed last.
+    #[test]
+    fn the_output_ends_with_the_shell() {
+        use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+        let pair = native_pty_system().openpty(PtySize { rows: 30, cols: 120, pixel_width: 0, pixel_height: 0 }).unwrap();
+        let mut child = pair.slave.spawn_command(CommandBuilder::new(if cfg!(windows) { "cmd.exe" } else { "sh" })).unwrap();
+        drop(pair.slave);
+        let mut killer = child.clone_killer();
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let mut writer = pair.master.take_writer().unwrap();
+        let master = pair.master;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut out = Vec::new();
+            let mut buf = [0u8; 4096];
+            while let Ok(n @ 1..) = reader.read(&mut buf) {
+                out.extend_from_slice(&buf[..n]);
+            }
+            let _ = tx.send(String::from_utf8_lossy(&out).into_owned());
+        });
+        // ConPTY opens with a cursor-position query that blocks until answered.
+        if cfg!(windows) {
+            writer.write_all(b"\x1b[1;1R").unwrap();
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(rx.try_recv().is_err());
+        let line: &[u8] = if cfg!(windows) { b"set /a 41000+234 & exit\r" } else { b"echo $((41000+234)); exit\r" };
+        writer.write_all(line).unwrap();
+        std::thread::spawn(move || {
+            let _ = child.wait();
+            drop(master);
+        });
+        let out = rx.recv_timeout(Duration::from_secs(8));
+        let _ = killer.kill();
+        assert!(out.expect("no end of output after the shell ended").contains("41234"));
     }
 }

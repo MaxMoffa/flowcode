@@ -277,6 +277,7 @@ export function useShellBase() {
         onAnchor: (anchor: PromptAnchor) => void;
         onPromptShown: (anchor: PromptAnchor | null) => void;
         onPtyReady: () => void;
+        onShellExit: () => void;
         onOpenDelegate: (delegate: DelegateInfo, wslDistro: string | null) => void;
       }
     >(),
