@@ -18,6 +18,9 @@ use tauri::{AppHandle, Emitter, Manager};
 pub struct AgentVersion {
     pub id: String,
     pub installed: Option<String>,
+    /// The binary is there, even when its `--version` failed (`installed` is then empty).
+    #[serde(default)]
+    pub present: bool,
     pub latest: Option<String>,
     pub source: String,
     pub can_update: bool,
@@ -441,6 +444,7 @@ fn assemble(spec: &Spec, found: Option<&Found>, latest: Option<&str>, notes: Opt
     AgentVersion {
         id: spec.id.into(),
         installed,
+        present: found.is_some(),
         latest: latest.map(str::to_string),
         source: source.into(),
         can_update,
@@ -542,7 +546,11 @@ pub async fn versions(app: AppHandle, force: bool, wsl_shell: Option<String>) ->
         if !force {
             if let Some(cache) = load_cache(&app) {
                 if cache.wsl_shell == wsl_shell && now_ms().saturating_sub(cache.report.checked_at_ms) < CACHE_MAX_AGE_MS {
-                    return Ok(cache.report);
+                    let mut report = cache.report;
+                    if crate::headless::active() {
+                        refresh_presence(&mut report, |spec| find_host(spec));
+                    }
+                    return Ok(report);
                 }
             }
         }
@@ -551,6 +559,36 @@ pub async fn versions(app: AppHandle, force: bool, wsl_shell: Option<String>) ->
         Ok(report)
     })
     .await
+}
+
+/// Where an agent's binary is now, without running it: `Some(source)` when it is there.
+fn find_host(spec: &Spec) -> Option<&'static str> {
+    if shared_prefix().is_some_and(|prefix| crate::headless::agents_prefix::bin_dir(&prefix).join(spec.id).exists()) {
+        return Some("shared");
+    }
+    let path = PathBuf::from(locate_host(spec.id)?);
+    let resolved = std::fs::canonicalize(&path).unwrap_or(path);
+    Some(classify_source(spec.id, &resolved.to_string_lossy()))
+}
+
+/// Brings `present` of a saved report up to date: on a headless host an agent can be installed or removed well
+/// within the report's lifetime. One that appeared has no version until the next full check. WSL entries stay.
+fn refresh_presence(report: &mut AgentVersionsReport, find: impl Fn(&Spec) -> Option<&'static str> + Sync) {
+    let find = &find;
+    std::thread::scope(|s| {
+        for agent in report.agents.iter_mut().filter(|a| !a.wsl) {
+            s.spawn(move || {
+                let Some(spec) = spec_of(&agent.id) else { return };
+                let now = find(spec);
+                // The rest of the entry (version, source, commands) is rewritten only when it turned around.
+                if now.is_some() == (agent.source == "missing") {
+                    let found = now.map(|source| Found { version: None, source, legacy: false });
+                    *agent = assemble(spec, found.as_ref(), agent.latest.as_deref(), None, false, None);
+                }
+                agent.present = now.is_some();
+            });
+        }
+    });
 }
 
 // ---- update --------------------------------------------------------------
@@ -933,6 +971,23 @@ mod tests {
         let gone = shared_plan(spec_of("codex").unwrap(), p, SharedOp::Uninstall).unwrap();
         assert_eq!(gone.display(), "npm uninstall -g --prefix /home/.flowcode-agents @openai/codex");
         assert!(version_ok("1.2.3-beta.1") && !version_ok("--force") && !version_ok("1 2") && !version_ok(""));
+    }
+
+    #[test]
+    fn a_saved_report_follows_what_is_installed_now() {
+        let codex = spec_of("codex").unwrap();
+        let found = Found { version: Some("1.0.0".into()), source: "npm", legacy: false };
+        let entry = assemble(codex, Some(&found), None, None, false, None);
+        assert!(entry.present);
+        let mut report = AgentVersionsReport { checked_at_ms: 0, agents: vec![entry], offline: false };
+        // Still there: the version read earlier is kept (an older saved report has no `present`).
+        report.agents[0].present = false;
+        refresh_presence(&mut report, |_| Some("npm"));
+        assert!(report.agents[0].present && report.agents[0].installed.as_deref() == Some("1.0.0"));
+        refresh_presence(&mut report, |_| None);
+        assert!(!report.agents[0].present && report.agents[0].installed.is_none() && report.agents[0].source == "missing");
+        refresh_presence(&mut report, |_| Some("unknown"));
+        assert!(report.agents[0].present && report.agents[0].installed.is_none() && report.agents[0].source == "unknown");
     }
 
     #[test]

@@ -120,7 +120,7 @@ pub async fn result(app: &AppHandle, task_id: &str, wait: Duration) -> Result<Va
             }
             if !report.permissions.is_empty() {
                 out["pending_permission"] = json!(report.permissions);
-                out["note"] = json!("The agent waits for a permission. Permissions are set to `ask` in headless.json: a connected Flowcode desktop must answer it.");
+                out["note"] = json!("The agent waits for a permission. Permissions are set to `ask` on this host: someone must answer it in Flowcode (web UI or desktop app).");
             }
             if !report.questions.is_empty() {
                 out["pending_question"] = json!(report.questions);

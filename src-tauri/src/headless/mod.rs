@@ -71,6 +71,7 @@ pub(crate) fn host_name_changed() {
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use flowcode_remote_proto::ServerMsg;
 use flowcode_shared::i18n::tr;
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};
@@ -237,6 +238,46 @@ fn remove(app: &AppHandle, pick: impl Fn(&Tab) -> bool) -> Option<Tab> {
     Some(tab)
 }
 
+// ---- answering a new tab request ---------------------------------------------------------------------------
+
+/// The connection that asked for a tab with a request id: it alone is told how the opening goes.
+pub struct Reply {
+    request_id: String,
+    out: tokio::sync::mpsc::Sender<ServerMsg>,
+}
+
+impl Reply {
+    pub(crate) fn new(request_id: String, out: tokio::sync::mpsc::Sender<ServerMsg>) -> Self {
+        Self { request_id, out }
+    }
+
+    fn msg(&self, state: &str, message: Option<&str>) -> ServerMsg {
+        ServerMsg::TabOpen {
+            request_id: self.request_id.clone(),
+            state: state.to_string(),
+            auth: message.is_some_and(|m| m.starts_with("auth_required")),
+            message: message.map(str::to_string),
+        }
+    }
+
+    pub(crate) fn failed_msg(&self, message: &str) -> ServerMsg {
+        self.msg("failed", Some(message))
+    }
+
+    /// Never waits: a client that stopped reading must not hold the thread.
+    fn try_failed(&self, message: &str) {
+        let _ = self.out.try_send(self.failed_msg(message));
+    }
+
+    async fn failed(&self, message: &str) {
+        let _ = self.out.send(self.failed_msg(message)).await;
+    }
+
+    async fn download(&self) {
+        let _ = self.out.send(self.msg("download", None)).await;
+    }
+}
+
 // ---- terminals --------------------------------------------------------------------------------------------
 
 #[derive(Deserialize)]
@@ -252,14 +293,28 @@ struct NewTab {
 }
 
 /// A client's "new terminal tab" (the payload of the `remote://new-tab` event a window would get).
-pub fn new_tab(app: &AppHandle, user: Option<&str>, payload: serde_json::Value) {
-    let Ok(req) = serde_json::from_value::<NewTab>(payload) else { return };
+pub fn new_tab(app: &AppHandle, user: Option<&str>, payload: serde_json::Value, reply: Option<Reply>) {
+    let req = match serde_json::from_value::<NewTab>(payload) {
+        Ok(req) => req,
+        Err(e) => {
+            if let Some(reply) = &reply {
+                reply.try_failed(&e.to_string());
+            }
+            return;
+        }
+    };
     let (app, user) = (app.clone(), user.map(str::to_string));
     let home = owner_home(user.as_deref());
     // Spawning a shell and waiting for its prompt block: not on the connection loop.
     std::thread::spawn(move || {
+        // For the log line: which tab it was.
+        let agent = req.cli.clone().unwrap_or_else(|| "shell".to_string());
+        let cwd = req.cwd.clone().unwrap_or_default();
         if let Err(e) = crate::homectx::run(home, || open_terminal(&app, user.as_deref(), req)) {
-            eprintln!("headless: {}: {e}", tr("nuova scheda non aperta", "new tab not opened"));
+            eprintln!("headless: {} ({agent}, {cwd:?}): {e}", tr("nuova scheda non aperta", "new tab not opened"));
+            if let Some(reply) = &reply {
+                reply.try_failed(&e);
+            }
         }
     });
 }
@@ -349,6 +404,49 @@ fn wait_for_prompt(app: &AppHandle, pty_id: &str, wsl: bool) -> bool {
     }
 }
 
+/// The terminal `pty_id` says (see `screen::CwdScanner`) its shell is now in `cwd`. The value is read off the
+/// terminal's output, so anything can print it: an account's terminal only moves within that account's folders.
+/// `false` when the terminal has no tab (yet), so the caller offers the folder again.
+pub(crate) fn cwd_changed(app: &AppHandle, pty_id: &str, cwd: String) -> bool {
+    let tab = lock(&TABS).iter().find_map(|t| match t {
+        Tab::Terminal { pty_id: id, cwd, owner, .. } if id == pty_id => Some((owner.clone(), cwd.clone())),
+        _ => None,
+    });
+    let Some((owner, current)) = tab else { return false };
+    // The filesystem and `report` are touched with the list unlocked.
+    if current == cwd || !plausible_cwd(&cwd) {
+        return true;
+    }
+    let allowed = if users_mode() {
+        users::get().and_then(|u| u.find(&owner)).is_some_and(|u| confine::guard(&confine::roots_of(&u), &cwd).is_ok())
+    } else {
+        let path = std::path::Path::new(&cwd);
+        path.is_absolute() && path.is_dir()
+    };
+    if !allowed {
+        return true;
+    }
+    let changed = lock(&TABS).iter_mut().any(|t| match t {
+        Tab::Terminal { pty_id: id, cwd: slot, .. } if id == pty_id => {
+            slot.clone_from(&cwd);
+            true
+        }
+        _ => false,
+    });
+    if changed {
+        report(app);
+    }
+    true
+}
+
+/// Whether text from a terminal can be a shell's folder at all: a shell's `$PWD` never climbs.
+fn plausible_cwd(cwd: &str) -> bool {
+    !cwd.is_empty()
+        && cwd.len() <= 4096
+        && !cwd.chars().any(char::is_control)
+        && !std::path::Path::new(cwd).components().any(|c| c == std::path::Component::ParentDir)
+}
+
 /// A client closing a terminal tab.
 pub fn close_tab(app: &AppHandle, pty_id: &str) {
     app.state::<PtyState>().kill(pty_id);
@@ -374,13 +472,26 @@ struct NewChat {
 }
 
 /// A client's "new chat tab" (the payload of the `remote://new-chat` event).
-pub fn new_chat(app: &AppHandle, user: Option<&str>, payload: serde_json::Value) {
-    let Ok(req) = serde_json::from_value::<NewChat>(payload) else { return };
+pub fn new_chat(app: &AppHandle, user: Option<&str>, payload: serde_json::Value, reply: Option<Reply>) {
+    let req = match serde_json::from_value::<NewChat>(payload) {
+        Ok(req) => req,
+        Err(e) => {
+            if let Some(reply) = &reply {
+                reply.try_failed(&e.to_string());
+            }
+            return;
+        }
+    };
     let (app, user) = (app.clone(), user.map(str::to_string));
     let home = owner_home(user.as_deref());
     tauri::async_runtime::spawn(crate::homectx::scope(home, async move {
-        if let Err(e) = open_chat(&app, user.as_deref(), req).await {
-            eprintln!("headless: {}: {e}", tr("nuova chat non aperta", "new chat not opened"));
+        // For the log line: which chat it was.
+        let (agent, cwd) = (req.cli.clone(), req.cwd.clone().unwrap_or_default());
+        if let Err(e) = open_chat(&app, user.as_deref(), req, reply.as_ref()).await {
+            eprintln!("headless: {} ({agent}, {cwd:?}): {e}", tr("nuova chat non aperta", "new chat not opened"));
+            if let Some(reply) = &reply {
+                reply.failed(&e).await;
+            }
         }
     }));
 }
@@ -392,7 +503,7 @@ pub(crate) fn auto_permissions(app: &AppHandle) -> bool {
 
 /// Opens a chat tab of agent `cli` in `cwd` for the MCP server; the chat's id.
 async fn open_chat_tab(app: &AppHandle, cli: &str, cwd: String) -> Result<String, String> {
-    crate::homectx::scope(owner_home(None), open_chat(app, None, NewChat { cwd: Some(cwd), cli: cli.to_string(), profile: None, tab_id: None })).await
+    crate::homectx::scope(owner_home(None), open_chat(app, None, NewChat { cwd: Some(cwd), cli: cli.to_string(), profile: None, tab_id: None }, None)).await
 }
 
 /// Closes the chat `chat_id` and its tab, whoever opened it.
@@ -401,7 +512,7 @@ async fn close_chat_by_id(app: &AppHandle, chat_id: &str) {
     let _ = crate::chat::chat_close(app.clone(), chat_id.to_string()).await;
 }
 
-async fn open_chat(app: &AppHandle, user: Option<&str>, req: NewChat) -> Result<String, String> {
+async fn open_chat(app: &AppHandle, user: Option<&str>, req: NewChat, reply: Option<&Reply>) -> Result<String, String> {
     let cfg = config::load(app);
     let (owner, run_as) = owner_and_identity(user)?;
     let cwd = match req.cwd.filter(|c| !c.trim().is_empty()) {
@@ -419,6 +530,10 @@ async fn open_chat(app: &AppHandle, user: Option<&str>, req: NewChat) -> Result<
         Some(p) => Some(p),
         None => crate::profiles::profile_for_path(app.clone(), cwd.clone()).await?,
     };
+    // The first start of an agent may have to fetch its chat component, which takes a while.
+    if let Some(reply) = reply.filter(|_| crate::acp_adapters::needs_download(app, &req.cli)) {
+        reply.download().await;
+    }
     let started = crate::chat::start_headless_chat(app.clone(), req.cli.clone(), cwd, profile, cfg.shell, cfg.tools, true).await?;
     // The session id is known from the start: the tab can be listed at once (a window learns it the same way).
     let chat_id = started.chat_id.clone();
@@ -571,6 +686,15 @@ mod tests {
         let old = replace_or_insert(&mut tabs, "t1", chat("new", "c4"), |id| id == "c3");
         assert!(old.is_none());
         assert_eq!(tabs.iter().map(Tab::tab_id).collect::<Vec<_>>(), ["t1", "new", "t2"]);
+    }
+
+    #[test]
+    fn a_folder_from_the_terminal_is_checked_as_text_first() {
+        assert!(plausible_cwd("/home/u/my project"));
+        for bad in ["", "/a\n/b", "/a\u{1b}[0m", "/home/u/../other"] {
+            assert!(!plausible_cwd(bad), "{bad:?}");
+        }
+        assert!(!plausible_cwd(&format!("/{}", "a".repeat(4096))));
     }
 
     #[test]

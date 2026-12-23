@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="it" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flowcode Docker: chat, agenti, file</title>
+<style>
+:root{--bg:#120e0b;--surface:#1b1612;--side:#171310;--raise:#251e18;--fg:#e7d8c5;--mut:#a89378;--line:rgba(232,184,128,.15);--accent:#9db984;--on:#16200f;--warn:#d1a752;--red:#e2645c}
+[data-theme=carta]{--bg:#ece8df;--surface:#f7f4ed;--side:#f3efe6;--raise:#fffdf8;--fg:#33271a;--mut:#74634f;--line:rgba(70,50,25,.18);--accent:#53733f;--on:#fff;--warn:#8a5f12;--red:#b23a32}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:1120px;margin:0 auto;padding:32px 20px 80px}
+h1{font-size:26px;margin:0 0 6px}h2{font-size:20px;margin:56px 0 4px}h3{font-size:15px;margin:28px 0 8px}
+p{margin:0 0 10px;max-width:76ch}.mut{color:var(--mut)}small{font-size:12px}
+code,.mono{font-family:"Cascadia Mono",Consolas,monospace;font-size:12.5px}
+button{font:inherit;color:inherit;background:var(--raise);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--mut)}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.pri{background:var(--accent);color:var(--on);border-color:transparent;font-weight:600}
+button.link{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+button[disabled]{opacity:.45;cursor:default}
+#theme{position:fixed;top:14px;right:16px;z-index:9}
+.tag{font-size:12px;color:var(--accent);border:1px solid var(--accent);border-radius:5px;padding:0 7px;margin-left:8px;font-weight:400}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.seg button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.app{border:1px solid var(--line);border-radius:12px;background:var(--side);display:grid;grid-template-columns:220px minmax(0,1fr);gap:8px;padding:8px;min-height:390px}
+.app.solo{grid-template-columns:minmax(0,1fr)}
+.pane{background:var(--surface);border:1px solid var(--line);border-radius:10px;min-width:0;overflow:hidden}
+.stage{display:grid;place-items:center;padding:28px 20px}
+.box{width:100%;max-width:560px}
+.box h4{font-size:20px;margin:0 0 2px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--raise);min-width:0}
+.card.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.card b,.card small{display:block}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.sp{flex:1}
+.foot{border-top:1px solid var(--line);padding-top:12px}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--mut);flex:none}
+.ok{background:var(--accent)}.wa{background:var(--warn)}.er{background:var(--red)}
+.note{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:12px;background:var(--raise)}
+.menu{border:1px solid var(--line);background:var(--raise);border-radius:10px;margin-top:10px;padding:4px}
+.menu div{display:flex;align-items:center;gap:10px;padding:8px 10px}
+.menu div+div{border-top:1px solid var(--line)}
+.steps{list-style:none;margin:14px 0;padding:0}.steps li{display:flex;gap:10px;align-items:center;padding:5px 0;color:var(--mut)}
+.steps li.now{color:var(--fg);font-weight:600}
+.spin{width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:r 1s linear infinite;flex:none}
+@keyframes r{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:12px;color:var(--mut);font-weight:400}tr:last-child td{border-bottom:0}td small{display:block;color:var(--mut)}
+.scroll{overflow-x:auto}
+.exh{display:flex;gap:8px;align-items:center;padding:9px 10px;border-bottom:1px solid var(--line)}
+.exh .mono{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file{padding:6px 14px}.term{padding:14px;white-space:pre-wrap}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:4px 28px;margin-top:12px}.two p{margin:0}
+[hidden]{display:none!important}
+@media(max-width:760px){.app{grid-template-columns:minmax(0,1fr)}.cards,.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<button id="theme">Tema chiaro</button>
+<main>
+<h1>Docker: chat, agenti, file</h1>
+<p class="mut">Quattro decisioni. I pulsanti sopra ogni schermata cambiano lo stato mostrato. Il piano tecnico è in <code>docs/design/docker-fixes-plan.md</code>.</p>
+
+<h2>1. Scegliere l'agente e aprire la chat</h2>
+<p>Oggi parte sempre l'agente predefinito. Se manca, «Apri chat» si spegne e resta solo una riga di testo senza pulsanti.</p>
+<div class="seg" data-seg="ag"><button data-v="ok">Pronto</button><button data-v="login">Da collegare</button><button data-v="miss">Non installato (admin)</button><button data-v="missu">Non installato (utente)</button></div>
+
+<h3>A. Agente accanto ad «Apri chat» <span class="tag">consigliata</span></h3>
+<div class="app solo"><div class="pane stage"><div class="box">
+<h4>Su cosa lavoriamo, Max?</h4><span class="mut">I tuoi progetti in <code>~/progetti</code></span>
+<div class="cards"><div class="card on"><b>api</b><small class="mut">aperto ieri</small></div><div class="card"><b>sito</b><small class="mut">mai aperto</small></div><div class="card"><b>+ Nuova cartella</b><small class="mut">o clona da Git</small></div></div>
+<div class="row foot"><span class="mono mut">~/progetti/api</span><span class="sp"></span><button>Terminale</button><button id="chip" aria-expanded="false"></button><button class="pri" id="goA"></button></div>
+<div id="whyA" class="mut" style="margin-top:8px"></div>
+<div class="menu" id="menuA" hidden>
+<div><i class="dot ok"></i><b>Claude Code</b><span class="sp"></span><span class="mut">Pronto</span></div>
+<div><i class="dot wa"></i><b>Codex</b><span class="sp"></span><button class="link">Accedi</button></div>
+<div><i class="dot"></i><b>OpenCode</b><span class="sp"></span><button class="link">Installa</button></div>
+<div><span class="mut">La scelta vale per questa chat.</span><span class="sp"></span><button class="link">Rendi predefinito</button></div></div>
+</div></div></div>
+<div class="two"><p><b>A favore:</b> il pulsante principale fa sempre qualcosa di utile: apre, collega o installa. Poco spazio in più.</p><p><b>Contro:</b> gli altri agenti stanno dietro un clic.</p></div>
+
+<h3>B. Agenti in vista sotto i progetti</h3>
+<div class="app solo"><div class="pane stage"><div class="box">
+<h4>Su cosa lavoriamo, Max?</h4>
+<div class="cards"><div class="card on"><b>api</b><small class="mut">aperto ieri</small></div><div class="card"><b>sito</b><small class="mut">mai aperto</small></div><div class="card"><b>+ Nuova cartella</b><small class="mut">o clona da Git</small></div></div>
+<b>Con quale agente?</b>
+<div class="cards" style="margin-top:8px"><div class="card on"><b id="nameB"></b><small id="stB"></small></div><div class="card"><b id="nameB2"></b><small class="mut" id="stB2"></small></div><div class="card"><b>Altri 4</b><small class="mut">Non installati</small></div></div>
+<div class="row foot"><span class="mono mut">~/progetti/api</span><span class="sp"></span><button>Terminale</button><button class="pri" id="goB"></button></div>
+</div></div></div>
+<div class="two"><p><b>A favore:</b> stato di tutti gli agenti visibile subito.</p><p><b>Contro:</b> schermata più alta; chi usa un solo agente vede schede che non gli servono.</p></div>
+
+<h3>C. Preparazione guidata</h3>
+<div class="app solo"><div class="pane stage"><div class="box">
+<h4 id="titC"></h4><p class="mut" id="txtC"></p>
+<ol class="steps" id="stepsC"></ol>
+<div class="row"><button class="pri" id="goC"></button><button>Usa un altro agente</button><button>Apri solo il terminale</button></div>
+</div></div></div>
+<div class="two"><p><b>A favore:</b> la più chiara al primo avvio.</p><p><b>Contro:</b> occupa l'intera schermata; inutile quando l'agente è pronto. Può convivere con A solo per il primo accesso.</p></div>
+
+<h2>2. Mentre la chat si apre</h2>
+<p>Oggi dopo 10 secondi la scheda sparisce senza messaggi, anche se il server sta ancora lavorando. Proposta: la scheda resta finché il server non risponde e dice cosa succede.</p>
+<div class="seg" data-seg="op"><button data-v="run">In avvio</button><button data-v="slow">Avvio lento</button><button data-v="auth">Serve l'accesso</button><button data-v="fail">Errore</button></div>
+<div class="app solo" style="min-height:280px"><div class="pane stage"><div class="box" id="open"></div></div></div>
+
+<h2>3. Impostazioni › Agenti</h2>
+<p>Oggi installazione, accesso e predefinito sono in punti diversi. Proposta: una riga per agente, tre colonne, un solo prossimo passo.</p>
+<div class="seg" data-seg="ro"><button data-v="adm">Vista amministratore</button><button data-v="usr">Vista utente</button></div>
+<div class="pane scroll"><table><thead><tr><th>Agente</th><th>Sul server, per tutti</th><th>Il tuo accesso</th><th>Predefinito</th></tr></thead><tbody id="rows"></tbody></table></div>
+<h3>Permessi nelle chat</h3>
+<p class="mut">Oggi su Docker ogni richiesta di permesso è approvata da sola, anche mentre guardi la chat. Si cambia solo modificando un file sul server.</p>
+<div class="pane" style="padding:14px"><div class="row"><div><b>Quando un agente chiede un permesso</b><br><small class="mut">Le attività MCP senza nessuno davanti hanno una regola a parte.</small></div><span class="sp"></span>
+<div class="seg" data-seg="pe" style="margin:0"><button data-v="ask">Chiedi a me</button><button data-v="auto">Approva sempre</button></div></div>
+<div id="perm" class="note"></div></div>
+
+<h2>4. File collegati al terminale</h2>
+<p>Oggi il pannello File resta sulla cartella in cui il terminale è nato. Con <code>cd</code> non si muove, e nemmeno Git.</p>
+<div class="seg" data-seg="ex"><button data-v="a">A. Segue sempre il terminale</button><button data-v="b">B. Segue, con blocco (consigliata)</button><button data-v="c">C. Avvisa e aspetta</button><button data-v="n">Senza schede aperte</button></div>
+<div class="app"><div class="pane" id="exp"></div><div class="pane" id="expr"></div></div>
+<p class="mut" id="exw" style="margin-top:10px"></p>
+</main>
+<script>
+const $=i=>document.getElementById(i);
+const AG={
+ ok:{n:"Claude Code",d:"ok",s:"Pronto",go:"Apri chat",why:"",t:"Claude Code è pronto",x:"Installato e collegato al tuo account.",st:[2,2,1]},
+ login:{n:"Codex",d:"wa",s:"Da collegare",go:"Accedi e apri",why:"Codex è installato, manca il tuo accesso.",t:"Collega Codex",x:"Dopo l'accesso la chat si apre da sola.",st:[2,1,0]},
+ miss:{n:"OpenCode",d:"",s:"Non installato",go:"Installa e apri",why:"OpenCode non è sul server. L'installazione vale per tutti gli utenti.",t:"Installa OpenCode",x:"Si installa una volta sola, per tutti gli utenti.",st:[1,0,0]},
+ missu:{n:"OpenCode",d:"",s:"Non installato",go:"Usa Claude Code",why:"OpenCode non è sul server. Può installarlo un amministratore.",t:"OpenCode non è disponibile",x:"Chiedi a un amministratore di installarlo, oppure usa un altro agente.",st:[1,0,0]}};
+const step=(s,l)=>`<li class="${s==1?"now":""}"><i class="dot ${s==2?"ok":s==1?"wa":""}"></i>${l}${s==2?" (fatto)":""}</li>`;
+const F={
+ag(v){const a=AG[v];$("chip").innerHTML=`<i class="dot ${a.d}"></i> ${a.n} ▾`;$("goA").textContent=$("goB").textContent=$("goC").textContent=a.go;$("whyA").textContent=a.why;$("nameB").textContent=a.n;$("stB").textContent=a.s;$("nameB2").textContent=v=="ok"?"Codex":"Claude Code";$("stB2").textContent=v=="ok"?"Da collegare":"Pronto";$("titC").textContent=a.t;$("txtC").textContent=a.x;$("stepsC").innerHTML=step(a.st[0],"Installato sul server")+step(a.st[1],"Accesso con il tuo account")+step(a.st[2],"Apri la chat")},
+op(v){$("open").innerHTML={
+run:`<h4>Apro Claude Code</h4><span class="mono mut">~/progetti/api</span><ul class="steps"><li><i class="dot ok"></i>Agente trovato</li><li class="now"><i class="spin"></i>Avvio dell'agente</li><li><i class="dot"></i>Preparazione della sessione</li></ul><button>Annulla</button>`,
+slow:`<h4>Prima apertura, ci vuole un po'</h4><p class="mut">Il server sta scaricando il componente per le chat di Claude Code. Succede una volta sola.</p><ul class="steps"><li class="now"><i class="spin"></i>Scaricamento in corso, 0:42</li></ul><div class="row"><button>Annulla</button><button>Apri nel terminale</button></div>`,
+auth:`<h4>Codex chiede l'accesso</h4><p class="mut">Accedi con il tuo account. La chat riparte da sola, nella stessa cartella.</p><div class="row"><button class="pri">Accedi a Codex</button><button>Usa Claude Code</button></div>`,
+fail:`<h4>Claude Code non si è avviato</h4><p class="mut">Il processo si è chiuso prima di rispondere.</p><div class="note mono">Messaggio d'errore ricevuto dal server</div><div class="row" style="margin-top:12px"><button class="pri">Riprova</button><button>Apri nel terminale</button><button>Copia dettagli</button></div>`}[v]},
+ro(v){const A=v=="adm",no=b=>A?`<button>${b}</button>`:`<span class="mut">Chiedi a un amministratore</span>`;
+$("rows").innerHTML=[
+["Claude Code",`Installato${A?' <button class="link">Rimuovi</button>':''}`,`<i class="dot ok"></i> Collegato <button class="link">Esci</button>`,"Predefinito"],
+["Codex",A?`Aggiornamento disponibile <button class="link">Aggiorna</button>`:"Installato",`<i class="dot wa"></i> <button class="pri">Accedi</button>`,`<span class="mut">Dopo l'accesso</span>`],
+["OpenCode",no("Installa"),`<span class="mut">Prima va installato</span>`,""],
+["Mistral Vibe",`<span class="mut">Non disponibile: manca uv nell'immagine</span>`,"",""]
+].map(r=>`<tr><td><b>${r[0]}</b></td>${r.slice(1).map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")},
+pe(v){$("perm").innerHTML=v=="ask"?`<b>Consigliata.</b> La chat si ferma e mostra la richiesta, come sul desktop. Se chiudi il browser, la richiesta ti aspetta.`:`L'agente può modificare file ed eseguire comandi senza chiedere, con i permessi del tuo utente. È il comportamento di oggi.`},
+ex(v){const n=v=="n",c=v=="c";
+$("exp").innerHTML=`<div class="exh"><span class="mono">${n?"~/progetti":c?"~/progetti/api":v=="b"?"…/api/src":"~/progetti/api/src"}</span>${v=="b"?'<button id="pin" aria-pressed="false">Blocca</button>':""}</div>${c?'<div class="note" style="margin:8px">Il terminale è in <code>src</code>. <button class="link">Vai lì</button></div>':""}${(n?["api/","sito/"]:c?["src/","README.md"]:["routes/","main.ts","db.ts"]).map(f=>`<div class="file">${f}</div>`).join("")}`;
+$("expr").innerHTML=n?`<div class="stage"><div class="box"><h4>Su cosa lavoriamo, Max?</h4><p class="mut">Il pannello mostra i tuoi progetti e Cronologia resta disponibile, così puoi riprendere una vecchia chat.</p></div></div>`:`<div class="term mono">max@nas:~/progetti/api$ cd src\nmax@nas:~/progetti/api/src$ </div>`;
+$("exw").textContent={a:"La più semplice. Se stai sfogliando altrove, il prossimo cd ti riporta alla cartella del terminale.",b:"Segue ogni cd, anche per Git. «Blocca» tiene ferma la cartella mentre lavori altrove nel terminale.",c:"Non si muove mai da solo, ma chiede un clic a ogni cambio di cartella.",n:"Vale con qualunque variante: oggi qui il pannello è vuoto."}[v];
+const p=$("pin");if(p)p.onclick=()=>{const o=p.getAttribute("aria-pressed")!="true";p.setAttribute("aria-pressed",o);p.textContent=o?"Bloccata":"Blocca"}}};
+document.querySelectorAll("[data-seg]").forEach(s=>{const set=b=>{s.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x==b));F[s.dataset.seg](b.dataset.v)};s.querySelectorAll("button").forEach(b=>b.onclick=()=>set(b));set(s.querySelector(s.dataset.seg=="ex"?'[data-v=b]':s.dataset.seg=="ag"?'[data-v=login]':"button"))});
+$("chip").onclick=()=>{const m=$("menuA");m.hidden=!m.hidden;$("chip").setAttribute("aria-expanded",!m.hidden)};
+$("theme").onclick=()=>{const r=document.documentElement,d=r.dataset.theme=="dark";r.dataset.theme=d?"carta":"dark";$("theme").textContent=d?"Tema scuro":"Tema chiaro"};
+</script>
+</body>
+</html>

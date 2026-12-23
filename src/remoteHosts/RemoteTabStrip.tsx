@@ -10,7 +10,7 @@ import { BusySweep, ColorSwatch, GroupEditor, TabScrollArrows, useRowOverflow } 
 import { GroupChipBody, GroupMembers, groupChipTitle, useActiveTabSlide } from "../terminal/TabGroupParts";
 import { MenuIcons } from "../context-menu/menuIcons";
 import { useOpenContextMenu, type ContextMenuItem } from "../context-menu/ContextMenuContext";
-import { closeLauncherTab, closeRemoteEntry, connectHost, openLauncherTab, remoteCallTabId, remoteEntries, selectRemoteKey, sendToHost, shownEntries, useHost, useHostState, type RemoteEntry } from "./remoteHosts";
+import { closeLauncherTab, closeRemoteEntry, connectHost, dismissPendingTab, openLauncherTab, remoteCallTabId, remoteEntries, selectRemoteKey, sendToHost, shownEntries, useHost, useHostState, type RemoteEntry } from "./remoteHosts";
 import { statusLabel } from "./HostSelector";
 import { closeRemoteEditor, showRemoteEditor, useRemoteEditors } from "./remoteFiles";
 import { RemoteNewTab } from "./RemoteNewTab";
@@ -459,6 +459,20 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
                 <span className="term-tab-dot" />
               )}
               <span className="term-tab-label">{pendingTab.agent ? cliName(pendingTab.agent) : t("menu.newTerminal")}</span>
+              <button
+                type="button"
+                className="term-tab-close"
+                aria-label={t("tabs.closeNamed", { name: pendingTab.agent ? cliName(pendingTab.agent) : t("menu.newTerminal") })}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  dismissPendingTab(hostId);
+                }}
+              >
+                <svg viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round">
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                </svg>
+              </button>
             </div>
           )}
           {editors.tabs.map((file) => (

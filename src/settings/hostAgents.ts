@@ -1,5 +1,6 @@
 import type { HostAgentVersion } from "../../shared/remote-types";
 import type { ProviderAuthState, ProviderAuthTransport } from "../../shared/providerAuth";
+import { createStore } from "../lib/externalStore";
 import { hostRequest } from "../remoteHosts/hostRequest";
 import { onHostLeavesOnline, onHostMessages, sendToHost } from "../remoteHosts/remoteHosts";
 
@@ -10,6 +11,14 @@ export interface HostAgentsReport {
 }
 
 let sequence = 0;
+
+/** Sign-ins completed from this window, by `host:agent`: the host's own list of them is read only now and then. */
+const signedIn = createStore<Readonly<Record<string, boolean>>>({});
+export const markSignedIn = (hostId: string, cli: string) => signedIn.update((prev) => ({ ...prev, [`${hostId}:${cli}`]: true }));
+export function useSignedIn(hostId: string): (cli: string) => boolean {
+  const all = signedIn.use();
+  return (cli) => !!all[`${hostId}:${cli}`];
+}
 
 /** The agents of a Docker host and their versions (`force` skips the host's 12 hour cache). Rejects with the host's error. */
 export async function fetchHostAgents(hostId: string, force = false): Promise<HostAgentsReport> {

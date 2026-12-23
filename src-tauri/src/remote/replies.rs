@@ -316,24 +316,28 @@ impl Conn {
     }
 
     /// Whether the folder, agent and profile of a `newtab` / `newchat` make
-    /// sense; tells the phone what doesn't.
-    pub(super) fn new_target_ok(&self, cwd: &Option<String>, cli: Option<&str>, profile: &Option<String>) -> bool {
-        if cli.is_some_and(|c| !crate::agents::registry::is_known(c)) {
-            self.error(tr("Agente sconosciuto", "Unknown agent"), None);
-            return false;
+    /// sense; tells the phone what doesn't (and answers `reply`, when the client waits for its tab).
+    pub(super) fn new_target_ok(&self, reply: &Option<crate::headless::Reply>, cwd: &Option<String>, cli: Option<&str>, profile: &Option<String>) -> bool {
+        match new_target_error(cwd, cli, profile) {
+            Some(message) => {
+                self.refuse_tab(reply, message);
+                false
+            }
+            None => true,
         }
-        if cwd.as_deref().is_some_and(|c| {
-            let path = std::path::Path::new(c);
-            c.len() > 4096 || !crate::fs::is_local_path(path, false) || !crate::fs::links_stay_local(path) || !path.is_dir()
-        }) {
-            self.error(tr("Cartella non trovata sul computer", "Folder not found on the computer"), None);
-            return false;
+    }
+
+    /// Refuses a `newtab` / `newchat`: the usual error, and the `tabopen` a client that sent a request id waits for.
+    pub(super) fn refuse_tab(&self, reply: &Option<crate::headless::Reply>, message: &str) {
+        self.error(message, None);
+        self.tab_failed(reply, message);
+    }
+
+    /// Only the `tabopen` side of a refusal whose error was already sent.
+    pub(super) fn tab_failed(&self, reply: &Option<crate::headless::Reply>, message: &str) {
+        if let Some(reply) = reply {
+            self.send(reply.failed_msg(message));
         }
-        if profile.as_deref().is_some_and(|p| p.len() > 128) {
-            self.error(tr("Profilo non valido", "Invalid profile"), None);
-            return false;
-        }
-        true
     }
 
     /// Queues keystrokes for `pty_id`, in order. `PtyState::write` only
@@ -352,4 +356,21 @@ impl Conn {
             }
         }
     }
+}
+
+/// Why a tab cannot be opened on this target (`None`: it can).
+fn new_target_error(cwd: &Option<String>, cli: Option<&str>, profile: &Option<String>) -> Option<&'static str> {
+    if cli.is_some_and(|c| !crate::agents::registry::is_known(c)) {
+        return Some(tr("Agente sconosciuto", "Unknown agent"));
+    }
+    if cwd.as_deref().is_some_and(|c| {
+        let path = std::path::Path::new(c);
+        c.len() > 4096 || !crate::fs::is_local_path(path, false) || !crate::fs::links_stay_local(path) || !path.is_dir()
+    }) {
+        return Some(tr("Cartella non trovata sul computer", "Folder not found on the computer"));
+    }
+    if profile.as_deref().is_some_and(|p| p.len() > 128) {
+        return Some(tr("Profilo non valido", "Invalid profile"));
+    }
+    None
 }

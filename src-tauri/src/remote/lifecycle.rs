@@ -4,9 +4,11 @@ use super::*;
 
 impl RemoteState {
     /// A provider refused startup before it could create a remotely visible chat.
-    pub(crate) fn notify_provider_auth_required(&self, cli: &str, profile: Option<&str>) {
+    pub(crate) fn notify_provider_auth_required(&self, cli: &str, profile: Option<&str>, cwd: &str) {
         if !crate::agents::registry::is_known(cli) { return; }
-        let _ = self.0.notices.send(ServerMsg::ProviderAuthRequired { cli: cli.to_string(), profile: profile.map(str::to_string) });
+        // On a host with accounts the folder says whose sign-in is missing.
+        let user = if crate::headless::users_mode() { crate::headless::confine::home_owner(cwd) } else { None };
+        let _ = self.0.notices.send(ServerMsg::ProviderAuthRequired { cli: cli.to_string(), profile: profile.map(str::to_string), user });
     }
     /// This desktop's own server node id while the endpoint runs, so the
     /// client side (`remote_client`) can refuse to pair with itself.

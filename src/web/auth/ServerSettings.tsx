@@ -2,9 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 import { compareVersions } from "../../agents/agentUpdates";
 import { t, useI18n } from "../../i18n";
+import { copyText } from "../../lib/clipboard";
 import { SettingRow, SettingsGroup } from "../../settings/SettingsControls";
 import { AuthError, getHost, patchHost, type HostInfoAdmin } from "./authApi";
 import { getAuth, setAuth, useAuthUser } from "./authStore";
+import { McpSettings } from "./McpSettings";
 import "./account.css";
 
 export const PULL_COMMAND = "docker compose pull && docker compose up -d";
@@ -29,13 +31,11 @@ function CopyButton({ text }: { text: string }) {
       type="button"
       className="settings-choice"
       onClick={() =>
-        void navigator.clipboard.writeText(text).then(
-          () => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1500);
-          },
-          () => {},
-        )
+        void copyText(text).then((ok) => {
+          if (!ok) return;
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1500);
+        })
       }
     >
       {copied ? t("server.copied") : t("server.copy")}
@@ -45,7 +45,7 @@ function CopyButton({ text }: { text: string }) {
 
 const onOff = (on: boolean) => (on ? t("server.tools.on") : t("server.tools.off"));
 
-/** Settings › Server (admin, Docker web build): machine name, version and update hint, the agent tools policy (read-only). */
+/** Settings › Server (admin, Docker web build): machine name, version and update hint, the MCP server, the agent tools policy (read-only). */
 export function ServerSettings() {
   useI18n();
   const user = useAuthUser();
@@ -150,6 +150,8 @@ export function ServerSettings() {
         </SettingRow>
       </SettingsGroup>
 
+      <McpSettings />
+
       <SettingsGroup title={t("server.tools.group")} desc={t("server.tools.desc")}>
         <SettingRow id="serverTools" label={t("server.tools.master")} desc={t("server.tools.masterDesc")}>
           <span>{onOff(tools.enabled)}</span>
@@ -177,10 +179,7 @@ export function ServerSettings() {
             </SettingRow>
           </>
         )}
-        <SettingRow id="serverPermissions" label={t("server.permissions.label")} desc={t("server.permissions.desc")}>
-          <span>{info.permissions === "auto" ? t("server.permissions.auto") : t("server.permissions.ask")}</span>
-        </SettingRow>
-        <p className="settings-row-desc">{t("server.tools.fileHint")}</p>
+        <p className="settings-row-desc account-note">{t("server.tools.fileHint")}</p>
       </SettingsGroup>
     </>
   );

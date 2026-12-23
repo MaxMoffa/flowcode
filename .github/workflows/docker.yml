@@ -64,6 +64,17 @@ jobs:
           tags: ${{ env.IMAGE }}:${{ github.sha }}-${{ matrix.arch }}
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+      # Chats of an account run the image's adapters under its own uid: they must start for a user that is not the host's.
+      - name: Chat adapters start as another user
+        run: |
+          for agent in claude codex; do
+            docker run --rm --user 1234:1234 -e HOME=/tmp -e AGENT=$agent --entrypoint bash "$IMAGE:$GITHUB_SHA-${{ matrix.arch }}" -c '
+              dir=$(ls -d /usr/local/lib/flowcode-acp/$AGENT/node_modules/@agentclientprotocol/*-acp)
+              bin=$(node -p "const b=require(\"$dir/package.json\").bin; typeof b===\"string\"?b:Object.values(b)[0]")
+              msg="{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{}}}"
+              (echo "$msg"; sleep 30) | timeout 60 node "$dir/$bin" | grep -m1 "\"protocolVersion\"" >/dev/null \
+                || { echo "$AGENT adapter did not answer" >&2; exit 1; }'
+          done
       # The built image answers as a space, and says the version it was built with. Not blocking: it needs the
       # app to start on the runner (network for its relay), which a flaky runner can deny.
       - name: Space manifest of the image

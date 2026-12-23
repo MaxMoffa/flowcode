@@ -56,11 +56,18 @@ your own with `FLOWCODE_WEB_HOSTS=nas.lan,other.name`. Disable the UI with `FLOW
 `"web": false` in `headless.json` (MCP keeps working).
 
 ## Log the agents in
+Each account signs in on its own, from the web UI: pick the agent next to "Open chat" and choose "Sign in", or go to
+Settings > Agents. Running `claude` in one of the account's terminals works too. Credentials land in that account's
+home (`~/.claude`, `~/.codex`).
+
+Don't use `docker compose exec flowcode-host claude`: it runs as root, so no account gets the credentials and files
+owned by root are left in the volume.
+
+## A chat does not open
+The tab says why, and the host's log has the details:
 ```
-docker compose exec flowcode-host claude          # follow the login prompt
-docker compose exec flowcode-host codex login --device-auth
+docker compose logs flowcode-host 2>&1 | grep -E "headless:|chat:|acp adapter|entrypoint" | tail -50
 ```
-Credentials land in the `flowcode-home` volume (`~/.claude`, `~/.codex`).
 
 ## Agents
 The agent CLIs are installed once for the whole host, in `/home/.flowcode-agents` (on the `/home` volume, so image
@@ -88,9 +95,13 @@ on your laptop, say -- can borrow this one's agents and their accounts. Tools: `
 `write_file`, `list_files`. A sandbox is a folder directly under the sandbox root (the first administrator's `~/progetti/mcp-sandboxes`); the file tools are confined
 to it. Delegated tasks also show up as chat tabs in a connected desktop app.
 
-The token is printed in the log at start (`docker compose logs | grep MCP`) and kept in the volume at
-`~/.config/com.maxmoffa.flowcode/headless-mcp.token`; set `FLOWCODE_MCP_HTTP_TOKEN` to choose it.
-Add the server to Claude Code with the line from the log:
+Administrators manage it from **Settings > Server** in the web UI: turn it off and on, see, copy and
+regenerate the token, copy the line that connects a client, choose how permission requests are answered
+and delete sandboxes.
+
+The token is also printed in the log at start (`docker compose logs | grep MCP`) and kept in the volume
+at `~/.config/com.maxmoffa.flowcode/headless-mcp.token`; set `FLOWCODE_MCP_HTTP_TOKEN` to fix it (it then
+cannot be regenerated from Settings). Claude Code takes it with:
 ```
 claude mcp add --transport http flowcode-host http://localhost:7777/mcp --header "Authorization: Bearer <token>"
 ```
@@ -99,8 +110,10 @@ Compose publishes the port on the host's `127.0.0.1` only. On a remote VPS, tunn
 Tailscale address; do not expose it on a public interface.
 
 Settings: `FLOWCODE_MCP_HTTP_ADDR` (default `0.0.0.0:7777` inside the container), `FLOWCODE_SANDBOX_ROOT`
-(default the first administrator's `~/progetti/mcp-sandboxes`). `headless.json` gets `"permissions": "auto"` (default: unattended agents get every
-permission request allowed) or `"ask"` (left pending; answer it from a connected desktop app).
+(default the first administrator's `~/progetti/mcp-sandboxes`). In `headless.json`, `"mcp": false` turns
+`/mcp` off (it answers 404; on by default, and always on with a space key), and `"permissions"` is `"auto"`
+(default: unattended agents get every permission request allowed) or `"ask"` (left pending until someone
+answers it in Flowcode). Both apply without a restart.
 
 **Security:** the token gives full control of the agents, their signed-in accounts and everything
 they can run inside the container. Treat it like a password and keep the port off public networks.

@@ -437,6 +437,8 @@ export type RemoteCap =
   | "users"
   /** A headless host with a shared agent install: `agentversions` (everyone), `agentinstall` / `agentuninstall` (administrators). */
   | "agentAdmin"
+  /** `newtab` / `newchat` take a `requestId`, and the host always answers how it went with `tabopen`. */
+  | "tabOpen"
   | "fileExplorer"
   | "git"
   | "tabOps"
@@ -547,10 +549,14 @@ export interface HostAgentVersion {
   shared: boolean;
   /** An administrator can install, update and remove it on this host. */
   canInstall: boolean;
+  /** The binary is there even if its version could not be read; absent on older hosts (then `installed` says). */
+  present?: boolean;
 }
 
 export type ServerMsg =
   | { t: "providerauthrequired"; cli: string; profile: string | null }
+  /** How a `newtab` / `newchat` with a `requestId` is going, sent only to the connection that asked (cap "tabOpen"). "download": the agent's chat component is being fetched (first time only). "failed": no tab will come; `auth` when the agent wants a sign-in. */
+  | { t: "tabopen"; requestId: string; state: "download" | "failed"; auth?: boolean; message?: string }
   | { t: "providerauth"; requestId: string; state: ProviderAuthState | null; error: string | null }
   /** Reply to `agentversions`, and again (same `requestId` as the op) after every finished `agentinstall` / `agentuninstall`. Needs the "agentAdmin" cap. */
   | { t: "agentversions"; requestId: string; agents: HostAgentVersion[]; checkedAtMs: number; offline: boolean; error?: string }
@@ -653,6 +659,8 @@ export type ClientMsg =
   /** Opens a new desktop terminal tab, in `cwd` (else the start folder), starting `cli` in it if given. */
   | {
       t: "newtab";
+      /** Echoed in `tabopen`; sent only to a host with the "tabOpen" cap. */
+      requestId?: string;
       cwd?: string;
       cli?: string;
       /** Account profile id; "" = the default one; absent = automatic. */
@@ -719,7 +727,7 @@ export type ClientMsg =
   /** Closes the desktop chat tab (not the last one of its window). */
   | { t: "chatclosetab"; chatId: string }
   /** Opens a new desktop chat tab for `cli` in `cwd` (else the start folder). */
-  | { t: "newchat"; cli: string; cwd?: string; /** "" = the default profile; absent = automatic. */ profile?: string; /** The chat whose tab takes the new conversation; absent (or an older desktop) = a new tab. */ inChat?: string }
+  | { t: "newchat"; cli: string; /** As in `newtab`. */ requestId?: string; cwd?: string; /** "" = the default profile; absent = automatic. */ profile?: string; /** The chat whose tab takes the new conversation; absent (or an older desktop) = a new tab. */ inChat?: string }
   | { t: "views" }
   /** Asks for one file of a view plugin; answered with its `viewfile` chunks. */
   | { t: "viewfile"; viewId: string; path: string }

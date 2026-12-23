@@ -1,6 +1,7 @@
 //! The accounts' HTTP API of the headless host (`/auth/...`, JSON, camelCase, times in epoch milliseconds): who
 //! is logged in, first-run setup, login and logout, the account's own password and profile, and - for an
-//! administrator - the other accounts, every session, and the code that links a desktop app to an account.
+//! administrator - the other accounts, every session, the code that links a desktop app to an account, and the
+//! MCP server (`mcp::admin`).
 
 use std::net::IpAddr;
 use std::sync::Mutex;
@@ -14,6 +15,7 @@ use tauri::{AppHandle, Manager};
 
 use super::users::{Role, User, UserError, Users};
 use super::web::{json as json_response, Body};
+use super::mcp::admin::{self as mcp_admin, AdminError};
 use super::{accounts, confine, sessions};
 use crate::util::now_ms;
 
@@ -363,7 +365,55 @@ pub(super) async fn handle(app: &AppHandle, req: Request<Incoming>, peer: IpAddr
                 Err(message) => json_response(StatusCode::SERVICE_UNAVAILABLE, json!({ "error": "remote-off", "message": message })),
             }
         }
+        (_, ["mcp", rest @ ..]) => {
+            let Some(me) = me else { return unauthorized() };
+            if me.user.role != Role::Admin {
+                return forbidden();
+            }
+            mcp(app, &method, rest, req).await
+        }
         _ => error(StatusCode::NOT_FOUND, "not-found"),
+    }
+}
+
+/// `/auth/mcp...`, for an administrator. Revealing the token is a POST too, so the Origin guard covers it; no
+/// answer here is cached (`json_response` says `no-store`).
+async fn mcp(app: &AppHandle, method: &Method, segments: &[&str], req: Request<Incoming>) -> Response<Body> {
+    match (method, segments) {
+        (&Method::GET, []) => {
+            let app = app.clone();
+            mcp_answer(blocking(move || mcp_admin::status(&app)).await)
+        }
+        (&Method::PATCH, []) => {
+            let body = match body_json(req).await {
+                Ok(b) => b,
+                Err(res) => return res,
+            };
+            let Some(patch) = mcp_admin::parse_patch(&body) else { return error(StatusCode::BAD_REQUEST, "value") };
+            let app = app.clone();
+            mcp_answer(blocking(move || mcp_admin::apply(&app, &patch).and_then(|()| mcp_admin::status(&app))).await)
+        }
+        (&Method::POST, ["token"]) => {
+            let body = match body_json(req).await {
+                Ok(b) => b,
+                Err(res) => return res,
+            };
+            let Some(action) = mcp_admin::parse_action(&body) else { return error(StatusCode::BAD_REQUEST, "value") };
+            mcp_answer(blocking(move || mcp_admin::token(action).map(|token| json!({ "token": token }))).await)
+        }
+        (&Method::DELETE, ["sandboxes", id]) => mcp_answer(Ok(mcp_admin::destroy(app, id).await.map(|()| json!({ "ok": true })))),
+        _ => error(StatusCode::NOT_FOUND, "not-found"),
+    }
+}
+
+fn mcp_answer(result: Result<Result<Value, AdminError>, Response<Body>>) -> Response<Body> {
+    match result {
+        Ok(Ok(value)) => json_response(StatusCode::OK, value),
+        Ok(Err(AdminError::Locked)) => error(StatusCode::CONFLICT, "locked"),
+        Ok(Err(AdminError::Unknown)) => error(StatusCode::NOT_FOUND, "not-found"),
+        Ok(Err(AdminError::NotRunning)) => error(StatusCode::SERVICE_UNAVAILABLE, "mcp-off"),
+        Ok(Err(AdminError::Io(message))) => json_response(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "io", "message": message })),
+        Err(res) => res,
     }
 }
 

@@ -23,8 +23,19 @@ RUN --mount=type=cache,target=/cargo/registry \
     cargo build --release --manifest-path src-tauri/Cargo.toml -p flowcode \
  && cp src-tauri/target/release/flowcode /flowcode
 
-# ---- runtime -------------------------------------------------------------
+# ---- chat adapters -------------------------------------------------------
+# What chats talk to the agents through, at the versions this release pins in acp_adapters.rs. In the image, so the
+# first chat of a new host starts at once instead of downloading hundreds of MB.
 FROM node:22-bookworm-slim AS node
+FROM node AS adapters
+COPY src-tauri/src/acp_adapters.rs /tmp/pins.rs
+RUN set -e; for agent in claude codex; do \
+      spec="$(sed -n "s/^ *\"$agent\" => Some(\"\(@[^\"]*@[0-9][^\"]*\)\").*/\1/p" /tmp/pins.rs | head -n1)"; \
+      [ -n "$spec" ] || { echo "no pinned adapter for $agent" >&2; exit 1; }; \
+      npm install --prefix "/adapters/$agent" "$spec" --ignore-scripts --no-audit --no-fund --omit=dev --loglevel=error; \
+    done; chmod -R a+rX /adapters
+
+# ---- runtime -------------------------------------------------------------
 FROM debian:bookworm-slim
 LABEL org.opencontainers.image.source="https://github.com/MaxMoffa/flowcode" \
       org.opencontainers.image.description="Flowcode headless host: agents in sandboxes, reachable as a remote PC and over MCP"
@@ -38,8 +49,9 @@ COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
-# Agent CLIs (space separated names: claude codex). Chat ACP adapters are
-# downloaded by Flowcode itself on first use into the home volume.
+COPY --from=adapters /adapters /usr/local/lib/flowcode-acp
+
+# Agent CLIs (space separated names: claude codex).
 ARG AGENTS="claude codex"
 RUN set -e; pk=""; for a in $AGENTS; do case "$a" in \
       claude) pk="$pk @anthropic-ai/claude-code" ;; \

@@ -336,6 +336,9 @@ pub enum ClientMsg {
         command: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         type_only: bool,
+        /// Asks to be told when the tab cannot open (`ServerMsg::TabOpen`), by a host with the `tabOpen` cap.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        request_id: Option<String>,
     },
     /// The shells this desktop can start (`ServerMsg::Shells`), needs `newTabShell`.
     Shells { request_id: String },
@@ -432,6 +435,9 @@ pub enum ClientMsg {
         /// The chat whose tab takes the new conversation (the one it showed stays in the History); absent = a new tab.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         in_chat: Option<String>,
+        /// Asks to be told when the chat is slow to open or cannot (`ServerMsg::TabOpen`), by a host with the `tabOpen` cap.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        request_id: Option<String>,
     },
     /// List the agent view plugins a phone may show (answered with `ServerMsg::Views`).
     Views,
@@ -627,7 +633,24 @@ pub struct ReadyUser {
 #[serde(tag = "t", rename_all = "lowercase", rename_all_fields = "camelCase")]
 pub enum ServerMsg {
     /// Actionable provider error, only delivered to phones that advertise providerAuth.
-    ProviderAuthRequired { cli: String, profile: Option<String> },
+    ProviderAuthRequired {
+        cli: String,
+        profile: Option<String>,
+        /// The account it concerns on a host with accounts: who it is delivered to, never on the wire.
+        #[serde(skip)]
+        user: Option<String>,
+    },
+    /// How a `newtab` / `newchat` is going. Only sent for a request carrying requestId, by hosts with the `tabOpen`
+    /// cap. `state` is `"download"` (the agent's chat component is being fetched, first time only) or `"failed"`
+    /// (`auth`: the agent wants a sign-in).
+    TabOpen {
+        request_id: String,
+        state: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        auth: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+    },
     /// A correlated provider-auth result; secrets are never returned.
     ProviderAuth { request_id: String, state: Option<serde_json::Value>, error: Option<String> },
     /// Only sent for a prompt carrying requestId; old clients never receive it.
@@ -1148,7 +1171,7 @@ mod tests {
         assert_eq!(wire["state"]["profile"], "work");
         assert!(!wire.to_string().contains("invented-test-key"));
         assert_eq!(serde_json::from_value::<ServerMsg>(wire).unwrap(), reply);
-        let required = ServerMsg::ProviderAuthRequired { cli: "claude".into(), profile: None };
+        let required = ServerMsg::ProviderAuthRequired { cli: "claude".into(), profile: None, user: None };
         let wire = serde_json::to_value(&required).unwrap();
         assert_eq!(wire["t"], "providerauthrequired");
         assert!(wire["profile"].is_null());
@@ -1330,14 +1353,26 @@ mod tests {
     }
 
     #[test]
+    fn tab_open_round_trips() {
+        let json = serde_json::json!({ "t": "tabopen", "requestId": "r", "state": "failed", "auth": true, "message": "x" });
+        let reply = ServerMsg::TabOpen { request_id: "r".into(), state: "failed".into(), auth: true, message: Some("x".into()) };
+        assert_eq!(serde_json::to_value(&reply).unwrap(), json);
+        assert_eq!(serde_json::from_value::<ServerMsg>(json).unwrap(), reply);
+        let plain = ServerMsg::TabOpen { request_id: "r".into(), state: "download".into(), auth: false, message: None };
+        assert_eq!(serde_json::to_value(plain).unwrap(), serde_json::json!({ "t": "tabopen", "requestId": "r", "state": "download" }));
+        let json = serde_json::json!({ "t": "newchat", "cli": "claude", "requestId": "r" });
+        assert_eq!(serde_json::to_value(serde_json::from_value::<ClientMsg>(json.clone()).unwrap()).unwrap(), json);
+    }
+
+    #[test]
     fn newtab_round_trips() {
         let msg: ClientMsg = serde_json::from_str(r#"{"t":"newtab","cwd":"C:\\x","cli":"claude","profile":"p1"}"#).unwrap();
-        assert_eq!(msg, ClientMsg::NewTab { cwd: Some("C:\\x".into()), cli: Some("claude".into()), profile: Some("p1".into()), shell: None, command: None, type_only: false });
-        let json = serde_json::to_value(ClientMsg::NewTab { cwd: None, cli: None, profile: None, shell: None, command: None, type_only: false }).unwrap();
+        assert_eq!(msg, ClientMsg::NewTab { cwd: Some("C:\\x".into()), cli: Some("claude".into()), profile: Some("p1".into()), shell: None, command: None, type_only: false, request_id: None });
+        let json = serde_json::to_value(ClientMsg::NewTab { cwd: None, cli: None, profile: None, shell: None, command: None, type_only: false, request_id: None }).unwrap();
         assert_eq!(json, serde_json::json!({ "t": "newtab" }));
         let json = serde_json::json!({ "t": "newtab", "cwd": "/p", "shell": "wsl:Ubuntu", "command": "make", "typeOnly": true });
         let msg: ClientMsg = serde_json::from_value(json.clone()).unwrap();
-        assert_eq!(msg, ClientMsg::NewTab { cwd: Some("/p".into()), cli: None, profile: None, shell: Some("wsl:Ubuntu".into()), command: Some("make".into()), type_only: true });
+        assert_eq!(msg, ClientMsg::NewTab { cwd: Some("/p".into()), cli: None, profile: None, shell: Some("wsl:Ubuntu".into()), command: Some("make".into()), type_only: true, request_id: None });
         assert_eq!(serde_json::to_value(msg).unwrap(), json);
     }
 
@@ -1411,7 +1446,7 @@ mod tests {
         let msg: ClientMsg = serde_json::from_str(r#"{"t":"chatthought","chatId":"c1","value":"high"}"#).unwrap();
         assert_eq!(msg, ClientMsg::ChatThought { chat_id: "c1".into(), value: "high".into() });
         let msg: ClientMsg = serde_json::from_str(r#"{"t":"newchat","cli":"claude"}"#).unwrap();
-        assert_eq!(msg, ClientMsg::NewChat { cli: "claude".into(), cwd: None, profile: None, in_chat: None });
+        assert_eq!(msg, ClientMsg::NewChat { cli: "claude".into(), cwd: None, profile: None, in_chat: None, request_id: None });
         let events = vec![serde_json::json!({ "seq": 1 })];
         let json = serde_json::to_value(ServerMsg::ChatEvents { chat_id: "c1".into(), events, replay: true, partial: false, has_more: None, first_seq: None }).unwrap();
         assert_eq!(json, serde_json::json!({ "t": "chatevents", "chatId": "c1", "events": [{ "seq": 1 }], "replay": true }));

@@ -158,6 +158,22 @@ export const getHost = () => json<HostInfoAdmin>("GET", "host");
 /** Admin only: renames the host (`locked` when the environment or `headless.json` fixes the name). */
 export const patchHost = (name: string) => json<{ name: string }>("PATCH", "host", { name });
 
+export interface McpStatus {
+  enabled: boolean;
+  /** A space key is set: MCP belongs to Flow OS and cannot be turned off. */
+  locked: boolean;
+  tokenSource: "file" | "env" | "space";
+  permissions: "auto" | "ask";
+  sandboxes: { id: string; createdAt: number; running: number }[];
+}
+
+/** Admin only: the MCP server for other agents, without its token. */
+export const getMcp = () => json<McpStatus>("GET", "mcp");
+export const patchMcp = (patch: { enabled?: boolean; permissions?: McpStatus["permissions"] }) => json<McpStatus>("PATCH", "mcp", patch);
+/** A POST even to read it, so the server's same-origin guard covers it (`locked` for a space key). */
+export const mcpToken = (action: "reveal" | "regenerate") => json<{ token: string }>("POST", "mcp/token", { action });
+export const deleteSandbox = (id: string) => json<unknown>("DELETE", `mcp/sandboxes/${encodeURIComponent(id)}`);
+
 export const listSessions = () => json<SessionRow[]>("GET", "sessions");
 export const closeSession = (id: string) => json<unknown>("DELETE", `sessions/${encodeURIComponent(id)}`);
 export const pairDesktop = () => json<PairTicket>("POST", "pair-desktop");

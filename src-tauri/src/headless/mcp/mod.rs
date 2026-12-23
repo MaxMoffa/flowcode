@@ -2,12 +2,12 @@
 //! auth. `POST /mcp` takes JSON-RPC 2.0 (a message or a batch); there is no SSE stream, so `GET` is 405.
 //! The tools are in `tools`; sandboxes and their files in `sandbox`; the chats they run in `tasks`.
 
+pub(super) mod admin;
 mod sandbox;
 mod tasks;
 mod tools;
 
 use std::convert::Infallible;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -35,29 +35,18 @@ fn new_token() -> Result<String, String> {
 }
 
 /// The bearer token: `FLOWCODE_MCP_HTTP_TOKEN`, else the one kept in `<config>/headless-mcp.token`, made on first use.
-fn load_token(app: &AppHandle) -> Result<(String, Option<PathBuf>), String> {
+fn load_token(app: &AppHandle) -> Result<(String, admin::Source), String> {
     if let Some(token) = std::env::var("FLOWCODE_MCP_HTTP_TOKEN").ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
-        return Ok((token, None));
+        return Ok((token, admin::Source::Env));
     }
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     let path = dir.join(TOKEN_FILE);
     if let Some(token) = std::fs::read_to_string(&path).ok().map(|t| t.trim().to_string()).filter(|t| t.len() >= 32) {
-        return Ok((token, Some(path)));
+        return Ok((token, admin::Source::File(path)));
     }
     let token = new_token()?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    write_private(&path, &token)?;
-    Ok((token, Some(path)))
-}
-
-fn write_private(path: &std::path::Path, text: &str) -> Result<(), String> {
-    use std::io::Write;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(path).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-    file.write_all(text.as_bytes()).map_err(|e| e.to_string())
+    super::users::write_private(&path, token.as_bytes())?;
+    Ok((token, admin::Source::File(path)))
 }
 
 /// Equality that takes as long for any content of the same length.
@@ -186,8 +175,8 @@ fn plain(status: StatusCode, text: &'static str) -> Resp {
 }
 
 /// `/health` and the `/flow/*` contract come first (`space`, which also asks for the space key when there is
-/// one); then `/mcp` is the MCP endpoint (bearer token); anything else is the web UI (`web.rs`), when it is on.
-async fn route(app: AppHandle, token: Arc<String>, web: Arc<Web>, space: Arc<SpaceConfig>, peer: std::net::IpAddr, req: Request<Incoming>) -> Result<Response<web::Body>, Infallible> {
+/// one); then `/mcp` is the MCP endpoint (bearer token, unless turned off); anything else is the web UI (`web.rs`), when it is on.
+async fn route(app: AppHandle, web: Arc<Web>, space: Arc<SpaceConfig>, peer: std::net::IpAddr, req: Request<Incoming>) -> Result<Response<web::Body>, Infallible> {
     match space::early(&space, &req) {
         Early::Respond(resp) => return Ok(resp),
         Early::Flow(call) => return Ok(space::answer(&app, call).await),
@@ -199,13 +188,17 @@ async fn route(app: AppHandle, token: Arc<String>, web: Arc<Web>, space: Arc<Spa
         // Whatever got past the space gate (`space::early`) carried the key, as bearer or as the cookie it started.
         return Ok(web::handle(&web, &app, req, bearer, peer, space.has_key()).await);
     }
-    let resp = route_mcp(app, token, req).await?;
+    let resp = route_mcp(app, req).await?;
     Ok(resp.map(|body| body.map_err(|never| match never {}).boxed_unsync()))
 }
 
-async fn route_mcp(app: AppHandle, token: Arc<String>, req: Request<Incoming>) -> Result<Resp, Infallible> {
+async fn route_mcp(app: AppHandle, req: Request<Incoming>) -> Result<Resp, Infallible> {
+    // Turned off is "no such thing here", whatever the caller holds.
+    if !admin::on(&app) {
+        return Ok(plain(StatusCode::NOT_FOUND, "not found"));
+    }
     let header = req.headers().get(AUTHORIZATION).and_then(|v| v.to_str().ok());
-    if !authorized(header, &token) {
+    if !admin::TOKENS.accepts(header) {
         let mut resp = plain(StatusCode::UNAUTHORIZED, "unauthorized");
         resp.headers_mut().insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
         return Ok(resp);
@@ -247,8 +240,8 @@ pub async fn serve(app: AppHandle) {
     }
     // With a space key, that key is the bearer too (Flow's `auth: {type: "flow"}`): no token of our own, and
     // nothing secret to print.
-    let (token, path) = match space.key() {
-        Some(key) => (key.to_string(), None),
+    let (token, source) = match space.key() {
+        Some(key) => (key.to_string(), admin::Source::Space),
         None => match load_token(&app) {
             Ok(t) => t,
             Err(e) => return eprintln!("Flowcode headless: MCP server not started: {e}"),
@@ -261,8 +254,15 @@ pub async fn serve(app: AppHandle) {
     };
     let port = listener.local_addr().map_or(7777, |a| a.port());
     super::set_web_port(port);
+    let path = match &source {
+        admin::Source::File(path) => Some(path.clone()),
+        _ => None,
+    };
+    admin::TOKENS.set(token.clone(), source);
     if space.has_key() {
         println!("Space: id {}, manifest http://{addr}/flow/manifest, MCP http://{addr}/mcp (bearer: the space key)", space::SPACE_ID);
+    } else if !admin::on(&app) {
+        println!("MCP: disabled (turn it on in Settings > Server, or remove \"mcp\": false from headless.json)");
     } else {
         println!("MCP: http://{addr}/mcp  token: {token}");
         println!("MCP: claude mcp add --transport http flowcode-host http://localhost:{port}/mcp --header \"Authorization: Bearer {token}\"");
@@ -277,7 +277,7 @@ pub async fn serve(app: AppHandle) {
             eprintln!("Flowcode headless: the web UI build is missing in {} (set FLOWCODE_WEB_DIR)", web.dir.display());
         }
     }
-    let (token, space) = (Arc::new(token), Arc::new(space));
+    let space = Arc::new(space);
     // Open connections at once: past this, new ones wait in the listener's backlog.
     let slots = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
     loop {
@@ -286,10 +286,10 @@ pub async fn serve(app: AppHandle) {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             continue;
         };
-        let (app, token, web, space) = (app.clone(), Arc::clone(&token), Arc::clone(&web), Arc::clone(&space));
+        let (app, web, space) = (app.clone(), Arc::clone(&web), Arc::clone(&space));
         tauri::async_runtime::spawn(async move {
             let _permit = permit;
-            let service = service_fn(move |req| route(app.clone(), Arc::clone(&token), Arc::clone(&web), Arc::clone(&space), peer.ip(), req));
+            let service = service_fn(move |req| route(app.clone(), Arc::clone(&web), Arc::clone(&space), peer.ip(), req));
             let mut http = hyper::server::conn::http1::Builder::new();
             // A client that opens a socket and never finishes its request headers must not hold a slot.
             http.timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(std::time::Duration::from_secs(10));

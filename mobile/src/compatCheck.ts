@@ -67,10 +67,12 @@ export const CAP_LABELS = {
   users: "capTabOps",
   // Docker host agent installs: managed from the web UI, never from the phone.
   agentAdmin: "capTabOps",
+  // The web and desktop launchers ask for it; the phone does not yet.
+  tabOpen: "capTabOps",
 } as const satisfies Record<RemoteCap, string>;
 
 /** Features the UI simply hides when the desktop lacks them: not worth a compatibility notice. */
-const QUIET_CAPS: RemoteCap[] = ["agentAdmin", "projectMove", "projectMoveHistory", "users", "historyDelete", "newTabShell", "hostInfo", "fsSearch", "fsExtra", "resized", "agentMessages", "browserConsent", "fileExplorer", "chat", "agentViews", "linkPreview", "terminalChat", "typedAgent", "chatRename", "chatCloseTab", "chatModel", "chatThought", "chatGoal", "chatResume", "chatClear", "chatHandoff", "desktopUpdate", "preview", "chatPreview", "agentInsight", "providerAuth", "profileAccounts", "opencode", "cline", "git", "tabOps", "tabDeco", "history", "stats", "resume", "chatAttach", "chatConnectors", "browserTabs", "chatPaging"];
+const QUIET_CAPS: RemoteCap[] = ["agentAdmin", "tabOpen", "projectMove", "projectMoveHistory", "users", "historyDelete", "newTabShell", "hostInfo", "fsSearch", "fsExtra", "resized", "agentMessages", "browserConsent", "fileExplorer", "chat", "agentViews", "linkPreview", "terminalChat", "typedAgent", "chatRename", "chatCloseTab", "chatModel", "chatThought", "chatGoal", "chatResume", "chatClear", "chatHandoff", "desktopUpdate", "preview", "chatPreview", "agentInsight", "providerAuth", "profileAccounts", "opencode", "cline", "git", "tabOps", "tabDeco", "history", "stats", "resume", "chatAttach", "chatConnectors", "browserTabs", "chatPaging"];
 
 export interface HostInfo {
   appVersion?: string;

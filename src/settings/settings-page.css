@@ -216,6 +216,14 @@
   transition: transform 0.15s ease;
 }
 
+.settings-switch input:disabled {
+  cursor: default;
+}
+
+.settings-switch input:disabled ~ .settings-switch-track {
+  opacity: 0.5;
+}
+
 .settings-switch input:checked ~ .settings-switch-track {
   background: var(--accent);
 }

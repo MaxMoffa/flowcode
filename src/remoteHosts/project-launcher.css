@@ -243,6 +243,7 @@
 
 .pl-go {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-top: 12px;
@@ -300,5 +301,168 @@
 @media (max-width: 560px) {
   .pl-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.pl-why {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.pl-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pl-link:hover {
+  text-decoration: underline;
+}
+
+.pl-link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pl-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pl .settings-choice.pl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.pl-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--fg) 30%, transparent);
+}
+
+.pl-dot.is-ready {
+  background: var(--ansi-bright-green);
+}
+
+.pl-dot.is-signin {
+  background: var(--ansi-bright-yellow);
+}
+
+/* The agent menu: on the body, so the launcher's scroll never cuts it. */
+.pl-menu {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  width: min(300px, calc(100vw - 16px));
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--term-bg);
+  color: var(--fg);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+  font-size: 12.5px;
+}
+
+.pl-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.pl-menu-row b {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.pl-menu-row.is-pick {
+  cursor: pointer;
+}
+
+.pl-menu-row.is-pick:hover,
+.pl-menu-row.is-pick:focus-visible {
+  outline: 0;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+
+.pl-menu-row[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.pl-menu-state {
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.pl-menu-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-top: 4px;
+  padding: 7px 8px 3px;
+  border-top: 1px solid var(--border);
+}
+
+/* While a tab is being opened (RemoteOpening.tsx). */
+.pl-open {
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.pl-open-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.pl-open-error {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 200px;
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: 11.5px "JetBrains Mono", ui-monospace, Consolas, monospace;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pl-open .chat-spinner {
+    animation: none;
   }
 }

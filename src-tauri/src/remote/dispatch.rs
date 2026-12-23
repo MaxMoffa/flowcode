@@ -100,13 +100,26 @@ pub(super) async fn run_history(app: AppHandle, cwd: String) -> Result<serde_jso
 }
 
 impl Conn {
+    /// Who hears how a new tab goes: this connection, when it named the request and this host answers
+    /// (a headless one; a window opens tabs on its own).
+    fn tab_reply(&self, request_id: Option<String>) -> Option<crate::headless::Reply> {
+        let request_id = request_id.filter(|r| !r.is_empty() && r.len() <= MAX_ID_BYTES)?;
+        crate::headless::active().then(|| crate::headless::Reply::new(request_id, self.out_tx.clone()))
+    }
+
     pub(super) async fn handle(&mut self, msg: ClientMsg) {
         // A host with accounts: what the connection's account does not own is not there for it.
         if crate::headless::users_mode() {
             match self.scope() {
                 Some(scope) => match scope::check(&msg, &scope) {
                     scope::Verdict::Allow => {}
-                    scope::Verdict::Deny(it, en) => return self.error(tr(it, en), None),
+                    scope::Verdict::Deny(it, en) => {
+                        let reply = match &msg {
+                            ClientMsg::NewTab { request_id, .. } | ClientMsg::NewChat { request_id, .. } => self.tab_reply(request_id.clone()),
+                            _ => None,
+                        };
+                        return self.refuse_tab(&reply, tr(it, en));
+                    }
                     scope::Verdict::Reply(reply) => return self.send(reply),
                 },
                 None if !matches!(msg, ClientMsg::Ping | ClientMsg::Hello { .. } | ClientMsg::Background { .. }) => {
@@ -216,24 +229,25 @@ impl Conn {
                 let payload = serde_json::json!({ "ptyId": pty_id });
                 let _ = self.shared.app.emit_to(window.as_str(), EVT_CLOSE_TAB, payload);
             }
-            ClientMsg::NewTab { cwd, cli, profile, shell, command, type_only } => {
+            ClientMsg::NewTab { cwd, cli, profile, shell, command, type_only, request_id } => {
+                let reply = self.tab_reply(request_id);
                 let cwd = cwd.filter(|c| !c.trim().is_empty());
-                if !self.new_target_ok(&cwd, cli.as_deref(), &profile) {
+                if !self.new_target_ok(&reply, &cwd, cli.as_deref(), &profile) {
                     return;
                 }
                 // Like a local new-tab launch: `shell` is one of the known ids, `command` a single line.
                 let command = command.filter(|c| !c.trim().is_empty());
                 if shell.as_deref().is_some_and(|s| !shell_id_ok(s)) || command.as_deref().is_some_and(|c| !command_ok(c)) {
-                    self.error(tr("Richiesta non valida", "Invalid request"), None);
+                    self.refuse_tab(&reply, tr("Richiesta non valida", "Invalid request"));
                     return;
                 }
                 let Some(window) = self.shared.default_window() else {
-                    self.error(tr("Nessuna finestra aperta", "No window is open"), None);
+                    self.refuse_tab(&reply, tr("Nessuna finestra aperta", "No window is open"));
                     return;
                 };
                 let payload = serde_json::json!({ "cwd": cwd, "cli": cli, "profile": profile, "shell": shell, "command": command, "typeOnly": type_only });
                 if crate::headless::active() {
-                    crate::headless::new_tab(&self.shared.app, self.user.as_deref(), payload);
+                    crate::headless::new_tab(&self.shared.app, self.user.as_deref(), payload, reply);
                     return;
                 }
                 let _ = self.shared.app.emit_to(window.as_str(), EVT_NEW_TAB, payload);
@@ -270,27 +284,31 @@ impl Conn {
                     let _ = out.send(ServerMsg::HostInfo { request_id, result, error }).await;
                 });
             }
-            ClientMsg::NewChat { cli, cwd, profile, in_chat } => {
+            ClientMsg::NewChat { cli, cwd, profile, in_chat, request_id } => {
+                let reply = self.tab_reply(request_id);
                 let cwd = cwd.filter(|c| !c.trim().is_empty());
-                if !self.new_target_ok(&cwd, Some(&cli), &profile) {
+                if !self.new_target_ok(&reply, &cwd, Some(&cli), &profile) {
                     return;
                 }
                 let Some(window) = self.shared.default_window() else {
-                    self.error(tr("Nessuna finestra aperta", "No window is open"), None);
+                    self.refuse_tab(&reply, tr("Nessuna finestra aperta", "No window is open"));
                     return;
                 };
                 // In the tab of a chat: the window showing that one does it.
                 let host_chat = match &in_chat {
                     Some(id) => match self.chat(id) {
                         Some(chat) => Some(chat),
-                        None => return,
+                        None => {
+                            self.tab_failed(&reply, tr("Chat non trovata", "Chat not found"));
+                            return;
+                        }
                     },
                     None => None,
                 };
                 let window = host_chat.as_ref().map_or(window, |c| c.window.clone());
                 let payload = serde_json::json!({ "cwd": cwd, "cli": cli, "profile": profile, "tabId": host_chat.map(|c| c.tab_id) });
                 if crate::headless::active() {
-                    crate::headless::new_chat(&self.shared.app, self.user.as_deref(), payload);
+                    crate::headless::new_chat(&self.shared.app, self.user.as_deref(), payload, reply);
                     return;
                 }
                 let _ = self.shared.app.emit_to(window.as_str(), EVT_NEW_CHAT, payload);
@@ -792,7 +810,7 @@ impl Conn {
                     return;
                 }
                 // The folder may be a WSL path, so only the agent and profile are checked here.
-                if !self.new_target_ok(&None, Some(&cli), &profile) {
+                if !self.new_target_ok(&None, &None, Some(&cli), &profile) {
                     return;
                 }
                 let Some(window) = self.shared.default_window() else {

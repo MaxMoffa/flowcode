@@ -244,3 +244,23 @@
   width: 30px;
   padding: 0;
 }
+
+/* Server MCP: an address, token or command beside its buttons. */
+.account-snippet {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.account-snippet code {
+  flex: 1 1 260px;
+  min-width: 0;
+  white-space: pre-wrap;
+  user-select: all;
+}
+
+.account-note {
+  padding: 4px 16px 12px;
+}

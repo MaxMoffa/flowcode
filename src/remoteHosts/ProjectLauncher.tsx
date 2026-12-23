@@ -1,16 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { t, useI18n } from "../i18n";
 import { useRelativeTime } from "../newtab/useRelativeTime";
-import { useAuthUser } from "../web/auth/authStore";
+import { patchMe } from "../web/auth/authApi";
+import { getAuth, setAuth, useAuthUser } from "../web/auth/authStore";
 import { isWeb } from "../web/isWeb";
 import { agentsForCaps, startOnHost } from "./remoteNewTabSource";
 import { hostRequest } from "./hostRequest";
+import { AgentPicker } from "./AgentPicker";
+import { primaryAction } from "./hostAgentStates";
+import { HostSignIn } from "./HostSignIn";
+import { launcherFolderOf, setLauncherFolder } from "./launcherFolder";
+import { useHostAgentStates } from "./useHostAgentStates";
+import { useHostHome } from "./useHostHome";
+import { fetchHostAgents, hostProviderAuthTransport, runHostAgentOp } from "../settings/hostAgents";
 import { remoteFsBackend } from "./remoteFs";
 import { remoteGitBackend } from "./remoteGit";
 import { hostHasFolderFirst, useHost } from "./remoteHosts";
 import { changeCount, cloneCommand, filterProjects, homeRelative, lastChatOf, projectsRoot, typedPath, validFolderName, PROJECTS_DIR } from "./launcherHelpers";
 import type { HistoryEntries } from "../agents/historyRows";
-import { isAgentCli, type AgentCli } from "../../shared/agentRegistry";
+import type { AgentCli } from "../../shared/agentRegistry";
 import { cliName } from "../agents/cliInfo";
 import { useOpenContextMenu } from "../context-menu/ContextMenuContext";
 import { openProjectMove } from "./projectMove";
@@ -32,37 +40,21 @@ interface Project {
   git?: { branch: string | null; changes: number } | null;
 }
 
-/** The folder everything is relative to: the signed-in user's home on the web, the host's first root otherwise. */
-function useHome(hostId: string): string | null {
-  const authUser = useAuthUser();
-  const host = useHost(hostId);
-  const user = authUser ?? host?.user ?? null;
-  const [home, setHome] = useState<string | null>(null);
-  const online = host?.status === "online";
-  useEffect(() => {
-    if (user?.home || !online) return;
-    let live = true;
-    hostRequest(hostId, "fs", (requestId) => ({ t: "fs", requestId, request: { op: "roots" } }), 15_000).then(
-      (m) => live && m.response?.kind === "roots" && setHome(m.response.roots[0]?.path ?? null),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [hostId, online, user?.home]);
-  return user?.home ?? home;
-}
-
 /** The project folders of `root`, then (a few at a time) each one's last chat and git state. */
-function useProjects(hostId: string, root: string | null) {
+function useProjects(hostId: string, home: string | null) {
+  const root = home ? projectsRoot(home) : null;
   const host = useHost(hostId);
   const caps = host?.caps;
   const link = host?.link ?? 0;
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [version, setVersion] = useState(0);
+  /** Why the folders could not be read; null when they were. */
+  const [error, setError] = useState<string | null>(null);
+  /** `~/progetti` is not made yet. */
+  const [absent, setAbsent] = useState(false);
 
   useEffect(() => {
-    if (!root || host?.status !== "online") return;
+    if (!root || !home || host?.status !== "online") return;
     let live = true;
     const fs = remoteFsBackend(hostId, caps ?? []);
     const git = remoteGitBackend(hostId);
@@ -71,13 +63,21 @@ function useProjects(hostId: string, root: string | null) {
 
     void (async () => {
       let folders: Project[];
+      let missing = false;
       try {
         folders = (await fs.readDir(root, false)).filter((e) => e.is_dir).map((e) => ({ name: e.name, path: e.path }));
-      } catch {
-        // `~/progetti` not made yet: an empty home.
+      } catch (e) {
+        // `~/progetti` not made yet is an empty home; anything else is an error to show, not "no projects".
+        missing = await fs.readDir(home, false).then((all) => !all.some((x) => x.is_dir && x.name === PROJECTS_DIR), () => false);
+        if (!missing) {
+          if (live) setError(e instanceof Error ? e.message : String(e));
+          return;
+        }
         folders = [];
       }
       if (!live) return;
+      setError(null);
+      setAbsent(missing);
       setProjects(folders);
 
       const detail = async (p: Project): Promise<Partial<Project>> => {
@@ -126,15 +126,21 @@ function useProjects(hostId: string, root: string | null) {
     return () => {
       live = false;
     };
-  }, [hostId, root, host?.status, link, caps, version]);
+  }, [hostId, home, root, host?.status, link, caps, version]);
 
-  return { projects, refresh: useCallback(() => setVersion((v) => v + 1), []) };
+  const refresh = useCallback(() => setVersion((v) => v + 1), []);
+  const retry = useCallback(() => {
+    setError(null);
+    setProjects(null);
+    refresh();
+  }, [refresh]);
+  return { projects, error, absent, refresh, retry };
 }
 
 type Mode = null | "folder" | "clone";
 
 /** The new tab and the empty workspace of a host with accounts (variant A1): pick a project folder, then open a chat with
- * the user's default agent, or a terminal. Shown in the workspace when no tab is open and in the "Nuova scheda" tab; the ghost tab that
+ * the agent on the chip (the user's default one to start with), or a terminal. Shown in the workspace when no tab is open and in the "Nuova scheda" tab; the ghost tab that
  * `startOnHost` makes replaces that tab while the new one opens. */
 export function ProjectLauncher({ hostId }: { hostId: string; variant?: "page" }) {
   useI18n();
@@ -143,12 +149,12 @@ export function ProjectLauncher({ hostId }: { hostId: string; variant?: "page" }
   const authUser = useAuthUser();
   const user = authUser ?? host?.user ?? null;
   const caps = useMemo(() => host?.caps ?? [], [host?.caps]);
-  const home = useHome(hostId);
+  const home = useHostHome(hostId);
   const root = home ? projectsRoot(home) : null;
-  const { projects, refresh } = useProjects(hostId, root);
+  const { projects, error, absent, refresh, retry } = useProjects(hostId, home);
   const relative = useRelativeTime();
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(() => launcherFolderOf(hostId));
   const [mode, setMode] = useState<Mode>(null);
   const [field, setField] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -158,30 +164,36 @@ export function ProjectLauncher({ hostId }: { hostId: string; variant?: "page" }
 
   const shown = useMemo(() => filterProjects(projects ?? [], query), [projects, query]);
   const typed = home ? typedPath(query, home) : null;
-  const target = typed ?? selected;
+  // With no projects yet, a chat or a terminal starts in the projects folder itself.
+  const target = typed ?? (projects?.length === 0 ? root : projects ? selected : null);
 
-  // The user's own default agent; failing that, the first agent the host offers.
-  const agent: AgentCli | null = useMemo(() => {
-    if (user?.defaultAgent && isAgentCli(user.defaultAgent)) return user.defaultAgent;
-    return agentsForCaps(caps)[0] ?? null;
-  }, [user?.defaultAgent, caps]);
+  const offered = useMemo(() => agentsForCaps(caps), [caps]);
+  const [picked, setPicked] = useState<AgentCli | null>(null);
+  const { states, chosen, report, setReport } = useHostAgentStates(hostId, offered, picked, user?.defaultAgent);
+  const admin = user?.role === "admin";
+  const versionOf = (cli: AgentCli) => report?.agents.find((a) => !a.wsl && a.id === cli);
+  const installable = (cli: AgentCli) => admin && !!versionOf(cli)?.canInstall;
+  const action = chosen ? primaryAction(chosen, offered, states, installable(chosen)) : null;
+  // Missing agents nobody can install are left out.
+  const listed = offered.filter((cli) => states[cli] !== "missing" || versionOf(cli)?.canInstall);
 
-  // One `agentversions` per mount: is the default agent installed on the server? (Hosts without a shared install never answer.)
-  const [installedAgents, setInstalledAgents] = useState<ReadonlySet<string> | null>(null);
-  const canAgentAdmin = caps.includes("agentAdmin");
-  const online = host?.status === "online";
+  const [installing, setInstalling] = useState<{ cli: AgentCli; line: string } | null>(null);
+  const [installError, setInstallError] = useState<string | null>(null);
+  const [signIn, setSignIn] = useState<{ cli: AgentCli; path: string | null } | null>(null);
+  const launching = useRef(false);
+  const alive = useRef(true);
   useEffect(() => {
-    if (!canAgentAdmin || !online) return;
-    let live = true;
-    hostRequest(hostId, "agentversions", (requestId) => ({ t: "agentversions", requestId }), 20_000).then(
-      (m) => live && setInstalledAgents(new Set(m.agents.filter((a) => !a.wsl && a.installed).map((a) => a.id))),
-      () => {},
-    );
+    alive.current = true;
     return () => {
-      live = false;
+      alive.current = false;
     };
-  }, [hostId, canAgentAdmin, online]);
-  const agentMissing = !!agent && !!installedAgents && !installedAgents.has(agent);
+  }, []);
+
+  // The side panel shows the selected project while no tab is in front (the home itself while `~/progetti` is not there).
+  useEffect(() => {
+    const folder = projects?.length === 0 ? (absent ? home : root) : projects ? selected : null;
+    if (folder) setLauncherFolder(hostId, folder);
+  }, [hostId, projects, selected, absent, home, root]);
 
   // The first card is the one Enter opens until the person picks another.
   useEffect(() => {
@@ -208,14 +220,63 @@ export function ProjectLauncher({ hostId }: { hostId: string; variant?: "page" }
     return () => document.removeEventListener("visibilitychange", on);
   }, [refresh]);
 
+  /** Asks the host for the tab, making `~/progetti` first when it is the folder asked for. */
+  async function launch(path: string, cli?: AgentCli) {
+    if (launching.current) return;
+    launching.current = true;
+    try {
+      if (path === root && home && projects?.length === 0) await remoteFsBackend(hostId, caps).create(home, PROJECTS_DIR, "dir").catch(() => {});
+      if (alive.current) startOnHost(hostId, caps, { cwd: path, agent: cli });
+    } finally {
+      launching.current = false;
+    }
+  }
+
+  /** Installs `cli`, asks for the sign-in if it has none, then opens a chat in `path` (when one is given). */
+  async function install(cli: AgentCli, path: string | null) {
+    if (installing) return;
+    setInstalling({ cli, line: "" });
+    setInstallError(null);
+    const result = await runHostAgentOp(hostId, { kind: "install", id: cli }, (line) => {
+      if (alive.current) setInstalling({ cli, line });
+    });
+    if (!alive.current) return;
+    const next = result.report ?? (result.ok ? await fetchHostAgents(hostId, true).catch(() => null) : null);
+    if (!alive.current) return;
+    if (next) setReport(next);
+    if (!result.ok) {
+      setInstalling(null);
+      setInstallError(result.error && result.error !== "offline" ? result.error : t("settings.agentsHost.opFailed"));
+      return;
+    }
+    // A host that cannot tell is not held up: the chat says so itself if it needs the sign-in.
+    const signedIn = await hostProviderAuthTransport(hostId)({ op: "status", cli, profile: null }).then((s) => s.authenticated, () => true);
+    if (!alive.current) return;
+    setInstalling(null);
+    if (!signedIn) setSignIn({ cli, path });
+    else if (path) void launch(path, cli);
+  }
+
+  /** The main button, Enter and a double click on a project. */
   function openChat(path: string | null = target) {
-    if (!path || agentMissing) return;
-    startOnHost(hostId, caps, { cwd: path, agent: agent ?? undefined });
+    if (!path || !chosen || !action || installing) return;
+    if (action.kind === "open") void launch(path, chosen);
+    else if (action.kind === "signin") setSignIn({ cli: chosen, path });
+    else if (action.kind === "install") void install(chosen, path);
+    else if (action.kind === "use") setPicked(action.agent);
   }
 
   function openTerminal(path: string | null = target) {
-    if (!path) return;
-    startOnHost(hostId, caps, { cwd: path });
+    if (path) void launch(path);
+  }
+
+  async function makeDefault() {
+    if (!chosen) return;
+    try {
+      setAuth(await patchMe({ defaultAgent: chosen }), getAuth().host);
+    } catch {
+      setInstallError(t("launcher.agent.defaultFailed"));
+    }
   }
 
   async function submitMode() {
@@ -258,6 +319,20 @@ export function ProjectLauncher({ hostId }: { hostId: string; variant?: "page" }
 
   const loaded = projects !== null;
   const empty = loaded && projects.length === 0 && mode === null;
+  const why = !chosen || !action || action.kind === "open"
+    ? null
+    : action.kind === "signin"
+      ? t("launcher.why.signin", { agent: cliName(chosen) })
+      : action.kind === "install"
+        ? t("launcher.why.install", { agent: cliName(chosen) })
+        : t(versionOf(chosen)?.canInstall ? "launcher.why.askAdmin" : "launcher.why.fixed", { agent: cliName(chosen) });
+  const primaryLabel = action?.kind === "signin"
+    ? t("launcher.signInOpen")
+    : action?.kind === "install"
+      ? t("launcher.installOpen")
+      : action?.kind === "use"
+        ? t("launcher.useAgent", { agent: cliName(action.agent) })
+        : `${t("launcher.openChat")} ↵`;
   const name = user?.display ?? "";
   const crumb = target && home ? homeRelative(target, home) : home ? homeRelative(root ?? "", home) : "";
 
@@ -268,7 +343,17 @@ export function ProjectLauncher({ hostId }: { hostId: string; variant?: "page" }
         {t("launcher.subtitle")} <span className="pl-crumb">{home ? homeRelative(root ?? "", home) : "~/" + PROJECTS_DIR}</span>
       </div>
 
-      {empty ? (
+      {error !== null ? (
+        <div className="pl-empty" role="alert">
+          <b>{t("launcher.readFailed")}</b>
+          <span className="pl-sub">{error}</span>
+          <div className="pl-empty-actions">
+            <button type="button" className="settings-choice is-primary" onClick={retry}>
+              {t("launcher.retry")}
+            </button>
+          </div>
+        </div>
+      ) : empty ? (
         <div className="pl-empty">
           <b>{t("launcher.empty.title")}</b>
           <span className="pl-sub">{t("launcher.empty.hint")}</span>
@@ -278,10 +363,6 @@ export function ProjectLauncher({ hostId }: { hostId: string; variant?: "page" }
             </button>
             <button type="button" className="settings-choice" onClick={() => setMode("clone")}>
               {t("launcher.new.clone")}
-            </button>
-            {/* TODO: no host command uploads files into a home yet (`/upload` only feeds a chat). */}
-            <button type="button" className="settings-choice" disabled title={t("launcher.empty.uploadSoon")}>
-              {t("launcher.empty.upload")}
             </button>
           </div>
         </div>
@@ -403,14 +484,69 @@ export function ProjectLauncher({ hostId }: { hostId: string; variant?: "page" }
         <button type="button" className="settings-choice" disabled={!target} onClick={() => openTerminal()}>
           ⌨ {t("launcher.terminal")}
         </button>
-        <button type="button" className="settings-choice is-primary" disabled={!target || !agent || agentMissing} onClick={() => openChat()}>
-          {t("launcher.openChat")} ↵
+        {chosen && (
+          <AgentPicker
+            chosen={chosen}
+            agents={listed}
+            states={states}
+            canInstall={installable}
+            disabled={!!installing}
+            onPick={setPicked}
+            onSignIn={(cli) => {
+              setPicked(cli);
+              setSignIn({ cli, path: null });
+            }}
+            onInstall={(cli) => {
+              setPicked(cli);
+              void install(cli, null);
+            }}
+            onMakeDefault={isWeb && chosen !== user?.defaultAgent ? () => void makeDefault() : undefined}
+          />
+        )}
+        <button
+          type="button"
+          className="settings-choice is-primary"
+          // Picking another agent needs no folder.
+          disabled={!chosen || !!installing || action?.kind === "blocked" || (!target && action?.kind !== "use")}
+          onClick={() => (action?.kind === "use" ? setPicked(action.agent) : openChat())}
+        >
+          {primaryLabel}
         </button>
       </div>
-      {agentMissing && agent && (
-        <div className="settings-field-hint" role="status">
-          {t("launcher.agentMissing", { agent: cliName(agent) })}
+      {installing ? (
+        <div className="pl-why" role="status">
+          {t("launcher.installing", { agent: cliName(installing.cli) })} <span className="pl-crumb">{installing.line}</span>
         </div>
+      ) : (
+        why && (
+          <div className="pl-why" role="status">
+            {why}
+            {action?.kind === "signin" && (
+              <button type="button" className="pl-link" disabled={!target} onClick={() => target && void launch(target, chosen ?? undefined)}>
+                {t("launcher.openAnyway")}
+              </button>
+            )}
+          </div>
+        )
+      )}
+      {installError && (
+        <div className="settings-field-hint is-error" role="alert">
+          {installError}
+        </div>
+      )}
+      {signIn && (
+        <HostSignIn
+          key={signIn.cli}
+          hostId={hostId}
+          cli={signIn.cli}
+          onClose={() => setSignIn(null)}
+          onSignedIn={() => {
+            const { path, cli } = signIn;
+            if (!path) return;
+            setSignIn(null);
+            void launch(path, cli);
+          }}
+        />
       )}
     </div>
   );

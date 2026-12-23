@@ -13,6 +13,7 @@ import { RemoteDiffViewer } from "./RemoteDiffViewer";
 import { RemoteLinks } from "./RemoteLinks";
 import { ProjectLauncher, useFolderFirst } from "./ProjectLauncher";
 import { useRemoteBrowserMirror } from "./remoteBrowserMirror";
+import { RemoteOpening } from "./RemoteOpening";
 import "./remote-hosts.css";
 
 const EditorView = lazy(() => import("../editor/EditorView").then((m) => ({ default: m.EditorView })));
@@ -79,7 +80,9 @@ export function RemoteWorkspace({ hostId }: { hostId: string }) {
         ),
       )}
       {pendingTab && activeKey === pendingTab.key && !editors.front &&
-        (pendingTab.kind === "chat" ? (
+        (pendingTab.launch ? (
+          <RemoteOpening key={pendingTab.key} hostId={hostId} ghost={pendingTab} />
+        ) : pendingTab.kind === "chat" ? (
           <RemoteChatLoading />
         ) : (
           <div className="terminal-container remote-ghost-terminal">{t("remoteHosts.openingTerminal")}</div>
@@ -113,7 +116,7 @@ export function RemoteWorkspace({ hostId }: { hostId: string }) {
         ))}
       </TextFileBackendContext.Provider>
       <RemoteDiffViewer hostId={hostId} />
-      {folderFirst && host?.status === "online" && !editors.front && !pendingTab && (launcherTab ? activeKey === launcherTab.key : !activeKey) && <ProjectLauncher hostId={hostId} variant="page" />}
+      {folderFirst && host?.status === "online" && !editors.front && (launcherTab ? activeKey === launcherTab.key : !activeKey) && <ProjectLauncher hostId={hostId} variant="page" />}
       {!activeKey && !editors.front && !pendingTab && !launcherTab && !(folderFirst && host?.status === "online") && (
         <div className="remote-empty">
           {host?.status === "online" ? t("remoteHosts.noTabs", { name: host.hostName }) : host?.status === "connecting" ? t("remoteHosts.status.connectingDots") : t("remoteHosts.offlineEmpty", { name: host?.hostName ?? "" })}

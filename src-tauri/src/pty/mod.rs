@@ -616,6 +616,15 @@ pub(crate) fn spawn(app: AppHandle, owner: String, opts: SpawnOpts, on_event: Op
     cmd.env("COLORTERM", "truecolor");
     cmd.env("TERM_PROGRAM", "Flowcode");
     cmd.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
+    // A headless host has no window following `cd`: bash reports its folder itself (see `CwdScanner`).
+    if headless && shell_stem == "bash" {
+        let ours = crate::headless::screen::CWD_PROMPT_COMMAND;
+        let value = match cmd.get_env("PROMPT_COMMAND").and_then(|v| v.to_str()).filter(|v| !v.trim().is_empty()) {
+            Some(theirs) => format!("{ours}\n{theirs}"),
+            None => ours.to_string(),
+        };
+        cmd.env("PROMPT_COMMAND", value);
+    }
     // Flowcode started from inside a Claude Code session (or from a shell
     // that inherited one) carries its markers, and a Claude started in our
     // tabs would then take itself for that session's child: it skips its
@@ -829,14 +838,27 @@ pub(crate) fn spawn(app: AppHandle, owner: String, opts: SpawnOpts, on_event: Op
         let mut pending: Vec<u8> = Vec::new();
         let (output_tx, output_rx) = std::sync::mpsc::sync_channel(16);
         let output_sink = Arc::clone(&sink);
+        let (cwd_app, cwd_id) = (app.clone(), session_id.clone());
+        let mut scanner = crate::headless::screen::CwdScanner::default();
+        // The last folder the tab list was told about: checking one reads the filesystem.
+        let mut seen_cwd: Option<String> = None;
         let output = std::thread::spawn(move || batch_output(output_rx, |data| {
-            let mut sink = lock(&output_sink);
-            sink.seq += 1;
-            let seq = sink.seq;
-            if let Some(screen) = &screen {
-                lock(screen).feed(&data, seq);
+            let cwd = screen.as_ref().and_then(|_| scanner.feed(&data));
+            {
+                let mut sink = lock(&output_sink);
+                sink.seq += 1;
+                let seq = sink.seq;
+                if let Some(screen) = &screen {
+                    lock(screen).feed(&data, seq);
+                }
+                sink.push(PtyEvent::Output { data, seq });
             }
-            sink.push(PtyEvent::Output { data, seq });
+            // With no lock held: a new folder republishes the tabs.
+            if let Some(cwd) = cwd.filter(|c| seen_cwd.as_ref() != Some(c)) {
+                if crate::headless::cwd_changed(&cwd_app, &cwd_id, cwd.clone()) {
+                    seen_cwd = Some(cwd);
+                }
+            }
         }));
         let emit = |data: String| { let _ = output_tx.send(data); };
         loop {

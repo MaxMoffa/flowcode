@@ -49,10 +49,43 @@ fn root(app: &AppHandle, agent: &str) -> Option<PathBuf> {
     Some(app.path().app_local_data_dir().ok()?.join("acp-adapters").join(agent))
 }
 
-/// The installed adapter's script, if one is installed and still on disk.
+/// Where the Docker image keeps its adapters unless `FLOWCODE_ACP_DIR` says otherwise.
+const BAKED_DIR: &str = "/usr/local/lib/flowcode-acp";
+
+/// The installed adapter's script, if one is installed and still on disk: the managed install, else the one
+/// that came with the headless host's image.
 pub(crate) fn installed_entry(app: &AppHandle, agent: &str) -> Option<PathBuf> {
+    managed_entry(app, agent).or_else(|| baked_entry(agent))
+}
+
+fn managed_entry(app: &AppHandle, agent: &str) -> Option<PathBuf> {
     let (version, entry) = read_current(&root(app, agent)?)?;
     (version == pinned_version(package(agent)?).ok()? && entry.is_file()).then_some(entry)
+}
+
+fn baked_entry(agent: &str) -> Option<PathBuf> {
+    if !crate::headless::active() {
+        return None;
+    }
+    let dir = std::env::var_os("FLOWCODE_ACP_DIR").filter(|d| !d.is_empty()).map_or_else(|| PathBuf::from(BAKED_DIR), PathBuf::from);
+    entry_in(&dir, agent)
+}
+
+/// The adapter of `<dir>/<agent>` (an `npm install --prefix`), only at the version this release pins.
+fn entry_in(dir: &Path, agent: &str) -> Option<PathBuf> {
+    let pkg = package(agent)?;
+    let prefix = dir.join(agent);
+    let text = std::fs::read_to_string(prefix.join("node_modules").join(pkg).join("package.json")).ok()?;
+    let json: Value = serde_json::from_str(&text).ok()?;
+    if json.get("version")?.as_str()? != pinned_version(pkg).ok()? {
+        return None;
+    }
+    package_entry(&prefix, pkg).ok()
+}
+
+/// Whether starting this agent's chat has to fetch its adapter first.
+pub(crate) fn needs_download(app: &AppHandle, agent: &str) -> bool {
+    package(agent).is_some() && installed_entry(app, agent).is_none()
 }
 
 fn read_current(root: &Path) -> Option<(String, PathBuf)> {
@@ -79,6 +112,10 @@ impl Drop for RunningGuard {
 /// installed version, or the `npx` fallback, keeps working.
 pub(crate) fn refresh_in_background(app: &AppHandle, agent: &str) {
     let Some(pkg) = package(agent) else { return };
+    // The image's own adapter is the pinned one: nothing to fetch.
+    if baked_entry(agent).is_some() {
+        return;
+    }
     let Some(root) = root(app, agent) else { return };
     if !crate::util::lock(running()).insert(agent.to_string()) {
         return;
@@ -420,6 +457,23 @@ mod tests {
         std::fs::write(pkg_dir.join("package.json"), r#"{"bin":"../escape.js"}"#).unwrap();
         assert!(package_entry(&dir, "@scope/pkg").unwrap_err().contains("unsafe bin path"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_baked_adapter_counts_only_at_the_pinned_version() {
+        let dir = std::env::temp_dir().join(format!("flowcode-adapter-baked-{}", uuid::Uuid::new_v4()));
+        assert!(entry_in(&dir, "claude").is_none());
+        let pkg = package("claude").unwrap();
+        let package_dir = dir.join("claude/node_modules").join(pkg);
+        std::fs::create_dir_all(package_dir.join("dist")).unwrap();
+        std::fs::write(package_dir.join("dist/index.js"), "").unwrap();
+        let write = |version: &str| std::fs::write(package_dir.join("package.json"), json!({ "version": version, "bin": "dist/index.js" }).to_string()).unwrap();
+        write(pinned_version(pkg).unwrap());
+        assert_eq!(entry_in(&dir, "claude"), Some(package_dir.join("dist/index.js")));
+        write("0.1.0");
+        assert!(entry_in(&dir, "claude").is_none());
+        assert!(entry_in(&dir, "vibe").is_none());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

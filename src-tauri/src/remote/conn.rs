@@ -98,7 +98,7 @@ pub(super) async fn run_link(
         host_name: shared.host_name(),
         app_version: Some(env!("CARGO_PKG_VERSION").to_string()),
         proto: Some(proto::PROTOCOL_VERSION),
-        caps: proto::CAPABILITIES.iter().filter(|c| **c != "chatHandoff" || !crate::headless::active()).map(|c| c.to_string()).chain(crate::headless::users_mode().then(|| "users".to_string())).chain(agent_admin_cap()).collect(),
+        caps: ready_caps(),
         user: conn.ready_user(),
     });
     // A desktop app takes the first `ready` for its handshake and never shows it: it hears who it is once more.
@@ -108,7 +108,7 @@ pub(super) async fn run_link(
             host_name: shared.host_name(),
             app_version: Some(env!("CARGO_PKG_VERSION").to_string()),
             proto: Some(proto::PROTOCOL_VERSION),
-            caps: proto::CAPABILITIES.iter().map(|c| c.to_string()).chain(std::iter::once("users".to_string())).chain(agent_admin_cap()).collect(),
+            caps: ready_caps(),
             user: conn.ready_user(),
         });
     }
@@ -372,6 +372,21 @@ impl Drop for LaneGuard {
     fn drop(&mut self) {
         self.0.queued.fetch_sub(1, Ordering::AcqRel);
     }
+}
+
+/// What `ready` advertises: the protocol's capabilities, fitted to what this host is.
+fn ready_caps() -> Vec<String> {
+    let headless = crate::headless::active();
+    proto::CAPABILITIES
+        .iter()
+        // Handing a chat over is done by a window, which a headless host has none of.
+        .filter(|c| **c != "chatHandoff" || !headless)
+        .map(|c| c.to_string())
+        .chain(crate::headless::users_mode().then(|| "users".to_string()))
+        .chain(agent_admin_cap())
+        // Not in `CAPABILITIES`: only a headless host reports how a new tab goes, a desktop never does.
+        .chain(headless.then(|| "tabOpen".to_string()))
+        .collect()
 }
 
 /// `agentAdmin`: a host with accounts and a shared agent install the administrators manage.

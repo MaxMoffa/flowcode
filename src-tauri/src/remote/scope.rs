@@ -288,6 +288,8 @@ impl Conn {
         match msg {
             ServerMsg::Notify { tab_id: Some(tab), .. } => crate::headless::owner_of_tab(tab).as_deref() == Some(me),
             ServerMsg::Notify { tab_id: None, .. } => self.scope().is_some_and(|s| s.is_admin()),
+            // A sign-in is one account's: nobody else is asked for it.
+            ServerMsg::ProviderAuthRequired { user, .. } => user.as_deref() == Some(me),
             _ => true,
         }
     }
@@ -376,8 +378,8 @@ mod tests {
         assert!(!allowed(check(&C::Fs { request_id: "r".into(), request: F::List { path: p(&theirs) } }, &s)));
         assert!(!allowed(check(&C::Fs { request_id: "r".into(), request: F::Move { path: p(&mine.join("a")), destination: p(&theirs) } }, &s)));
         assert!(!allowed(check(&C::Fs { request_id: "r".into(), request: F::Search { path: "/".into(), query: "x".into(), dirs_only: false, max_depth: None, show_hidden: false } }, &s)));
-        assert!(allowed(check(&C::NewTab { cwd: None, cli: None, profile: None, shell: None, command: None, type_only: false }, &s)));
-        assert!(!allowed(check(&C::NewChat { cli: "claude".into(), cwd: Some(p(&theirs)), profile: None, in_chat: None }, &s)));
+        assert!(allowed(check(&C::NewTab { cwd: None, cli: None, profile: None, shell: None, command: None, type_only: false, request_id: None }, &s)));
+        assert!(!allowed(check(&C::NewChat { cli: "claude".into(), cwd: Some(p(&theirs)), profile: None, in_chat: None, request_id: None }, &s)));
         assert!(!allowed(check(&C::History { request_id: "r".into(), cwd: "/etc".into() }, &s)));
         assert!(!allowed(check(&C::Git { request_id: "r".into(), request: GitRequest::Status { root: p(&theirs) } }, &s)));
         // The explorer's roots are answered with the account's home only.

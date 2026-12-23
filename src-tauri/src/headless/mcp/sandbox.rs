@@ -15,7 +15,14 @@ const MAX_ENTRIES: usize = 500;
 /// The folder holding the sandboxes: `FLOWCODE_SANDBOX_ROOT`, else `/work` (`<home>/flowcode-sandboxes` where
 /// there is no such convention). Created when missing.
 pub fn root(app: &AppHandle) -> Result<PathBuf, String> {
-    let root = match std::env::var("FLOWCODE_SANDBOX_ROOT").ok().filter(|v| !v.trim().is_empty()) {
+    let root = location(app)?;
+    std::fs::create_dir_all(&root).map_err(|e| format!("cannot create the sandbox root {}: {e}", root.display()))?;
+    root.canonicalize().map_err(|e| e.to_string())
+}
+
+/// Where the sandbox root is, without making it.
+fn location(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(match std::env::var("FLOWCODE_SANDBOX_ROOT").ok().filter(|v| !v.trim().is_empty()) {
         Some(root) => PathBuf::from(root),
         // With accounts the sandboxes are the first administrator's (the MCP server acts for them).
         None if crate::headless::users_mode() => match super::super::users::get().and_then(|u| u.first_admin()) {
@@ -24,9 +31,7 @@ pub fn root(app: &AppHandle) -> Result<PathBuf, String> {
         },
         None if cfg!(unix) => PathBuf::from("/work"),
         None => app.path().home_dir().map_err(|e| e.to_string())?.join("flowcode-sandboxes"),
-    };
-    std::fs::create_dir_all(&root).map_err(|e| format!("cannot create the sandbox root {}: {e}", root.display()))?;
-    root.canonicalize().map_err(|e| e.to_string())
+    })
 }
 
 /// A sandbox id: 1-48 characters of `a-z 0-9 -`.
@@ -195,11 +200,24 @@ pub fn create(app: &AppHandle, name: Option<&str>, git_url: Option<&str>, branch
 
 /// Every sandbox: id, path, creation time.
 pub fn list(app: &AppHandle) -> Result<Vec<Value>, String> {
-    let root = root(app)?;
+    list_in(&root(app)?)
+}
+
+/// The same for a page that only looks: no root folder is made (in an administrator's home it would be the
+/// host's, not theirs, until a sandbox is created).
+pub fn list_existing(app: &AppHandle) -> Result<Vec<Value>, String> {
+    let root = location(app)?;
+    if !root.is_dir() {
+        return Ok(Vec::new());
+    }
+    list_in(&root.canonicalize().map_err(|e| e.to_string())?)
+}
+
+fn list_in(root: &Path) -> Result<Vec<Value>, String> {
     let mut out = Vec::new();
-    for entry in std::fs::read_dir(&root).map_err(|e| e.to_string())?.flatten() {
+    for entry in std::fs::read_dir(root).map_err(|e| e.to_string())?.flatten() {
         let id = entry.file_name().to_string_lossy().into_owned();
-        if valid_id(&id) && dir(&root, &id).is_ok() {
+        if valid_id(&id) && dir(root, &id).is_ok() {
             out.push(json!({ "id": id, "path": entry.path().to_string_lossy(), "created": created_ms(&entry.path()) }));
         }
     }

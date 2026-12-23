@@ -78,16 +78,18 @@ export function Switch({
   onChange,
   label,
   stateLabels,
+  disabled,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: string;
   stateLabels?: [on: string, off: string];
+  disabled?: boolean;
 }) {
   return (
     <label className="settings-switch">
       {stateLabels && <span className="settings-switch-state">{checked ? stateLabels[0] : stateLabels[1]}</span>}
-      <input type="checkbox" role="switch" checked={checked} aria-label={label} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" role="switch" checked={checked} aria-label={label} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span className="settings-switch-track" />
     </label>
   );

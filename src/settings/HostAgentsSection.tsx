@@ -1,24 +1,20 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { HostAgentVersion } from "../../shared/remote-types";
-import type { ProviderAuthTarget } from "../../shared/providerAuth";
-import { isAgentCli } from "../../shared/agentRegistry";
+import { isAgentCli, type AgentCli } from "../../shared/agentRegistry";
 import { cliName } from "../agents/cliInfo";
 import { hasUpdate } from "../agents/agentUpdates";
 import { openUrlInPreview } from "../browser/browserStore";
 import { useConfirmDialog } from "../dialog/ConfirmDialogContext";
 import { t, useI18n, type MessageKey } from "../i18n";
 import { agentCliIcon } from "../plugins/icons";
+import { HostSignIn } from "../remoteHosts/HostSignIn";
 import { useHost, useHostState } from "../remoteHosts/remoteHosts";
 import { AuthError, patchMe } from "../web/auth/authApi";
 import { getAuth, setAuth, useAuthUser } from "../web/auth/authStore";
 import { WEB_HOST_ID } from "../web/isWeb";
 import { SettingRow, SettingsGroup } from "./SettingsControls";
-import { fetchHostAgents, hostProviderAuthTransport, runHostAgentOp, type HostAgentsReport } from "./hostAgents";
+import { fetchHostAgents, runHostAgentOp, useSignedIn, type HostAgentsReport } from "./hostAgents";
 import "./agent-updates.css";
-
-/** Loaded when a sign-in opens: it brings xterm along. */
-const ProviderAuthDialog = lazy(() => import("../../shared/ProviderAuthDialog").then((m) => ({ default: m.ProviderAuthDialog })));
 
 interface Run {
   running: boolean;
@@ -26,7 +22,8 @@ interface Run {
   error: string | null;
 }
 
-const transport = hostProviderAuthTransport(WEB_HOST_ID);
+/** The binary is there, whether or not its version could be read (older hosts only say the version). */
+const isPresent = (a: HostAgentVersion) => a.present ?? !!a.installed;
 
 function sourceLabel(source: string): string {
   const key = `settings.agentsHost.source.${source}`;
@@ -55,7 +52,7 @@ function AgentHostRow({
   onSignIn: () => void;
 }) {
   const [newsOpen, setNewsOpen] = useState(false);
-  const installed = !!agent.installed;
+  const installed = isPresent(agent);
   const update = installed && hasUpdate(agent) && agent.canUpdate;
   const latest = agent.latest ?? "";
   const running = !!run?.running;
@@ -72,7 +69,7 @@ function AgentHostRow({
 
   const desc = (
     <>
-      {installed ? t("agentUpdates.current", { version: agent.installed ?? "", source }) : agent.canInstall ? t("settings.agentsHost.notInstalled") : t("settings.agentsHost.notInstalledFixed")}
+      {installed ? (agent.installed ? t("agentUpdates.current", { version: agent.installed, source }) : t("settings.agentsHost.versionUnknown", { source })) : agent.canInstall ? t("settings.agentsHost.notInstalled") : t("settings.agentsHost.notInstalledFixed")}
       {installed && loggedIn !== undefined && (
         <span className="settings-row-status">{loggedIn ? t("settings.agentsHost.signedIn") : t("settings.agentsHost.signedOut")}</span>
       )}
@@ -147,7 +144,7 @@ function AgentHostRow({
 }
 
 function HostAgentsBlock() {
-  const { language } = useI18n();
+  useI18n();
   const confirm = useConfirmDialog();
   const user = useAuthUser();
   const admin = user?.role === "admin";
@@ -158,8 +155,8 @@ function HostAgentsBlock() {
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [runs, setRuns] = useState<Record<string, Run>>({});
-  const [signedIn, setSignedIn] = useState<Record<string, boolean>>({});
-  const [authTarget, setAuthTarget] = useState<ProviderAuthTarget | null>(null);
+  const signedIn = useSignedIn(WEB_HOST_ID);
+  const [authCli, setAuthCli] = useState<AgentCli | null>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -224,7 +221,7 @@ function HostAgentsBlock() {
   }
 
   const agents = report?.agents ?? [];
-  const installedAgents = agents.filter((a) => a.installed && isAgentCli(a.id));
+  const installedAgents = agents.filter((a) => isPresent(a) && isAgentCli(a.id));
   const available = agents.filter((a) => hasUpdate(a) && a.canUpdate).length;
   const summary = checking
     ? t("agentUpdates.summary.checking")
@@ -254,10 +251,10 @@ function HostAgentsBlock() {
               agent={a}
               run={runs[a.id]}
               admin={admin}
-              loggedIn={a.id in signedIn ? signedIn[a.id] : loggedInState && a.id in loggedInState ? !!(loggedInState as Record<string, boolean | undefined>)[a.id] : undefined}
+              loggedIn={signedIn(a.id) ? true : loggedInState && a.id in loggedInState ? !!(loggedInState as Record<string, boolean | undefined>)[a.id] : undefined}
               onInstall={() => void run(a, "install")}
               onRemove={() => void remove(a)}
-              onSignIn={() => isAgentCli(a.id) && setAuthTarget({ cli: a.id, profile: null, profileName: t("agents.profile.default") })}
+              onSignIn={() => isAgentCli(a.id) && setAuthCli(a.id)}
             />
           ))}
         {!admin && agents.length > 0 && <div className="settings-field-hint">{t("settings.agentsHost.adminHint")}</div>}
@@ -277,26 +274,7 @@ function HostAgentsBlock() {
         </SettingsGroup>
       )}
 
-      {authTarget &&
-        createPortal(
-          <Suspense fallback={null}>
-            <ProviderAuthDialog
-              key={authTarget.cli}
-              target={authTarget}
-              transport={transport}
-              remote
-              language={language === "it" ? "it" : "en"}
-              onClose={() => setAuthTarget(null)}
-              onSuccess={(state) => {
-                if (state.authenticated) setSignedIn((prev) => ({ ...prev, [state.cli]: true }));
-              }}
-              onOpenUrl={(url) => {
-                window.open(url, "_blank", "noopener,noreferrer");
-              }}
-            />
-          </Suspense>,
-          document.body,
-        )}
+      {authCli && <HostSignIn key={authCli} hostId={WEB_HOST_ID} cli={authCli} onClose={() => setAuthCli(null)} />}
     </>
   );
 }

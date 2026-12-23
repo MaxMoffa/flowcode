@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatInfo, Tab } from "../../shared/remote-types";
-import { abortExpectedTab, applyMessages, chatLike, dropGhost, expectNewTab, GHOST_PREFIX, hostStateOf, selectRemoteKey, claimBusyRefusal, errorNotice, firstNewEntry, firstNewKey, followHandoff, shownEntries, terminalLike, pickActiveKey, rememberVisit, remoteEntries, remoteCallTabId, parseRemoteCallTab, setPromptInFlight } from "./remoteHosts";
+import { abortExpectedTab, applyMessages, chatLike, dismissPendingTab, dropGhost, dropLostGhost, openLauncherTab, remoteShortcuts, expectNewTab, GHOST_PREFIX, hostStateOf, selectRemoteKey, claimBusyRefusal, errorNotice, firstNewEntry, firstNewKey, followHandoff, shownEntries, terminalLike, pickActiveKey, rememberVisit, remoteEntries, remoteCallTabId, parseRemoteCallTab, setPromptInFlight } from "./remoteHosts";
 
 const tab = (ptyId: string, window: string): Tab => ({ ptyId, tabId: "t" + ptyId, window, label: ptyId, cwd: "/", cols: 80, rows: 24 });
 const chat = (chatId: string, window: string): ChatInfo => ({ chatId, tabId: "t" + chatId, window, label: chatId, agent: "claude", cwd: "/" });
@@ -239,5 +239,90 @@ describe("a conversation that takes a chat's tab", () => {
     applyMessages(h, [{ t: "chats", chats: [codex] }]);
     expect(hostStateOf(h).activeKey).toBe("chat:y");
     expect(hostStateOf(h).pendingTab).toBeNull();
+  });
+});
+
+describe("a tab asked for with startOnHost never vanishes by itself", () => {
+  let n = 0;
+  let host = "";
+  const tabs = (...ids: string[]) => ({ t: "tabs", tabs: ids.map((id) => tab(id, "w1")) }) as never;
+  const chats = (...ids: string[]) => ({ t: "chats", chats: ids.map((id) => chat(id, "w1")) }) as never;
+  const ask = (requestId?: string, kind: "chat" | "pty" = "chat") =>
+    expectNewTab(host, kind === "chat" ? chatLike("claude", "/") : terminalLike("/x"), undefined, undefined, { launch: { cwd: "/", agent: kind === "chat" ? "claude" : undefined }, requestId });
+  const ghost = () => hostStateOf(host).pendingTab;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    host = "open-host-" + ++n;
+    applyMessages(host, [tabs("a", "b")]);
+    selectRemoteKey(host, "pty:b");
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("shows the download and the failure of its own request only", () => {
+    ask("r1");
+    applyMessages(host, [{ t: "tabopen", requestId: "other", state: "failed", message: "no" }]);
+    expect(ghost()?.failure).toBeUndefined();
+    applyMessages(host, [{ t: "tabopen", requestId: "r1", state: "download" }]);
+    expect(ghost()?.step).toBe("download");
+    applyMessages(host, [{ t: "tabopen", requestId: "r1", state: "failed", message: "boom" }]);
+    expect(ghost()?.failure).toEqual({ auth: false, message: "boom", timeout: false });
+    // Long after, still there; a chat someone else opens is not taken for it.
+    vi.advanceTimersByTime(60 * 60_000);
+    applyMessages(host, [chats("x")]);
+    expect(ghost()?.failure?.message).toBe("boom");
+    expect(hostStateOf(host).activeKey).toBe(ghost()?.key);
+  });
+  it("reads a sign-in request from the flag or the message", () => {
+    ask("r1");
+    applyMessages(host, [{ t: "tabopen", requestId: "r1", state: "failed", message: "auth_required: log in" }]);
+    expect(ghost()?.failure).toEqual({ auth: true, message: "log in", timeout: false });
+  });
+  it("turns into a timeout that a late tab still replaces", () => {
+    ask("r1");
+    vi.advanceTimersByTime(10 * 60_000 - 1);
+    expect(ghost()?.failure).toBeUndefined();
+    vi.advanceTimersByTime(2);
+    expect(ghost()?.failure?.timeout).toBe(true);
+    applyMessages(host, [chats("x")]);
+    expect(ghost()).toBeNull();
+    expect(hostStateOf(host).activeKey).toBe("chat:x");
+  });
+  it("waits less on a host that does not answer: 45 s for a chat, 10 s for a terminal", () => {
+    ask();
+    vi.advanceTimersByTime(44_999);
+    expect(ghost()?.failure).toBeUndefined();
+    vi.advanceTimersByTime(2);
+    expect(ghost()?.failure?.timeout).toBe(true);
+    ask(undefined, "pty");
+    vi.advanceTimersByTime(10_001);
+    expect(ghost()?.failure?.timeout).toBe(true);
+  });
+  it("goes when dismissed, by hand or with the close shortcut, and stops waiting", () => {
+    ask("r1");
+    dismissPendingTab(host);
+    expect(ghost()).toBeNull();
+    expect(hostStateOf(host).activeKey).toBe("pty:b");
+    applyMessages(host, [chats("x")]);
+    expect(hostStateOf(host).activeKey).toBe("pty:b");
+    ask("r2");
+    remoteShortcuts.closeTab(host);
+    expect(ghost()).toBeNull();
+    expect(hostStateOf(host).activeKey).toBe("pty:b");
+  });
+  it("gives the launcher tab back when dismissed", () => {
+    openLauncherTab(host);
+    const launcher = hostStateOf(host).launcherTab!;
+    ask("r1");
+    expect(hostStateOf(host).launcherTab).toBeNull();
+    dismissPendingTab(host);
+    expect(hostStateOf(host).launcherTab).toEqual(launcher);
+    expect(hostStateOf(host).activeKey).toBe(launcher.key);
+  });
+  it("goes with the link, wait included", () => {
+    ask("r1");
+    dropLostGhost(host);
+    expect(ghost()).toBeNull();
+    applyMessages(host, [chats("x")]);
+    expect(hostStateOf(host).activeKey).toBe("pty:b");
   });
 });

@@ -182,6 +182,23 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
     crate::blocking(f).await
 }
 
+/// Why a sandbox was not destroyed.
+pub enum DestroyError {
+    /// The id is not one, or there is no such sandbox.
+    Unknown(String),
+    Failed(String),
+}
+
+/// Closes a sandbox's tasks and removes its folder (the tool, and Settings > Server): how many tasks there were.
+pub async fn destroy_sandbox(app: &AppHandle, id: &str) -> Result<usize, DestroyError> {
+    // Validated before anything is closed.
+    sandbox::dir(&sandbox::root(app).map_err(DestroyError::Failed)?, id).map_err(DestroyError::Unknown)?;
+    let closed = tasks::close_sandbox(app, id).await;
+    let (app, id) = (app.clone(), id.to_string());
+    blocking(move || sandbox::destroy(&app, &id)).await.map_err(DestroyError::Failed)?;
+    Ok(closed)
+}
+
 /// Runs the tool `name`; its result as the text the caller reads.
 pub async fn call(app: &AppHandle, name: &str, args: &Value) -> Result<String, String> {
     let value = match name {
@@ -203,12 +220,9 @@ pub async fn call(app: &AppHandle, name: &str, args: &Value) -> Result<String, S
             .await?
         }
         "destroy_sandbox" => {
-            let id = text(args, "id")?.to_string();
-            // Validated before anything is closed.
-            sandbox_dir(app, args, "id")?;
-            let closed = tasks::close_sandbox(app, &id).await;
-            let app = app.clone();
-            blocking(move || sandbox::destroy(&app, &id).map(|()| json!({ "destroyed": id, "closed_tasks": closed }))).await?
+            let id = text(args, "id")?;
+            let closed = destroy_sandbox(app, id).await.map_err(|(DestroyError::Unknown(e) | DestroyError::Failed(e))| e)?;
+            json!({ "destroyed": id, "closed_tasks": closed })
         }
         "delegate_task" => tasks::delegate(app, text(args, "sandbox")?, text(args, "agent")?, text(args, "prompt")?, opt(args, "model")).await?,
         "get_task_result" => {

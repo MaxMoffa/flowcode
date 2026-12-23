@@ -105,8 +105,15 @@ export interface RemoteLaunch {
   typeOnly?: boolean;
 }
 
+let requestSeq = 0;
+
 /** Asks `hostId` for the tab `launch` describes: a terminal in the PC's default shell (or `shell`, running `command`), a chat, or an agent's terminal. */
-export function startOnHost(hostId: string, caps: readonly string[], { cwd, agent, profile, shell, command, typeOnly }: RemoteLaunch) {
+export function startOnHost(hostId: string, caps: readonly string[], launch: RemoteLaunch) {
+  const { cwd, agent, profile, shell, command, typeOnly } = launch;
+  // Only a host with "tabOpen" answers it (see `tabopen`).
+  const requestId = caps.includes("tabOpen") ? `tabopen-${Date.now()}-${++requestSeq}` : undefined;
+  const request = { launch, requestId };
+  const withId = requestId ? { requestId } : {};
   const withProfile = profile !== undefined && caps.includes("newTabProfile") ? { profile: profile ?? "" } : {};
   const withCwd = cwd ? { cwd } : {};
   const withShell = caps.includes("newTabShell")
@@ -117,14 +124,14 @@ export function startOnHost(hostId: string, caps: readonly string[], { cwd, agen
     if (!ok) abortExpectedTab(hostId, token);
   };
   if (agent && caps.includes("chat")) {
-    const token = expectNewTab(hostId, chatLike(agent, cwd));
-    void sendToHost(hostId, { t: "newchat", cli: agent, ...withCwd, ...withProfile }).then(failed(token));
+    const token = expectNewTab(hostId, chatLike(agent, cwd), undefined, undefined, request);
+    void sendToHost(hostId, { t: "newchat", cli: agent, ...withId, ...withCwd, ...withProfile }).then(failed(token));
   } else if (agent) {
-    const token = expectNewTab(hostId, terminalLike(cwd, agent));
-    void sendToHost(hostId, { t: "newtab", cli: agent, ...withCwd, ...withProfile, ...withShell }).then(failed(token));
+    const token = expectNewTab(hostId, terminalLike(cwd, agent), undefined, undefined, request);
+    void sendToHost(hostId, { t: "newtab", cli: agent, ...withId, ...withCwd, ...withProfile, ...withShell }).then(failed(token));
   } else {
-    const token = expectNewTab(hostId, terminalLike(cwd));
-    void sendToHost(hostId, { t: "newtab", ...withCwd, ...withProfile, ...withShell }).then(failed(token));
+    const token = expectNewTab(hostId, terminalLike(cwd), undefined, undefined, request);
+    void sendToHost(hostId, { t: "newtab", ...withId, ...withCwd, ...withProfile, ...withShell }).then(failed(token));
   }
   if (cwd) recordRemoteRecent(hostId, cwd);
 }

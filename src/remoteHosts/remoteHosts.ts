@@ -14,6 +14,7 @@ import { isAgentBusy, isAgentExited } from "../chat/chatModel";
 import { cliName } from "../agents/cliInfo";
 import { t } from "../i18n";
 import { isWeb, WEB_HOST_ID } from "../web/isWeb";
+import type { RemoteLaunch } from "./remoteNewTabSource";
 
 type HostStatus = "offline" | "connecting" | "online";
 
@@ -88,6 +89,22 @@ export interface PendingTab {
   prevKey: string | null;
   /** The ghost takes the place of a chat whose tab gets a new conversation, instead of a place of its own. */
   standIn?: StandIn;
+  /** When the request left, for the time shown while waiting. */
+  startedAt: number;
+  /** What was asked, to try again; only on requests made by `startOnHost`, whose ghost never vanishes by itself. */
+  launch?: RemoteLaunch;
+  /** The host is fetching the agent's chat component. */
+  step?: "download";
+  /** No tab came: what went wrong. `timeout` = the host never answered, and the tab may still appear. */
+  failure?: { auth: boolean; message: string; timeout: boolean };
+  /** The launcher tab the ghost replaced, given back if the wait is dismissed. */
+  fromLauncher?: LauncherTab;
+}
+
+/** What `startOnHost` tells `expectNewTab`: `requestId` only for a host that answers it (cap "tabOpen"). */
+export interface TabRequest {
+  launch: RemoteLaunch;
+  requestId?: string;
 }
 
 interface StandIn {
@@ -122,6 +139,10 @@ const EMPTY_STATE: HostState = { tabs: [], chats: [], settings: null, profiles: 
 const NEW_TAB_WAIT_MS = 10_000;
 /** The same for a conversation started in a chat's own tab: that tab is away from the list until the new agent is up. */
 const IN_PLACE_WAIT_MS = 45_000;
+/** A host with "tabOpen" always answers: this only covers one that never does (a first download can take minutes). */
+const ANSWERED_WAIT_MS = 10 * 60_000;
+/** An older host: its chat may still take a while to appear. */
+const OLD_HOST_CHAT_WAIT_MS = 45_000;
 
 export { remoteEntries, type RemoteEntry };
 
@@ -177,7 +198,7 @@ const vanished = new Map<string, { key: string; at: number; previous: string[]; 
 const closing = new Map<string, number>();
 const closingKey = (hostId: string, key: string) => `${hostId}\u0000${key}`;
 /** Keys before a "new" request, per host, until the new tab shows up (or the wait ends). */
-const pendingNew = new Map<string, { before: Set<string>; until: number; match?: EntryMatch; owner?: string; ghost?: string; token?: number; timer?: ReturnType<typeof setTimeout> }>();
+const pendingNew = new Map<string, { before: Set<string>; until: number; match?: EntryMatch; owner?: string; ghost?: string; token?: number; timer?: ReturnType<typeof setTimeout>; request?: TabRequest }>();
 let ghostSeq = 0;
 let launcherSeq = 0;
 
@@ -288,6 +309,10 @@ function awaitHandedOver(hostId: string, chats: ChatInfo[]) {
 /** Folds the messages that describe a host (tabs, chats, settings) into the store. */
 export function applyMessages(hostId: string, msgs: ServerMsg[], cached = false) {
   for (const m of msgs) {
+    if (m.t === "tabopen") {
+      applyTabOpen(hostId, m);
+      continue;
+    }
     if (m.t === "profiles") {
       patchState(hostId, (s) => ({ ...s, profiles: m.profiles, defaultAccounts: m.defaultLoggedIn?.accounts ?? null, defaultEntries: m.defaultLoggedIn?.entries ?? null, defaultLoggedIn: m.defaultLoggedIn ?? null }));
       continue;
@@ -321,6 +346,23 @@ export function applyMessages(hostId: string, msgs: ServerMsg[], cached = false)
   }
 }
 
+/** The ghost's fields change, while it is still the one with `key`. */
+function patchGhost(hostId: string, key: string, patch: Partial<PendingTab>) {
+  patchState(hostId, (s) => (s.pendingTab?.key === key ? { ...s, pendingTab: { ...s.pendingTab, ...patch } } : s));
+}
+
+/** The host's word on the request in flight; anything about another request is ignored. */
+function applyTabOpen(hostId: string, m: Extract<ServerMsg, { t: "tabopen" }>) {
+  const p = pendingNew.get(hostId);
+  if (!p?.ghost || !p.request?.requestId || p.request.requestId !== m.requestId) return;
+  if (m.state === "download") return patchGhost(hostId, p.ghost, { step: "download", failure: undefined });
+  const raw = m.message ?? "";
+  const message = raw.replace(/^auth_required:?\s*/, "");
+  // Nothing more will come: a tab someone else opens later must not be taken for this one.
+  clearPending(hostId);
+  patchGhost(hostId, p.ghost, { step: undefined, failure: { auth: !!m.auth || message !== raw, message, timeout: false } });
+}
+
 /** How long a new link waits for its first `chats` message before its chats are opened anyway. */
 const CHATS_WAIT_MS = 4000;
 
@@ -351,8 +393,9 @@ export function ensureRemoteHosts() {
       refresh();
       return;
     }
-    if (h.status !== "online") dropGhost(h.id);
     const linkChanged = (snap.hosts[h.id].link ?? 0) !== (h.link ?? 0);
+    // A request sent over a link that is gone will never be answered.
+    if (h.status !== "online" || (linkChanged && pendingNew.get(h.id)?.request)) dropLostGhost(h.id);
     const hosts = { ...snap.hosts, [h.id]: h };
     // A new link: the chats list in hand is the old link's until the host sends its own (or a short wait passes).
     const state = linkChanged ? { ...snap.state, [h.id]: { ...(snap.state[h.id] ?? EMPTY_STATE), chatsFresh: false } } : snap.state;
@@ -550,15 +593,19 @@ function standInFor(s: HostState, chatId: string, ghostKey: string, agent: strin
 /** Call right before asking a host for a new tab or chat: the first one to appear next is brought to the front.
  * `match` says what the request should produce (its kind, agent, folder), so a tab someone else opens meanwhile is left alone;
  * `owner` names who asked, to withdraw the wait with `cancelExpectedTab` once their request is known to have made no new tab.
- * `inChat`: the request starts a conversation in that chat's tab, so the ghost stands in its place. */
-export function expectNewTab(hostId: string, match?: EntryMatch, owner?: string, inChat?: string): number {
+ * `inChat`: the request starts a conversation in that chat's tab, so the ghost stands in its place.
+ * `request`: the ghost then stays, failed, when the wait ends, so nothing vanishes without a word. */
+export function expectNewTab(hostId: string, match?: EntryMatch, owner?: string, inChat?: string, request?: TabRequest): number {
   // A request still waiting is replaced; its ghost goes unless this one makes a ghost of its own (that one keeps the real tab to return to).
   const prev = pendingNew.get(hostId);
   clearPending(hostId);
   if (prev?.ghost && !(!owner && match?.ghost)) dropGhost(hostId, prev.ghost);
   const s = snap.state[hostId] ?? EMPTY_STATE;
-  const wait = inChat ? IN_PLACE_WAIT_MS : NEW_TAB_WAIT_MS;
-  const entry: NonNullable<ReturnType<typeof pendingNew.get>> = { before: new Set(remoteEntries(s.tabs, s.chats).map((e) => e.key)), until: Date.now() + wait, match, owner, token: ++expectSeq };
+  const wait = request
+    ? request.requestId ? ANSWERED_WAIT_MS : match?.ghost?.kind === "chat" ? OLD_HOST_CHAT_WAIT_MS : NEW_TAB_WAIT_MS
+    : inChat ? IN_PLACE_WAIT_MS : NEW_TAB_WAIT_MS;
+  // A request that keeps its ghost also keeps its wait: a late tab still takes the ghost's place.
+  const entry: NonNullable<ReturnType<typeof pendingNew.get>> = { before: new Set(remoteEntries(s.tabs, s.chats).map((e) => e.key)), until: request ? Infinity : Date.now() + wait, match, owner, token: ++expectSeq, request };
   pendingNew.set(hostId, entry);
   // Without an owner (a /clear usually keeps its tab) a ghost tab answers at once while the host thinks.
   if (!owner && match?.ghost) {
@@ -568,8 +615,9 @@ export function expectNewTab(hostId: string, match?: EntryMatch, owner?: string,
     const launcherFront = !!s.launcherTab && s.activeKey === s.launcherTab.key;
     const prevKey = launcherFront ? s.launcherTab!.prevKey : s.pendingTab ? s.pendingTab.prevKey : s.activeKey;
     entry.ghost = key;
-    entry.timer = setTimeout(() => dropGhost(hostId, key), wait);
-    patchState(hostId, (st) => ({ ...st, pendingTab: { key, ...match.ghost!, prevKey, standIn: inChat ? standInFor(s, inChat, key, match.ghost!.agent) : undefined }, launcherTab: launcherFront ? null : st.launcherTab, activeKey: key }));
+    entry.timer = setTimeout(() => (request ? patchGhost(hostId, key, { step: undefined, failure: { auth: false, message: "", timeout: true } }) : dropGhost(hostId, key)), wait);
+    const fromLauncher = launcherFront ? s.launcherTab! : undefined;
+    patchState(hostId, (st) => ({ ...st, pendingTab: { key, ...match.ghost!, prevKey, startedAt: Date.now(), launch: request?.launch, fromLauncher, standIn: inChat ? standInFor(s, inChat, key, match.ghost!.agent) : undefined }, launcherTab: launcherFront ? null : st.launcherTab, activeKey: key }));
   }
   return entry.token!;
 }
@@ -591,7 +639,8 @@ export function closeLauncherTab(hostId: string) {
     if (!l) return s;
     if (s.activeKey !== l.key) return { ...s, launcherTab: null };
     const keys = remoteEntries(s.tabs, s.chats).map((e) => e.key);
-    return { ...s, launcherTab: null, activeKey: l.prevKey && keys.includes(l.prevKey) ? l.prevKey : pickActiveKey(null, keys) };
+    const back = l.prevKey && (keys.includes(l.prevKey) || l.prevKey === s.pendingTab?.key);
+    return { ...s, launcherTab: null, activeKey: back ? l.prevKey : pickActiveKey(null, keys) };
   });
 }
 
@@ -621,6 +670,23 @@ export function dropGhost(hostId: string, key?: string) {
     const keys = remoteEntries(s.tabs, s.chats).map((e) => e.key);
     return { ...s, pendingTab: null, activeKey: g.prevKey && keys.includes(g.prevKey) ? g.prevKey : pickActiveKey(null, keys) };
   });
+}
+
+/** The link dropped: the ghost goes, and with it a wait that would otherwise last for ever. */
+export function dropLostGhost(hostId: string) {
+  if (pendingNew.get(hostId)?.request) clearPending(hostId);
+  dropGhost(hostId);
+}
+
+/** The person gave up on the ghost: ends its wait and goes back to the tab, or the launcher, before it. */
+export function dismissPendingTab(hostId: string) {
+  const s = snap.state[hostId] ?? EMPTY_STATE;
+  const g = s.pendingTab;
+  if (!g) return;
+  if (pendingNew.get(hostId)?.ghost === g.key) clearPending(hostId);
+  const front = s.activeKey === g.key;
+  dropGhost(hostId, g.key);
+  if (front && g.fromLauncher) patchState(hostId, (st) => (st.launcherTab ? st : { ...st, launcherTab: g.fromLauncher!, activeKey: g.fromLauncher!.key }));
 }
 
 /** Withdraws `owner`'s wait for a new tab (its request ended without one, e.g. a `/clear` that kept the tab). */
@@ -676,6 +742,10 @@ export const remoteShortcuts = {
   },
   closeTab(hostId: string) {
     const s = snap.state[hostId] ?? EMPTY_STATE;
+    if (s.pendingTab && s.activeKey === s.pendingTab.key) {
+      dismissPendingTab(hostId);
+      return;
+    }
     if (s.launcherTab && s.activeKey === s.launcherTab.key) {
       closeLauncherTab(hostId);
       return;
