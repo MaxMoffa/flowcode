@@ -133,6 +133,17 @@ interface Snapshot {
   activeHost: ActiveHost;
 }
 
+/** The tab on screen as the panels and the Browser know it: this PC's, or the one of the PC in front. */
+export const screenTabId = (host: ActiveHost, localTabId: string, remoteKey: string | null) => (host === LOCAL_HOST ? localTabId : remoteCallTabId(host, remoteKey ?? "none"));
+
+/** Whether the tab now on screen goes on from `previous` rather than being another one: a conversation starting in a chat's
+ * own tab, and the real tab that takes a ghost's place. */
+export function continuesTab(state: Pick<HostState, "activeKey" | "pendingTab">, previous: string): boolean {
+  const { activeKey, pendingTab } = state;
+  if (pendingTab && activeKey === pendingTab.key) return !!pendingTab.standIn && previous.endsWith(`:${pendingTab.standIn.replaces}`);
+  return !pendingTab && !!activeKey && previous.startsWith("remote:") && previous.includes(`:${GHOST_PREFIX}`);
+}
+
 const EMPTY_STATE: HostState = { tabs: [], chats: [], settings: null, profiles: [], defaultAccounts: null, defaultEntries: null, defaultLoggedIn: null, activeKey: null, chatsFresh: true, pendingTab: null, launcherTab: null };
 
 /** How long after "new terminal"/"new chat" the first tab to appear is taken as the new one. */
@@ -177,6 +188,29 @@ export function rememberVisit(prev: readonly string[], key: string): string[] {
     chats--;
     return false;
   });
+}
+
+/** `visited` plus the chats whose agent is at work or waiting for the user: a chat out of sight raises its requests, calls
+ * and pages only while mounted. One that waits always gets in (an older chat makes room); one at work only where there is
+ * room, as the first to go. They stay once mounted. The same array when nothing changes. */
+export function rememberWorking(visited: readonly string[], chats: ChatInfo[], activeKey: string | null): readonly string[] {
+  const live = new Set(chats.map((c) => `chat:${c.chatId}`));
+  const kept = visited.filter((k) => !k.startsWith("chat:") || live.has(k));
+  const missing = (status: ChatInfo["status"]) => chats.filter((c) => c.status === status).map((c) => `chat:${c.chatId}`).filter((k) => k !== activeKey && !kept.includes(k));
+  const waiting = missing("waiting");
+  const background = () => kept.filter((k) => k.startsWith("chat:") && k !== activeKey);
+  const asks = new Set(chats.filter((c) => c.status === "waiting").map((c) => `chat:${c.chatId}`));
+  for (const key of waiting) {
+    if (background().length >= KEPT_CHATS) {
+      const out = background().find((k) => !asks.has(k));
+      if (!out) break; // all of them wait for an answer already
+      kept.splice(kept.indexOf(out), 1);
+    }
+    // The last one is the tab in front.
+    kept.splice(Math.max(0, kept.length - 1), 0, key);
+  }
+  const busy = missing("busy").slice(0, Math.max(0, KEPT_CHATS - background().length));
+  return waiting.length + busy.length === 0 ? visited : [...busy, ...kept];
 }
 
 /** The first key that wasn't there before (the tab a "new" button just made). */

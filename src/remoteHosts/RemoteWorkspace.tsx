@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { t, useI18n } from "../i18n";
-import { rememberVisit, remoteEntries, useHost, useHostState } from "./remoteHosts";
+import { rememberVisit, rememberWorking, remoteEntries, useHost, useHostState } from "./remoteHosts";
 import { RemoteChatLoading, RemoteChatView } from "./RemoteChatView";
 import { RemoteTerminalView } from "./RemoteTerminalView";
 import { RemoteTerminalAgentHeader } from "./RemoteTerminalAgentHeader";
@@ -14,6 +14,7 @@ import { RemoteLinks } from "./RemoteLinks";
 import { ProjectLauncher, useFolderFirst } from "./ProjectLauncher";
 import { useRemoteBrowserMirror } from "./remoteBrowserMirror";
 import { RemoteOpening } from "./RemoteOpening";
+import { useRemoteTabCalls } from "./remoteTabCalls";
 import "./remote-hosts.css";
 
 const EditorView = lazy(() => import("../editor/EditorView").then((m) => ({ default: m.EditorView })));
@@ -26,7 +27,8 @@ export function RemoteWorkspace({ hostId }: { hostId: string }) {
   const folderFirst = useFolderFirst(hostId);
   useRemoteBrowserMirror(hostId);
   const { tabs, chats, activeKey, pendingTab, launcherTab } = useHostState(hostId);
-  const entries = remoteEntries(tabs, chats);
+  const entries = useMemo(() => remoteEntries(tabs, chats), [tabs, chats]);
+  useRemoteTabCalls(hostId, entries);
   const editors = useRemoteEditors(hostId);
   const backend = useMemo(() => remoteTextBackend(hostId), [hostId]);
   const handles = useRef(new Map<string, EditorHandle>());
@@ -47,6 +49,9 @@ export function RemoteWorkspace({ hostId }: { hostId: string }) {
     showRemoteEditor(hostId, null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKey]);
+
+  // Agents at work out of sight, also in chats never opened here: mounted (hidden), so they can call the user.
+  useEffect(() => setVisited((prev) => rememberWorking(prev, chats, activeKey)), [chats, activeKey]);
 
   // Opening a file again with a line scrolls its editor there (a new editor does it once loaded).
   const frontTab = editors.tabs.find((f) => f.path === editors.front);

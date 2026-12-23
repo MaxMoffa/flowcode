@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { t, useI18n } from "../i18n";
+import { useCalls } from "../calls/callStore";
 import { ChatIcon } from "../app/icons";
 import { agentCliIcon } from "../plugins/icons";
 import { cliName } from "../agents/cliInfo";
@@ -76,6 +77,9 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
   const { entries, viewportRef } = drag;
   useActiveTabSlide(viewportRef, activeKey && !editors.front ? remoteCallTabId(hostId, activeKey) : null);
   const caps = host?.caps ?? [];
+  // The tabs an agent is calling the user from: their logo pulses, like in the local strip.
+  const calls = useCalls();
+  const callingIds = useMemo(() => new Set(calls.map((c) => c.tabId)), [calls]);
   const [newDialog, setNewDialog] = useState(false);
   const folderFirst = useFolderFirst(hostId);
   // Flow's "Nuova chat" / "Nuovo terminale" / "Apri cartella" intents open the same dialog as the "+" (hidden inside Flow).
@@ -279,7 +283,7 @@ export function RemoteTabStrip({ hostId }: { hostId: string }) {
                 key={entry.key}
                 data-tab-id={remoteCallTabId(hostId, entry.key)}
                 data-entry-key={ghost ? undefined : entry.key}
-                className={"term-tab" + (entry.key === activeKey && !editors.front ? " is-active" : "") + (color ? " has-color" : "") + (ghost ? " is-ghost" : "") + (drag.dragging === entry.key ? " is-dragging" : "") + " attn-" + attention}
+                className={"term-tab" + (entry.key === activeKey && !editors.front ? " is-active" : "") + (color ? " has-color" : "") + (ghost ? " is-ghost" : "") + (callingIds.has(remoteCallTabId(hostId, entry.key)) ? " is-calling" : "") + (drag.dragging === entry.key ? " is-dragging" : "") + " attn-" + attention}
                 style={color ? ({ "--tab-color": `var(--tab-color-${color})` } as CSSProperties) : undefined}
                 title={`${label}\n${win} · ${cwd}`}
                 onPointerDown={(e) => {

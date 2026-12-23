@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react";
 import type { TabAgent } from "../agents/agentSessions";
-import { cliName } from "../agents/cliInfo";
+import { cliName, type AgentCli } from "../agents/cliInfo";
 import { useI18n, type MessageKey } from "../i18n";
 import { agentCliIcon } from "../plugins/icons";
 import type { AppTab } from "../tabs/types";
 import { removeCall, useCalls, type AgentCall, type CallKind } from "./callStore";
+import { parseRemoteCallTab, remoteEntries, useActiveHost, useHostState } from "../remoteHosts/remoteHosts";
+import { agentTabStates } from "../remoteHosts/remoteTabCalls";
 import { useExitGhost } from "../hooks/useExitGhost";
 import "./call-bubble.css";
 
@@ -39,7 +41,7 @@ function anchorFor(tabId: string, narrow: boolean): Anchor | null {
 }
 
 /** The bubble's position, kept current while the window resizes and the tab strip scrolls or reflows. */
-function useAnchor(tabId: string | undefined, narrow: boolean, tabs: AppTab[]): Anchor | null {
+function useAnchor(tabId: string | undefined, narrow: boolean, tabs: AppTab[], remote: unknown): Anchor | null {
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   useLayoutEffect(() => {
     if (!tabId) {
@@ -62,7 +64,7 @@ function useAnchor(tabId: string | undefined, narrow: boolean, tabs: AppTab[]): 
       viewport?.removeEventListener("scroll", update);
       observer?.disconnect();
     };
-  }, [tabId, narrow, tabs]);
+  }, [tabId, narrow, tabs, remote]);
   return anchor;
 }
 
@@ -101,7 +103,9 @@ export function CallBubble({ tabs, agents, narrow, onGoTo, scope }: { tabs: AppT
   const shown = open.length ? open[cycle % open.length] : undefined;
   const others = open.length - 1;
   const next = others > 0 ? open[(cycle + 1) % open.length] : undefined;
-  const anchor = useAnchor(shown?.tabId, narrow, tabs);
+  // The strip of the PC in front moves its tabs too.
+  const remote = useHostState(useActiveHost());
+  const anchor = useAnchor(shown?.tabId, narrow, tabs, remote);
   const now = useNow(!!shown);
 
   // An informational bubble folds after a while; one waiting for an answer stays.
@@ -129,11 +133,16 @@ export function CallBubble({ tabs, agents, narrow, onGoTo, scope }: { tabs: AppT
   if (!shown || !anchor) return null;
 
   const tabOf = (call: AgentCall) => tabs.find((tab) => tab.id === call.tabId);
+  // A tab of the PC in front, for calls that only know its id (a page opened for it).
+  const remoteOf = (call: AgentCall) => {
+    const key = parseRemoteCallTab(call.tabId)?.key;
+    return key ? agentTabStates(remoteEntries(remote.tabs, remote.chats)).find((s) => s.key === key) : undefined;
+  };
   const agentOf = (call: AgentCall) => {
     const tab = tabOf(call);
-    return call.agent ?? (tab?.kind === "chat" ? tab.agent : agents.get(call.tabId)?.cli);
+    return call.agent ?? (remoteOf(call)?.agent as AgentCli | undefined) ?? (tab?.kind === "chat" ? tab.agent : agents.get(call.tabId)?.cli);
   };
-  const label = (call: AgentCall) => call.label ?? tabOf(call)?.label ?? "";
+  const label = (call: AgentCall) => call.label ?? tabOf(call)?.label ?? remoteOf(call)?.label ?? "";
   const ago = (call: AgentCall) => {
     const s = Math.max(0, Math.round((now - call.createdAt) / 1000));
     return s < 5 ? t("calls.now") : s < 60 ? t("calls.secondsAgo", { n: s }) : t("calls.minutesAgo", { n: Math.round(s / 60) });

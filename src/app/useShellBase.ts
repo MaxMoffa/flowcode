@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { setBrowserFocusTab, useBrowserSelector } from "../browser/browserStore";
 import type { PromptAnchor, TerminalHandle, TerminalTransfer } from "../terminal/Terminal";
 import { isWeb } from "../web/isWeb";
-import { LOCAL_HOST, remoteCallTabId, useActiveHost, useHosts, useHostState } from "../remoteHosts/remoteHosts";
+import { continuesTab, LOCAL_HOST, remoteCallTabId, screenTabId, useActiveHost, useHosts, useHostState } from "../remoteHosts/remoteHosts";
 import type { EditorHandle } from "../editor/EditorView";
 import { normalizeGroups, pruneGroups, type TabGroup } from "../tabs/tabGroups";
 import type { AppTab, ChatTab, TermTab } from "../tabs/types";
@@ -112,13 +112,18 @@ export function useShellBase() {
       setTabGroups((prev) => prev.map((g) => (g.id === group ? { ...g, collapsed: false } : g)));
     }
   }, [activeTabId, tabs, tabGroups]);
+  const activeHost = useActiveHost();
+  const frontHostState = useHostState(activeHost);
+  const remoteActiveKey = frontHostState.activeKey;
+  const screenTab = screenTabId(activeHost, activeTabId, remoteActiveKey);
   const { restoreRef: panelRestoreRef, forget: forgetTabPanels } = usePerTabPanels(
-    activeTabId,
+    screenTab,
     { sidebarCollapsed, browserOpen },
     setSidebarCollapsed,
+    (previous) => activeHost !== LOCAL_HOST && continuesTab(frontHostState, previous),
   );
   // The tab on screen, for pages opened on behalf of another tab (see browserStore).
-  useLayoutEffect(() => setBrowserFocusTab(activeTabId), [activeTabId]);
+  useLayoutEffect(() => setBrowserFocusTab(screenTab), [screenTab]);
   // The tab strip, the shortcuts and the phone's list leave out the new tab dialog.
   // The web build has no local terminals, chats or editors: its local strip is only the settings-like pages.
   const stripTabs = useMemo(() => (isWeb ? listedTabs(tabs).filter((tab) => tab.kind === "settings" || tab.kind === "changelog" || tab.kind === "whatsNew") : listedTabs(tabs)), [tabs]);
@@ -176,9 +181,7 @@ export function useShellBase() {
   const chooseClose = useConfirmChoice();
   const { t } = useI18n();
   const openMenu = useOpenContextMenu();
-  const activeHost = useActiveHost();
   // The tab on screen decides which calls need no bubble: this PC's tab, or the one of the PC in front.
-  const remoteActiveKey = useHostState(activeHost).activeKey;
   useLayoutEffect(
     () => setCallFocusTab(activeHost === LOCAL_HOST ? activeTabId : remoteActiveKey ? remoteCallTabId(activeHost, remoteActiveKey) : null),
     [activeHost, activeTabId, remoteActiveKey],

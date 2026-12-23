@@ -317,7 +317,7 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
               }
               // The web build keeps `localhost:<port>` (still a local address for the settings): its panel maps it to the host's tunnel.
               const shown = !isWeb && loopbackPort(open.target) !== null ? tunnelUrl(hostId, open.target) : Promise.resolve(open.target);
-              void shown.then((target) => routeAgentOpen({ ...open, target }, null, confirmOpenRef.current), () => {});
+              void shown.then((target) => routeAgentOpen({ ...open, target }, null, confirmOpenRef.current, callTab), () => {});
             }
           }
           const pending = sessionRef.current;
