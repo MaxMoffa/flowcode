@@ -369,7 +369,13 @@ fn probe_loopback(raw: &str) -> Result<bool, String> {
 /// Whether a loopback `url` accepts TCP connections: the "server down" page
 /// polls this to reload by itself when the dev server comes back.
 #[tauri::command]
-pub async fn browser_probe_local(url: String) -> Result<bool, String> {
+pub async fn browser_probe_local(clients: tauri::State<'_, std::sync::Arc<crate::remote_client::RemoteClients>>, url: String) -> Result<bool, String> {
+    // This end of a tunnel to another PC always accepts: ask that PC about its server instead.
+    if let Some(port) = url.trim().parse::<Url>().ok().filter(|u| u.host_str().is_some_and(is_loopback_host)).and_then(|u| u.port_or_known_default()) {
+        if let Some(up) = crate::remote_client::tunnel::probe_tunnelled(&clients, port).await {
+            return Ok(up);
+        }
+    }
     tauri::async_runtime::spawn_blocking(move || probe_loopback(&url)).await.map_err(|e| e.to_string())?
 }
 

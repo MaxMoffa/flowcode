@@ -113,7 +113,7 @@ pub async fn preview_tunnel(remote: State<'_, Arc<Remote>>, tunnels: State<'_, A
     // The desktop's own port number first: a redirect to `http://localhost:<port>` (login, OAuth) then still lands in the tunnel. Else the port it had last time, else any.
     let candidates: Vec<u16> = [Some(port), preferred].into_iter().flatten().collect();
     let listener = bind_first(&candidates).await.map_err(|e| e.to_string())?;
-    let local_port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let local_port = listener.port().map_err(|e| e.to_string())?;
     let touch = Arc::new(Notify::new());
     let header = preview_header(&PreviewTarget::Port(port));
     let remote_for_task = Arc::clone(&remote);
@@ -127,8 +127,8 @@ pub async fn preview_tunnel(remote: State<'_, Arc<Remote>>, tunnels: State<'_, A
                 // Read at each connection: a redialed link has a new one, but only the same desktop may be served.
                 let Some(conn) = host_of(&remote).filter(|c| c.remote_id() == host) else { return };
                 let Ok((send, recv)) = conn.open_bi().await else { return };
-                let mut send = pipe(tcp, &header, recv, send).await;
-                let _ = send.finish();
+                let (mut send, clean) = pipe(tcp, &header, recv, send).await;
+                let _ = if clean { send.finish() } else { send.reset(0u32.into()) };
             }
         })
         .await;

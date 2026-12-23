@@ -99,6 +99,8 @@ async fn serve_stream(shared: &Shared, conn_id: u64, mut send: iroh::endpoint::S
         let _ = send.reset(4u32.into());
         return;
     }
+    // Pages and files go behind the control stream: terminals and chats stay quick while a big bundle loads.
+    let _ = send.set_priority(-1);
     match target {
         PreviewTarget::PortProbe(port) => {
             // One status byte: the phone does not have to wait out a reset.
@@ -122,11 +124,11 @@ async fn serve_stream(shared: &Shared, conn_id: u64, mut send: iroh::endpoint::S
                 return;
             };
             let mut stream = tokio::io::join(recv, send);
-            let _ = tokio::io::copy_bidirectional(&mut stream, &mut tcp).await;
-            // The copy already shut the write side down on EOF; this covers
-            // the paths where it ended on an error.
+            let buf = flowcode_remote_proto::tunnel::COPY_BUF;
+            let clean = tokio::io::copy_bidirectional_with_sizes(&mut stream, &mut tcp, buf, buf).await.is_ok();
             let (_, mut send) = stream.into_inner();
-            let _ = send.finish();
+            // A connection the server broke off must not look like a complete answer.
+            let _ = if clean { send.finish() } else { send.reset(5u32.into()) };
         }
         PreviewTarget::Files(pty_id) => {
             let root = shared.app.state::<crate::windows::WindowTabs>().cwd_of(&pty_id).map(PathBuf::from);
@@ -374,6 +376,8 @@ async fn connect_loopback(port: u16) -> Option<TcpStream> {
     }
     while let Some(done) = attempts.join_next().await {
         if let Ok(Some(tcp)) = done {
+            // Small requests and WebSocket messages go out at once.
+            let _ = tcp.set_nodelay(true);
             return Some(tcp);
         }
     }

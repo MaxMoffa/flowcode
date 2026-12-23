@@ -245,8 +245,6 @@ async fn serve(app: &AppHandle, clients: &RemoteClients, id: &str, log: &ConnLog
             conn.info.clone()
         })
     };
-    // Listeners of a replaced link (a re-pair swaps it without `serve` ending first).
-    clients.close_tunnels(id);
     if let Some(info) = published {
         let _ = app.emit(super::EVT_STATE, info);
     }
@@ -377,7 +375,6 @@ async fn serve(app: &AppHandle, clients: &RemoteClients, id: &str, log: &ConnLog
             conn.clear_streams();
         }
     }
-    clients.close_tunnels(id);
     // Before the guard closes the connection ourselves: what QUIC saw end it.
     match session.conn.close_reason() {
         Some(reason) => log.push(format!("QUIC connection closed: {reason}")),

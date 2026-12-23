@@ -352,6 +352,12 @@ HTTP/1.1 in both directions. A stream with a bad line is reset.
 - `port N`: a raw TCP tunnel to port `N` of the desktop's loopback (`127.0.0.1`,
   then `::1`; 3 s connect timeout). The desktop does not parse the bytes, so
   WebSocket upgrades work too.
+  When the server breaks a connection off, the stream is reset, not finished,
+  so a cut answer never looks complete. The client end (phone or PC) listens on
+  `127.0.0.1` and `::1`, on port `N` itself when nothing there answers on it,
+  else on the port it had last time, else on any free one. On a PC the listener
+  survives a dropped link: a connection made meanwhile waits up to 10 s for the
+  next one.
 - `portprobe N`: asks whether `port N` would connect, without opening a tunnel.
   The desktop tries the port as `port N` does and answers exactly one status
   byte, then ends the stream: `PROBE_OK` (1, it connected) or `PROBE_REFUSED`

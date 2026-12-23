@@ -5,8 +5,8 @@
 //! of this PC whose connections are tunnelled (`port N` stream) to that port.
 
 use super::RemoteClients;
-use flowcode_remote_proto::tunnel::{bind_preferring, pipe, serve_until_idle};
-use flowcode_remote_proto::{preview_header, PreviewTarget, UploadMeta, UploadReply, UPLOAD_MAX_BYTES};
+use flowcode_remote_proto::tunnel::{bind_first, pipe, refuse, serve_until_idle};
+use flowcode_remote_proto::{parse_preview_header, preview_header, probe_verdict, PreviewTarget, UploadMeta, UploadReply, UPLOAD_MAX_BYTES};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::State;
@@ -28,7 +28,7 @@ impl Drop for Tunnel {
 }
 
 impl RemoteClients {
-    /// Stops the host's loopback listeners and the streams in flight through them: its link is gone (or replaced, or the PC forgotten), and a new link starts with none (the frontend asks again, `remote_host_tunnel` is idempotent).
+    /// Stops the host's loopback listeners and the streams in flight through them: the user disconnected from it or forgot it, or its loop gave up. A link that merely dropped keeps them (`link_for_stream` waits for the next one), so open pages keep their address.
     pub(super) fn close_tunnels(&self, id: &str) {
         let dropped: Vec<Tunnel> = {
             let mut map = self.tunnels.lock().unwrap_or_else(|e| e.into_inner());
@@ -49,13 +49,51 @@ impl RemoteClients {
 
 /// How long a tunnel's listener may go without a connection (and with none open) before it is closed.
 const TUNNEL_IDLE: Duration = Duration::from_secs(10 * 60);
+/// How long a new connection waits for a link that is being redialled.
+const LINK_WAIT: Duration = Duration::from_secs(10);
+/// How long a probe waits for the host's verdict (it tries the port for up to 3 s).
+const PROBE_WAIT: Duration = Duration::from_secs(5);
 
 /// The host's current QUIC connection, if its link is up.
 fn connection_of(clients: &RemoteClients, id: &str) -> Option<iroh::endpoint::Connection> {
     clients.lock().get(id).and_then(|c| c.quic.clone())
 }
 
-/// Makes `port` of the other PC's loopback reachable at `127.0.0.1:<returned>` of this one (idempotent).
+/// The host's connection for one more tunnelled stream, waiting a moment for a link that is being redialled: a page reloaded in that gap loads late instead of failing.
+async fn link_for_stream(clients: &RemoteClients, id: &str) -> Option<iroh::endpoint::Connection> {
+    let deadline = tokio::time::Instant::now() + LINK_WAIT;
+    loop {
+        if let Some(conn) = connection_of(clients, id) {
+            return Some(conn);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return None;
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+}
+
+/// Whether the server behind this PC's `local_port` answers, when that port is a tunnel to a port of a host (`None` when it is not). Connecting to the local port would only prove that our own listener is up.
+pub(crate) async fn probe_tunnelled(clients: &RemoteClients, local_port: u16) -> Option<bool> {
+    let (host, port) = {
+        let map = clients.tunnels.lock().unwrap_or_else(|e| e.into_inner());
+        map.iter().find(|(_, t)| t.local_port == local_port).and_then(|((host, header), _)| match parse_preview_header(header) {
+            Some(PreviewTarget::Port(port)) => Some((host.clone(), port)),
+            _ => None,
+        })?
+    };
+    let Some(conn) = connection_of(clients, &host) else { return Some(false) };
+    let ask = async {
+        let (mut send, mut recv) = conn.open_bi().await.ok()?;
+        send.write_all(preview_header(&PreviewTarget::PortProbe(port)).as_bytes()).await.ok()?;
+        let _ = send.finish();
+        // A host too old for `portprobe` resets the stream: "not up", so nothing reloads by itself.
+        probe_verdict(recv.read_u8().await.ok())
+    };
+    Some(tokio::time::timeout(PROBE_WAIT, ask).await.ok().flatten().unwrap_or(false))
+}
+
+/// Makes `port` of the other PC's loopback reachable at `localhost:<returned>` of this one (idempotent): the same port number when it is free here, so the address the other PC prints is the one that opens.
 #[tauri::command]
 pub async fn remote_host_tunnel(clients: State<'_, Arc<RemoteClients>>, id: String, port: Option<u16>, chat_id: Option<String>, page_id: Option<String>) -> Result<u16, String> {
     let target = match (port, chat_id, page_id) {
@@ -75,11 +113,13 @@ pub async fn remote_host_tunnel(clients: State<'_, Arc<RemoteClients>>, id: Stri
     if connection_of(&clients, &id).is_none() {
         return Err("not connected".into());
     }
-    // The port this tunnel had last time when it is still free (pages that kept
-    // the old URL work again), any free one otherwise.
+    // The other PC's own port number first: the address in its chat is then the one that opens, and logins, CORS rules
+    // and redirects that name `localhost:<port>` hold. Else the port it had last time, else any.
     let preferred = clients.tunnel_ports.lock().unwrap_or_else(|e| e.into_inner()).get(&(id.clone(), header.clone())).copied();
-    let listener = bind_preferring(preferred).await.map_err(|e| e.to_string())?;
-    let local_port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let own = if let PreviewTarget::Port(port) = target { Some(port) } else { None };
+    let candidates: Vec<u16> = [own, preferred].into_iter().flatten().collect();
+    let listener = bind_first(&candidates).await.map_err(|e| e.to_string())?;
+    let local_port = listener.port().map_err(|e| e.to_string())?;
     let touch = Arc::new(Notify::new());
     let touch_for_task = Arc::clone(&touch);
     let clients_for_task = Arc::clone(&clients);
@@ -94,10 +134,10 @@ pub async fn remote_host_tunnel(clients: State<'_, Arc<RemoteClients>>, id: Stri
             let header = header.clone();
             async move {
                 // Read at each connection: a redialed link has a new one.
-                let Some(conn) = connection_of(&clients, &host) else { return };
-                let Ok((send, recv)) = conn.open_bi().await else { return };
-                let mut send = pipe(tcp, &header, recv, send).await;
-                let _ = send.finish();
+                let Some(conn) = link_for_stream(&clients, &host).await else { return refuse(tcp) };
+                let Ok((send, recv)) = conn.open_bi().await else { return refuse(tcp) };
+                let (mut send, clean) = pipe(tcp, &header, recv, send).await;
+                let _ = if clean { send.finish() } else { send.reset(0u32.into()) };
             }
         })
         .await;
@@ -135,6 +175,8 @@ pub async fn remote_host_upload(clients: State<'_, Arc<RemoteClients>>, id: Stri
     let meta = serde_json::to_string(&UploadMeta { name, mime, size: bytes.len() as u64 }).map_err(|e| e.to_string())?;
     let exchange = async move {
         let (mut send, mut recv) = conn.open_bi().await.map_err(|e| e.to_string())?;
+        // Behind the control stream: typing stays quick during a big upload.
+        let _ = send.set_priority(-1);
         // A host that refuses the upload answers and stops reading: the write
         // then fails, but its reply says why, so read it before giving up.
         let write: Result<(), String> = async {
