@@ -21,13 +21,15 @@ export interface ImageUrlCache {
   /** Permanently release all images and invalidate in-flight loads. */
   dispose(): void;
   bytes(src: string): number | undefined;
+  /** The bytes behind one of these addresses, for as long as it is valid. */
+  blob(src: string): Blob | undefined;
 }
 
 export function createImageUrlCache(maxBytes = 64 * 1024 * 1024, maxEntries = 256): ImageUrlCache {
   const byteBudget = Number.isFinite(maxBytes) ? Math.max(0, maxBytes) : 64 * 1024 * 1024;
   const entryBudget = Number.isFinite(maxEntries) ? Math.max(0, Math.floor(maxEntries)) : 256;
   const entries = new Map<string, ImageEntry>();
-  const sizes = new Map<string, number>();
+  const blobs = new Map<string, Blob>();
   let totalBytes = 0;
   let disposed = false;
   let trimTimer: ReturnType<typeof setTimeout> | null = null;
@@ -51,7 +53,7 @@ export function createImageUrlCache(maxBytes = 64 * 1024 * 1024, maxEntries = 25
     entry.cancel = null;
     if (entry.src) {
       URL.revokeObjectURL(entry.src);
-      sizes.delete(entry.src);
+      blobs.delete(entry.src);
       totalBytes -= entry.size;
     }
     if (entries.size === 0 && trimTimer !== null) {
@@ -101,7 +103,7 @@ export function createImageUrlCache(maxBytes = 64 * 1024 * 1024, maxEntries = 25
             entry.src = URL.createObjectURL(blob);
             entry.size = blob.size;
             entry.fresh = true;
-            sizes.set(entry.src, blob.size);
+            blobs.set(entry.src, blob);
             totalBytes += blob.size;
             resolve(entry.src);
             trimLater();
@@ -149,6 +151,7 @@ export function createImageUrlCache(maxBytes = 64 * 1024 * 1024, maxEntries = 25
       if (trimTimer !== null) clearTimeout(trimTimer);
       trimTimer = null;
     },
-    bytes: (src) => sizes.get(src),
+    bytes: (src) => blobs.get(src)?.size,
+    blob: (src) => blobs.get(src),
   };
 }

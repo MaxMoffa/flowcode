@@ -33,6 +33,22 @@ const isWebImage = (ref: ChatImageRef) => !!ref.url && /^https?:\/\//i.test(ref.
 const MIMES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", svg: "image/svg+xml", avif: "image/avif", ico: "image/x-icon" };
 const mimeFromPath = (path?: string) => MIMES[(path?.split(/[?#]/)[0].split(".").pop() ?? "").toLowerCase()] ?? "image/png";
 
+/** The bytes of a picture `useChatImage` gave the address of. */
+export function chatImageBlob(src: string): Blob | null {
+  const cached = urls.blob(src);
+  if (cached) return cached;
+  // A picture written inside the message itself (data: address).
+  const m = /^data:([^;,]*)((?:;[^;,]*)*),(.*)$/s.exec(src);
+  if (!m) return null;
+  try {
+    const text = decodeURIComponent(m[3]);
+    if (!/;base64$/i.test(m[2])) return new Blob([text], { type: m[1] });
+    return new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))], { type: m[1] });
+  } catch {
+    return null;
+  }
+}
+
 /** Missing loads are not cached: a revision lets mounted consumers try again. */
 export function retryChatImage(_ref: ChatImageRef, _chatId?: string) {
   changes.set({ ...changes.get(), retry: changes.get().retry + 1 });

@@ -37,10 +37,12 @@ describe("image URL cache", () => {
     const src = await a;
     expect(src).toBe("blob:image-1");
     expect(cache.bytes(src!)).toBe(3);
+    expect(await cache.blob(src!)?.text()).toBe("ABC");
     expect(cache.load("a", make)).toBe(a);
     expect(create).toHaveBeenCalledTimes(1);
     cache.dispose();
     expect(cache.bytes(src!)).toBeUndefined();
+    expect(cache.blob(src!)).toBeUndefined();
     expect(revoke).toHaveBeenCalledWith(src);
   });
 

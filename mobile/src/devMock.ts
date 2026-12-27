@@ -300,6 +300,10 @@ mockIPC(
       }
       case "read_image":
         return { name: `photo-${(args as { id: string }).id}.jpg`, type: "image/jpeg", data: mockPhoto(640, Number((args as { id: string }).id)) };
+      case "image_save":
+        return { where: "gallery" };
+      case "image_share":
+        return {};
       case "dict_audio_start":
         throw "not available in the browser mock";
       case "dict_audio_stop":

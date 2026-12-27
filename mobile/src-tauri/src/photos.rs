@@ -1,5 +1,6 @@
-//! The phone's recent pictures for the composer's "+" drawer: the bridge to the
-//! Kotlin `PhotosPlugin`. Elsewhere the calls fail and the strip hides itself.
+//! The phone's recent pictures for the composer's "+" drawer, and the image
+//! viewer's save and share: the bridge to the Kotlin `PhotosPlugin`. Elsewhere
+//! the calls fail (and the strip hides itself).
 
 use tauri::plugin::TauriPlugin;
 use tauri::{Manager, State, Wry};
@@ -22,8 +23,18 @@ struct ImagePayload {
     id: String,
 }
 
+#[cfg(target_os = "android")]
+#[derive(serde::Serialize)]
+struct FilePayload {
+    name: String,
+    mime: String,
+    data: String,
+}
+
 #[cfg(not(target_os = "android"))]
 const UNSUPPORTED: &str = "recent photos are not available here";
+#[cfg(not(target_os = "android"))]
+const UNSUPPORTED_FILES: &str = "saving and sharing pictures is not available here";
 
 // `(async)`: the plugin calls block (the permission one until the user answers).
 /// `{ granted }` once the user has answered Android's photos dialog.
@@ -59,6 +70,30 @@ pub fn read_image(photos: State<'_, Photos>, id: String) -> Result<serde_json::V
     {
         let _ = (photos, id);
         Err(UNSUPPORTED.to_string())
+    }
+}
+
+/// `{ where: "gallery" | "downloads" }` once the picture (`data` is base64) is saved on the phone.
+#[tauri::command(async)]
+pub fn image_save(photos: State<'_, Photos>, name: String, mime: String, data: String) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    return photos.handle.run_mobile_plugin::<serde_json::Value>("imageSave", FilePayload { name, mime, data }).map_err(|e| e.to_string());
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (photos, name, mime, data);
+        Err(UNSUPPORTED_FILES.to_string())
+    }
+}
+
+/// `{}` once Android's share sheet has been opened for the picture (`data` is base64).
+#[tauri::command(async)]
+pub fn image_share(photos: State<'_, Photos>, name: String, mime: String, data: String) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    return photos.handle.run_mobile_plugin::<serde_json::Value>("imageShare", FilePayload { name, mime, data }).map_err(|e| e.to_string());
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (photos, name, mime, data);
+        Err(UNSUPPORTED_FILES.to_string())
     }
 }
 

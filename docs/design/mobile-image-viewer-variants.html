@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Flowcode mobile: visualizzatore immagini, 3 varianti</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* Valori da mobile/src/ui.css (scuro) e dal tema Carta (chiaro). */
+:root{
+  --bg:#1a1511;--surface:#292420;--surface-2:#302b26;--surface-3:#3c3731;--border:rgba(232,184,128,.14);--border-strong:rgba(231,216,197,.22);
+  --fg:#e7d8c5;--muted:#a08a6f;--note:#bda88c;--accent:#9db984;--on-accent:#0e0a07;--accent-bg:rgba(157,185,132,.14);--danger:#e2645c;
+  --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;color-scheme:dark}
+body.light{
+  --bg:#ece5d8;--surface:#fffdf9;--surface-2:#f3eee4;--surface-3:#e4dac8;--border:rgba(120,80,36,.2);--border-strong:rgba(120,80,36,.32);
+  --fg:#3a2b17;--muted:#806a4e;--note:#6d5941;--accent:#4f6e3a;--on-accent:#f6f9f0;--accent-bg:rgba(79,110,58,.14);--danger:#b33a3a;color-scheme:light}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 "IBM Plex Sans","Segoe UI",system-ui,sans-serif;padding:24px}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{display:block;flex:none}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font-size:21px;line-height:1.3;margin:0 0 6px}
+h2{font-size:16px;margin:0 0 2px}
+h3{font-size:15px;margin:44px 0 10px}
+p{margin:0 0 10px}
+.lead{color:var(--note);max-width:80ch}
+.tools{position:sticky;top:0;z-index:50;margin:16px -24px 26px;padding:10px 24px;background:var(--bg);border-bottom:1px solid var(--border)}
+.tools>div{max-width:1180px;margin:auto;display:flex;flex-wrap:wrap;gap:8px 24px}
+.grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:13px}
+.grp span{color:var(--note);margin-right:4px}
+.grp button{border:1px solid var(--border);background:none;border-radius:7px;padding:4px 10px}
+.grp button[aria-pressed=true]{background:var(--accent-bg);border-color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:44px 30px;justify-items:center}
+.card{width:340px}
+.card>p{color:var(--note);font-size:13px;min-height:78px;margin:0 0 12px}
+.tag{font-size:11px;font-weight:600;border-radius:99px;padding:2px 9px;margin-left:6px;background:var(--accent);color:var(--on-accent);vertical-align:2px}
+.card ul{margin:14px 0 0;padding-left:18px;font-size:13px;color:var(--note)}
+.card li{margin:3px 0}
+
+/* telefono */
+.phone{position:relative;width:340px;height:700px;border-radius:38px;overflow:hidden;background:var(--bg);box-shadow:0 0 0 8px #0b0806,0 0 0 9px var(--border-strong),0 24px 50px rgba(0,0,0,.35);isolation:isolate;user-select:none;-webkit-user-select:none}
+.status{position:absolute;inset:0 0 auto;height:32px;padding:8px 24px 0;display:flex;justify-content:space-between;font-size:12px;font-weight:600;z-index:9;pointer-events:none}
+.status.over{color:#f2e8da}
+.home{position:absolute;left:50%;bottom:7px;width:110px;height:4px;margin-left:-55px;border-radius:9px;background:currentColor;opacity:.45;z-index:9;pointer-events:none}
+.chat{position:absolute;inset:0;padding:52px 16px 0;display:flex;flex-direction:column;gap:14px}
+.bubble{align-self:flex-end;background:var(--surface-3);border-radius:18px 18px 5px 18px;padding:9px 13px;max-width:82%}
+.th{border:0;padding:0;background:var(--surface-2);border-radius:14px;overflow:hidden;display:block}
+.th img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.row .th{aspect-ratio:1}
+.one{width:100%;height:180px}
+.comp{position:absolute;left:12px;right:12px;bottom:26px;height:50px;border-radius:25px;background:var(--surface);border:1px solid var(--border);padding:13px 18px;color:var(--muted)}
+
+/* visualizzatore, parti comuni */
+.v{position:absolute;inset:0;z-index:5;visibility:hidden;color:#f2e8da}
+.v.on{visibility:visible}
+.scrim{position:absolute;inset:0;background:#0a0705;opacity:0;transition:opacity .2s}
+.v.on .scrim{opacity:1}
+.stage{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab}
+.track{position:absolute;inset:0;will-change:transform}
+.slide{position:absolute;inset:0;display:grid;place-items:center}
+.pic{position:absolute;inset:0;will-change:transform}
+.pic img{width:100%;height:100%;object-fit:contain;pointer-events:none;display:block}
+.anim{transition:transform .24s cubic-bezier(.2,.8,.2,1)}
+.ui{transition:opacity .16s}
+.v:not(.on) .ui,.v.bare .ui,.v.pulling .ui{opacity:0;pointer-events:none}
+.ic{width:44px;height:44px;border:0;background:none;border-radius:50%;display:grid;place-items:center;flex:none}
+.ic:active{background:rgba(255,255,255,.14)}
+.st{position:absolute;inset:0;display:none;place-content:center;justify-items:center;gap:12px;text-align:center;padding:30px;font-size:14px;pointer-events:none}
+.st button{pointer-events:auto;border:1px solid rgba(242,232,218,.35);background:rgba(20,15,11,.7);border-radius:99px;padding:9px 18px}
+.spin{width:26px;height:26px;border-radius:50%;border:3px solid rgba(242,232,218,.22);border-top-color:#9db984;animation:sp .9s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+body[data-state=loading] .pic img{filter:blur(14px);opacity:.55}
+body[data-state=loading] .st.l,body[data-state=missing] .st.m{display:grid}
+body[data-state=missing] .pic{visibility:hidden}
+.zoom{position:absolute;left:50%;transform:translateX(-50%);bottom:108px;background:rgba(20,15,11,.78);border-radius:99px;padding:4px 12px;font-size:12.5px;font-variant-numeric:tabular-nums;opacity:0;transition:opacity .2s;pointer-events:none;z-index:3}
+.zoom.on{opacity:1}
+.toast{position:absolute;left:50%;top:92px;transform:translateX(-50%);background:var(--surface);color:var(--fg);border:1px solid var(--border-strong);border-radius:99px;padding:8px 16px;font-size:13px;white-space:nowrap;opacity:0;transition:opacity .18s;pointer-events:none;z-index:12}
+.toast.on{opacity:1}
+.film{display:flex;gap:5px;justify-content:center}
+.film button{width:34px;height:46px;border:0;padding:0;border-radius:7px;overflow:hidden;opacity:.5;background:#333;transition:opacity .15s}
+.film button[aria-current=true]{opacity:1;box-shadow:0 0 0 2px #f2e8da}
+.film img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+
+/* ORA */
+.now .scrim{background:rgba(8,6,4,.94)}
+.now .bar{position:absolute;inset:0 0 auto;display:flex;align-items:center;gap:10px;padding:40px 12px 8px;font-size:13px;z-index:2;color:var(--fg)}
+.now .bar{color:#e7d8c5}
+.now .bar b{flex:1;min-width:0;font:13px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.now .bar button{min-width:40px;height:36px;padding:0 12px;border-radius:10px;border:1px solid rgba(231,216,197,.2);background:#302b26}
+.now .bar .go{color:#9db984;border-color:rgba(157,185,132,.3);background:rgba(157,185,132,.12)}
+.now .stage{top:84px}
+.now .nav{position:absolute;top:50%;width:38px;height:38px;border:0;border-radius:50%;background:rgba(36,28,21,.7);font-size:22px;line-height:1;z-index:2}
+.now .nav.p{left:8px}.now .nav.n{right:8px}
+.now .nav[disabled]{display:none}
+
+/* A palco */
+.a .top{position:absolute;inset:40px 12px auto;display:flex;align-items:center;justify-content:space-between;z-index:2}
+.a .cap,.a .dock{background:rgba(28,21,16,.74);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(242,232,218,.14)}
+.a .cap{border-radius:99px;display:flex;align-items:center}
+.a .cnt{padding:0 16px;height:44px;font-size:13.5px;font-variant-numeric:tabular-nums}
+.a .bot{position:absolute;inset:auto 0 26px;display:grid;gap:12px;justify-items:center;z-index:2}
+.a .dock{display:flex;gap:2px;border-radius:30px;padding:5px}
+.a .dock .ic{width:54px;height:48px;border-radius:25px}
+.a .film{display:none}
+body[data-film=on] .a .film{display:flex}
+body[data-film=on] .a .zoom{bottom:158px}
+
+/* B foglio */
+.b{color:var(--fg)}
+.b .scrim{background:rgba(8,6,4,.5)}
+.b .sheet{position:absolute;inset:48px 0 0;background:var(--surface);border-radius:24px 24px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.4),0 0 0 1px var(--border-strong);transform:translateY(100%);transition:transform .26s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;overflow:hidden}
+.b.on .sheet{transform:translateY(var(--off,170px))}
+.b.full .sheet{--off:0px!important}
+.b .sheet.drag{transition:none}
+.b .hand{flex:none;touch-action:none;cursor:grab;padding:12px 8px 6px 18px}
+.b .hand i{display:block;width:48px;height:5px;border-radius:9px;background:var(--border-strong);margin:0 auto 8px}
+.b .hd{display:flex;align-items:center;gap:8px}
+.b .hd div{flex:1;min-width:0}
+.b .hd b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.b .hd small{color:var(--muted);font-size:12.5px}
+.b .stage{position:relative;inset:auto;margin:0 12px;border-radius:14px;background:var(--surface-2);height:290px;flex:none;transition:height .26s cubic-bezier(.2,.8,.2,1)}
+.b.full .stage{height:460px}
+.b .acts{display:grid;grid-template-columns:repeat(4,1fr);padding:10px 8px}
+.b .acts button{border:0;background:none;border-radius:14px;padding:9px 0 7px;display:grid;justify-items:center;gap:5px;font-size:12px}
+.b .acts button:active{background:var(--surface-3)}
+.b .zoom{bottom:auto;top:12px;color:#f2e8da}
+.b .st{color:var(--fg)}.b .st button{background:var(--surface);border-color:var(--border-strong)}
+
+/* C galleria */
+.c .scrim{background:var(--bg)}
+.c{color:var(--fg)}
+.c .top{position:absolute;inset:36px 0 auto;display:flex;align-items:center;padding:0 8px 0 4px;z-index:2;height:52px}
+.c .top div{flex:1;min-width:0;padding-left:4px}
+.c .top b{display:block;font-weight:600;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.c .top small{color:var(--muted);font-size:12.5px}
+.c .stage{inset:92px 0 158px}
+.c .bot{position:absolute;inset:auto 0 0;padding:10px 12px 24px;z-index:2;display:grid;gap:10px}
+.c .film button[aria-current=true]{box-shadow:0 0 0 2px var(--accent)}
+.c .film button{width:44px;height:52px;border-radius:9px}
+.c .acts{display:flex;gap:8px}
+.c .acts button{flex:1;height:46px;border-radius:23px;border:1px solid var(--border-strong);background:var(--surface);display:flex;align-items:center;justify-content:center;gap:8px;font-weight:500}
+.c .acts .main{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.c .zoom{bottom:172px;color:#f2e8da}
+.c .st button{background:var(--surface);border-color:var(--border-strong)}
+.c.bare .scrim{background:#0a0705}
+
+.now .st button{display:none}
+.status.over~.home{color:#f2e8da}
+@media (min-width:760px){.grid{grid-template-columns:repeat(2,minmax(340px,1fr))}}
+@media (min-width:1500px){.grid{grid-template-columns:repeat(4,340px);width:1450px;margin-left:calc(50% - 725px)}}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+td,th{text-align:left;padding:9px 12px 9px 0;border-bottom:1px solid var(--border);vertical-align:top}
+th{color:var(--note);font-weight:600}
+.scroll{overflow-x:auto}
+@media (max-width:760px){body{padding:16px}.tools{margin-inline:-16px;padding-inline:16px;position:static}}
+@media (prefers-reduced-motion:reduce){*,*::before{transition:none!important}.spin{animation-duration:3s}}
+</style>
+</head>
+<body data-state="ok" data-film="off">
+<div class="wrap">
+<h1>Visualizzatore immagini sul telefono</h1>
+<p class="lead">Tocca un'immagine nelle chat qui sotto: i gesti funzionano davvero. Con il mouse: trascina per scorrere o chiudere verso il basso, rotella per lo zoom, doppio clic per ingrandire in un punto, clic singolo per nascondere i comandi.</p>
+</div>
+<div class="tools"><div>
+  <div class="grp" data-set="theme"><span>Tema</span><button data-v="dark" aria-pressed="true">Scuro</button><button data-v="light" aria-pressed="false">Chiaro</button></div>
+  <div class="grp" data-set="state"><span>Immagine</span><button data-v="ok" aria-pressed="true">Pronta</button><button data-v="loading" aria-pressed="false">In arrivo</button><button data-v="missing" aria-pressed="false">Non disponibile</button></div>
+  <div class="grp" data-set="film"><span>Miniature in A</span><button data-v="off" aria-pressed="true">No</button><button data-v="on" aria-pressed="false">Sì</button></div>
+</div></div>
+<div class="wrap">
+<div class="grid" id="grid"></div>
+
+<h3>Cosa non va oggi</h3>
+<div class="scroll"><table>
+<tr><th>Problema</th><th>Perché</th><th>In tutte le varianti</th></tr>
+<tr><td>Salva quasi certamente non fa nulla</td><td>La WebView di Android non offre la condivisione web, e l'app non gestisce i download delle proprie pagine. Dal codice, non provato su telefono.</td><td>Condividi e Salva passano da Android: menu di sistema e Galleria</td></tr>
+<tr><td>Lo zoom scappa dal punto</td><td>Con due dita ingrandisce sempre dal centro dello schermo</td><td>Ingrandisce sotto le dita, le segue e ha inerzia</td></tr>
+<tr><td>Si può trascinare nel vuoto</td><td>I limiti sono quelli dello schermo, non dell'immagine</td><td>I bordi fermano l'immagine</td></tr>
+<tr><td>Cambio immagine a scatto</td><td>La successiva appare solo dopo il rilascio</td><td>La vicina entra mentre scorri</td></tr>
+<tr><td>Si chiude solo con ✕ o Indietro</td><td>Nessun gesto verso il basso</td><td>Trascina giù e torna alla chat</td></tr>
+<tr><td>Comandi sopra l'immagine</td><td>Frecce ‹ › e barra sempre presenti</td><td>Niente frecce, un tocco nasconde il resto</td></tr>
+<tr><td>«Non più disponibile» senza uscita</td><td>Nessun pulsante per riprovare</td><td>Riprova al centro</td></tr>
+</table></div>
+
+<h3>Da decidere</h3>
+<p class="lead"><b>1. Variante:</b> A, B o C. Consiglio <b>A</b>: dà tutto lo schermo all'immagine, che su telefono è il motivo per cui la apri, e ha lo stesso aspetto dei comandi flottanti della chat.</p>
+<p class="lead"><b>2. Miniature:</b> in A le mostrerei solo da 3 immagini in su. Prova l'interruttore in alto.</p>
+<p class="lead"><b>3. Disegna:</b> su desktop esiste già, sul telefono no. Aprirebbe l'immagine per segnarla e la metterebbe nel messaggio. È il pezzo più grande: può arrivare in un secondo giro, e fino ad allora il pulsante non comparirebbe.</p>
+</div>
+
+<script>
+// ---- immagini d'esempio ----
+const svg=(w,h,b)=>'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="Segoe UI,sans-serif">${b}</svg>`);
+const rep=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('');
+const IMGS=[
+ {name:'login-mobile.png',by:'Schermata di Claude',w:390,h:844,src:svg(390,844,`<rect width="390" height="844" fill="#f7f4ee"/><circle cx="195" cy="210" r="42" fill="#4f6e3a"/><text x="195" y="310" font-size="26" font-weight="600" text-anchor="middle" fill="#2a2622">Bentornato</text><text x="195" y="338" font-size="15" text-anchor="middle" fill="#7a7168">Accedi per continuare</text>${rep(2,i=>`<rect x="32" y="${380+i*68}" width="326" height="52" rx="12" fill="#fff" stroke="#d9d0c2"/><text x="50" y="${412+i*68}" font-size="15" fill="#9a9084">${i?'Password':'Email'}</text>`)}<rect x="32" y="530" width="326" height="54" rx="12" fill="#4f6e3a"/><text x="195" y="563" font-size="16" font-weight="600" text-anchor="middle" fill="#fff">Accedi</text><text x="195" y="622" font-size="14" text-anchor="middle" fill="#b33a3a">Errore 401: sessione scaduta</text>`)},
+ {name:'dashboard-vendite.png',by:'Schermata di Claude',w:1280,h:760,src:svg(1280,760,`<rect width="1280" height="760" fill="#14202b"/><rect width="220" height="760" fill="#0e1720"/>${rep(6,i=>`<rect x="28" y="${110+i*46}" width="${150-i*9}" height="14" rx="7" fill="#2c4257"/>`)}<text x="260" y="70" font-size="28" font-weight="600" fill="#e6eef5">Vendite dicembre</text>${rep(3,i=>`<rect x="${260+i*330}" y="104" width="306" height="120" rx="14" fill="#1b2b39"/><text x="${284+i*330}" y="144" font-size="16" fill="#8ba4b8">${['Ordini','Incasso','Resi'][i]}</text><text x="${284+i*330}" y="194" font-size="34" font-weight="600" fill="#fff">${['1.284','€ 48.910','37'][i]}</text>`)}<rect x="260" y="252" width="966" height="460" rx="14" fill="#1b2b39"/>${rep(12,i=>{const h=[120,180,150,240,210,290,260,330,300,360,280,390][i];return `<rect x="${300+i*76}" y="${680-h}" width="44" height="${h}" rx="6" fill="${i==11?'#e0a458':'#4d8bb8'}"/>`})}`)},
+ {name:'pagina-intera.png',by:'Schermata di Claude',w:390,h:1700,src:svg(390,1700,`<rect width="390" height="1700" fill="#fff"/><rect width="390" height="260" fill="#c9975a"/><text x="28" y="150" font-size="30" font-weight="700" fill="#fff">Il bosco d'inverno</text>${rep(5,s=>`<text x="28" y="${320+s*275}" font-size="20" font-weight="600" fill="#2a2622">Capitolo ${s+1}</text>${rep(5,i=>`<rect x="28" y="${342+s*275+i*20}" width="${[334,310,326,298,190][i]}" height="9" rx="4" fill="#d8d2c8"/>`)}<rect x="28" y="${455+s*275}" width="334" height="80" rx="10" fill="${['#9db984','#6f9bcf','#d1a752','#e2a59f','#a6b8a0'][s]}"/>`)}`)},
+ {name:'schema-flusso.png',by:'Allegata da te',w:900,h:620,src:svg(900,620,`<rect width="900" height="620" fill="#fffdf9"/>${[[60,250,'Telefono'],[350,90,'Tunnel'],[350,410,'File'],[640,250,'PC']].map(([x,y,t])=>`<rect x="${x}" y="${y}" width="200" height="110" rx="18" fill="#eef3e8" stroke="#4f6e3a" stroke-width="3"/><text x="${x+100}" y="${y+64}" font-size="24" text-anchor="middle" fill="#2a2622">${t}</text>`).join('')}<g fill="none" stroke="#806a4e" stroke-width="3"><path d="M160 250Q160 145 350 145M160 360Q160 465 350 465M550 145Q740 145 740 250M550 465Q740 465 740 360"/></g>`)}
+];
+const P={
+ x:'<path d="M6 6l12 12M18 6 6 18"/>',share:'<path d="M12 15V4M8 7.5 12 3.5l4 4M6 12v6a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-6"/>',
+ save:'<path d="M12 4v11M8 11.5l4 4 4-4M5 20h14"/>',draw:'<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>',
+ ask:'<path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16h-7l-4.5 4V16H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5zM12 8v5M9.500 10.500h5"/>',
+ back:'<path d="M15 5l-7 7 7 7"/>'};
+const ic=(n,s=22)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+const act=(n,l,cls='ic',txt='')=>`<button class="${cls}" data-act="${n}" aria-label="${l}" title="${l}">${ic(n)}${txt}</button>`;
+const stage='<div class="stage"><div class="track"></div><div class="st l"><div class="spin"></div>In arrivo dal PC · 62%</div><div class="st m">Non più disponibile sul PC<button data-act="retry">Riprova</button></div></div>';
+const film='<div class="film"></div>';
+
+const VARS=[
+ {k:'now',t:'Ora',d:'Per confronto, il comportamento attuale: barra fissa, frecce sull\'immagine, zoom dal centro, nessun gesto per chiudere.',ul:[],
+  h:`<div class="scrim"></div><div class="bar ui"><button data-act="x" aria-label="Chiudi">✕</button><b data-name></b><span data-cnt></span><button class="go" data-act="save">Salva</button></div>${stage}<button class="nav p ui" data-act="prev" aria-label="Precedente">‹</button><button class="nav n ui" data-act="next" aria-label="Successiva">›</button>`},
+ {k:'a',t:'A · Palco',rec:1,d:'Immagine a tutto schermo, comandi flottanti: contatore in alto, azioni in basso a portata di pollice. Un tocco e resta solo l\'immagine.',
+  ul:['Più spazio di tutte per l\'immagine','Fondo sempre scuro, anche col tema chiaro','Le azioni sono icone: il nome appare tenendo premuto'],
+  h:`<div class="scrim"></div>${stage}<div class="top ui"><div class="cap">${act('x','Chiudi')}</div><div class="cap"><span class="cnt" data-cnt style="line-height:44px"></span></div></div><div class="bot ui">${film}<div class="dock">${act('share','Condividi')}${act('save','Salva')}${act('draw','Disegna')}${act('ask','Usa nel messaggio')}</div></div><div class="zoom"></div>`},
+ {k:'b',t:'B · Foglio',d:'Si apre come cassetto sopra la chat, come il browser. Trascina la maniglia in su per ingrandirlo, in giù per chiudere.',
+  ul:['Il contesto della chat resta visibile','Azioni con il nome scritto','Immagine piccola finché non lo alzi: due passaggi per i dettagli'],
+  h:`<div class="scrim" data-act="x"></div><div class="sheet"><div class="hand"><i></i><div class="hd"><div><b data-name></b><small data-by></small></div>${act('x','Chiudi')}</div></div>${stage}<div class="acts">${[['share','Condividi'],['save','Salva'],['draw','Disegna'],['ask','Nel messaggio']].map(([n,l])=>act(n,l,'',`<span>${l}</span>`)).join('')}</div><div class="zoom"></div></div>`},
+ {k:'c',t:'C · Galleria',d:'Pagina con titolo, provenienza e miniature di tutta la conversazione. L\'azione principale è rimandare l\'immagine all\'agente.',
+  ul:['Migliore per saltare fra molte immagini','Segue il tema dell\'app','Immagine più piccola: due fasce fisse, finché non tocchi'],
+  h:`<div class="scrim"></div><div class="top ui">${act('back','Indietro')}<div><b data-name></b><small data-by></small></div>${act('share','Condividi')}${act('save','Salva')}</div>${stage}<div class="bot ui">${film}<div class="acts">${act('draw','Disegna','','Disegna')}${act('ask','Usa nel messaggio','main','Nel messaggio')}</div></div><div class="zoom"></div>`}
+];
+
+const grid=document.getElementById('grid');
+for(const v of VARS){
+  const el=document.createElement('section');el.className='card';
+  el.innerHTML=`<h2>${v.t}${v.rec?'<span class="tag">consigliata</span>':''}</h2><p>${v.d}</p>
+  <div class="phone"><div class="status"><span>9:41</span><span>5G</span></div>
+   <div class="chat"><div class="bubble">Controlla login e dashboard</div><div>Ecco le schermate. Sul login resta un errore 401.</div>
+    <div class="row">${[0,1,2].map(i=>`<button class="th" data-i="${i}" aria-label="Apri ${IMGS[i].name}"><img src="${IMGS[i].src}" alt=""></button>`).join('')}</div>
+    <div class="bubble">Il flusso dovrebbe essere così:</div><button class="th one" data-i="3" aria-label="Apri ${IMGS[3].name}"><img src="${IMGS[3].src}" alt=""></button></div>
+   <div class="comp">Scrivi un messaggio…</div>
+   <div class="v ${v.k}" role="dialog" aria-label="Immagine">${v.h}</div><div class="toast" role="status"></div><div class="home"></div></div>
+  ${v.ul.length?`<ul>${v.ul.map(x=>`<li>${x}</li>`).join('')}</ul>`:''}`;
+  grid.append(el);viewer(el.querySelector('.phone'),v.k);
+}
+
+function viewer(phone,kind){
+  const old=kind==='now',$=s=>phone.querySelector(s),v=$('.v'),st=$('.stage'),track=$('.track'),scrim=$('.scrim'),zoomEl=$('.zoom'),toast=$('.toast'),filmEl=$('.film'),status=$('.status');
+  const GAP=16;let i=0,s=1,x=0,y=0,zt,tt,raf=0;
+  track.innerHTML=IMGS.map((m,n)=>`<div class="slide"><div class="pic"><img src="${m.src}" alt="${m.name}" draggable="false"></div></div>`).join('');
+  const slides=[...track.children],pic=()=>slides[i].firstChild,W=()=>st.clientWidth,H=()=>st.clientHeight;
+  if(filmEl)filmEl.innerHTML=IMGS.map((m,n)=>`<button data-film="${n}" aria-label="${m.name}"><img src="${m.src}" alt=""></button>`).join('');
+  const lay=()=>slides.forEach((e,n)=>e.style.transform=`translateX(${n*(W()+GAP)}px)`);
+  const fit=()=>{const m=IMGS[i],k=Math.min(W()/m.w,H()/m.h);return[m.w*k,m.h*k]};
+  const lim=()=>{if(old)return[W()*(s-1)/2,H()*(s-1)/2];const[a,b]=fit();return[Math.max(0,(a*s-W())/2),Math.max(0,(b*s-H())/2)]};
+  const clamp=()=>{const[a,b]=lim();x=Math.max(-a,Math.min(a,x));y=Math.max(-b,Math.min(b,y))};
+  const put=(e,t,an)=>{e.classList.toggle('anim',!!an);e.style.transform=t};
+  const draw=an=>put(pic(),`translate(${x}px,${y}px) scale(${s})`,an);
+  const slide=(dx,an)=>put(track,`translateX(${-i*(W()+GAP)+dx}px)`,an);
+  const showZoom=()=>{if(!zoomEl)return;zoomEl.textContent=s.toLocaleString('it',{maximumFractionDigits:1})+'×';zoomEl.classList.add('on');clearTimeout(zt);zt=setTimeout(()=>zoomEl.classList.remove('on'),700)};
+  const say=t=>{toast.textContent=t;toast.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>toast.classList.remove('on'),1600)};
+  function info(){const m=IMGS[i];phone.querySelectorAll('[data-name]').forEach(e=>e.textContent=m.name);phone.querySelectorAll('[data-by]').forEach(e=>e.textContent=`${m.by} · ${i+1} di ${IMGS.length}`);phone.querySelectorAll('[data-cnt]').forEach(e=>e.textContent=old?`${i+1} / ${IMGS.length}`:`${i+1} di ${IMGS.length}`);
+    if(filmEl)[...filmEl.children].forEach((b,n)=>b.setAttribute('aria-current',n===i));
+    if(old){$('.nav.p').disabled=i===0;$('.nav.n').disabled=i===IMGS.length-1}}
+  const reset=()=>{slides.forEach(e=>put(e.firstChild,'',0));s=1;x=y=0};
+  function go(n,an=true){n=Math.max(0,Math.min(IMGS.length-1,n));if(n!==i){reset();i=n}slide(0,an&&!old);info()}
+  function dark(){status.classList.toggle('over',v.classList.contains('on')&&(old||kind==='a'||v.classList.contains('bare')))}
+  function open(n,th){i=n;reset();v.classList.remove('bare','full','pulling');scrim.style.opacity='';v.classList.add('on');lay();slide(0);info();dark();
+    if(old||kind==='b'||!th)return;
+    // parte dalla miniatura
+    const a=th.getBoundingClientRect(),b=st.getBoundingClientRect(),[fw]=fit(),k=a.width/fw;
+    put(pic(),`translate(${a.left+a.width/2-b.left-b.width/2}px,${a.top+a.height/2-b.top-b.height/2}px) scale(${k})`,0);pic().offsetWidth;draw(true)}
+  function close(){v.classList.remove('on','bare','full','pulling');scrim.style.opacity='';const sh=$('.sheet');if(sh)sh.style.transform='';dark()}
+  let box;const pt=(e,r=box||st.getBoundingClientRect())=>{return{x:e.clientX-r.left-r.width/2,y:e.clientY-r.top-r.height/2}};
+  // ingrandisce tenendo fermo il punto p
+  const zoomAt=(n,p,an)=>{n=Math.max(1,Math.min(6,n));if(old)p={x:0,y:0};x=p.x-(p.x-x)*n/s;y=p.y-(p.y-y)*n/s;s=n;if(s===1)x=y=0;clamp();draw(an);showZoom()};
+  const ptr=new Map();let d=null,pin=null,last=0,single;
+  st.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;st.setPointerCapture(e.pointerId);cancelAnimationFrame(raf);if(!ptr.size)box=st.getBoundingClientRect();ptr.set(e.pointerId,pt(e));
+    if(ptr.size===2){const[a,b]=[...ptr.values()];pin={d:Math.hypot(a.x-b.x,a.y-b.y),s,m:{x:(a.x+b.x)/2,y:(a.y+b.y)/2}};d=null;slide(0)}
+    else if(ptr.size===1){const p=pt(e);d={p,l:p,t:e.timeStamp,vx:0,vy:0,ax:null}}});
+  st.addEventListener('pointermove',e=>{if(!ptr.has(e.pointerId))return;const p=pt(e);ptr.set(e.pointerId,p);
+    if(pin&&ptr.size>1){const[a,b]=[...ptr.values()],m={x:(a.x+b.x)/2,y:(a.y+b.y)/2};if(!old){x+=m.x-pin.m.x;y+=m.y-pin.m.y}pin.m=m;zoomAt(pin.s*Math.hypot(a.x-b.x,a.y-b.y)/pin.d,m);return}
+    if(!d)return;const dx=p.x-d.p.x,dy=p.y-d.p.y;if(!d.ax){if(Math.hypot(dx,dy)<8)return;d.ax=s>1?'pan':Math.abs(dx)>Math.abs(dy)||old?'x':dy>0?'y':'none'}
+    const dt=Math.max(1,e.timeStamp-d.t);d.vx=(p.x-d.l.x)/dt;d.vy=(p.y-d.l.y)/dt;d.t=e.timeStamp;
+    if(d.ax==='pan'){x+=p.x-d.l.x;y+=p.y-d.l.y;clamp();draw()}
+    else if(d.ax==='x'){if(old){x=dx;draw()}else slide((i===0&&dx>0)||(i===IMGS.length-1&&dx<0)?dx*.3:dx)}
+    else if(d.ax==='y'){const q=Math.max(0,dy);v.classList.add('pulling');if(kind==='b'){const sh=$('.sheet');sh.classList.add('drag');sh.style.transform=`translateY(${(v.classList.contains('full')?0:170)+q}px)`}else{put(pic(),`translate(${dx}px,${q}px) scale(${Math.max(.55,1-q/900)})`);scrim.style.transition='none';scrim.style.opacity=Math.max(.15,1-q/320)}}
+    d.l=p});
+  const end=e=>{if(!ptr.delete(e.pointerId))return;
+    if(pin){if(ptr.size<2)pin=null;const[p]=ptr.values();if(p)d={p,l:p,t:e.timeStamp,vx:0,vy:0,ax:'pan'};if(s<1.05){s=1;x=y=0;draw(true)}return}
+    const g=d;d=null;if(!g)return;const p=pt(e),dx=p.x-g.p.x,dy=p.y-g.p.y;
+    if(!g.ax){const now=e.timeStamp;if(now-last<300){clearTimeout(single);last=0;const[fw]=fit();zoomAt(s>1?1:Math.max(2.5,W()/fw),p,true)}else{last=now;if(!old&&kind!=='b')single=setTimeout(()=>{v.classList.toggle('bare');dark()},300)}return}
+    if(g.ax==='pan'){if(old||e.timeStamp-g.t>60)return;let{vx,vy}=g,t=performance.now();const step=n=>{const q=Math.min(32,n-t);t=n;x+=vx*q;y+=vy*q;clamp();draw();const f=Math.pow(.994,q);vx*=f;vy*=f;if(Math.hypot(vx,vy)>.03)raf=requestAnimationFrame(step)};raf=requestAnimationFrame(step)}
+    else if(g.ax==='x'){const n=dx<-60||(!old&&g.vx<-.4)?i+1:dx>60||(!old&&g.vx>.4)?i-1:i;x=0;if(old&&n===i)draw(true);go(n)}
+    else if(g.ax==='y'){scrim.style.transition='';const sh=$('.sheet');if(sh){sh.classList.remove('drag');sh.style.transform=''}v.classList.remove('pulling');if(dy>90||g.vy>.6)close();else{scrim.style.opacity='';draw(true)}}};
+  st.addEventListener('pointerup',end);st.addEventListener('pointercancel',end);
+  st.addEventListener('wheel',e=>{e.preventDefault();zoomAt(s*Math.exp(-e.deltaY/400),pt(e,st.getBoundingClientRect()))},{passive:false});
+  // maniglia di B
+  const hand=$('.hand');if(hand){const sh=$('.sheet');let y0=null,b=0,mv=0;
+    hand.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;hand.setPointerCapture(e.pointerId);y0=e.clientY;b=v.classList.contains('full')?0:170;mv=0});
+    hand.addEventListener('pointermove',e=>{if(y0===null)return;mv=e.clientY-y0;sh.classList.add('drag');sh.style.transform=`translateY(${Math.max(0,b+mv)}px)`});
+    const up=()=>{if(y0===null)return;y0=null;sh.classList.remove('drag');sh.style.transform='';const q=b+mv;if(Math.abs(mv)<5)v.classList.toggle('full');else if(q>330)return close();else v.classList.toggle('full',q<95);s=1;x=y=0;draw(true)};
+    hand.addEventListener('pointerup',up);hand.addEventListener('pointercancel',up)}
+  const SAY={share:'Si apre il menu Condividi di Android',save:old?'Oggi: probabilmente non succede nulla':'Salvata nella Galleria',draw:'Si apre l\'editor per disegnare',retry:'Chiesta di nuovo al PC'};
+  phone.addEventListener('click',e=>{const th=e.target.closest('.th');if(th)return open(+th.dataset.i,th);
+    const f=e.target.closest('.film button');if(f)return go(+f.dataset.film);
+    const a=e.target.closest('[data-act]')?.dataset.act;if(!a)return;
+    if(a==='x'||a==='back')close();else if(a==='prev')go(i-1);else if(a==='next')go(i+1);else if(a==='ask'){close();say('Immagine aggiunta al messaggio')}else say(SAY[a])});
+  phone.addEventListener('keydown',e=>{if(e.key==='Escape')close();if(e.key==='ArrowRight')go(i+1);if(e.key==='ArrowLeft')go(i-1)});
+  open(kind==='a'||kind==='c'?1:0);
+}
+document.querySelectorAll('.tools .grp').forEach(g=>g.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  g.querySelectorAll('button').forEach(q=>q.setAttribute('aria-pressed',q===b));
+  if(g.dataset.set==='theme')document.body.classList.toggle('light',b.dataset.v==='light');else document.body.dataset[g.dataset.set]=b.dataset.v}));
+</script>
+</body>
+</html>

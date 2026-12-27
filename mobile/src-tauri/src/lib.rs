@@ -116,6 +116,8 @@ pub fn run() {
             photos::photos_permission,
             photos::recent_images,
             photos::read_image,
+            photos::image_save,
+            photos::image_share,
             speech::speech_available,
             speech::speech_start,
             speech::speech_stop,

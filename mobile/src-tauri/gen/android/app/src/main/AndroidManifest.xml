@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- Saving a picture from the image viewer: only Android 9 and older need it. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -77,8 +79,9 @@
                 android:value="Keeps the encrypted link to the user's own PC open to deliver coding-agent notifications" />
         </service>
 
-        <!-- Serves the downloaded update APK to the package installer, and
-             nothing else: update_file_paths.xml lists only cache/updates/
+        <!-- Serves the downloaded update APK to the package installer and the
+             picture being shared to the chosen app, and nothing else:
+             update_file_paths.xml lists only cache/updates/ and cache/shared/
              (the template's paths exposed all external and cache storage). -->
         <provider
             android:name="androidx.core.content.FileProvider"

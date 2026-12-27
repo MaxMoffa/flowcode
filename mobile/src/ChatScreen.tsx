@@ -44,6 +44,7 @@ import { onChatGone } from "./chatGone";
 import { buzzForChatEvent, tapFeedback } from "./haptics";
 import { speechLocale, t } from "./i18n";
 import { AgentLogo, AgentsIcon, BackIcon, ArrowDownIcon, ChevronDownIcon, CloseIcon, CopyIcon, GlobeIcon, PencilIcon, SendIcon, StopIcon, Svg, SwapIcon } from "./icons";
+import { attachStore } from "./useAttachments";
 import { setChatTabShown, showToast, useRemoteSelector, useSupports } from "./remote";
 import { SessionMenu, SessionTop, ToolsMenu, type MenuRow } from "./SessionTop";
 import { TermAgents } from "./TermAgents";
@@ -96,6 +97,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const cancelRename = useRef(false);
+  const canAttach = useSupports("chatAttach");
   const canRename = useSupports("chatRename");
   const canClear = useSupports("chatClear");
   const canHandoff = useSupports("chatHandoff");
@@ -399,6 +401,15 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
     setComposerOpen(false);
   };
 
+  /** "Use in message" in the image viewer: the picture joins the draft (which says itself when it can't) and the composer opens. */
+  const useImage = (file: File) => {
+    const before = attachStore.items(chatId).length;
+    attachStore.add(chatId, [file]);
+    if (attachStore.items(chatId).length === before) return;
+    showToast(t("chatImgAdded"));
+    composerRef.current?.insertDraft("");
+  };
+
   const showHoldTip = !holdTipSeen && !sub && session.queued.length > 0;
   /** Hold on send: queue the message and force it, as the desktop's Ctrl+Enter does. */
   const sendNow = (text: string, files: ChatAttachmentRef[] = []) => {
@@ -577,7 +588,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
             )}
             <div className="chat-thread" ref={scrollRef} onScroll={onScroll}>
               <div className="chat-thread-inner" ref={innerRef}>
-                <ChatImagesProvider chatId={chatId}>
+                <ChatImagesProvider chatId={chatId} onUse={canAttach && !sub && !exited ? useImage : undefined}>
                   <McpIconSource.Provider value={iconLoader}>
                   <ChatFileLinks.Provider value={canOpenFile}>
                     <TerminalsContext.Provider value={terminals}>

@@ -1,0 +1,256 @@
+/* The full-screen image viewer. Always dark, whatever the theme: a picture is judged on black. */
+.img-viewer {
+  --iv-fg: #f2e8da;
+  --iv-glass: rgba(28, 21, 16, 0.74);
+  --iv-line: rgba(242, 232, 218, 0.14);
+  position: fixed;
+  inset: 0;
+  /* Above the app and its panels, below the app lock (100) and the privacy screen (200). */
+  z-index: 95;
+  overflow: hidden;
+  color: var(--iv-fg);
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* Opened from a sheet that is itself over the app (an expanded table, 1000). */
+body > .img-viewer {
+  z-index: 1001;
+}
+.img-viewer-scrim {
+  position: absolute;
+  inset: 0;
+  background: #0a0705;
+  animation: img-viewer-in 180ms ease-out;
+}
+.img-viewer.is-closing {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease-out;
+}
+@keyframes img-viewer-in {
+  from {
+    opacity: 0;
+  }
+}
+.img-viewer-stage,
+.img-viewer-track {
+  position: absolute;
+  inset: 0;
+}
+.img-viewer-stage {
+  overflow: hidden;
+  touch-action: none;
+}
+.img-viewer-slide {
+  position: absolute;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+.img-viewer-pic,
+.img-viewer-state {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+/* No will-change here: the layer would keep its first resolution and a zoomed picture would blur. */
+.img-viewer-pic {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.img-viewer-pic img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.img-viewer .is-animated {
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.img-viewer-state {
+  place-content: center;
+  gap: 12px;
+  padding: 30px;
+  font-size: 14px;
+  text-align: center;
+}
+.img-viewer-state button {
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid rgba(242, 232, 218, 0.35);
+  border-radius: 999px;
+  background: var(--iv-glass);
+  color: inherit;
+  font: inherit;
+}
+.img-viewer-spin {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px;
+  border: 3px solid rgba(242, 232, 218, 0.22);
+  border-top-color: var(--iv-fg);
+  border-radius: 50%;
+  animation: img-viewer-spin 0.9s linear infinite;
+}
+@keyframes img-viewer-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* The floating controls: a tap on the picture hides them, so does pulling it down. */
+.img-viewer-ui {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  transition:
+    opacity 160ms,
+    visibility 160ms;
+}
+.img-viewer-ui > * {
+  pointer-events: auto;
+}
+.img-viewer.is-bare .img-viewer-ui,
+.img-viewer.is-pulling .img-viewer-ui {
+  opacity: 0;
+  visibility: hidden;
+}
+.img-viewer.is-bare .img-viewer-ui > *,
+.img-viewer.is-pulling .img-viewer-ui > * {
+  pointer-events: none;
+}
+.img-viewer-top {
+  top: calc(var(--safe-t) + 8px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+}
+.img-viewer-close,
+.img-viewer-count,
+.img-viewer-dock {
+  border: 1px solid var(--iv-line);
+  background: var(--iv-glass);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  color: inherit;
+}
+.img-viewer-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+.img-viewer-count {
+  padding: 0 16px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 42px;
+}
+.img-viewer-bottom {
+  bottom: calc(var(--safe-b) + 14px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.img-viewer-dock {
+  display: flex;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 30px;
+}
+.img-viewer-dock button {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 25px;
+  background: none;
+  color: inherit;
+  touch-action: manipulation;
+}
+.img-viewer-dock button:active,
+.img-viewer-close:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+.img-viewer-dock button:disabled {
+  opacity: 0.4;
+}
+.img-viewer-film {
+  display: flex;
+  gap: 5px;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 3px 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.img-viewer-film::-webkit-scrollbar {
+  display: none;
+}
+.img-viewer-film button {
+  flex: none;
+  width: 36px;
+  height: 48px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(242, 232, 218, 0.16);
+  opacity: 0.5;
+  transition: opacity 150ms;
+}
+.img-viewer-film button[aria-current] {
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--iv-fg);
+}
+.img-viewer-film img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.img-viewer-zoom {
+  position: absolute;
+  top: calc(var(--safe-t) + 14px);
+  left: 50%;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--iv-glass);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: opacity 200ms;
+}
+.img-viewer-zoom.is-on {
+  opacity: 1;
+}
+
+/* Toasts raised by the viewer show over it, clear of the thumbnails and the actions. */
+#root:has(> .img-viewer) .toast {
+  z-index: 96;
+  bottom: calc(150px + var(--safe-b));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .img-viewer *,
+  .img-viewer.is-closing {
+    transition: none !important;
+  }
+  .img-viewer-scrim {
+    animation: none;
+  }
+}
