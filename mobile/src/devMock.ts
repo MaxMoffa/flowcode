@@ -286,6 +286,9 @@ mockIPC(
         return "mobile";
       case "speech_available":
         return false;
+      // No native browser view in a plain browser: iframe and placeholder.
+      case "nb_available":
+        return false;
       // The "+" drawer's recent photos (Kotlin PhotosPlugin on a phone). ?photos=denied shows the permission card, ?photos=none the empty state.
       case "photos_permission":
         return { granted: true };

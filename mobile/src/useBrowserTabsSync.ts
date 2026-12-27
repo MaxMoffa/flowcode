@@ -26,11 +26,13 @@ export interface BrowserTabsSync {
   shown: Shown | undefined;
   /** A page requested from here is on screen before its tab exists, or an address typed in a tab is loading. */
   isLocal: boolean;
+  /** The local page is an address typed over the active tab, not a new one. */
+  navigating: boolean;
   select: (id: string) => void;
   /** Opens a page as a shared tab, showing it right away. */
   visit: (page: Page) => void;
   /** Loads an address in the active url tab. */
-  navigate: (id: string, page: Page & { kind: "port" }) => void;
+  navigate: (id: string, page: Extract<Page, { kind: "port" | "external" }>) => void;
   close: (id: string) => void;
   /** Closes several tabs (one `close` each, so older desktops work); returns the closed pages in list order, for `reopen`. */
   closeMany: (ids: string[]) => BrowserTabPage[];
@@ -124,9 +126,9 @@ export function useBrowserTabsSync(): BrowserTabsSync {
     sendBrowserOp(op);
   }, [select]);
 
-  const navigate = useCallback((id: string, page: Page & { kind: "port" }) => {
+  const navigate = useCallback((id: string, page: Extract<Page, { kind: "port" | "external" }>) => {
     setLocal({ page, navigatingFrom: activeUrl ?? "" });
-    sendBrowserOp({ op: "navigate", id, url: `http://localhost:${page.port}${page.path}` });
+    sendBrowserOp({ op: "navigate", id, url: page.kind === "port" ? `http://localhost:${page.port}${page.path}` : page.url });
   }, [activeUrl]);
 
   const shown: Shown | undefined = useMemo(() => (local ? local.page : activeTab ? deskPageToPage(activeTab) : undefined), [local, activeTab]);
@@ -140,6 +142,7 @@ export function useBrowserTabsSync(): BrowserTabsSync {
     activeTab,
     shown,
     isLocal: local !== null,
+    navigating: local?.navigatingFrom !== undefined,
     select,
     visit,
     navigate,

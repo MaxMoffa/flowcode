@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deskPageToPage, localLinkPage, pageKey, pageLabel, pageToOp, pageSrc, tunnelSrc, parseTyped, sandboxFor, type Page } from "./browserUrl";
+import { displayUrl, parseAddress, deskPageToPage, localLinkPage, pageKey, pageLabel, pageToOp, pageSrc, tunnelSrc, parseTyped, sandboxFor, type Page } from "./browserUrl";
 
 const port = (p: number, path = "/"): Page => ({ kind: "port", port: p, path });
 
@@ -107,5 +107,53 @@ describe("desktop tabs", () => {
     expect(pageToOp({ kind: "chatFile", chatId: "c", path: "x.html" }, "n")).toEqual({ op: "openFile", root: { chatId: "c" }, path: "x.html", nonce: "n" });
     expect(pageToOp({ kind: "file", ptyId: "p", path: "x.html" }, "n")).toEqual({ op: "openFile", root: { ptyId: "p" }, path: "x.html", nonce: "n" });
     expect(pageToOp({ kind: "deskFile", pageId: "b", name: "x.html" }, "n")).toBeNull();
+  });
+});
+
+describe("parseAddress", () => {
+  const web = (url: string) => ({ kind: "external", url });
+  const read = (s: string) => parseAddress(s, "p1", null, true);
+  it("reads web sites when they can be shown", () => {
+    expect(read("example.com")).toEqual(web("https://example.com/"));
+    expect(read("vite.dev/guide?x=1")).toEqual(web("https://vite.dev/guide?x=1"));
+    expect(read("example.com:8080")).toEqual(web("https://example.com:8080/"));
+    expect(read("http://192.168.1.2:5173/")).toEqual(web("http://192.168.1.2:5173/"));
+    expect(read("https://example.ch")).toEqual(web("https://example.ch/"));
+  });
+  it("leaves ports and files as they were", () => {
+    expect(read("404")).toEqual(port(404));
+    expect(read("localhost:5173")).toEqual(port(5173));
+    expect(read("http://localhost:5173/x")).toEqual(port(5173, "/x"));
+    expect(read("index.html")).toEqual({ kind: "file", ptyId: "p1", path: "index.html" });
+    expect(read("src/app.co.ts")).toEqual({ kind: "file", ptyId: "p1", path: "src/app.co.ts" });
+  });
+  it("refuses credentials and other schemes", () => {
+    expect(read("https://user:pass@example.com")).toBeNull();
+    expect(read("user:pass@example.com")).toBeNull();
+    expect(read("javascript:alert(1)")).toBeNull();
+    expect(read("ftp://example.com")).toBeNull();
+  });
+  it("is parseTyped without the native view", () => {
+    expect(parseAddress("https://example.com", "p1", null, false)).toBeNull();
+    expect(parseAddress("example.com", "p1", null, false)).toEqual({ kind: "file", ptyId: "p1", path: "example.com" });
+  });
+});
+
+describe("displayUrl", () => {
+  const ports = new Map([[40000, 5173]]);
+  it("maps a tunnel back to the desktop's port", () => {
+    expect(displayUrl("http://localhost:40000/a?x=1#h", ports)).toBe("localhost:5173/a?x=1#h");
+    expect(displayUrl("http://localhost:3000/", ports)).toBe("localhost:3000");
+  });
+  it("shortens an outside address", () => {
+    expect(displayUrl("https://example.com/", ports)).toBe("example.com");
+    expect(displayUrl("http://example.com/a/", ports)).toBe("http://example.com/a");
+    expect(displayUrl("about:blank", ports)).toBe("about:blank");
+  });
+});
+
+describe("tunnelSrc host", () => {
+  it("can be localhost", () => {
+    expect(tunnelSrc({ kind: "port", port: 5173, path: "/a" }, 40000, "localhost")).toBe("http://localhost:40000/a");
   });
 });

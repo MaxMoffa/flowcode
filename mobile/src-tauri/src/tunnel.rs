@@ -82,10 +82,15 @@ async fn reachable_by_reset(conn: &iroh::endpoint::Connection, port: u16) -> boo
 /// Makes `port` of the desktop's loopback reachable at `127.0.0.1:<returned>` of the phone (idempotent); fails when the desktop is not reachable or nothing listens there. `force` probes the port even when the tunnel exists (Retry of a dead page).
 #[tauri::command]
 pub async fn preview_tunnel(remote: State<'_, Arc<Remote>>, tunnels: State<'_, Arc<Tunnels>>, port: u16, force: Option<bool>) -> Result<u16, String> {
+    open_tunnel(&remote, &tunnels, port, force.unwrap_or(false)).await
+}
+
+/// `preview_tunnel` for callers inside Rust: the native browser opens tunnels as its page asks for them (`native_browser.rs`).
+pub(crate) async fn open_tunnel(remote: &Arc<Remote>, tunnels: &Arc<Tunnels>, port: u16, force: bool) -> Result<u16, String> {
     if port == 0 {
         return Err("invalid port".into());
     }
-    let conn = host_of(&remote).ok_or_else(|| "not connected".to_string())?;
+    let conn = host_of(remote).ok_or_else(|| "not connected".to_string())?;
     let host = conn.remote_id();
     let existing = {
         let mut live = tunnels.live.lock().unwrap_or_else(|e| e.into_inner());
@@ -98,7 +103,6 @@ pub async fn preview_tunnel(remote: State<'_, Arc<Remote>>, tunnels: State<'_, A
             t.local_port
         })
     };
-    let force = force.unwrap_or(false);
     if let (Some(local), false) = (existing, force) {
         return Ok(local);
     }
@@ -116,8 +120,8 @@ pub async fn preview_tunnel(remote: State<'_, Arc<Remote>>, tunnels: State<'_, A
     let local_port = listener.port().map_err(|e| e.to_string())?;
     let touch = Arc::new(Notify::new());
     let header = preview_header(&PreviewTarget::Port(port));
-    let remote_for_task = Arc::clone(&remote);
-    let tunnels_for_exit = Arc::clone(&tunnels);
+    let remote_for_task = Arc::clone(remote);
+    let tunnels_for_exit = Arc::clone(tunnels);
     let touch_for_task = Arc::clone(&touch);
     let task = tauri::async_runtime::spawn(async move {
         serve_until_idle(listener, TUNNEL_IDLE, touch_for_task, move |tcp| {

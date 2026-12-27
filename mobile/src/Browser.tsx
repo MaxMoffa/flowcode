@@ -6,7 +6,10 @@ import { useChatInfo, useChatSession } from "./chats";
 import { useBrowserDrag, type Detent } from "./browserDrag";
 import { BrowserTabs, shownLabel, TabPlaceholder } from "./BrowserTabs";
 import { invoke } from "@tauri-apps/api/core";
-import { pageKey, pageLabel, pageSrc, parseTyped, sandboxFor, tunnelSrc, type Page } from "./browserUrl";
+import { displayUrl, pageKey, pageLabel, pageSrc, parseAddress, sandboxFor, tunnelSrc, type Page } from "./browserUrl";
+import { nativeAvailable } from "./nativeBrowser";
+import { useNativeView } from "./useNativeView";
+import { useTunnels } from "./useTunnels";
 import { openLink } from "./TermLink";
 import type { BrowserTabPage } from "../../shared/remote-types";
 import { reopenOp, useBrowserTabsSync, type Shown } from "./useBrowserTabsSync";
@@ -28,11 +31,11 @@ function KindIcon({ page }: { page: Shown | undefined }) {
 }
 
 /** The pages the chat linked, computed only while the suggestions are on screen; says the empty text itself when it has nothing and the browser has no page. */
-function ChatPages({ chatId, filesChatId, hasPage, bad, onPick }: { chatId: string; filesChatId: string | null; hasPage: boolean; bad: boolean; onPick: (page: Page) => void }) {
+function ChatPages({ chatId, filesChatId, hasPage, bad, onPick, empty }: { chatId: string; filesChatId: string | null; hasPage: boolean; bad: boolean; onPick: (page: Page) => void; empty: string }) {
   const items = useChatSession(chatId)?.model.items;
   const cwd = useChatInfo(chatId)?.cwd;
   const pages = useMemo(() => (items && cwd !== undefined ? chatLinkPages(items.flatMap((i) => (i.type === "agent" ? [i.text] : [])), filesChatId, cwd) : []), [items, filesChatId, cwd]);
-  if (pages.length === 0) return !hasPage && !bad ? <div className="br-empty">{t("browser.empty")}</div> : null;
+  if (pages.length === 0) return !hasPage && !bad ? <div className="br-empty">{empty}</div> : null;
   return (
     <>
       <h4>{t("browser.inChat")}</h4>
@@ -52,7 +55,8 @@ function ChatPages({ chatId, filesChatId, hasPage, bad, onPick }: { chatId: stri
 }
 
 /**
- * In-app browser: the desktop's dev servers and the working folder's files, in an iframe.
+ * In-app browser: the desktop's dev servers and the working folder's files, in an iframe. Where the
+ * native view exists (Android) dev servers and outside sites load in it instead (useNativeView).
  * On the phone it is a bottom drawer (half height, or full by dragging, the grabber or the
  * address field) over the chat; on a wide screen it covers the screen. Back/forward walk the
  * pages typed in the address field; navigation inside the page is not tracked (the iframe is
@@ -74,27 +78,78 @@ export function Browser({ ptyId, chatId = null, initialPage = null, linksChatId 
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [detent, setDetent] = useState<Detent>("half");
+  // The drawer went full for the native page's keyboard: no slide, or the page would hide and close it.
+  const [jump, setJump] = useState(false);
   const [armed, setArmed] = useState(false);
   const [closing, setClosing] = useState(false);
   const sync = useBrowserTabsSync();
   const synced = sync.synced;
   const [tabsOpen, setTabsOpen] = useState(false);
   const newPage = useRef(false);
+  // Whether this phone has the native view; null until known.
+  const [native, setNative] = useState<boolean | null>(null);
+  useEffect(() => void nativeAvailable().then(setNative), []);
   // What is on screen: the desktop's tab when the tabs are shared, else this browser's own history.
   const shown: Shown | undefined = synced ? sync.shown : pages[index];
-  const page: Page | undefined = shown && shown.kind !== "external" && shown.kind !== "pdf" ? shown : undefined;
-  const placeholder = shown?.kind === "external" || shown?.kind === "pdf" ? shown : undefined;
+  // An outside site only loads in the native view; without it, it is a placeholder.
+  const site = native === true && shown?.kind === "external" && /^https?:\/\//i.test(shown.url);
+  const page: Page | undefined = shown && shown.kind !== "pdf" && (shown.kind !== "external" || site) ? shown : undefined;
+  const placeholder = shown?.kind === "pdf" || (shown?.kind === "external" && native !== null && !site) ? shown : undefined;
   const label = shown ? shownLabel(shown) : "";
   // A dev-server page loads through the phone's loopback tunnel, a real origin (the tunnel's port is asked for below).
-  const [tunnelUrl, setTunnelUrl] = useState<string | null>(null);
-  const src = page ? (page.kind === "port" ? (tunnelUrl ?? "") : pageSrc(page)) : "";
+  const alive = useMemo(() => sync.servers.filter((s) => s.alive).map((s) => s.port), [sync.servers]);
+  const tunnels = useTunnels(native === true, page?.kind === "port", alive);
   const portKey = page?.kind === "port" ? pageKey(page) : null;
+  // The last answer to `preview_tunnel`, for the page and reload it was asked for.
+  const [probe, setProbe] = useState<{ key: string; reload: number; ok: boolean } | null>(null);
+  const probed = probe && probe.key === portKey && probe.reload === reload ? probe : null;
+  const local = page?.kind === "port" && probed?.ok ? tunnels.ports.get(page.port) : undefined;
+  const portSrc = page?.kind === "port" && local !== undefined ? tunnelSrc(page, local, native ? "localhost" : undefined) : "";
+  const portFailed = probed?.ok === false;
+  // The iframe's address, and the native view's (null = no native page, "" = its tunnel is not up yet).
+  const src = !page || page.kind === "external" ? "" : page.kind === "port" ? (native === false ? portSrc : "") : pageSrc(page);
+  const nativeSrc = !native || !page ? null : page.kind === "port" ? portSrc : page.kind === "external" ? page.url : null;
   const urlTab = synced && !sync.isLocal && sync.activeTab?.kind === "url" ? sync.activeTab : undefined;
   const rootRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const closeTimer = useRef(0);
   const closeOff = useRef<(() => void) | undefined>(undefined);
+  const slotRef = useRef<HTMLDivElement>(null);
+
+  const full = wide || editing || detent === "full";
+  const rootClass = docked ? "br-root is-docked" : "br-root" + (wide ? " is-wide" : "") + (full ? " is-full" : "") + (!armed || closing ? " is-closed" : "");
+  const view = useNativeView(slotRef, rootRef, {
+    enabled: native === true,
+    src: nativeSrc,
+    // A typed address keeps the tab (and its history); a page on its way to a new tab does not.
+    tabKey: !synced ? `h${index}` : page && sync.isLocal && !sync.navigating ? `local:${pageKey(page)}` : (sync.activeId ?? ""),
+    reload,
+    closing,
+    motion: rootClass,
+    jump,
+    onEvent: (e) => {
+      if (e.type === "port") tunnels.record(e.port, e.local);
+      else if (e.type === "download") showToast(e.ok ? t("browser.downloadStarted", { name: e.name }) : t("browser.downloadUnsupported"));
+      else if (e.type === "ime" && e.open && detent === "half") {
+        setJump(true);
+        setDetent("full");
+      }
+    },
+  });
+  const nativeBack = nativeSrc !== null && (view.canBack || view.popup);
+  const phonePorts = useMemo(() => new Map([...tunnels.ports].map(([desk, phone]) => [phone, desk])), [tunnels.ports]);
+  const address = view.url ? displayUrl(view.url, phonePorts) : label;
+  // The whole URL of an outside site, which `address` shortens.
+  const siteUrl = view.url && !address.startsWith("localhost:") ? view.url : !view.url && shown?.kind === "external" ? shown.url : "";
+  const pageFailed = !!page && (failed || portFailed || view.error !== null);
+
+  // Two frames: the jump is on screen before slides are back.
+  useEffect(() => {
+    if (!jump) return;
+    let id = requestAnimationFrame(() => (id = requestAnimationFrame(() => setJump(false))));
+    return () => cancelAnimationFrame(id);
+  }, [jump]);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setArmed(true));
@@ -153,9 +208,15 @@ export function Browser({ ptyId, chatId = null, initialPage = null, linksChatId 
 
   useBackHandler(!docked, requestClose);
   useBackHandler(tabsOpen, () => setTabsOpen(false));
-  useBackHandler(!wide && !docked && detent === "full", () => setDetent("half"));
+  // Back walks the page's own history before the drawer. The detent layer steps aside meanwhile, so
+  // it cannot end up on top by activating later; neither may activate over the tabs list.
+  useBackHandler(!wide && !docked && detent === "full" && !tabsOpen && !nativeBack, () => setDetent("half"));
+  useBackHandler(nativeBack && !tabsOpen, () => view.go("back"));
   useEscape(!docked || tabsOpen, () => (document.querySelector(".tm-layer.open") ? undefined : tabsOpen ? setTabsOpen(false) : detent === "full" && !wide ? setDetent("half") : requestClose()));
-  useBrowserDrag(dragRef, rootRef, !wide && !docked, (target) => (target === "closed" ? requestClose() : setDetent(target)));
+  useBrowserDrag(dragRef, rootRef, !wide && !docked, (target) => (target === "closed" ? requestClose() : setDetent(target)), {
+    onDragStart: () => view.drag(true),
+    onDragEnd: () => view.drag(false),
+  });
 
   // With shared tabs the page the opener asked for becomes a desktop tab (once per page).
   const syncedHandled = useRef<Page | null>(null);
@@ -164,6 +225,11 @@ export function Browser({ ptyId, chatId = null, initialPage = null, linksChatId 
     syncedHandled.current = initialPage;
     previousPage.current = initialPage;
     sync.visit(initialPage);
+    // The native page may have moved on from this very address: ask for it again.
+    if (nativeSrc !== null) {
+      view.load();
+      setReload((n) => n + 1);
+    }
     setEditing(false);
     setBad(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -172,7 +238,14 @@ export function Browser({ ptyId, chatId = null, initialPage = null, linksChatId 
   useEffect(() => {
     if (synced || !initialPage || initialPage === previousPage.current) return;
     previousPage.current = initialPage;
-    if (page && pageKey(initialPage) === pageKey(page)) return;
+    if (page && pageKey(initialPage) === pageKey(page)) {
+      // The native page may have moved on since: take it back to the asked address.
+      if (nativeSrc !== null) {
+        view.load();
+        setReload((n) => n + 1);
+      }
+      return;
+    }
     setPages((previous) => [...previous.slice(0, index + 1), initialPage]);
     setIndex(index + 1);
     setEditing(false);
@@ -181,34 +254,32 @@ export function Browser({ ptyId, chatId = null, initialPage = null, linksChatId 
 
   // (Re)opens the tunnel for a port page; a desktop that cannot reach the port is the failure page, like the scheme's error page.
   useEffect(() => {
-    setTunnelUrl(null);
-    if (!page || page.kind !== "port") return;
+    setProbe(null);
+    if (!page || page.kind !== "port" || native === null) return;
     let live = true;
-    setFailed(false);
-    // The bar runs while the desktop probes the port; a reload (Retry) probes again even when the tunnel exists.
-    setLoading(true);
+    const answer = (ok: boolean) => setProbe({ key: pageKey(page), reload, ok });
+    // The desktop probes the port; a reload (Retry) probes again even when the tunnel exists.
     invoke<number>("preview_tunnel", { port: page.port, force: reload > 0 })
-      .then((local) => live && setTunnelUrl(tunnelSrc(page, local)))
-      .catch(() => {
+      .then((port) => {
         if (!live) return;
-        setFailed(true);
-        setLoading(false);
-      });
+        tunnels.record(page.port, port);
+        answer(true);
+      })
+      .catch(() => live && answer(false));
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [portKey, reload]);
+  }, [portKey, reload, native]);
 
   // A new load (page or reload) shows the bar until `onLoad` or the timeout.
   useEffect(() => {
+    setFailed(false);
     if (!src) {
-      // A dev-server page has no address until its tunnel is up: the bar stays on meanwhile.
-      setLoading(page?.kind === "port");
+      setLoading(false);
       return;
     }
     setLoading(true);
-    setFailed(false);
     const id = setTimeout(() => setLoading(false), LOAD_TIMEOUT_MS);
     return () => clearTimeout(id);
   }, [src, reload]);
@@ -230,6 +301,7 @@ export function Browser({ ptyId, chatId = null, initialPage = null, linksChatId 
     inputRef.current?.blur();
     newPage.current = false;
     setTabsOpen(false);
+    view.load();
     if (synced) {
       sync.visit(next);
       setReload((n) => n + 1);
@@ -242,16 +314,18 @@ export function Browser({ ptyId, chatId = null, initialPage = null, linksChatId 
   }
 
   function go() {
-    const next = parseTyped(draft, ptyId, chatId);
+    // An unchanged outside address is shown without its scheme: read the whole one back.
+    const next = parseAddress(siteUrl && draft === address ? siteUrl : draft, ptyId, chatId, native === true);
     if (!next) {
       setBad(true);
       return;
     }
     // An address typed over a url tab loads in that tab, unless "New page" was asked.
-    if (synced && urlTab && next.kind === "port" && !newPage.current) {
+    if (synced && urlTab && (next.kind === "port" || next.kind === "external") && !newPage.current) {
       setBad(false);
       setEditing(false);
       inputRef.current?.blur();
+      view.load();
       sync.navigate(urlTab.id, next);
       setReload((n) => n + 1);
       return;
@@ -269,25 +343,29 @@ export function Browser({ ptyId, chatId = null, initialPage = null, linksChatId 
 
   function copyAddress() {
     if (!shown) return;
-    void navigator.clipboard?.writeText(label);
+    void navigator.clipboard?.writeText(siteUrl || address);
     showToast(t("linkCopied"));
     inputRef.current?.blur();
   }
 
-  const full = wide || editing || detent === "full";
   const showSuggestions = editing || !shown;
-  const rootClass = docked ? "br-root is-docked" : "br-root" + (wide ? " is-wide" : "") + (full ? " is-full" : "") + (!armed || closing ? " is-closed" : "");
+  // A dev-server page has no address until its tunnel answers: the bar stays on meanwhile.
+  const busy = loading || view.loading || (page?.kind === "port" && !probed);
+  const emptyText = t(native ? "browser.emptyNative" : "browser.empty");
+  // Native history first, then the desktop's (or this browser's own) steps.
+  const nativeStepBack = nativeSrc !== null && view.canBack;
+  const nativeStepForward = nativeSrc !== null && view.canForward;
 
   return (
-    <div ref={rootRef} className={rootClass} role="dialog" aria-label={t("browser.title")}>
+    <div ref={rootRef} className={rootClass + (jump ? " is-jump" : "")} role="dialog" aria-label={t("browser.title")}>
       <div ref={dragRef} className="br-drag">
         {!wide && !docked && <button type="button" className="br-grab" aria-label={t("browser.resize")} onClick={() => setDetent(detent === "full" ? "half" : "full")} />}
         <header className="br-head">
-          <button type="button" className="br-btn" aria-label={t("browser.back")} disabled={synced ? !urlTab?.canBack : index <= 0} onClick={() => (synced ? urlTab && sync.step(urlTab.id, "back") : setIndex(index - 1))}>
+          <button type="button" className="br-btn" aria-label={t("browser.back")} disabled={!nativeStepBack && (synced ? !urlTab?.canBack : index <= 0)} onClick={() => (nativeStepBack ? view.go("back") : synced ? urlTab && sync.step(urlTab.id, "back") : setIndex(index - 1))}>
             <BackIcon />
           </button>
-          {(synced ? !!urlTab?.canForward : index < pages.length - 1) && (
-            <button type="button" className="br-btn" aria-label={t("browser.forward")} onClick={() => (synced ? urlTab && sync.step(urlTab.id, "forward") : setIndex(index + 1))}>
+          {(nativeStepForward || (synced ? !!urlTab?.canForward : index < pages.length - 1)) && (
+            <button type="button" className="br-btn" aria-label={t("browser.forward")} onClick={() => (nativeStepForward ? view.go("forward") : synced ? urlTab && sync.step(urlTab.id, "forward") : setIndex(index + 1))}>
               <ChevronIcon />
             </button>
           )}
@@ -306,9 +384,9 @@ export function Browser({ ptyId, chatId = null, initialPage = null, linksChatId 
               placeholder="localhost:5173"
               aria-label={t("browser.address")}
               aria-invalid={bad}
-              value={editing ? draft : shown ? label : draft}
+              value={editing ? draft : shown ? address : draft}
               onFocus={(e) => {
-                setDraft(newPage.current ? "" : shown ? label : draft);
+                setDraft(newPage.current ? "" : shown ? address : draft);
                 setEditing(true);
                 e.currentTarget.select();
               }}
@@ -339,23 +417,33 @@ export function Browser({ ptyId, chatId = null, initialPage = null, linksChatId 
           </button>
         </header>
       </div>
-      <div className={"br-bar" + (loading ? " on" : "")} role="progressbar" aria-hidden={!loading} />
+      <div className={"br-bar" + (busy ? " on" : "")} role="progressbar" aria-hidden={!busy} />
       <div className="br-body">
         {page && src && <iframe ref={frameRef} key={`${synced ? "s" : index}:${reload}`} className="br-frame" title={label} src={src} sandbox={sandboxFor(page)} onLoad={() => setLoading(false)} />}
+        {nativeSrc !== null && (
+          <div ref={slotRef} className="br-native" role="document" aria-label={view.title || address}>
+            {view.frozen && <img src={view.frozen} alt="" />}
+          </div>
+        )}
         {placeholder && <TabPlaceholder shown={placeholder} onOpenExternal={(url) => void openLink(url)} />}
-        {page && failed && (
+        {page && pageFailed && (
           <div className="br-fail">
-            <h3>{page.kind === "port" ? t("browser.noServer", { port: page.port }) : t("browser.noFile")}</h3>
-            <p>{page.kind === "port" ? t("browser.noServerHint") : t("browser.noFileHint", { path: pageLabel(page) })}</p>
+            <h3>{page.kind === "port" ? t("browser.noServer", { port: page.port }) : t(page.kind === "external" ? "browser.siteFailed" : "browser.noFile")}</h3>
+            <p>{page.kind === "port" ? t("browser.noServerHint") : page.kind === "external" ? t("browser.siteFailedHint") : t("browser.noFileHint", { path: pageLabel(page) })}</p>
             <button type="button" onClick={() => setReload((n) => n + 1)}>
               {t("browser.retry")}
             </button>
+            {page.kind === "external" && (
+              <button type="button" onClick={() => void openLink(view.errorUrl || page.url)}>
+                {t("browser.openOnPhone")}
+              </button>
+            )}
           </div>
         )}
         {showSuggestions && (
           <div className="br-sugg">
-            {bad && <p className="br-bad">{t("browser.badAddress")}</p>}
-            {linksChatId && <ChatPages chatId={linksChatId} filesChatId={chatId} hasPage={!!shown} bad={bad} onPick={visit} />}
+            {bad && <p className="br-bad">{t(native ? "browser.badAddressNative" : "browser.badAddress")}</p>}
+            {linksChatId && <ChatPages chatId={linksChatId} filesChatId={chatId} hasPage={!!shown} bad={bad} onPick={visit} empty={emptyText} />}
             {shown && editing && (
               <button type="button" className="br-row" onPointerDown={(e) => e.preventDefault()} onClick={copyAddress}>
                 <span className="br-kind-box" aria-hidden="true">
@@ -366,7 +454,7 @@ export function Browser({ ptyId, chatId = null, initialPage = null, linksChatId 
                 </span>
               </button>
             )}
-            {!shown && !linksChatId && !bad && <div className="br-empty">{t("browser.empty")}</div>}
+            {!shown && !linksChatId && !bad && <div className="br-empty">{emptyText}</div>}
           </div>
         )}
         {synced && tabsOpen && (

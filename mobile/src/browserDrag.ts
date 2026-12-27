@@ -26,9 +26,11 @@ export function dragTarget(height: number, velocity: number, half: number, full:
  * Lets a finger drag the browser drawer by its handle (grabber and toolbar) and settle on a
  * detent or close. While dragging, the root's translateY follows the finger (compositor only, no layout).
  */
-export function useBrowserDrag(handleRef: RefObject<HTMLElement | null>, rootRef: RefObject<HTMLElement | null>, enabled: boolean, onRelease: (target: Detent | "closed") => void): void {
+export function useBrowserDrag(handleRef: RefObject<HTMLElement | null>, rootRef: RefObject<HTMLElement | null>, enabled: boolean, onRelease: (target: Detent | "closed") => void, motion: { onDragStart?: () => void; onDragEnd?: () => void } = {}): void {
   const release = useRef(onRelease);
   release.current = onRelease;
+  const hooks = useRef(motion);
+  hooks.current = motion;
 
   useEffect(() => {
     const handle = handleRef.current;
@@ -51,6 +53,7 @@ export function useBrowserDrag(handleRef: RefObject<HTMLElement | null>, rootRef
       if (dragging) {
         root!.classList.remove("is-dragging");
         root!.style.removeProperty("transform");
+        hooks.current.onDragEnd?.();
       }
       dragging = false;
     }
@@ -75,6 +78,7 @@ export function useBrowserDrag(handleRef: RefObject<HTMLElement | null>, rootRef
         // Capturing earlier would steal the grabber's click.
         handle!.setPointerCapture(e.pointerId);
         root!.classList.add("is-dragging");
+        hooks.current.onDragStart?.();
       }
       height = Math.min(Math.max(startHeight - dy, 0), fullHeight());
       root!.style.transform = `translateY(${fullHeight() - height}px)`;

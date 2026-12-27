@@ -11,6 +11,7 @@ pub mod connlog;
 #[cfg(mobile)]
 mod deeplink;
 pub mod link;
+mod native_browser;
 mod preview;
 mod reconnect;
 mod secure;
@@ -37,7 +38,7 @@ use tokio::sync::{watch, Notify};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[allow(unused_mut)]
-    let mut builder = tauri::Builder::default().plugin(tauri_plugin_opener::init()).plugin(secure::init()).plugin(background::init()).plugin(speech::init()).plugin(photos::init()).plugin(remote_dictation::init()).plugin(widgets::init()).plugin(updater::init());
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_opener::init()).plugin(secure::init()).plugin(background::init()).plugin(speech::init()).plugin(photos::init()).plugin(native_browser::init()).plugin(remote_dictation::init()).plugin(widgets::init()).plugin(updater::init());
     #[cfg(mobile)]
     {
         builder = builder.plugin(tauri_plugin_barcode_scanner::init()).plugin(tauri_plugin_biometric::init()).plugin(tauri_plugin_deep_link::init()).plugin(tauri_plugin_haptics::init());
@@ -105,6 +106,13 @@ pub fn run() {
             commands::take_pending_tab,
             commands::unpair,
             tunnel::preview_tunnel,
+            native_browser::nb_available,
+            native_browser::nb_open,
+            native_browser::nb_bounds,
+            native_browser::nb_visible,
+            native_browser::nb_freeze,
+            native_browser::nb_go,
+            native_browser::nb_close,
             photos::photos_permission,
             photos::recent_images,
             photos::read_image,
