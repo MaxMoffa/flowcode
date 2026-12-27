@@ -106,6 +106,11 @@ export function fetchPendingCrash(): Promise<PendingCrash | null> {
   return invoke<PendingCrash | null>("crash_pending");
 }
 
+/** Report `id` even if already closed; without an id, the newest one with a diagnosis. */
+export function fetchCrashReport(id?: string): Promise<PendingCrash | null> {
+  return invoke<PendingCrash | null>("crash_report", { id: id ?? null });
+}
+
 export function dismissCrash(id: string, mute: boolean): Promise<void> {
   return invoke<void>("crash_dismiss", { id, mute });
 }

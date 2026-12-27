@@ -64,6 +64,8 @@ const ISSUE_URL: &str = "https://github.com/MaxMoffa/flowcode/issues/new";
 const MAX_URL_LEN: usize = 7500;
 const PENDING_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 3600);
 const TITLE_MAX: usize = 120;
+/// Closed reports kept so the diagnosis chat can still open them.
+const CLOSED_KEEP: usize = 5;
 
 // ---------------------------------------------------------------- files
 
@@ -241,13 +243,22 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {
 }
 
 fn pending_files(dir: &Path) -> Vec<PathBuf> {
+    report_files(dir, "pending-")
+}
+
+/// Reports the user has acted on: no longer shown by themselves, only when asked for.
+fn closed_files(dir: &Path) -> Vec<PathBuf> {
+    report_files(dir, "closed-")
+}
+
+fn report_files(dir: &Path, prefix: &str) -> Vec<PathBuf> {
     let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
     rd.flatten()
         .map(|e| e.path())
         .filter(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("pending-") && n.ends_with(".json"))
+                .is_some_and(|n| n.starts_with(prefix) && n.ends_with(".json"))
         })
         .collect()
 }
@@ -810,7 +821,7 @@ fn query_coredump(_pid: u32, _started_at: u64) -> Option<CoreInfo> {
 
 fn detect(dir: &Path, app_data: &Path, own_pid: u32) {
     // Old reports nobody acted on are stale; drop them.
-    for p in pending_files(dir) {
+    for p in pending_files(dir).into_iter().chain(closed_files(dir)) {
         let old = std::fs::metadata(&p)
             .and_then(|m| m.modified())
             .ok()
@@ -1828,7 +1839,32 @@ fn insert_diagnosis(body: &str, d: &Diagnosis) -> String {
     }
 }
 
-/// Removes the diagnoses whose report is gone (dismissed or reported).
+/// The file of report `id`, still waiting or already closed.
+fn report_path(dir: &Path, id: &str) -> Option<PathBuf> {
+    ["pending", "closed"].iter().map(|kind| dir.join(format!("{kind}-{id}.json"))).find(|p| p.is_file())
+}
+
+/// Puts report `id` aside: it is not offered again, but its diagnosis chat can still open it.
+fn close_report(dir: &Path, id: &str) {
+    let pending = dir.join(format!("pending-{id}.json"));
+    if pending.is_file() && std::fs::rename(&pending, dir.join(format!("closed-{id}.json"))).is_err() {
+        // It must not come back at every start.
+        let _ = std::fs::remove_file(&pending);
+    }
+    let mut closed: Vec<(u64, PathBuf)> = closed_files(dir)
+        .into_iter()
+        .map(|p| (read_json::<CrashReport>(&p).map_or(0, |r| r.crashed_at.unwrap_or(r.started_at)), p))
+        .collect();
+    closed.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+    // The one just closed stays, however old its crash.
+    let extra = closed.into_iter().filter(|(_, p)| !p.ends_with(format!("closed-{id}.json"))).skip(CLOSED_KEEP - 1);
+    for (_, p) in extra {
+        let _ = std::fs::remove_file(p);
+    }
+    drop_orphan_diagnoses(dir);
+}
+
+/// Removes the diagnoses whose report is gone.
 fn drop_orphan_diagnoses(dir: &Path) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for path in rd.flatten().map(|e| e.path()) {
@@ -1840,21 +1876,21 @@ fn drop_orphan_diagnoses(dir: &Path) {
         else {
             continue;
         };
-        if !dir.join(format!("pending-{id}.json")).exists() {
+        if report_path(dir, id).is_none() {
             let _ = std::fs::remove_file(&path);
         }
     }
 }
 
-/// Whether `id` is a report still waiting for the user (what a diagnosis chat may be started for).
-pub(crate) fn report_pending(id: &str) -> bool {
-    valid_id(id) && crash_dir().is_ok_and(|dir| dir.join(format!("pending-{id}.json")).is_file())
+/// Whether report `id` is still there, waiting or closed (what a diagnosis chat may be started for).
+pub(crate) fn report_exists(id: &str) -> bool {
+    valid_id(id) && crash_dir().is_ok_and(|dir| report_path(dir, id).is_some())
 }
 
 /// The `attach_crash_diagnosis` tool of the diagnosis chat of report `id`: stores the checked diagnosis next to
 /// the report (a second call replaces the first) and tells the window (`crash-diagnosis`).
 pub(crate) fn attach_diagnosis(app: &tauri::AppHandle, id: &str, agent: &str, args: &serde_json::Value) -> Result<String, String> {
-    if !report_pending(id) {
+    if !report_exists(id) {
         return Err("this crash report no longer exists".to_string());
     }
     let dir = crash_dir()?;
@@ -1943,22 +1979,45 @@ pub async fn crash_pending() -> Result<Option<PendingCrash>, String> {
             pending_files(dir).iter().filter_map(|p| read_json::<CrashReport>(p)).collect();
         reports.sort_by_key(|r| r.crashed_at.unwrap_or(r.started_at));
         let other_count = reports.len().saturating_sub(1);
-        Ok(reports.pop().map(|mut report| {
-            let diagnosis = read_json::<Diagnosis>(&diagnosis_path(dir, &report.id));
-            if let Some(d) = &diagnosis {
-                report.body = insert_diagnosis(&report.body, d);
-            }
-            let memory_log = dir.parent().map(|p| p.join("memory.log")).filter(|p| p.is_file());
-            PendingCrash {
-                report,
-                other_count,
-                diagnosis,
-                dir: dir.to_string_lossy().into_owned(),
-                memory_log: memory_log.map(|p| p.to_string_lossy().into_owned()),
-            }
-        }))
+        Ok(reports.pop().map(|report| with_diagnosis(dir, report, other_count)))
     })
     .await
+}
+
+/// The report `id` even if already closed, for its diagnosis chat; without an id
+/// (a restored chat no longer knows it) the newest one an agent diagnosed.
+#[tauri::command]
+pub async fn crash_report(id: Option<String>) -> Result<Option<PendingCrash>, String> {
+    crate::blocking(move || {
+        let dir = crash_dir()?;
+        let report = match id {
+            Some(id) if !valid_id(&id) => return Err("invalid crash id".to_string()),
+            Some(id) => report_path(dir, &id).and_then(|p| read_json::<CrashReport>(&p)),
+            None => pending_files(dir)
+                .iter()
+                .chain(&closed_files(dir))
+                .filter_map(|p| read_json::<CrashReport>(p))
+                .filter(|r| diagnosis_path(dir, &r.id).is_file())
+                .max_by_key(|r| r.crashed_at.unwrap_or(r.started_at)),
+        };
+        Ok(report.map(|report| with_diagnosis(dir, report, 0)))
+    })
+    .await
+}
+
+fn with_diagnosis(dir: &Path, mut report: CrashReport, other_count: usize) -> PendingCrash {
+    let diagnosis = read_json::<Diagnosis>(&diagnosis_path(dir, &report.id));
+    if let Some(d) = &diagnosis {
+        report.body = insert_diagnosis(&report.body, d);
+    }
+    let memory_log = dir.parent().map(|p| p.join("memory.log")).filter(|p| p.is_file());
+    PendingCrash {
+        report,
+        other_count,
+        diagnosis,
+        dir: dir.to_string_lossy().into_owned(),
+        memory_log: memory_log.map(|p| p.to_string_lossy().into_owned()),
+    }
 }
 
 #[tauri::command]
@@ -1978,8 +2037,7 @@ pub async fn crash_dismiss(id: String, mute: bool) -> Result<(), String> {
                 }
             }
         }
-        let _ = std::fs::remove_file(path);
-        let _ = std::fs::remove_file(diagnosis_path(dir, &id));
+        close_report(dir, &id);
         Ok(())
     })
     .await
@@ -2026,6 +2084,25 @@ pub fn crash_simulate(webview: tauri::Webview, kind: String) -> Result<(), Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closed_reports_can_be_found_again_and_are_capped() {
+        let dir = std::env::temp_dir().join(format!("fc-closed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for i in 0..CLOSED_KEEP + 2 {
+            let id = format!("a{i}");
+            std::fs::write(dir.join(format!("pending-{id}.json")), "{}").unwrap();
+            std::fs::write(diagnosis_path(&dir, &id), "{}").unwrap();
+            close_report(&dir, &id);
+            assert!(report_path(&dir, &id).is_some(), "the one just closed stays");
+            assert!(diagnosis_path(&dir, &id).is_file());
+        }
+        assert!(pending_files(&dir).is_empty());
+        assert_eq!(closed_files(&dir).len(), CLOSED_KEEP);
+        assert_eq!(report_files(&dir, "diagnosis-").len(), CLOSED_KEEP, "a pruned report takes its diagnosis along");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// Reads this machine's real Event Log; run by hand with
     /// `cargo test crash::tests::live_event_log -- --ignored --nocapture`.

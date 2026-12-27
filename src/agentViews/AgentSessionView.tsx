@@ -30,7 +30,7 @@ import type { ProfileEntry } from "../profiles/profiles";
 import { agentView, resolveAcpView, useAgentViews, viewLabel } from "./registry";
 import { isProviderAuthError } from "../../shared/providerAuth";
 import { OfflineIcon } from "../net/OfflineIcon";
-import { DiagnosisBanner } from "../crash/DiagnosisChatParts";
+import { DiagnosisBanner, DiagnosisReportContext } from "../crash/DiagnosisChatParts";
 import { reportDiagnosisChat, type ChatDiagnosis } from "../crash/diagnosis";
 import type { AgentViewProps } from "./types";
 
@@ -393,7 +393,7 @@ function AgentSessionViewInner({
           </AgentHeader>
           {!model.task && !hidden && <AddFolderStrip tabId={tabId} cwd={cwd} shell={shell} />}
 
-          {diagnosis && <DiagnosisBanner when={diagnosis.when} />}
+          {diagnosis && <DiagnosisBanner when={diagnosis.when} reportId={diagnosis.reportId} />}
           {authRequired && showView && (
             <div className="chat-auth-banner" role="alert">
               <span className="chat-auth-symbol" aria-hidden="true">!</span>
@@ -404,9 +404,11 @@ function AgentSessionViewInner({
           {mountedViewRef.current && (
             <div style={{ display: showView ? "contents" : "none" }}>
             {View && (
+              <DiagnosisReportContext.Provider value={diagnosisId}>
               <Suspense fallback={null}>
                 <View session={chat} agent={agent} hidden={hidden || !showView} cwd={cwd} title={title} onSwitchView={switchView} onOpenFile={onOpenFile} openSubagent={nav.sub} onOpenSubagent={nav.open} onOpenDelegate={onOpenDelegate ? (delegate) => onOpenDelegate(delegate, chat.wslDistro) : undefined} rotations={rotations} onSwitchAccount={onSwitchAccount} onHandoffAgent={onHandoffAgent} onSwitchSettled={onSwitchSettled} onOpenPrevious={onOpenPrevious} handoffStartRef={handoffStartRef} renderHandoff={handoffAllowed ? ({ onBack, onDone }) => handoffPanelOf(onBack, onDone) : undefined} />
               </Suspense>
+              </DiagnosisReportContext.Provider>
             )}
             </div>
           )}

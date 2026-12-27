@@ -6,16 +6,30 @@
 .crash-dialog {
   --modal-w: 520px;
   --modal-pad: 0;
+  /* Never taller than the window: the content scrolls, the buttons stay in sight. */
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 32px);
+  box-sizing: border-box;
   overflow: hidden;
   border-radius: 14px;
   background: var(--menu-surface);
 }
 
 .crash-main {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 22px 24px 20px;
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+/* In a scrolling column the blocks would shrink before it scrolls. */
+.crash-main > * {
+  flex: none;
 }
 
 .crash-head {
@@ -206,7 +220,9 @@
 
 /* Footer, separated from the content by a rule. */
 .crash-foot {
+  flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 14px 24px;

@@ -55,8 +55,9 @@ export function reportDiagnosisChat(reportId: string, status: DiagnosisChatRepor
   window.dispatchEvent(new CustomEvent<DiagnosisChatReport>(DIAGNOSIS_CHAT, { detail: { reportId, status } }));
 }
 
-export function showCrashReport(): void {
-  window.dispatchEvent(new Event(DIAGNOSIS_SHOW));
+/** `reportId`: the chat's own report; a restored chat no longer knows it. */
+export function showCrashReport(reportId?: string): void {
+  window.dispatchEvent(new CustomEvent<string | undefined>(DIAGNOSIS_SHOW, { detail: reportId }));
 }
 
 /** Subscribes to one of the events above for as long as the caller is mounted. */

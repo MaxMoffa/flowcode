@@ -2078,6 +2078,8 @@ export const it = {
   "crash.diag.pill.noResult": "Analisi senza esito",
   "crash.diag.pill.noResultSub": "L'agente non ha allegato una diagnosi.",
   "crash.diag.pill.openReport": "Apri il report",
+  "crash.diag.pill.missing": "Report non più disponibile",
+  "crash.diag.pill.missingSub": "È stato rimosso da questo computer.",
   "crash.diag.pill.parked": "Report del crash in attesa",
   "crash.diag.pill.parkedSub": "Ti aspetta con la diagnosi dell'agente.",
   "crash.diag.tab": "Diagnosi crash",

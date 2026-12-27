@@ -17,6 +17,7 @@ import {
   diagnosisPrompt,
   dismissAllCrashes,
   dismissCrash,
+  fetchCrashReport,
   fetchPendingCrash,
   issueUrl,
   technicalLine,
@@ -40,6 +41,8 @@ import {
 /** The backend re-checks the Windows Event Log about 20 s after start, so a
  * first empty answer is asked again once after this delay. */
 const RECHECK_DELAY_MS = 30_000;
+/** How long "the report is no longer there" stays on screen. */
+const MISSING_MS = 5_000;
 
 /** Where the agent's analysis of the crash stands. `worked`: the chat has had a turn, so going idle again means it is over. */
 type Analysis = { kind: "idle" } | { kind: "analyzing"; agent: AgentCli; worked: boolean } | { kind: "noResult"; agent: AgentCli };
@@ -192,9 +195,24 @@ export function CrashReportDialog() {
   const pendingIdRef = useRef(pendingId);
   pendingIdRef.current = pendingId;
 
+  // The diagnosis chat asked for a report that no longer exists.
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    if (!missing) return;
+    const id = setTimeout(() => setMissing(false), MISSING_MS);
+    return () => clearTimeout(id);
+  }, [missing]);
+
   const show = useCallback((found: PendingCrash) => {
     setPending(found);
     setBody(found.report.body);
+    setMissing(false);
+    if (found.report.id === pendingIdRef.current) return;
+    // Another report, or one opened again: nothing of the last one carries over.
+    setNote("");
+    setOpen(false);
+    setMute(false);
+    setBusy(false);
   }, []);
 
   // A page of this run died (another window's, or this one's before the listener): show it now,
@@ -250,13 +268,13 @@ export function CrashReportDialog() {
     const unlisten = listen<{ reportId: string }>("crash-diagnosis", (e) => {
       if (e.payload.reportId !== pendingIdRef.current) return;
       setAnalysis({ kind: "idle" });
-      void fetchPendingCrash().then(
+      void fetchCrashReport(e.payload.reportId).then(
         (found) => {
-          if (!live || !found || found.report.id !== e.payload.reportId) return;
+          if (!live || !found || found.report.id !== pendingIdRef.current) return;
           show(found);
           setParked(false);
         },
-        (err: unknown) => console.warn("crash_pending failed", err),
+        (err: unknown) => console.warn("crash_report failed", err),
       );
     });
     return () => {
@@ -277,18 +295,37 @@ export function CrashReportDialog() {
     });
   });
 
-  /** Brings the report back (also from the diagnosis chat); a late diagnosis is picked up too. */
-  const showReport = useCallback(() => {
-    setParked(false);
-    void fetchPendingCrash().then(
-      (found) => {
-        if (found && found.report.id === pendingIdRef.current && found.diagnosis) show(found);
-      },
-      () => {},
-    );
-    setAnalysis((a) => (a.kind === "noResult" ? { kind: "idle" } : a));
-  }, [show]);
-  useDiagnosisEvent<undefined>("show", showReport);
+  /** Brings the report back; a late diagnosis is picked up too. From the diagnosis chat `id` is its own
+   * report, which may have been closed in the meantime: it is read again from disk. */
+  const showReport = useCallback(
+    (id?: string) => {
+      const current = pendingIdRef.current;
+      const same = current !== undefined && (id === undefined || id === current);
+      if (same) {
+        setParked(false);
+        setAnalysis((a) => (a.kind === "noResult" ? { kind: "idle" } : a));
+      }
+      void fetchCrashReport(same ? current : id).then(
+        (found) => {
+          if (same) {
+            // Edits to the text are kept unless there is a diagnosis to add.
+            if (found?.diagnosis && found.report.id === pendingIdRef.current) show(found);
+          } else if (found) {
+            show(found);
+            setParked(false);
+            setAnalysis({ kind: "idle" });
+            setChatOpen(id !== undefined);
+          } else setMissing(true);
+        },
+        (err: unknown) => {
+          console.warn("crash_report failed", err);
+          if (!same) setMissing(true);
+        },
+      );
+    },
+    [show],
+  );
+  useDiagnosisEvent<string | undefined>("show", showReport);
 
   /** "Not now": the report is discarded (shown once), plus the older ones
    * when there are any. Also used by Escape. */
@@ -321,7 +358,15 @@ export function CrashReportDialog() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [visible, notNow]);
 
-  if (!pending) return null;
+  const missingPill = missing && (
+    <div className="crash-pill" role="status">
+      <div className="crash-pill-text">
+        <b>{t("crash.diag.pill.missing")}</b>
+        <span>{t("crash.diag.pill.missingSub")}</span>
+      </div>
+    </div>
+  );
+  if (!pending) return missingPill ? createPortal(missingPill, document.body) : null;
 
   const { report, otherCount, diagnosis } = pending;
   const when = new Date(report.crashedAt ?? report.startedAt).toLocaleString(language, {
@@ -426,7 +471,6 @@ export function CrashReportDialog() {
   if (kind === "machine") {
     footer = (
       <>
-        {muteBox}
         <span className="crash-spacer" />
         <button type="button" className="crash-btn is-ghost" disabled={busy} onClick={() => void sendReport()}>
           {t("crash.diag.reportAnyway")}
@@ -500,7 +544,7 @@ export function CrashReportDialog() {
           </button>
         </>
       ) : (
-        <button type="button" className="crash-btn is-ghost is-sm" onClick={showReport}>
+        <button type="button" className="crash-btn is-ghost is-sm" onClick={() => showReport()}>
           {t("crash.diag.pill.openReport")}
         </button>
       )}
@@ -509,7 +553,7 @@ export function CrashReportDialog() {
 
   return createPortal(
     <>
-      {pill}
+      {pill || missingPill}
       {visible && (
         // No dismiss on backdrop click: dismissing discards the report for good,
         // too costly for a stray click. Escape and "Not now" remain.
@@ -575,7 +619,7 @@ export function CrashReportDialog() {
                 </svg>
                 <span>{t("crash.privacy")}</span>
               </div>
-              {kind !== "machine" && muteBox}
+              {muteBox}
             </div>
 
             <div className="crash-foot">{footer}</div>

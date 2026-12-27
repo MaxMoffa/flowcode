@@ -2072,6 +2072,8 @@ export const en: Record<MessageKey, string> = {
   "crash.diag.pill.noResult": "Analysis without a result",
   "crash.diag.pill.noResultSub": "The agent did not attach a diagnosis.",
   "crash.diag.pill.openReport": "Open the report",
+  "crash.diag.pill.missing": "Report no longer available",
+  "crash.diag.pill.missingSub": "It was removed from this computer.",
   "crash.diag.pill.parked": "Crash report waiting",
   "crash.diag.pill.parkedSub": "It is waiting for you, with the agent's diagnosis.",
   "crash.diag.tab": "Crash diagnosis",

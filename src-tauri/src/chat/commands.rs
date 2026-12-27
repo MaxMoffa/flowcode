@@ -31,7 +31,7 @@ pub async fn chat_start(
 ) -> Result<ChatStarted, String> {
     let owner = window.label().to_string();
     // A diagnosis chat (the id of the crash report it investigates) gets the diagnosis tool whatever the settings say.
-    if diagnosis.as_deref().is_some_and(|id| !crate::crash::report_pending(id)) {
+    if diagnosis.as_deref().is_some_and(|id| !crate::crash::report_exists(id)) {
         return Err("this crash report no longer exists".to_string());
     }
     let tools = ToolsConfig { diagnosis: diagnosis.clone(), ..tools.unwrap_or_default() };

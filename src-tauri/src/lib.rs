@@ -304,6 +304,7 @@ pub fn run() {
             spellcheck::spell_add,
             spellcheck::spell_open_language_settings,
             crash::crash_pending,
+            crash::crash_report,
             diagnostics::diag_summary,
             diagnostics::diag_open_folder,
             diagnostics::diag_build_package,
