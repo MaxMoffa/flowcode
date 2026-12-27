@@ -5,10 +5,18 @@
 //! every process in the job and the system commit, writes it to
 //! `<app_data>/memory.log` (picked up by scripts/collect-crash-report.ps1),
 //! and warns the user with a toast before Windows runs out.
+//!
+//! The system commit alone is read every `POLL`: a build or a script can take the
+//! last 10 GiB in seconds, and WebView2 aborts on the first allocation Windows
+//! refuses. A jump under pressure is sampled at once, and `exhausted` tells the
+//! restart box and the crash report that memory was the reason.
 
 /// How often the job is sampled.
 #[cfg(windows)]
 const TICK: std::time::Duration = std::time::Duration::from_secs(60);
+/// How often the system commit is read in between (one cheap call).
+#[cfg(windows)]
+const POLL: std::time::Duration = std::time::Duration::from_secs(2);
 /// Quiet periods still get a line this often, as a baseline.
 #[cfg(windows)]
 const BASELINE_EVERY_TICKS: u32 = 10;
@@ -26,6 +34,20 @@ const TOAST_SYSTEM_PCT: u64 = 90;
 const TOAST_MIN_CHILD_BYTES: u64 = 2 * GIB;
 #[cfg(windows)]
 const TOAST_QUIET: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+/// From here the next allocation may fail: warned again even within `TOAST_QUIET`.
+#[cfg(any(windows, test))]
+const CRITICAL_SYSTEM_PCT: u64 = 95;
+#[cfg(windows)]
+const CRITICAL_QUIET: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+/// Under pressure, a rise of this many points since the last sample is sampled at once.
+#[cfg(any(windows, test))]
+const JUMP_PCT: u64 = 3;
+/// How long a critical reading explains a crash.
+#[cfg(windows)]
+const EXHAUSTED_FOR_MS: u64 = 60_000;
+/// When the commit was last critical (epoch ms), and the highest share read then.
+#[cfg(windows)]
+static CRITICAL: std::sync::Mutex<Option<(u64, u64)>> = std::sync::Mutex::new(None);
 #[cfg(windows)]
 const LOG_CAP_BYTES: u64 = 256 * 1024;
 #[cfg(windows)]
@@ -45,6 +67,40 @@ pub(crate) fn start(app: &tauri::AppHandle) {
     let _ = app;
 }
 
+/// The share of the commit limit in use (percent) when Windows was out of memory
+/// within the last minute; None otherwise. Always None off Windows.
+pub(crate) fn exhausted() -> Option<u64> {
+    #[cfg(windows)]
+    {
+        poll_commit();
+        let critical = *CRITICAL.lock().unwrap_or_else(|e| e.into_inner());
+        critical.filter(|(at, _)| crate::util::now_ms().saturating_sub(*at) < EXHAUSTED_FOR_MS).map(|(_, pct)| pct)
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// Reads the system commit share, remembering when it is critical.
+#[cfg(windows)]
+fn poll_commit() -> u64 {
+    let (used, limit) = system_commit();
+    let pct = if limit > 0 { used * 100 / limit } else { 0 };
+    if pct >= CRITICAL_SYSTEM_PCT {
+        let now = crate::util::now_ms();
+        let mut critical = CRITICAL.lock().unwrap_or_else(|e| e.into_inner());
+        let peak = critical.filter(|(at, _)| now.saturating_sub(*at) < EXHAUSTED_FOR_MS).map_or(pct, |(_, p)| p.max(pct));
+        *critical = Some((now, peak));
+    }
+    pct
+}
+
+/// Whether a reading between two samples is worth a sample of its own: it just
+/// became critical, or jumped under pressure.
+#[cfg(any(windows, test))]
+fn sample_now(pct: u64, sampled: u64) -> bool {
+    (pct >= CRITICAL_SYSTEM_PCT && sampled < CRITICAL_SYSTEM_PCT) || (pct >= 90 && pct >= sampled + JUMP_PCT)
+}
+
 #[cfg(windows)]
 struct Sample {
     pid: u32,
@@ -58,10 +114,18 @@ fn run(app: tauri::AppHandle, log: std::path::PathBuf) {
     let mut last_logged_job = 0u64;
     let mut job_peak = 0u64;
     let mut last_toast: Option<std::time::Instant> = None;
+    let mut sampled_pct = 0u64;
     log_line(&log, &format!("watch started, Flowcode {} pid {}", env!("CARGO_PKG_VERSION"), std::process::id()));
     loop {
-        std::thread::sleep(TICK);
-        ticks = ticks.wrapping_add(1);
+        let since = std::time::Instant::now();
+        let mut jumped = false;
+        while !jumped && since.elapsed() < TICK {
+            std::thread::sleep(POLL);
+            jumped = sample_now(poll_commit(), sampled_pct);
+        }
+        if !jumped {
+            ticks = ticks.wrapping_add(1);
+        }
         let mut samples: Vec<Sample> = crate::process_job::pids()
             .into_iter()
             .filter_map(|pid| private_bytes(pid).map(|(private, peak)| Sample { pid, private, peak }))
@@ -72,6 +136,7 @@ fn run(app: tauri::AppHandle, log: std::path::PathBuf) {
         let gui = private_bytes(std::process::id()).map_or(0, |(p, _)| p);
         let (used, limit) = system_commit();
         let pct = if limit > 0 { used * 100 / limit } else { 0 };
+        sampled_pct = pct;
 
         let heavy = job >= HEAVY_JOB_BYTES || pct >= HEAVY_SYSTEM_PCT;
         let grew = job >= last_logged_job + GIB;
@@ -97,7 +162,7 @@ fn run(app: tauri::AppHandle, log: std::path::PathBuf) {
             );
         }
 
-        let quiet = last_toast.is_some_and(|t| t.elapsed() < TOAST_QUIET);
+        let quiet = last_toast.is_some_and(|t| t.elapsed() < if pct >= CRITICAL_SYSTEM_PCT { CRITICAL_QUIET } else { TOAST_QUIET });
         if let Some(worst) = samples.first().filter(|s| s.private >= TOAST_MIN_CHILD_BYTES) {
             if pct >= TOAST_SYSTEM_PCT && !quiet {
                 last_toast = Some(std::time::Instant::now());
@@ -210,8 +275,13 @@ fn warn(app: &tauri::AppHandle, name: &str, pid: u32, bytes: u64, pct: u64) {
         labels.into_iter().next().unwrap_or_default()
     };
     let title = tr("Memoria quasi esaurita", "Memory almost exhausted").to_string();
+    let risk = if pct >= CRITICAL_SYSTEM_PCT {
+        tr(" Chiudi qualcosa: Windows potrebbe interrompere Flowcode e altri programmi.", " Close something: Windows may stop Flowcode and other programs.")
+    } else {
+        ""
+    };
     let body = format!(
-        "{name} (PID {pid}) {} {}. {} {pct}%.",
+        "{name} (PID {pid}) {} {}. {} {pct}%.{risk}",
         tr("usa", "is using"),
         gib(bytes),
         tr("Memoria di sistema al", "System memory at"),
@@ -282,7 +352,17 @@ fn log_line(path: &std::path::Path, text: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::redact;
+    use super::{redact, sample_now};
+
+    #[test]
+    fn samples_early_only_when_pressure_rises() {
+        assert!(!sample_now(80, 40), "a jump far from the limit can wait");
+        assert!(sample_now(91, 80));
+        assert!(!sample_now(92, 91));
+        assert!(sample_now(95, 94), "just became critical");
+        assert!(!sample_now(96, 95), "already sampled as critical");
+        assert!(sample_now(99, 96));
+    }
 
     #[test]
     fn secrets_are_hidden() {

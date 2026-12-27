@@ -1471,6 +1471,9 @@ fn build_webview_report(
     if !code.is_empty() {
         body.push_str(&format!("- Exit code: `{code}`\n"));
     }
+    if let Some(pct) = crate::mem_watch::exhausted() {
+        body.push_str(&format!("- Likely cause: Windows ran out of memory (system commit at {pct}% of its limit within the last minute)\n"));
+    }
     if let Some(m) = message {
         body.push_str(&format!("- Error:\n```\n{}\n```\n", m.chars().take(UI_MESSAGE_MAX).collect::<String>()));
     }

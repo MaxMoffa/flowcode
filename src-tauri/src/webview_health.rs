@@ -159,6 +159,10 @@ fn ask_restart(app: &AppHandle, window: Option<String>) {
             "L'interfaccia di questa finestra si è interrotta più volte di seguito.\n\nRiavviare Flowcode? I programmi e gli agenti in esecuzione verranno fermati.\n\nNo chiude solo questa finestra.",
             "This window's interface stopped several times in a row.\n\nRestart Flowcode? Running programs and agents will be stopped.\n\nNo closes this window only.",
         ),
+        None if crate::mem_watch::exhausted().is_some() => tr(
+            "Windows ha esaurito la memoria e ha interrotto l'interfaccia di Flowcode.\n\nPrima di riavviare chiudi i programmi che ne usano di più. Riavviare Flowcode ora? I programmi e gli agenti in esecuzione verranno fermati.\n\nNo chiude l'app.",
+            "Windows ran out of memory and Flowcode's interface stopped.\n\nClose the programs using the most before restarting. Restart Flowcode now? Running programs and agents will be stopped.\n\nNo closes the app.",
+        ),
         None => tr(
             "L'interfaccia di Flowcode si è interrotta e non può essere ricaricata.\n\nRiavviare Flowcode ora? I programmi e gli agenti in esecuzione verranno fermati.\n\nNo chiude l'app.",
             "Flowcode's interface stopped and can't be reloaded.\n\nRestart Flowcode now? Running programs and agents will be stopped.\n\nNo closes the app.",
