@@ -10,6 +10,8 @@
 //! last 10 GiB in seconds, and WebView2 aborts on the first allocation Windows
 //! refuses. A jump under pressure is sampled at once, and `exhausted` tells the
 //! restart box and the crash report that memory was the reason.
+//!
+//! The same poll drives `mem_relief`, which gives memory back near the limit.
 
 /// How often the job is sampled.
 #[cfg(windows)]
@@ -36,7 +38,7 @@ const TOAST_MIN_CHILD_BYTES: u64 = 2 * GIB;
 const TOAST_QUIET: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 /// From here the next allocation may fail: warned again even within `TOAST_QUIET`.
 #[cfg(any(windows, test))]
-const CRITICAL_SYSTEM_PCT: u64 = 95;
+pub(crate) const CRITICAL_SYSTEM_PCT: u64 = 95;
 #[cfg(windows)]
 const CRITICAL_QUIET: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 /// Under pressure, a rise of this many points since the last sample is sampled at once.
@@ -50,7 +52,7 @@ const EXHAUSTED_FOR_MS: u64 = 60_000;
 static CRITICAL: std::sync::Mutex<Option<(u64, u64)>> = std::sync::Mutex::new(None);
 #[cfg(windows)]
 const LOG_CAP_BYTES: u64 = 256 * 1024;
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 const GIB: u64 = 1024 * 1024 * 1024;
 
 pub(crate) fn start(app: &tauri::AppHandle) {
@@ -78,6 +80,32 @@ pub(crate) fn exhausted() -> Option<u64> {
     }
     #[cfg(not(windows))]
     None
+}
+
+/// Whether there is commit left to start something heavy (a new webview): a fresh reading. Always true off Windows.
+pub(crate) fn has_room() -> bool {
+    #[cfg(windows)]
+    {
+        let (used, limit) = system_commit();
+        room(used, limit)
+    }
+    #[cfg(not(windows))]
+    true
+}
+
+/// `has_room` of one reading; an unreadable one (no limit) does not hold anything back.
+#[cfg(any(windows, test))]
+fn room(used: u64, limit: u64) -> bool {
+    limit == 0 || (used * 100 / limit < CRITICAL_SYSTEM_PCT && limit.saturating_sub(used) >= GIB)
+}
+
+/// A line in memory.log from elsewhere (`mem_relief`).
+#[cfg(windows)]
+pub(crate) fn note(app: &tauri::AppHandle, text: &str) {
+    use tauri::Manager;
+    if let Ok(dir) = app.path().app_data_dir() {
+        log_line(&dir.join("memory.log"), text);
+    }
 }
 
 /// Reads the system commit share, remembering when it is critical.
@@ -121,7 +149,9 @@ fn run(app: tauri::AppHandle, log: std::path::PathBuf) {
         let mut jumped = false;
         while !jumped && since.elapsed() < TICK {
             std::thread::sleep(POLL);
-            jumped = sample_now(poll_commit(), sampled_pct);
+            let pct = poll_commit();
+            crate::mem_relief::observe(&app, pct);
+            jumped = sample_now(pct, sampled_pct);
         }
         if !jumped {
             ticks = ticks.wrapping_add(1);
@@ -352,7 +382,16 @@ fn log_line(path: &std::path::Path, text: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{redact, sample_now};
+    use super::{redact, room, sample_now, GIB};
+
+    #[test]
+    fn no_room_when_critical_or_under_a_gib_is_left() {
+        assert!(room(50 * GIB, 60 * GIB));
+        assert!(!room(95 * GIB, 100 * GIB), "critical share");
+        assert!(!room(15 * GIB + 1, 16 * GIB), "less than 1 GiB left");
+        assert!(room(14 * GIB, 16 * GIB));
+        assert!(room(0, 0), "unreadable");
+    }
 
     #[test]
     fn samples_early_only_when_pressure_rises() {

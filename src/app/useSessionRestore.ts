@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { AppTab } from "../tabs/types";
 import { isTabColor, sanitizeGroups } from "../tabs/tabGroups";
 import { loadSession, type SavedWindow } from "../session/session";
+import { matchLive, type LiveSessions, type TabInfo } from "../session/revive";
 import { useWindowSession } from "../session/useWindowSession";
 import { prepareEditorClose } from "../editor/closeEditors";
 import { hostNameOf } from "../remoteHosts/remoteHosts";
@@ -20,15 +21,18 @@ import { appWindow, isMainWindow } from "./appWindow";
 /** Reads the previous session (or a tab handed over from another window) back at startup, and keeps saving it. */
 export function useSessionRestore(S: ShellCtx) {
   const {
-    adoptTabRef, chooseClose, editorRefs, latestRef, pendingEditorContentRef, pendingShellOverrideRef,
+    adoptTabRef, chooseClose, editorRefs, latestRef, pendingAttachRef, pendingEditorContentRef, pendingShellOverrideRef,
     restoreContentRef, restoreSessionRef, restoredContentRef, restoredTabIdsRef, sessionChecked, sessionDirtyRef,
     setActiveTabId, setActiveTerminalId, setSessionChecked, setTabGroups, setTabs, t, tabShell, termRefs,
   } = S;
   useEffect(() => {
     let cancelled = false;
 
-    /** Rebuilds one saved window's tabs in this window. */
-    async function applySavedWindow(saved: SavedWindow) {
+    /** Rebuilds one saved window's tabs in this window. `revival`: the window's page died, so the tabs take their
+     * still running sessions back. */
+    async function applySavedWindow(saved: SavedWindow, revival?: { live: LiveSessions; reported: TabInfo[] }) {
+      const match = revival && matchLive(saved.tabs, revival.live, revival.reported);
+      const groups = [...(saved.groups ?? [])];
       const restored: AppTab[] = [];
       const settingsLabel = t("settings.title");
       const changelogLabel = t("changelog.title");
@@ -59,8 +63,13 @@ export function useSessionRestore(S: ShellCtx) {
           // `cmdTitlePathCandidates`) - the real folder is recovered from
           // it rather than dropping the tab back to the start folder.
           const wslDistro = wslDistroOfShell(t.shell);
-          const cwd = dirs[index] ?? "";
+          const ptyId = match?.tabs[index]?.ptyId;
+          // A running shell keeps its folder whatever the check says.
+          const cwd = dirs[index] ?? (ptyId ? t.cwd : "");
           const id = newTabId("tab");
+          if (ptyId) {
+            pendingAttachRef.current.set(id, { ptyId, snapshot: t.content ?? "", afterSeq: t.content !== undefined ? t.seq ?? 0 : 0 });
+          }
           restoredTabIdsRef.current.add(id);
           if (t.content && restoreContentRef.current) restoredContentRef.current.set(id, t.content);
           if (t.shell) pendingShellOverrideRef.current.set(id, t.shell);
@@ -78,9 +87,12 @@ export function useSessionRestore(S: ShellCtx) {
             profileId: t.profileId,
           });
         } else if (t.kind === "chat") {
-          // A folder deleted since can't host the agent: the tab is dropped.
-          if (dirs[index]) {
-            const keepChat = restoreContentRef.current;
+          const live = match?.tabs[index]?.chat;
+          // A folder deleted since can't host the agent: the tab is dropped (unless the agent still runs).
+          if (dirs[index] || live) {
+            // A running chat keeps everything, whatever the setting says about restoring content.
+            const keepChat = restoreContentRef.current || !!live;
+            const sessionId = keepChat ? (live?.prompted ? live.sessionId ?? t.sessionId : t.sessionId) : undefined;
             restored.push({
               kind: "chat",
               id: newTabId("chat"),
@@ -88,11 +100,12 @@ export function useSessionRestore(S: ShellCtx) {
               cwd: t.cwd,
               label: keepChat ? t.label : basename(t.cwd) || CLI_INFO[t.agent as AgentCli].name,
               profileId: t.profileId,
-              sessionId: keepChat ? t.sessionId : undefined,
+              sessionId,
+              rejoinChatId: live?.chatId,
               viewId: t.viewId,
               shell: t.shell,
               // No saved session (or not restoring it): a fresh chat, nothing to resume yet.
-              talked: keepChat && t.sessionId ? undefined : false,
+              talked: live?.prompted || sessionId ? undefined : false,
               lastActiveAt: keepChat ? t.lastActiveAt : undefined,
               peerAccept: t.peerAccept,
               notifyMuted: t.notifyMuted,
@@ -117,10 +130,40 @@ export function useSessionRestore(S: ShellCtx) {
           restored[i] = { ...restored[i], color: isTabColor(t.color) ? t.color : undefined, group: typeof t.group === "string" ? t.group : undefined };
         }
       }
+      for (const info of match?.terminals ?? []) {
+        const id = newTabId("tab");
+        restoredTabIdsRef.current.add(id);
+        pendingAttachRef.current.set(id, { ptyId: info.pty_id, snapshot: "", afterSeq: 0 });
+        const group = info.group ?? undefined;
+        if (group && !groups.some((g) => g.id === group.id)) groups.push(group as (typeof groups)[number]);
+        restored.push(makeTermTab(id, info.cwd, {
+          label: info.label,
+          notifyMuted: info.notify === false ? true : undefined,
+          peerAccept: info.accept ?? undefined,
+          color: isTabColor(info.color) ? info.color : undefined,
+          group: group?.id,
+        }));
+      }
+      for (const live of match?.chats ?? []) {
+        restored.push({
+          kind: "chat",
+          id: newTabId("chat"),
+          agent: live.agent as AgentCli,
+          cwd: live.cwd,
+          label: basename(live.cwd) || CLI_INFO[live.agent as AgentCli].name,
+          profileId: live.profile ?? undefined,
+          sessionId: live.sessionId ?? undefined,
+          shell: live.shell ?? undefined,
+          rejoinChatId: live.chatId,
+        });
+      }
       if (cancelled) return;
+      if (match && (match.release.ptyIds.length > 0 || match.release.chatIds.length > 0)) {
+        invoke("window_release_live", { ptyIds: match.release.ptyIds, chatIds: match.release.chatIds }).catch(() => {});
+      }
       if (restored.length === 0) restored.push(makeTermTab("tab-0", ""));
       const active = restored[Math.min(Math.max(saved.activeIndex, 0), restored.length - 1)];
-      setTabGroups(sanitizeGroups(saved.groups));
+      setTabGroups(sanitizeGroups(groups));
       setTabs(restored);
       setActiveTabId(active.id);
       setActiveTerminalId(active.kind === "terminal" ? active.id : (restored.find((r) => r.kind === "terminal")?.id ?? ""));
@@ -132,7 +175,7 @@ export function useSessionRestore(S: ShellCtx) {
       if (init?.kind === "adopt") {
         adoptTabRef.current(init.transfer, true);
       } else if (init?.kind === "restore") {
-        await applySavedWindow(init.window);
+        await applySavedWindow(init.window, init.revive && init.live ? { live: init.live, reported: init.tabs ?? [] } : undefined);
       } else if (isMainWindow && restoreSessionRef.current) {
         const saved = await loadSession();
         if (saved && !cancelled) {
@@ -166,6 +209,7 @@ export function useSessionRestore(S: ShellCtx) {
       restoredTabIds: restoredTabIdsRef.current,
       terminals: termRefs.current,
       restoredContent: restoredContentRef.current,
+      attaching: pendingAttachRef.current,
       shellOf: tabShell,
     }),
     prepareClose: () => prepareEditorClose(

@@ -25,6 +25,7 @@ mod newtab_background;
 mod notify;
 mod plugins;
 mod profiles;
+mod mem_relief;
 mod mem_watch;
 mod stall_watch;
 #[cfg(windows)]
@@ -96,12 +97,18 @@ fn set_ui_language(language: String) {
     flowcode_shared::i18n::set_language(&language);
 }
 
-/// Releases what the page of window `label` owned: the window was destroyed, or
-/// its page is about to be reloaded after a crash (webview_health.rs).
+/// Releases what window `label` owned, when it is destroyed: its terminals and
+/// chats end with it.
 pub(crate) fn release_window(app: &tauri::AppHandle, label: &str) {
     app.state::<PtyState>().kill_owned_by(label);
-    provider_auth::cancel_owner(&format!("desktop:{label}"));
     app.state::<chat::ChatState>().kill_owned_by(label);
+    release_page(app, label);
+}
+
+/// Releases what only the window's current page can use. Also run when the page
+/// is replaced after a crash (webview_health.rs), where terminals and chats stay.
+pub(crate) fn release_page(app: &tauri::AppHandle, label: &str) {
+    provider_auth::cancel_owner(&format!("desktop:{label}"));
     app.state::<std::sync::Arc<remote_client::RemoteClients>>().forget_window(label);
     app.state::<dictation::DictationState>().forget(label);
     app.state::<watcher::DirWatchers>().forget(label);
@@ -166,24 +173,16 @@ pub fn run() {
             // The main window is declared in tauri.conf.json with `create: false`, so a headless host
             // (no display, one container) never opens it; the desktop builds it here from that same entry.
             if !headless::active() {
-                let config = app.config().app.windows.first().ok_or("tauri.conf.json declares no window")?.clone();
-                tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.build()?;
+                let window = windows::build_app_window(app.handle(), "main")?;
+                let _ = window.show();
+                let _ = window.set_focus();
             }
             #[cfg(target_os = "windows")]
             {
-                // The `unstable` tauri feature (needed for the native browser
-                // child webviews) builds every window's own webview as a
-                // "child" one, and Tauri then skips attaching the invisible
-                // resize borders undecorated windows need on Windows: the
-                // window could not be resized from its edges. Re-setting
-                // `resizable` attaches them.
-                for w in app.webview_windows().values() {
-                    let _ = w.set_resizable(true);
-                }
                 // On its own thread: `setup()` runs on the main/event-loop
                 // thread, and this app's window is already shown by the
-                // time `setup()` runs (see tauri.conf.json - not created
-                // lazily here) - blocking this closure on warmup_conpty's
+                // time `setup()` runs (shown just above, not created
+                // lazily) - blocking this closure on warmup_conpty's
                 // own child.wait() would freeze that window (visible but
                 // "not responding") for however long it takes, instead of
                 // just delaying how soon the *frontend's* first real pty
@@ -242,10 +241,13 @@ pub fn run() {
                     return;
                 }
                 // A closed window takes its terminals with it - nothing is
-                // left to show them in.
-                release_window(app, label);
-                app.state::<session::SessionStore>().forget_window(app, label);
-                app.state::<windows::WindowInits>().forget(label);
+                // left to show them in. One being rebuilt after a crash keeps
+                // them, its saved tabs and what its new page starts with.
+                if !webview_health::is_reviving(label) {
+                    release_window(app, label);
+                    app.state::<session::SessionStore>().forget_window(app, label);
+                    app.state::<windows::WindowInits>().forget(label);
+                }
                 app.state::<windows::WindowTabs>().forget(label);
                 #[cfg(target_os = "windows")]
                 windows::forget_minimized(label);
@@ -344,6 +346,7 @@ pub fn run() {
             chat::chat_set_thought,
             chat::chat_goal,
             chat::chat_close,
+            chat::chat_rejoin,
             chat::chat_renew,
             chat::chat_wake,
             chat::delegate::delegate_cancel,
@@ -378,6 +381,7 @@ pub fn run() {
             session::session_put,
             windows::window_open,
             windows::window_take_init,
+            windows::window_release_live,
             windows::window_move_to_cursor,
             windows::window_at_cursor,
             windows::window_report_tabs,
@@ -546,14 +550,17 @@ pub fn run() {
         })
         .expect("error while building tauri application")
         .run(|app, event| {
-            // A host with no window must not leave when the event loop finds none.
+            // A host with no window must not leave when the event loop finds none,
+            // nor the app while its windows are being built again after a crash.
+            let mut revival = false;
             if let tauri::RunEvent::ExitRequested { code: None, api, .. } = &event {
-                if headless::active() {
+                revival = webview_health::reviving();
+                if headless::active() || revival {
                     api.prevent_exit();
                 }
             }
             // Web processes ending from here on are the shutdown, not a crash.
-            if matches!(event, tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. }) {
+            if !revival && matches!(event, tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. }) {
                 webview_health::set_exiting();
             }
             if matches!(event, tauri::RunEvent::Exit) {

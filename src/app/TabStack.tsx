@@ -143,7 +143,7 @@ export function renderTabStack(S: ShellCtx): ReactNode {
       if (tab.kind === "chat") {
         // The shown conversation (its fields are the tab's) and the parked ones, all mounted: a hidden one keeps its agent running.
         const panes: (ChatPane & { shown: boolean })[] = [
-          { paneKey: tab.paneKey ?? tab.id, agent: tab.agent, profileId: tab.profileId, rotations: tab.rotations, firstPrompt: tab.firstPrompt, diagnosis: tab.diagnosis, label: tab.label, sessionId: tab.sessionId, viewId: tab.viewId, status: tab.status, talked: tab.talked, lastActiveAt: tab.lastActiveAt, acpVersion: tab.acpVersion, shown: true },
+          { paneKey: tab.paneKey ?? tab.id, agent: tab.agent, profileId: tab.profileId, rotations: tab.rotations, firstPrompt: tab.firstPrompt, diagnosis: tab.diagnosis, rejoinChatId: tab.rejoinChatId, label: tab.label, sessionId: tab.sessionId, viewId: tab.viewId, status: tab.status, talked: tab.talked, lastActiveAt: tab.lastActiveAt, acpVersion: tab.acpVersion, shown: true },
           ...(tab.parked ?? []).map((p) => ({ ...p, shown: false })),
         ];
         return (
@@ -155,7 +155,7 @@ export function renderTabStack(S: ShellCtx): ReactNode {
                 onOpenDelegate: (delegate, wslDistro) => openDelegateTab(tab.id, delegate, wslDistro),
                 onFirstPromptSent: () => patchChatPane(tab.id, pane.paneKey, { firstPrompt: undefined }),
                 onSessionId: (sessionId) => {
-                  patchChatPane(tab.id, pane.paneKey, { sessionId });
+                  patchChatPane(tab.id, pane.paneKey, { sessionId, rejoinChatId: undefined });
                   if (handoff) finishHandoff(tab.id, handoff);
                 },
                 onStatus: (status, error) => {
@@ -194,6 +194,7 @@ export function renderTabStack(S: ShellCtx): ReactNode {
                     cwd={tab.cwd}
                     profileId={pane.profileId}
                     resumeSessionId={pane.sessionId}
+                    rejoinChatId={pane.rejoinChatId}
                     strictResume={!!handoff || (pane.shown && !!tab.accountSwitch)}
                     shell={tab.shell}
                     lastActiveAt={pane.lastActiveAt}

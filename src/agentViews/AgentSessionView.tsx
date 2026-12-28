@@ -48,6 +48,8 @@ interface AgentSessionViewProps {
   lastActiveAt?: number;
   /** Shows a delegated child's chat that already runs (read-only, owned by its orchestrator) instead of starting one; closing the tab only detaches. */
   attachChatId?: string;
+  /** See `useChat`'s `rejoinChatId`. */
+  rejoinChatId?: string;
   /** The WSL distro the attached chat runs in. */
   attachWslDistro?: string | null;
   /** The tab this session is the shown conversation of: it publishes its delegation state for the agents panel under it. */
@@ -102,6 +104,7 @@ function AgentSessionViewInner({
   shell,
   lastActiveAt,
   attachChatId,
+  rejoinChatId,
   attachWslDistro,
   tabId,
   openTabId,
@@ -129,7 +132,7 @@ function AgentSessionViewInner({
 }: AgentSessionViewProps) {
   const { t, language } = useI18n();
   const views = useAgentViews();
-  const chat = useChat({ agent, cwd, profileId, resumeSessionId, strictResume, shell, attachChatId, attachWslDistro, openTabId, diagnosisId: diagnosis?.reportId, hidden, initialActivityAt: lastActiveAt, onSessionId, onStatus });
+  const chat = useChat({ agent, cwd, profileId, resumeSessionId, strictResume, shell, attachChatId, rejoinChatId, attachWslDistro, openTabId, diagnosisId: diagnosis?.reportId, hidden, initialActivityAt: lastActiveAt, onSessionId, onStatus });
   const { model, phase, error, sessionId, acpVersion } = chat;
   // The header's popover shows the protocol version: reported to the tab, which publishes it with the agent in front.
   useEffect(() => {

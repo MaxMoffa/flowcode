@@ -104,6 +104,9 @@ export interface ChatTab extends TabDeco {
   /** A message sent once the agent is up (a browser page diagnosis, see src/browser/browserDiagnosis.ts); cleared by the
    * view when sent. Not saved: a restored tab never sends it again. */
   firstPrompt?: string;
+  /** A chat still running from before the page died: the view takes it back instead of starting an agent. Cleared
+   * once used. Not saved. */
+  rejoinChatId?: string;
   /** The terminal tab whose agent this chat takes over; closed once the session has loaded, kept if it fails. Not saved. */
   handoffFrom?: string;
   /** The folder the sidebar explorer browses while this chat is in front;
@@ -170,6 +173,7 @@ export interface ChatPane {
   profileId?: string;
   rotations?: RotationMarker[];
   firstPrompt?: string;
+  rejoinChatId?: string;
   diagnosis?: ChatDiagnosis;
   label: string;
   sessionId?: string;

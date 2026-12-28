@@ -40,9 +40,28 @@ fn exact(argv: &[String], command: &str, args: &[String]) -> bool {
     program_name(program) == command && rest == args
 }
 
+/// Whether `argv` is `cmd <switches> /c "<command> <args>"` with the line escaped for cmd, as agents start `.cmd`
+/// shims (Claude Code: `cmd /d /e:on /v:off /s /c "npx ^"@scope/pkg^""`). Splitting such a line back into arguments
+/// is ambiguous, so it is compared as a whole, without its carets and quotes: anything added to it is a difference.
+fn escaped_cmd_line(argv: &[String], command: &str, args: &[String]) -> bool {
+    let Some((program, rest)) = argv.split_first() else { return false };
+    if program_name(program) != "cmd" {
+        return false;
+    }
+    let Some(at) = rest.iter().position(|a| a.eq_ignore_ascii_case("/c")) else { return false };
+    if !rest[..at].iter().all(|a| ["/d", "/s", "/e:on", "/v:off"].contains(&a.to_lowercase().as_str())) {
+        return false;
+    }
+    let plain = |s: &str| s.replace(['^', '"'], "");
+    let line = plain(&rest[at + 1..].join(" "));
+    let (first, tail) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
+    program_name(first) == command && tail == plain(&args.join(" "))
+}
+
 /// Whether `argv` is the configured server `def` (its command, then its arguments), either exactly or through
 /// one of the known launcher expansions:
-/// - `cmd /c <command> <args>` (Windows runs `.cmd` shims through cmd) for the launchers `npx`, `npm`, `pnpm`, `bunx`, `uvx`;
+/// - `cmd /c <command> <args>` (Windows runs `.cmd` shims through cmd) for the launchers `npx`, `npm`, `pnpm`, `bunx`, `uvx`,
+///   also with the line escaped (`escaped_cmd_line`);
 /// - `node <dir>/npx-cli.js <args>` (the launcher re-executing itself) for `npx`, `npm`, `pnpm` with their own script.
 ///
 /// The configured arguments must always be the exact tail. Anything else, including an extra trailing
@@ -64,6 +83,9 @@ pub(crate) fn matches_configured(argv: &[String], def: &[String]) -> bool {
         if program_name(program) == "cmd" && flag.eq_ignore_ascii_case("/c") && exact(rest, &command, args) {
             return true;
         }
+    }
+    if escaped_cmd_line(argv, &command, args) {
+        return true;
     }
     // `node <dir>/<launcher script> <args>`.
     if let (Some(script), [program, first, rest @ ..]) = (launcher_script(&command), argv) {
@@ -144,6 +166,24 @@ mod tests {
         assert!(!matches_configured(&s(&["sh", "-c", "npx -y @scope/pkg"]), &def));
         let node_def = s(&["node", "server.js"]);
         assert!(!matches_configured(&s(&["cmd", "/c", "node", "server.js"]), &node_def));
+    }
+
+    #[test]
+    fn a_line_escaped_for_cmd_is_the_server_only_as_a_whole() {
+        let cmd = |line: &[&str]| s(&[&["C:\\Windows\\system32\\cmd.exe", "/d", "/e:on", "/v:off", "/s", "/c"], line].concat());
+        let def = s(&["npx", "@playwright/mcp@latest"]);
+        // As Windows splits `"npx ^"@playwright/mcp@latest^""`, and with the quotes kept.
+        assert!(matches_configured(&cmd(&["npx ^@playwright/mcp@latest^"]), &def));
+        assert!(matches_configured(&cmd(&["\"npx ^\"@playwright/mcp@latest^\"\""]), &def));
+        let two = s(&["npx", "-y", "@scope/pkg"]);
+        assert!(matches_configured(&cmd(&["npx ^-y^", "^@scope/pkg^"]), &two));
+        assert!(matches_configured(&cmd(&["C:\\nvm\\npx.cmd ^-y^ ^@scope/pkg^"]), &two));
+        // Something more, something else, another switch, a program that is no launcher.
+        assert!(!matches_configured(&cmd(&["npx ^@playwright/mcp@latest^ && npm run dev"]), &def));
+        assert!(!matches_configured(&cmd(&["npx ^vite^"]), &def));
+        assert!(!matches_configured(&cmd(&["npm run dev"]), &def));
+        assert!(!matches_configured(&s(&["cmd", "/k", "/c", "npx ^@playwright/mcp@latest^"]), &def));
+        assert!(!matches_configured(&cmd(&["node ^server.js^"]), &s(&["node", "server.js"])));
     }
 
     #[test]

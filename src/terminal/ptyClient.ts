@@ -70,9 +70,9 @@ export async function detachPty(id: string): Promise<number> {
 }
 
 /** Takes over an existing (detached) session's output in this window,
- * starting with whatever it printed while detached. */
-export function attachPty(id: string, handlers: PtyHandlers): Promise<void> {
-  return invoke<void>("pty_attach", { id, onEvent: eventChannel(handlers) });
+ * starting with whatever it printed while detached; with `afterSeq`, first the recent output after it (a revival). */
+export function attachPty(id: string, handlers: PtyHandlers, afterSeq?: number): Promise<void> {
+  return invoke<void>("pty_attach", { id, afterSeq, onEvent: eventChannel(handlers) });
 }
 
 /** Pty id -> when an Enter last went to it (ms). */

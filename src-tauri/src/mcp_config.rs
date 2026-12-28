@@ -582,6 +582,13 @@ fn plugin_mcp_files(dir: &Path, depth: u32, budget: &mut u32, out: &mut Vec<Path
     }
 }
 
+/// Command lines of the local MCP servers Claude Code's plugins bring.
+fn claude_plugin_argvs(claude_dir: &Path) -> Vec<Vec<String>> {
+    let (mut files, mut budget) = (Vec::new(), 3000u32);
+    plugin_mcp_files(&claude_dir.join("plugins"), 7, &mut budget, &mut files);
+    files.iter().filter_map(|file| crate::agent_insight::read_json(file)).flat_map(|root| mcp_json_argvs(&root)).collect()
+}
+
 /// Command lines of the local MCP servers Claude Code may start for a session in
 /// `cwd`: the user's own (`claude_json`, global and for the project), the
 /// `.mcp.json` of the folder and its parents, and those of installed plugins.
@@ -606,13 +613,7 @@ pub(crate) fn claude_local_server_argvs(claude_json: &Path, claude_dir: &Path, c
             out.extend(mcp_json_argvs(&root));
         }
     }
-    let (mut files, mut budget) = (Vec::new(), 3000u32);
-    plugin_mcp_files(&claude_dir.join("plugins"), 7, &mut budget, &mut files);
-    for file in files {
-        if let Some(root) = crate::agent_insight::read_json(&file) {
-            out.extend(mcp_json_argvs(&root));
-        }
-    }
+    out.extend(claude_plugin_argvs(claude_dir));
     out
 }
 
@@ -1062,9 +1063,17 @@ pub fn chat_entries(app: &AppHandle, agent: &str, cwd: &str, profile: Option<&st
 }
 
 /// The command lines (command, then arguments, as the files hold them) of the enabled local servers `chat_entries`
-/// lists, for telling a chat's MCP servers from anything else its agent runs. Never rebuilt from display text.
+/// lists, plus those of Claude's plugins (not in that list: they aren't edited as connectors), for telling a chat's
+/// MCP servers from anything else its agent runs. Never rebuilt from display text.
 pub fn chat_server_argvs(app: &AppHandle, agent: &str, cwd: &str, profile: Option<&str>, wsl: Option<&str>) -> Result<Vec<Vec<String>>, String> {
-    Ok(chat_entries(app, agent, cwd, profile, wsl)?.into_iter().filter(|e| e.kind == "local" && e.enabled && !e.argv.is_empty()).map(|e| e.argv).collect())
+    let mut out: Vec<Vec<String>> =
+        chat_entries(app, agent, cwd, profile, wsl)?.into_iter().filter(|e| e.kind == "local" && e.enabled && !e.argv.is_empty()).map(|e| e.argv).collect();
+    if agent == "claude" {
+        if let Some(home) = homes(app, wsl)?.into_iter().find(|h| wsl.is_some() || h.profile.as_deref() == profile) {
+            out.extend(claude_plugin_argvs(&home.claude_dir));
+        }
+    }
+    Ok(out)
 }
 
 /// Switches one of `chat_entries` (by its `id`) on or off, as `connectors_set_enabled` does for the chat menu.

@@ -150,13 +150,22 @@ const WSL_SHELL_START: &str = r#"[ -r "$1" ] && . "$1"; s=$(getent passwd "$(id 
 /// chatty program filling memory if the move never completes.
 const MAX_BUFFERED_BYTES: usize = 8 * 1024 * 1024;
 
+/// Latest output kept per session for a page that is rebuilt after a crash:
+/// what its saved screen snapshot doesn't have yet.
+const MAX_RECENT_BYTES: usize = 256 * 1024;
+
 /// The output side of a session: the channel of the terminal currently
-/// showing it, or - between `pty_detach` and `pty_attach` - a buffer that
-/// holds everything the program prints meanwhile, handed over on attach.
+/// showing it, or - between `pty_detach` (or `hold_owned_by`) and `pty_attach`
+/// - a buffer that holds everything the program prints meanwhile, handed over
+/// on attach.
 struct Sink {
     channel: Option<Channel<PtyEvent>>,
     buffered: VecDeque<PtyEvent>,
     buffered_bytes: usize,
+    /// The last output chunks as `(seq, data)`, up to `MAX_RECENT_BYTES`: a
+    /// dead page's channel may swallow output, and its snapshot is older still.
+    recent: VecDeque<(u64, String)>,
+    recent_bytes: usize,
     /// Sequence number of the last `Output` event produced.
     seq: u64,
     /// Remote-access clients watching this session (see remote.rs). Fed
@@ -247,8 +256,41 @@ pub fn remote_ext(method: &str) -> bool {
     )
 }
 
+/// What the terminal of a rebuilt page is sent when its snapshot ends at
+/// `after`: the `recent` output it lacks from before the hold, then what was
+/// held, minus what the snapshot has. Order kept, nothing twice.
+fn replay_after(recent: &VecDeque<(u64, String)>, held: VecDeque<PtyEvent>, after: u64) -> Vec<PtyEvent> {
+    let first_held = held.iter().find_map(|event| match event {
+        PtyEvent::Output { seq, .. } => Some(*seq),
+        _ => None,
+    });
+    let mut events: Vec<PtyEvent> = recent
+        .iter()
+        .filter(|(seq, _)| *seq > after && first_held.is_none_or(|first| *seq < first))
+        .map(|(seq, data)| PtyEvent::Output { data: data.clone(), seq: *seq })
+        .collect();
+    events.extend(held.into_iter().filter(|event| !matches!(event, PtyEvent::Output { seq, .. } if *seq <= after)));
+    events
+}
+
 impl Sink {
+    fn remember(&mut self, seq: u64, data: &str) {
+        self.recent_bytes += data.len();
+        self.recent.push_back((seq, data.to_string()));
+        while self.recent_bytes > MAX_RECENT_BYTES && self.recent.len() > 1 {
+            if let Some((_, old)) = self.recent.pop_front() {
+                self.recent_bytes -= old.len();
+            }
+        }
+    }
+
     fn push(&mut self, event: PtyEvent) {
+        // Headless sessions never have a page to rebuild.
+        if let PtyEvent::Output { data, seq } = &event {
+            if !self.discard {
+                self.remember(*seq, data);
+            }
+        }
         if !self.remote.is_empty() {
             // Closed receivers (a phone that went away) are dropped here. Never
             // block: a full queue drops the output and flags the subscriber.
@@ -811,6 +853,8 @@ pub(crate) fn spawn(app: AppHandle, owner: String, opts: SpawnOpts, on_event: Op
         discard: headless,
         buffered: VecDeque::new(),
         buffered_bytes: 0,
+        recent: VecDeque::new(),
+        recent_bytes: 0,
         seq: 0,
         remote: Vec::new(),
     }));
@@ -845,7 +889,7 @@ pub(crate) fn spawn(app: AppHandle, owner: String, opts: SpawnOpts, on_event: Op
     // window map, as chat_start does: either this check or kill_owned_by
     // catches a closed owner. No I/O threads have started yet on this path.
     // The headless host has no windows at all: its owner is not one.
-    if !headless && app.get_window(&owner).is_none() {
+    if !headless && !crate::webview_health::window_open_or_reviving(&app, &owner) {
         let orphan = lock(&state.0).remove(&id);
         let _ = child.kill();
         drop(reader);
@@ -1067,16 +1111,18 @@ fn detach_blocking(state: &PtyState, id: String) -> Result<u64, String> {
 
 /// Second half of the move: the session's new terminal (in `window`) takes
 /// over its output, starting with whatever was held since `pty_detach`.
+/// `after_seq`: a rebuilt page's terminal, restored from a snapshot ending at
+/// that output (see `replay_after`).
 #[tauri::command]
-pub async fn pty_attach(window: tauri::Window, id: String, on_event: Channel<PtyEvent>) -> Result<(), String> {
+pub async fn pty_attach(window: tauri::Window, id: String, on_event: Channel<PtyEvent>, after_seq: Option<u64>) -> Result<(), String> {
     crate::blocking(move || {
         let state = window.state::<PtyState>();
-        attach_blocking(&window, &state, id, on_event)
+        attach_blocking(&window, &state, id, on_event, after_seq)
     })
     .await
 }
 
-fn attach_blocking(window: &tauri::Window, state: &PtyState, id: String, on_event: Channel<PtyEvent>) -> Result<(), String> {
+fn attach_blocking(window: &tauri::Window, state: &PtyState, id: String, on_event: Channel<PtyEvent>, after_seq: Option<u64>) -> Result<(), String> {
     // Only the sink's Arc is taken under the global sessions lock: draining
     // and sending up to MBs of buffered output must not block every other
     // session. The sink lock alone keeps drain + channel swap atomic against
@@ -1089,7 +1135,12 @@ fn attach_blocking(window: &tauri::Window, state: &PtyState, id: String, on_even
         Arc::clone(&session.sink)
     };
     let mut sink = lock(&sink);
-    for event in sink.buffered.drain(..) {
+    let held = std::mem::take(&mut sink.buffered);
+    let events = match after_seq {
+        Some(after) => replay_after(&sink.recent, held, after),
+        None => held.into_iter().collect(),
+    };
+    for event in events {
         let _ = on_event.send(event);
     }
     sink.buffered_bytes = 0;
@@ -1106,6 +1157,40 @@ impl PtyState {
         if let Some(session) = session {
             reap(vec![session]);
         }
+    }
+
+    /// The sessions of the window `label`.
+    pub(crate) fn owned_by(&self, label: &str) -> Vec<String> {
+        lock(&self.0).iter().filter(|(_, s)| s.owner.as_deref() == Some(label)).map(|(id, _)| id.clone()).collect()
+    }
+
+    /// The page of window `label` is gone but a new one is coming: its
+    /// sessions hold their output, as in a move, until it attaches. They keep
+    /// their owner, so they are never taken for abandoned.
+    pub(crate) fn hold_owned_by(&self, label: &str) {
+        // The sinks are locked outside the map lock, as in `attach_blocking`.
+        let sinks: Vec<Arc<Mutex<Sink>>> =
+            lock(&self.0).values().filter(|s| s.owner.as_deref() == Some(label)).map(|s| Arc::clone(&s.sink)).collect();
+        for sink in sinks {
+            lock(&sink).channel = None;
+        }
+    }
+
+    /// Ends those of `ids` that the window `label` owns.
+    pub(crate) fn kill_owned(&self, label: &str, ids: &[String]) {
+        let doomed: Vec<PtySession> = {
+            let mut sessions = lock(&self.0);
+            ids.iter()
+                .filter_map(|id| {
+                    if sessions.get(id).is_some_and(|s| s.owner.as_deref() == Some(label)) {
+                        sessions.remove(id)
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        };
+        reap(doomed);
     }
 
     /// Kills every session shown in the window `label` - called when that
@@ -1200,9 +1285,103 @@ mod tests {
         assert_eq!(queued.load(Ordering::Relaxed), 7);
     }
 
+    fn bare_sink() -> Sink {
+        Sink { channel: None, buffered: VecDeque::new(), buffered_bytes: 0, recent: VecDeque::new(), recent_bytes: 0, seq: 0, remote: Vec::new(), discard: false }
+    }
+
+    fn out(seq: u64) -> PtyEvent {
+        PtyEvent::Output { data: seq.to_string(), seq }
+    }
+
+    /// Output as its `seq`, the exit as 0.
+    fn seqs(events: &[PtyEvent]) -> Vec<u64> {
+        events.iter().map(|e| if let PtyEvent::Output { seq, .. } = e { *seq } else { 0 }).collect()
+    }
+
+    #[test]
+    fn recent_output_is_capped_but_never_emptied() {
+        let mut sink = bare_sink();
+        let chunk = "x".repeat(MAX_RECENT_BYTES / 2);
+        for seq in 1..=3 {
+            sink.push(PtyEvent::Output { data: chunk.clone(), seq });
+        }
+        assert_eq!(sink.recent.iter().map(|r| r.0).collect::<Vec<_>>(), vec![2, 3]);
+        sink.push(PtyEvent::Output { data: "y".repeat(MAX_RECENT_BYTES + 1), seq: 4 });
+        assert_eq!(sink.recent.iter().map(|r| r.0).collect::<Vec<_>>(), vec![4]);
+        assert_eq!(sink.recent_bytes, MAX_RECENT_BYTES + 1);
+        let mut headless = bare_sink();
+        headless.discard = true;
+        headless.push(out(1));
+        assert!(headless.recent.is_empty());
+    }
+
+    #[test]
+    fn a_replay_sends_nothing_twice_and_keeps_the_order() {
+        let mut sink = bare_sink();
+        // 1..=3 went to the page that died, the rest was held.
+        let recent_only: VecDeque<(u64, String)> = (1..=3).map(|seq| (seq, seq.to_string())).collect();
+        sink.recent = recent_only;
+        sink.push(out(4));
+        sink.push(PtyEvent::Exit { asked: true });
+        assert_eq!(seqs(&replay_after(&sink.recent, sink.buffered.clone(), 1)), vec![2, 3, 4, 0]);
+        // A snapshot newer than the hold: held output it has is left out.
+        assert_eq!(seqs(&replay_after(&sink.recent, sink.buffered.clone(), 4)), vec![0]);
+        assert_eq!(seqs(&replay_after(&sink.recent, VecDeque::new(), 0)), vec![1, 2, 3, 4]);
+    }
+
+    #[derive(Debug)]
+    struct NoKiller;
+
+    impl ChildKiller for NoKiller {
+        fn kill(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn clone_killer(&self) -> Box<dyn ChildKiller + Send + Sync> {
+            Box::new(NoKiller)
+        }
+    }
+
+    #[test]
+    fn holding_a_window_keeps_it_as_owner() {
+        let size = portable_pty::PtySize { rows: 30, cols: 120, pixel_width: 0, pixel_height: 0 };
+        let pair = portable_pty::native_pty_system().openpty(size).unwrap();
+        let sink = Arc::new(Mutex::new(bare_sink()));
+        lock(&sink).channel = Some(Channel::new(|_| Ok(())));
+        let (ops, _ops_rx) = std::sync::mpsc::channel();
+        let state = PtyState::default();
+        lock(&state.0).insert(
+            "a".into(),
+            PtySession {
+                master: Arc::new(Mutex::new(pair.master)),
+                ops,
+                queued: Default::default(),
+                killer: Box::new(NoKiller),
+                pid: None,
+                sink: Arc::clone(&sink),
+                owner: Some("main".into()),
+                detached_at: None,
+                profile: None,
+                cols: 120,
+                rows: 30,
+                wsl: None,
+                job: None,
+                mcp: None,
+                screen: None,
+                hibernation: Default::default(),
+                last_submit: None,
+            },
+        );
+        state.hold_owned_by("main");
+        assert!(lock(&sink).channel.is_none());
+        assert_eq!(state.owned_by("main"), vec!["a".to_string()]);
+        assert!(lock(&state.0)["a"].detached_at.is_none());
+        lock(&sink).push(out(1));
+        assert_eq!(seqs(&Vec::from_iter(lock(&sink).buffered.clone())), vec![1]);
+    }
+
     #[test]
     fn a_remote_subscriber_that_stops_reading_is_flagged_not_buffered() {
-        let mut sink = Sink { channel: None, buffered: VecDeque::new(), buffered_bytes: 0, seq: 0, remote: Vec::new(), discard: false };
+        let mut sink = bare_sink();
         let (tx, rx) = mpsc::channel(REMOTE_QUEUE);
         let lag = Arc::new(RemoteLag::default());
         sink.remote.push(RemoteSub { tx, lag: Arc::clone(&lag) });
@@ -1232,7 +1411,7 @@ mod tests {
 
     #[test]
     fn app_events_reach_remote_subscribers_without_flagging_lag() {
-        let mut sink = Sink { channel: None, buffered: VecDeque::new(), buffered_bytes: 0, seq: 0, remote: Vec::new(), discard: false };
+        let mut sink = bare_sink();
         let (tx, rx) = mpsc::channel(2);
         let lag = Arc::new(RemoteLag::default());
         sink.remote.push(RemoteSub { tx, lag: Arc::clone(&lag) });

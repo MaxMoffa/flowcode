@@ -1,4 +1,5 @@
 import type { TerminalHandle } from "../terminal/Terminal";
+import type { TerminalTransfer } from "../terminal/terminalTypes";
 import type { AppTab, TermTab } from "../tabs/types";
 import type { TabGroup } from "../tabs/tabGroups";
 import { isDialogTab } from "../tabs/tabState";
@@ -11,8 +12,10 @@ export interface WindowSnapshotState {
   restoreContent: boolean;
   dirtyEditors?: boolean;
   restoredTabIds: ReadonlySet<string>;
-  terminals: ReadonlyMap<string, Pick<TerminalHandle, "wasUsed" | "serialize">>;
+  terminals: ReadonlyMap<string, Pick<TerminalHandle, "wasUsed" | "serialize" | "getPtyId" | "serializedSeq">>;
   restoredContent: ReadonlyMap<string, string>;
+  /** The running sessions tabs were given to take over, by tab id. */
+  attaching?: ReadonlyMap<string, TerminalTransfer>;
   shellOf: (tab: TermTab) => string | undefined;
 }
 
@@ -32,9 +35,18 @@ export function windowSnapshot(state: WindowSnapshotState, bounds?: SavedWindow[
   function saveTab(tab: AppTab): SavedTab {
     if (tab.kind === "terminal") {
       const term = terminals.get(tab.id);
+      const used = term?.wasUsed();
+      // A window rebuilt after a crash saves before its terminals have mounted and attached: another crash right
+      // then must still find their sessions.
+      const attaching = state.attaching?.get(tab.id);
+      const pending = term ? undefined : attaching;
+      const content = !restoreContent ? undefined : used ? term!.serialize(maxContentAgeMs) : pending?.snapshot ?? restoredContent.get(tab.id);
       return { kind: "terminal", cwd: tab.cwd, label: tab.label, customLabel: tab.customLabel, notifyMuted: tab.notifyMuted, peerAccept: tab.peerAccept,
         shell: state.shellOf(tab), profileId: tab.profileId,
-        content: !restoreContent ? undefined : term?.wasUsed() ? term.serialize(maxContentAgeMs) : restoredContent.get(tab.id) };
+        content,
+        ptyId: term?.getPtyId() ?? attaching?.ptyId,
+        // Read after `serialize`, so it is the seq of that very text; content of a previous run has none.
+        seq: content === undefined ? undefined : used ? term!.serializedSeq() : pending?.afterSeq ?? pending?.seq };
     }
     if (tab.kind === "chat") {
       const sessionId = restoreContent && tab.talked !== false ? tab.sessionId : undefined;

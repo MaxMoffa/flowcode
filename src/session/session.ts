@@ -23,6 +23,10 @@ export type SavedTab = (
       /** xterm serialize-addon output: text plus colors/styles, replayed
        * verbatim into the new terminal. */
       content?: string;
+      /** The running session, and the last output contained in `content`. Only a revival after a dead page reads
+       * them (see revive.ts); a normal restore ignores both. */
+      ptyId?: string;
+      seq?: number;
     }
   | { kind: "chat"; agent: string; cwd: string; label: string; profileId?: string; sessionId?: string; viewId?: string; shell?: string; lastActiveAt?: number; peerAccept?: "always" | "ask" | "never"; notifyMuted?: boolean; rotations?: RotationMarker[] }
   | { kind: "editor"; path: string; label: string }

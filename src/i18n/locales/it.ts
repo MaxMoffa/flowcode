@@ -2056,7 +2056,7 @@ export const it = {
   "crash.cause.heapCorruption": "Memoria corrotta",
   "crash.cause.exit": "Una libreria di sistema (GTK/Wayland) ha chiuso Flowcode senza un segnale di crash.",
   "crash.webview.title": "L'interfaccia di Flowcode si è interrotta",
-  "crash.webview.lead": "È stata riavviata. I programmi e le risposte degli agenti in corso in quella finestra sono stati fermati; schede, chat e testo dei terminali tornano dall'ultimo salvataggio automatico, se il ripristino è attivo. Inviaci la segnalazione per aiutarci a risolvere.",
+  "crash.webview.lead": "Flowcode l'ha riaperta e ha ripreso i terminali e le chat ancora attivi. Il resto torna dall'ultimo salvataggio automatico, se il ripristino è attivo. Inviaci la segnalazione per aiutarci a risolvere.",
   "crash.webview.unsaved": "Le modifiche non salvate nei file aperti sono andate perse.",
   "crash.cause.webview": "Il processo dell'interfaccia si è interrotto",
   "crash.ui.title": "L'interfaccia ha avuto un errore",

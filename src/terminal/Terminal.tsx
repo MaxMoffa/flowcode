@@ -63,6 +63,8 @@ export type { TerminalHandle, TerminalTransfer, PromptAnchor };
  * device attribute / status reports, focus in/out, OSC color queries - so
  * none of it counts as the user having actually used the tab. */
 const TERMINAL_REPORT = /^(?:\x1b\[[\d;?>]*[Rcn]|\x1b\[[IO]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))+$/;
+/** How long after a revival terminal reports are still taken for answers to replayed queries. */
+const REPLAY_SETTLE_MS = 500;
 
 const SESSION_SCROLLBACK_LINES = 2000;
 
@@ -165,7 +167,9 @@ export const TerminalView = memo(forwardRef<TerminalHandle, TerminalViewProps>(
   const serializeAddonRef = useRef<SerializeAddon | null>(null);
   // Serializing walks the whole scrollback; the periodic session save asks
   // for every tab, so an unchanged one answers from this cache.
-  const serializeCacheRef = useRef({ text: "", dirty: true, at: 0 });
+  const serializeCacheRef = useRef({ text: "", dirty: true, at: 0, seq: 0 });
+  /** The screen an attached session starts from, until xterm has parsed it. */
+  const undrawnSnapshotRef = useRef<{ text: string; seq: number } | null>(null);
   // Same idea for the phone's snapshot, which serializes with other options.
   const remoteSerializeCacheRef = useRef({ text: "", dirty: true });
   const restoredContentRef = useRef(restoredContent);
@@ -649,6 +653,13 @@ export const TerminalView = memo(forwardRef<TerminalHandle, TerminalViewProps>(
       const cache = serializeCacheRef.current;
       const addon = serializeAddonRef.current;
       if (!addon) return cache.text;
+      // Not drawn yet: xterm would answer with an empty screen.
+      const undrawn = undrawnSnapshotRef.current;
+      if (undrawn) {
+        cache.text = undrawn.text;
+        cache.seq = undrawn.seq;
+        return cache.text;
+      }
       // Periodic saves tolerate a stale copy (busy TUIs are always dirty);
       // explicit flushes pass no age and always get a fresh one.
       if (cache.dirty && maxAgeMs !== undefined && cache.at > 0 && Date.now() - cache.at < maxAgeMs) return cache.text;
@@ -659,10 +670,12 @@ export const TerminalView = memo(forwardRef<TerminalHandle, TerminalViewProps>(
           excludeAltBuffer: true,
           excludeModes: true,
         });
+        cache.seq = parsedSeqRef.current;
         cache.dirty = false;
       }
       return cache.text;
     },
+    serializedSeq: () => serializeCacheRef.current.seq,
     release: async () => {
       const id = ptyIdRef.current;
       const term = xtermRef.current;
@@ -681,7 +694,7 @@ export const TerminalView = memo(forwardRef<TerminalHandle, TerminalViewProps>(
       await new Promise<void>((resolve) => term.write("", resolve));
       const snapshot =
         serializeAddonRef.current?.serialize({ scrollback: SESSION_SCROLLBACK_LINES }) ?? "";
-      return { ptyId: id, snapshot };
+      return { ptyId: id, snapshot, seq: sentSeq };
     },
     snapshotForRemote: async () => {
       const term = xtermRef.current;
@@ -944,7 +957,11 @@ export const TerminalView = memo(forwardRef<TerminalHandle, TerminalViewProps>(
       pendingInputBytes = 0;
       for (const data of input) writePty(id, data);
     };
+    // A revival replays output whose terminal queries were answered before the page died: answered again, the replies
+    // would land in the shell as typed text.
+    let replaying = attachRef.current?.afterSeq !== undefined;
     const dataDisposable = term.onData((data) => {
+      if (replaying && TERMINAL_REPORT.test(data)) return;
       if (!TERMINAL_REPORT.test(data)) usedRef.current = true;
       const id = ptyIdRef.current;
       // Still queued input goes first, so nothing typed now overtakes it.
@@ -995,7 +1012,13 @@ export const TerminalView = memo(forwardRef<TerminalHandle, TerminalViewProps>(
       // first. The pty is resized to this terminal's grid by the refit below
       // (`ptySizeRef` starts at 0x0, so it always sends), which also has a
       // full-screen program redraw itself for the new size.
-      term.write(attached.snapshot);
+      const undrawn = { text: attached.snapshot, seq: attached.afterSeq ?? attached.seq ?? 0 };
+      undrawnSnapshotRef.current = undrawn;
+      term.write(attached.snapshot, () => {
+        if (undrawnSnapshotRef.current === undrawn) undrawnSnapshotRef.current = null;
+      });
+      // A save before any new output must not claim less than the snapshot holds (a revival would draw it twice).
+      parsedSeqRef.current = undrawn.seq;
       watchWriteErrors(attached.ptyId);
       void attachPty(attached.ptyId, {
         onOutput: (data, seq) => {
@@ -1010,7 +1033,7 @@ export const TerminalView = memo(forwardRef<TerminalHandle, TerminalViewProps>(
           if (asked && !disposed) onShellExitRef.current?.();
         },
         onExt,
-      })
+      }, attached.afterSeq)
         .then(() => {
           // Closed while attaching: nothing else will ever kill it - unless
           // a remount (StrictMode) took it over or it was handed on again.
@@ -1034,6 +1057,8 @@ export const TerminalView = memo(forwardRef<TerminalHandle, TerminalViewProps>(
             if (size && size.cols > 0 && size.rows > 0) applySizeOverride(size);
             refit();
             flushPendingInput(attached.ptyId);
+            // A little later: a big chunk can reach the page after the attach itself was answered.
+            if (replaying) setTimeout(() => { replaying = false; }, REPLAY_SETTLE_MS);
           });
         })
         .catch((e) => {

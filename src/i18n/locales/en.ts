@@ -2050,7 +2050,7 @@ export const en: Record<MessageKey, string> = {
   "crash.cause.heapCorruption": "Memory corruption",
   "crash.cause.exit": "A system library (GTK/Wayland) closed Flowcode without a crash signal.",
   "crash.webview.title": "Flowcode's interface stopped",
-  "crash.webview.lead": "It was restarted. Programs and agent replies running in that window were stopped; tabs, chats and terminal text come back from the last automatic save, if restoring is on. Send us a report to help fix this.",
+  "crash.webview.lead": "Flowcode reopened it and took back the terminals and chats still running. The rest comes back from the last automatic save, if restoring is on. Send us a report to help fix this.",
   "crash.webview.unsaved": "Unsaved changes in open files were lost.",
   "crash.cause.webview": "The interface process stopped",
   "crash.ui.title": "The interface hit an error",

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { TerminalHandle, TerminalTransfer } from "../terminal/terminalTypes";
 import type { EditorHandle } from "../editor/EditorView";
 import type { SavedWindow } from "../session/session";
+import type { LiveSessions, TabInfo } from "../session/revive";
 import type { AppTab } from "./types";
 
 /** A tab on its way to another window: what the receiving window needs to
@@ -38,7 +39,10 @@ export async function packTabTransfer(tab: AppTab, resources: {
 
 /** What a window opened by `window_open` (src-tauri/src/windows.rs) starts
  * with. */
-type WindowInit = { kind: "adopt"; transfer: TabTransfer } | { kind: "restore"; window: SavedWindow };
+type WindowInit =
+  | { kind: "adopt"; transfer: TabTransfer }
+  // `revive`: the window's page died; `tabs` is what it last reported, `live` what still runs for it.
+  | { kind: "restore"; window: SavedWindow; revive?: boolean; tabs?: TabInfo[]; live?: LiveSessions };
 
 /** Mirrors `CursorTarget` in src-tauri/src/windows.rs. */
 export interface CursorTarget {

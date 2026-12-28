@@ -248,7 +248,7 @@ export function useTabs(S: TabsCtx) {
     if (tab.kind === "terminal") {
       const id = newTabId("tab");
       if (transfer.terminal) {
-        pendingAttachRef.current.set(id, { ptyId: transfer.terminal.ptyId, snapshot: transfer.terminal.snapshot });
+        pendingAttachRef.current.set(id, { ptyId: transfer.terminal.ptyId, snapshot: transfer.terminal.snapshot, seq: transfer.terminal.seq });
         if (transfer.terminal.shell) pendingShellOverrideRef.current.set(id, transfer.terminal.shell);
         if (transfer.terminal.fontSize !== undefined) setTabFontSize(id, transfer.terminal.fontSize);
       }

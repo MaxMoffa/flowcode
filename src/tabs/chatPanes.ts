@@ -21,7 +21,7 @@ export function patchChatPane(tabs: AppTab[], tabId: string, paneKey: string, pa
 export function swapChatPane(t: ChatTab, next: ChatPane, park = true): ChatTab {
   const current: ChatPane = {
     paneKey: t.paneKey ?? t.id, agent: t.agent, profileId: t.profileId, label: t.label, sessionId: t.sessionId, viewId: t.viewId, status: t.status, talked: t.talked,
-    lastActiveAt: t.lastActiveAt, acpVersion: t.acpVersion, rotations: t.rotations, firstPrompt: t.firstPrompt, diagnosis: t.diagnosis,
+    lastActiveAt: t.lastActiveAt, acpVersion: t.acpVersion, rotations: t.rotations, firstPrompt: t.firstPrompt, diagnosis: t.diagnosis, rejoinChatId: t.rejoinChatId,
   };
   const others = (t.parked ?? []).filter((p) => p.paneKey !== next.paneKey);
   return {
@@ -39,6 +39,7 @@ export function swapChatPane(t: ChatTab, next: ChatPane, park = true): ChatTab {
     rotations: next.rotations,
     firstPrompt: next.firstPrompt,
     diagnosis: next.diagnosis,
+    rejoinChatId: next.rejoinChatId,
     accountSwitch: undefined,
     parked: park ? [...others, current] : others,
   };

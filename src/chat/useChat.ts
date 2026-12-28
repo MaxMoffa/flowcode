@@ -75,6 +75,8 @@ interface UseChatOptions {
   attachChatId?: string;
   /** Attach mode: the WSL distro the attached chat runs in (the orchestrator's), for its Linux paths. */
   attachWslDistro?: string | null;
+  /** A chat this window already runs (its page died): the first start takes it back instead of starting an agent. */
+  rejoinChatId?: string;
   /** The app tab this chat lives in: pages the agent opens wait for it instead of popping over another tab. */
   openTabId?: string;
   /** The crash report this chat investigates: the backend gives the agent the tool that attaches its diagnosis to it. */
@@ -94,7 +96,7 @@ interface ChatEventPayload {
 
 /** Runs one agent behind a chat: starts it on mount, keeps the conversation
  * model fed from the backend's events, closes it on unmount. */
-export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, shell, attachChatId, attachWslDistro, openTabId, diagnosisId, hidden, initialActivityAt, onSessionId, onStatus }: UseChatOptions) {
+export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, shell, attachChatId, attachWslDistro, rejoinChatId, openTabId, diagnosisId, hidden, initialActivityAt, onSessionId, onStatus }: UseChatOptions) {
   const hiddenRef = useRef(!!hidden);
   hiddenRef.current = !!hidden;
   const flushLiveRef = useRef<(() => void) | null>(null);
@@ -183,6 +185,10 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
   // loaded, or a prompt reached the agent. A fresh `session/new` nobody spoke
   // to is not saved by the agent, so a restart must not try to resume it.
   const talkedRef = useRef(!!resumeSessionId);
+  // Consumed by the first start only: a later restart is a normal one.
+  const rejoinRef = useRef(rejoinChatId);
+  // The chat taken back that way: it is not a new one.
+  const rejoinedRef = useRef<string | null>(null);
   const modelRef = useRef(model);
   modelRef.current = model;
   // Attach mode: the chat belongs to its orchestrator, so this hook neither writes to it nor closes it.
@@ -302,7 +308,8 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
     };
     // The real replay replaces the preview: a late preview is dropped.
     let replayed = false;
-    if (resumeId && !attachChatId) {
+    const showPreview = () => {
+      if (!resumeId || attachChatId) return;
       void invoke<ChatEvent[] | null>("chat_preview", { sessionId: resumeId }).then(
         (saved) => {
           if (cancelled || replayed || !saved || saved.length === 0) return;
@@ -311,7 +318,9 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
         },
         () => {},
       );
-    }
+    };
+    // A chat about to be taken back has its own log: no preview.
+    if (!rejoinRef.current) showPreview();
 
     // Deferred a tick: React StrictMode mounts, unmounts and mounts again at
     // once, and the first round must not spawn an agent of its own.
@@ -320,8 +329,20 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
         try {
           await teardownRef.current;
           if (cancelled) return;
+          const rejoinId = attachChatId ? undefined : rejoinRef.current;
+          rejoinRef.current = undefined;
+          let rejoined: ChatStartResult | null = null;
+          if (rejoinId) {
+            try {
+              rejoined = await invoke<ChatStartResult>("chat_rejoin", { chatId: rejoinId });
+            } catch (err) {
+              if (!String(err).includes("unknown chat")) throw err;
+              if (cancelled) return;
+              showPreview();
+            }
+          }
           // A tab in front starts at once; hidden ones (a restored session) wait their turn so they don't slow it down.
-          if (!attachChatId) {
+          if (!attachChatId && !rejoined) {
             slot = acquireStart(!hiddenRef.current);
             startSlotRef.current = slot;
             await slot.ready;
@@ -330,7 +351,7 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
           // Attach mode joins a running chat instead of starting one; its id and distro are known already.
           const started: ChatStartResult = attachChatId
             ? { chatId: attachChatId, sessionId: "", modes: null, models: null, thought: null, loaded: false, wslDistro: attachWslDistro ?? null }
-            : await invoke<ChatStartResult>("chat_start", {
+            : rejoined ?? await invoke<ChatStartResult>("chat_start", {
                 agent,
                 cwd,
                 profile: profileId ?? null,
@@ -346,6 +367,10 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
               });
           // Only a chat started here is this hook's to close.
           if (!attachChatId) startedId = started.chatId;
+          if (rejoined) {
+            rejoinedRef.current = started.chatId;
+            if (started.loaded) resumedRef.current = true;
+          }
           // The agent is up: the next waiting chat may start.
           slot?.release();
           // Cancelled meanwhile: the cleanup closes it (it waits for this start).
@@ -423,8 +448,8 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
           // The model is built whole from the page (a preview shown meanwhile goes).
           const folded = applyEvents(initialChat(), events);
           let settled: ChatModelState;
-          // An attached chat may be mid-turn: leaving "starting" must keep the turn it is in.
-          if (attachChatId) settled = folded.status === "starting" ? settleAttached(folded) : folded;
+          // An attached or rejoined chat may be mid-turn: leaving "starting" must keep the turn it is in.
+          if (attachChatId || rejoined) settled = folded.status === "starting" ? settleAttached(folded) : folded;
           else settled = started.loaded || folded.status === "starting" ? settleChat(folded) : folded;
           setPreviewing(false);
           setModelState(settled);
@@ -761,7 +786,7 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
   // the model (a switch can reset it), so it goes second, when the wanted model is the live one.
   const restoredRef = useRef<{ chatId: string; model: boolean; thought: boolean } | null>(null);
   useEffect(() => {
-    if (!chatId || phase !== "ready" || resumedRef.current || loaded || attachChatId) return;
+    if (!chatId || phase !== "ready" || resumedRef.current || loaded || attachChatId || rejoinedRef.current === chatId) return;
     if (restoredRef.current?.chatId !== chatId) restoredRef.current = { chatId, model: false, thought: false };
     const done = restoredRef.current;
     const wantedModel = readString(lastModelKey(agent));

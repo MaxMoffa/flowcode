@@ -7,13 +7,15 @@ use std::sync::Mutex;
 
 use flowcode_shared::i18n::tr;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
+use crate::pty::PtyState;
 use crate::util::lock;
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindowBuilder, Window};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window};
 
 /// What each new window starts with, keyed by its label - taken once by the
 /// window itself when its frontend boots (`window_take_init`): the tab
-/// dragged into it, or the tabs a restored session gives it.
+/// dragged into it, or the tabs a restored session (or a revival, see
+/// webview_health.rs) gives it.
 #[derive(Default)]
 pub struct WindowInits(Mutex<HashMap<String, Value>>);
 
@@ -25,6 +27,11 @@ impl WindowInits {
 
     pub fn forget(&self, label: &str) {
         lock(&self.0).remove(label);
+    }
+
+    /// The `tabs` of a revival the window's page never took (it died first).
+    pub fn pending_tabs(&self, label: &str) -> Option<Value> {
+        lock(&self.0).get(label).and_then(|init| init.get("tabs")).cloned()
     }
 }
 
@@ -73,6 +80,86 @@ async fn on_some_monitor(app: &AppHandle, x: i32, y: i32) -> bool {
     }
 }
 
+/// Builds the app window `label`, hidden until it is placed. `main` is the one
+/// declared in tauri.conf.json.
+pub(crate) fn build_app_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
+    let builder = if label == "main" {
+        let config = app.config().app.windows.first().ok_or("tauri.conf.json declares no window")?;
+        WebviewWindowBuilder::from_config(app, config).map_err(|e| e.to_string())?
+    } else {
+        WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+            .title("Flowcode")
+            .inner_size(1100.0, 700.0)
+            // Same floor as tauri.conf.json: the narrow layout is designed for it.
+            .min_inner_size(380.0, 480.0)
+            .transparent(true)
+            .decorations(false)
+            .shadow(false)
+            // The `devtools` cargo feature (browser_view.rs) would otherwise turn
+            // devtools on in release for the app's own windows.
+            .devtools(cfg!(debug_assertions))
+    };
+    let window = builder.visible(false).build().map_err(|e| e.to_string())?;
+    // The `unstable` tauri feature (needed for the native browser child
+    // webviews) builds every window's own webview as a "child" one, and Tauri
+    // then skips attaching the invisible resize borders undecorated windows
+    // need on Windows: the window could not be resized from its edges.
+    // Re-setting `resizable` attaches them.
+    #[cfg(target_os = "windows")]
+    let _ = window.set_resizable(true);
+    Ok(window)
+}
+
+/// Puts a window at saved outer bounds, or centres it when no monitor shows them.
+async fn place_at(app: &AppHandle, window: &WebviewWindow, x: i32, y: i32, width: u32, height: u32) {
+    let _ = window.set_size(PhysicalSize::new(width, height));
+    if on_some_monitor(app, x + 40, y + 20).await {
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    } else {
+        let _ = window.center();
+    }
+}
+
+/// Where a window was before it is built again (webview_health.rs).
+#[cfg(windows)]
+pub(crate) struct Placed {
+    bounds: Option<(PhysicalPosition<i32>, PhysicalSize<u32>)>,
+    maximized: bool,
+    minimized: bool,
+}
+
+/// Reads `window`'s place. It is about to be destroyed, so it is restored first
+/// to know the bounds under a minimized or maximized state. Not for the main thread.
+#[cfg(windows)]
+pub(crate) fn placed_of(window: &Window) -> Placed {
+    let minimized = window.is_minimized().unwrap_or(false);
+    if minimized {
+        let _ = window.unminimize();
+    }
+    let maximized = window.is_maximized().unwrap_or(false);
+    if maximized {
+        let _ = window.unmaximize();
+    }
+    let bounds = window.outer_position().ok().zip(window.inner_size().ok());
+    Placed { bounds, maximized, minimized }
+}
+
+/// Places and shows a rebuilt window. Not for the main thread or the runtime.
+#[cfg(windows)]
+pub(crate) fn show_at(app: &AppHandle, window: &WebviewWindow, placed: &Placed) {
+    if let Some((position, size)) = placed.bounds {
+        tauri::async_runtime::block_on(place_at(app, window, position.x, position.y, size.width, size.height));
+    }
+    if placed.maximized {
+        let _ = window.maximize();
+    }
+    flowcode_shared::apply_window_chrome(&window.as_ref().window());
+    let _ = window.show();
+    if placed.minimized {
+        let _ = window.minimize();
+    }
+}
+
 #[tauri::command]
 pub async fn window_open(
     app: AppHandle,
@@ -83,26 +170,10 @@ pub async fn window_open(
 ) -> Result<String, String> {
     let label = format!("win-{}", uuid::Uuid::new_v4().simple());
     lock(&inits.0).insert(label.clone(), init);
-    let new = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
-        .title("Flowcode")
-        .inner_size(1100.0, 700.0)
-        // Same floor as tauri.conf.json: the narrow layout is designed for it.
-        .min_inner_size(380.0, 480.0)
-        .transparent(true)
-        .decorations(false)
-        .shadow(false)
-        // The `devtools` cargo feature (browser_view.rs) would otherwise turn
-        // devtools on in release for the app's own windows.
-        .devtools(cfg!(debug_assertions))
-        .visible(false)
-        .build()
-        .map_err(|e| {
-            inits.forget(&label);
-            e.to_string()
-        })?;
-    // Resize borders for the undecorated window (see the note in lib.rs setup).
-    #[cfg(target_os = "windows")]
-    let _ = new.set_resizable(true);
+    let new = build_app_window(&app, &label).map_err(|e| {
+        inits.forget(&label);
+        e
+    })?;
     match placement {
         Placement::AtCursor => {
             let w = window.clone();
@@ -129,14 +200,7 @@ pub async fn window_open(
                 let _ = new.set_position(pos);
             }
         }
-        Placement::Bounds { x, y, width, height } => {
-            let _ = new.set_size(PhysicalSize::new(width, height));
-            if on_some_monitor(&app, x + 40, y + 20).await {
-                let _ = new.set_position(PhysicalPosition::new(x, y));
-            } else {
-                let _ = new.center();
-            }
-        }
+        Placement::Bounds { x, y, width, height } => place_at(&app, &new, x, y, width, height).await,
     }
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     flowcode_shared::apply_window_chrome(&new.as_ref().window());
@@ -145,10 +209,33 @@ pub async fn window_open(
     Ok(label)
 }
 
-/// The calling window's starting content, if it was opened by `window_open`.
+/// The calling window's starting content, if it was opened by `window_open` or
+/// its page is starting again after a crash. A revival also gets what is still
+/// running for the window, as of now.
 #[tauri::command]
-pub fn window_take_init(window: Window, inits: State<'_, WindowInits>) -> Option<Value> {
-    lock(&inits.0).remove(window.label())
+pub fn window_take_init(app: AppHandle, window: Window, inits: State<'_, WindowInits>) -> Option<Value> {
+    let label = window.label();
+    let mut init = lock(&inits.0).remove(label)?;
+    if init.get("revive").and_then(Value::as_bool) == Some(true) {
+        init["live"] = json!({
+            "terminals": app.state::<PtyState>().owned_by(label),
+            "chats": app.state::<crate::chat::ChatState>().live_of(label),
+        });
+    }
+    Some(init)
+}
+
+/// Ends the terminals and chats a revived page has no place for. Only the
+/// calling window's own.
+#[tauri::command]
+pub async fn window_release_live(app: AppHandle, window: Window, pty_ids: Vec<String>, chat_ids: Vec<String>) -> Result<(), String> {
+    let label = window.label().to_string();
+    crate::blocking(move || {
+        app.state::<PtyState>().kill_owned(&label, &pty_ids);
+        app.state::<crate::chat::ChatState>().release(&app, &label, &chat_ids);
+        Ok(())
+    })
+    .await
 }
 
 /// Moves the calling window under the cursor - dragging a window's only tab
@@ -297,6 +384,11 @@ pub struct WindowTabs {
 }
 
 impl WindowTabs {
+    /// The terminal tabs window `label` last reported.
+    pub fn terminals_of(&self, label: &str) -> Vec<TabInfo> {
+        lock(&self.terminals).get(label).cloned().unwrap_or_default()
+    }
+
     pub fn forget(&self, label: &str) {
         lock(&self.terminals).remove(label);
         lock(&self.chats).remove(label);

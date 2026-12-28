@@ -34,6 +34,8 @@ export interface TerminalHandle {
    * alternate screen (that frame means nothing once the program is gone).
    * With `maxAgeMs` a dirty cache younger than that is returned as is. */
   serialize: (maxAgeMs?: number) => string;
+  /** `seq` of the last output contained in what `serialize` last returned. */
+  serializedSeq: () => number;
   /** Whether anything was ever sent to this tab's shell on the user's
    * behalf - typed/pasted input, a command run in it, an explorer `cd`.
    * A tab that's still `false` at exit is a virgin one (opened, never
@@ -63,6 +65,10 @@ export interface TerminalHandle {
 export interface TerminalTransfer {
   ptyId: string;
   snapshot: string;
+  /** `seq` of the last output in `snapshot` (a moved terminal). */
+  seq?: number;
+  /** Revival: the output after this `seq` is asked again, since the snapshot was saved before the page died. */
+  afterSeq?: number;
 }
 
 /** Where a terminal's prompt row is on screen (viewport pixels). */

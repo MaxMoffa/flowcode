@@ -46,6 +46,8 @@ pub(crate) use flow_view::{CallNote, ErrorNote, PermissionOption};
 pub use commands::*;
 use errors::*;
 use hibernate::*;
+#[cfg(windows)]
+pub(crate) use hibernate::hibernate_idle;
 pub(crate) use launch::*;
 use log::*;
 pub(crate) use models::*;

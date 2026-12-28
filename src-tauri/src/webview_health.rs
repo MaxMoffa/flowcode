@@ -1,21 +1,28 @@
 //! The app windows' own page dying while the backend lives (WebView2 ProcessFailed,
 //! WebKitGTK `web-process-terminated`, WKWebView's content process termination),
 //! and a React render crash reported by the frontend. The window is left blank
-//! or frozen; here a crash report is recorded and the page is reloaded.
+//! or frozen; here a crash report is recorded and the window gets a new page.
 //!
 //! A bare reload would run the global session restore again (new shells and
-//! chats beside the live ones, extra windows reopened twice). So first what the
-//! old page owned is released (its terminals, chats, browser pages: the new page
-//! knows none of their ids) and the window is handed its own part of the saved
-//! session, like a restored window. Other windows are left alone.
+//! chats beside the live ones, extra windows reopened twice). So first the
+//! window is made ready (`prepare_revival`): its terminals hold their output,
+//! its chats go on, both still owned by its label; what only the old page could
+//! use is released, and the window is handed its own part of the saved session
+//! with the list of what is still running, for the new page to take back.
+//! Other windows are left alone.
 //!
-//! When reloading cannot help (WebView2's browser process is gone) or keeps
-//! failing (`MAX_DEATHS` in `DEATH_WINDOW_MS`), a native box offers a restart.
+//! When WebView2's browser process is gone, every webview went with it: once
+//! there is memory for them, all app windows are destroyed and built again with
+//! the same labels (`revive_all`). While a label is in `REVIVING`, its window
+//! going away releases nothing and the app doesn't exit.
+//!
+//! When that fails, or pages keep dying (`MAX_DEATHS` in `DEATH_WINDOW_MS`), a
+//! native box offers a restart.
 //! Browser panel children (`fcb-*`) have their own handlers in browser_view.rs.
 //! The /proc helpers also let the stall watch say whether the web processes are
 //! still there.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -35,6 +42,24 @@ static DEATHS: std::sync::LazyLock<Mutex<HashMap<String, Vec<u64>>>> = std::sync
 static EXITING: AtomicBool = AtomicBool::new(false);
 /// One restart box at a time (every window reports the same dead browser process).
 static ASKING: AtomicBool = AtomicBool::new(false);
+/// Windows being built again: what their labels own waits for the new page.
+static REVIVING: std::sync::LazyLock<Mutex<HashSet<String>>> = std::sync::LazyLock::new(Default::default);
+
+/// Whether any window is being built again.
+pub(crate) fn reviving() -> bool {
+    !crate::util::lock(&REVIVING).is_empty()
+}
+
+/// Whether window `label` is being built again (`Destroyed` must not release it).
+pub(crate) fn is_reviving(label: &str) -> bool {
+    crate::util::lock(&REVIVING).contains(label)
+}
+
+/// Whether `label` still has, or is about to get again, a window.
+pub(crate) fn window_open_or_reviving(app: &AppHandle, label: &str) -> bool {
+    // In this order: a label leaves `REVIVING` only once its new window exists.
+    is_reviving(label) || app.get_window(label).is_some()
+}
 
 pub(crate) fn set_exiting() {
     EXITING.store(true, Ordering::SeqCst);
@@ -75,7 +100,8 @@ fn log(app: &AppHandle, text: &str) {
 fn page_died(app: &AppHandle, label: &str, reason: String, exit_code: Option<i32>) {
     let (app, label) = (app.clone(), label.to_string());
     std::thread::spawn(move || {
-        if shutting_down(&app) {
+        // A window being rebuilt is getting a new page anyway.
+        if shutting_down(&app) || is_reviving(&label) {
             return;
         }
         let now = crate::util::now_ms();
@@ -106,28 +132,183 @@ fn page_died(app: &AppHandle, label: &str, reason: String, exit_code: Option<i32
     });
 }
 
-/// WebView2's browser process is gone, and every webview with it: only a restart helps.
+/// How long a revival waits for memory before offering a restart.
+#[cfg(windows)]
+const MEMORY_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// One revival at a time: every webview reports the same dead browser process.
+#[cfg(windows)]
+static REVIVE_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// The old windows are gone and new ones are being built: a browser process dying now is a new one.
+#[cfg(windows)]
+static REBUILDING: AtomicBool = AtomicBool::new(false);
+/// That happened: the revival under way has to start over.
+#[cfg(windows)]
+static DIED_AGAIN: AtomicBool = AtomicBool::new(false);
+
+/// The browser process's deaths are counted under this, apart from any window's.
+#[cfg(windows)]
+const BROWSER_DEATHS: &str = "browser-process";
+
+/// WebView2's browser process is gone, and every webview with it: the windows are built again.
 #[cfg(windows)]
 fn browser_died(app: &AppHandle, reason: String, exit_code: Option<i32>) {
+    if REBUILDING.load(Ordering::SeqCst) {
+        DIED_AGAIN.store(true, Ordering::SeqCst);
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         // A moment for an exit or a logoff that took the browser first to show itself.
         std::thread::sleep(std::time::Duration::from_millis(500));
-        if shutting_down(&app) || ASKING.load(Ordering::SeqCst) {
+        if shutting_down(&app) || ASKING.load(Ordering::SeqCst) || REVIVE_RUNNING.swap(true, Ordering::SeqCst) {
             return;
         }
-        log(&app, &format!("webview browser process terminated: {reason}, exit code {exit_code:?}"));
-        let unsaved = app.state::<crate::session::SessionStore>().has_dirty_editors(None);
-        crate::crash::record_webview(&app, &reason, exit_code, None, unsaved);
-        ask_restart(&app, None);
+        loop {
+            DIED_AGAIN.store(false, Ordering::SeqCst);
+            log(&app, &format!("webview browser process terminated: {reason}, exit code {exit_code:?}"));
+            // At once, not after the wait for memory: what the terminals print meanwhile would go to dead pages.
+            for label in app.windows().into_keys().filter(|l| crate::menu_popup::is_app_window(l)) {
+                app.state::<crate::pty::PtyState>().hold_owned_by(&label);
+            }
+            let now = crate::util::now_ms();
+            let again = DEATHS.lock().map(|mut d| should_reload(d.entry(BROWSER_DEATHS.to_string()).or_default(), now)).unwrap_or(false);
+            let unsaved = app.state::<crate::session::SessionStore>().has_dirty_editors(None);
+            crate::crash::record_webview(&app, &reason, exit_code, None, unsaved);
+            if !again {
+                ask_restart(&app, None);
+                break;
+            }
+            revive_all(&app);
+            REBUILDING.store(false, Ordering::SeqCst);
+            if !DIED_AGAIN.load(Ordering::SeqCst) || shutting_down(&app) || ASKING.load(Ordering::SeqCst) {
+                break;
+            }
+        }
+        REVIVE_RUNNING.store(false, Ordering::SeqCst);
     });
 }
 
-/// Releases what the window's page owned and loads it again on its saved tabs.
-fn reload_window(app: &AppHandle, label: &str) {
-    let Some(webview) = app.get_webview(label) else { return };
+/// Waits until a new browser process can be given its memory, freeing some
+/// meanwhile. `false`: the revival is off.
+#[cfg(windows)]
+fn wait_for_memory(app: &AppHandle) -> bool {
+    if crate::mem_watch::has_room() {
+        return true;
+    }
+    log(app, "waiting for memory to reopen the interface");
+    let label = app.windows().into_keys().filter(|l| crate::menu_popup::is_app_window(l)).min().unwrap_or_default();
+    let title = tr("Interfaccia interrotta", "Interface stopped").to_string();
+    let body = tr(
+        "La memoria è quasi esaurita. Gli agenti e i terminali continuano a lavorare: l'interfaccia si riapre appena c'è memoria.",
+        "Memory is almost exhausted. Agents and terminals keep working: the interface reopens as soon as there is memory.",
+    )
+    .to_string();
+    crate::notify::show(app.clone(), label, String::new(), title, body);
+    let started = std::time::Instant::now();
+    let mut polls = 0u32;
+    while !crate::mem_watch::has_room() {
+        if shutting_down(app) {
+            return false;
+        }
+        if started.elapsed() >= MEMORY_WAIT {
+            ask_restart(app, None);
+            return false;
+        }
+        if polls % 10 == 0 {
+            crate::mem_relief::emergency(app);
+        }
+        polls += 1;
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    true
+}
+
+/// Destroys every window and builds the app windows again under their labels,
+/// so they find their terminals and chats. Not for the main thread.
+#[cfg(windows)]
+fn revive_all(app: &AppHandle) {
+    if !wait_for_memory(app) || shutting_down(app) {
+        return;
+    }
+    // Only those still open: the user may have closed some while we waited.
+    let mut labels: Vec<String> = app.windows().into_keys().filter(|l| crate::menu_popup::is_app_window(l)).collect();
+    // "main" sorts before "win-...": it comes back first.
+    labels.sort();
+    let mut windows = Vec::new();
+    for label in labels {
+        let Some(window) = app.get_window(&label) else { continue };
+        let placed = crate::windows::placed_of(&window);
+        crate::util::lock(&REVIVING).insert(label.clone());
+        prepare_revival(app, &label);
+        windows.push((label, placed));
+    }
+    // None left: the app is exiting.
+    if windows.is_empty() {
+        return;
+    }
+    let mut doomed: Vec<tauri::Window> = app.windows().into_values().collect();
+    // Popups first.
+    doomed.sort_by_key(|w| crate::menu_popup::is_app_window(w.label()));
+    let gone: Vec<String> = doomed.iter().map(|w| w.label().to_string()).collect();
+    for window in doomed {
+        let _ = window.destroy();
+    }
+    let started = std::time::Instant::now();
+    while started.elapsed() < std::time::Duration::from_secs(10) && app.windows().keys().any(|l| gone.contains(l)) {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    REBUILDING.store(true, Ordering::SeqCst);
+    for (label, placed) in &windows {
+        if shutting_down(app) {
+            break;
+        }
+        if !rebuild(app, label, placed) {
+            ask_restart(app, None);
+            break;
+        }
+        // Rebuilt: closing it from here on releases what it owns, as usual.
+        crate::util::lock(&REVIVING).remove(label);
+    }
+    crate::util::lock(&REVIVING).clear();
+}
+
+#[cfg(windows)]
+fn rebuild(app: &AppHandle, label: &str, placed: &crate::windows::Placed) -> bool {
+    for attempt in 1..=3 {
+        if attempt > 1 {
+            // What a failed build may have left under the label.
+            if let Some(window) = app.get_window(label) {
+                let _ = window.destroy();
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+        match crate::windows::build_app_window(app, label) {
+            Ok(window) => {
+                crate::windows::show_at(app, &window, placed);
+                log(app, &format!("window {label} built again"));
+                return true;
+            }
+            Err(e) => log(app, &format!("building {label} again failed ({attempt}/3): {e}")),
+        }
+    }
+    false
+}
+
+/// Makes window `label` ready for a new page: its terminals hold their output
+/// and its chats go on, the rest of what the old page owned is released, and
+/// the next page is told to restore its tabs and take back what runs.
+fn prepare_revival(app: &AppHandle, label: &str) {
     let snapshot = app.state::<crate::session::SessionStore>().take_for_reload(label);
-    crate::release_window(app, label);
+    let inits = app.state::<crate::windows::WindowInits>();
+    let tabs = app.state::<crate::windows::WindowTabs>().terminals_of(label);
+    // A page that died before reporting its tabs leaves those of the previous revival.
+    let tabs = match inits.pending_tabs(label) {
+        Some(pending) if tabs.is_empty() => pending,
+        _ => serde_json::json!(tabs),
+    };
+    app.state::<crate::pty::PtyState>().hold_owned_by(label);
+    crate::release_page(app, label);
     if let Some(window) = app.get_window(label) {
         // Linux/macOS: a page stacked under the app webview leaves an input hole behind.
         let _ = tauri::async_runtime::block_on(crate::browser_underlay::browser_view_set_underlay(window, false));
@@ -139,11 +320,14 @@ fn reload_window(app: &AppHandle, label: &str) {
     app.state::<crate::windows::WindowTabs>().forget(label);
     // With nothing reported yet, a main window would restore every saved window
     // again while the others are still open: give it an empty part instead.
-    let others = app.windows().keys().any(|l| l != label && crate::menu_popup::is_app_window(l));
-    let part = snapshot.or_else(|| (label == "main" && others).then(|| serde_json::json!({ "activeIndex": 0, "tabs": [] })));
-    if let Some(part) = part {
-        app.state::<crate::windows::WindowInits>().set(label, serde_json::json!({ "kind": "restore", "window": part }));
-    }
+    let part = snapshot.unwrap_or_else(|| serde_json::json!({ "activeIndex": 0, "tabs": [] }));
+    inits.set(label, serde_json::json!({ "kind": "restore", "window": part, "revive": true, "tabs": tabs }));
+}
+
+/// Gets window `label` a new page on its saved tabs and what is still running.
+fn reload_window(app: &AppHandle, label: &str) {
+    let Some(webview) = app.get_webview(label) else { return };
+    prepare_revival(app, label);
     if let Err(e) = webview.reload() {
         log(app, &format!("reloading {label} failed: {e}"));
     }

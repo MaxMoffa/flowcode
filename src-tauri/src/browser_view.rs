@@ -126,6 +126,12 @@ const RESERVED_HOSTS: [&str; 5] = [
 /// Labels of children currently hidden (not polled for their URL).
 static HIDDEN: std::sync::LazyLock<Mutex<std::collections::HashSet<String>>> = std::sync::LazyLock::new(Default::default);
 
+/// The hidden children, for `mem_relief`.
+#[cfg(windows)]
+pub(crate) fn hidden_labels() -> Vec<String> {
+    lock(&HIDDEN).iter().cloned().collect()
+}
+
 static TICK: AtomicU64 = AtomicU64::new(1);
 
 /// Label -> generation of the URL poller that owns it (see `build_child`).
@@ -925,6 +931,7 @@ fn destroy(app: &AppHandle, label: &str) {
     crate::browser_view_mac::forget(label);
     lock(&HIDDEN).remove(label);
     lock(&POLLERS).remove(label);
+    crate::mem_relief::forget(label);
     if let Some(wv) = app.get_webview(label) {
         let _ = wv.close();
     }
@@ -952,6 +959,7 @@ pub async fn browser_view_show(
         place(&wv, x, y, width, height)?;
         wv.show().map_err(|e| e.to_string())?;
         lock(&HIDDEN).remove(&label);
+        crate::mem_relief::shown(&app, &label);
     } else {
         // A child that finishes after the timeout is picked up by the next show (`get_webview` above).
         let progress = Arc::new(AtomicU8::new(BUILD_RUNNING));
@@ -1696,6 +1704,7 @@ pub fn forget_window(app: &AppHandle, window: &str) {
     for e in gone {
         lock(&HIDDEN).remove(&e.label);
         lock(&POLLERS).remove(&e.label);
+        crate::mem_relief::forget(&e.label);
     }
 }
 

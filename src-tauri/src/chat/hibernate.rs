@@ -500,15 +500,18 @@ impl Chat {
         classify_tree(root, &procs, &self.agent, &mcp)
     }
 
-    /// Puts the chat to sleep if nothing about it asks for the agent - checked again under the lifecycle lock.
-    /// Returns whether it did.
+    /// `try_hibernate_after` the idle time of Settings (0 = never).
     pub(super) fn try_hibernate(&self) -> bool {
-        let now = now_ms();
-        let minutes = after_minutes(&self.app);
-        if minutes == 0 {
-            return false;
+        match after_minutes(&self.app) {
+            0 => false,
+            minutes => self.try_hibernate_after(minutes * 60_000),
         }
-        let after_ms = minutes * 60_000;
+    }
+
+    /// Puts the chat to sleep if it has been idle for `after_ms` and nothing about it asks for the agent - checked
+    /// again under the lifecycle lock. Returns whether it did.
+    fn try_hibernate_after(&self, after_ms: u64) -> bool {
+        let now = now_ms();
         if self.hib_retry_at.load(Ordering::Relaxed) > now {
             return false;
         }
@@ -872,6 +875,21 @@ fn wsl_procs(_distro: Option<&str>, _tag: &str) -> Option<Vec<Proc>> {
     None
 }
 
+/// The idle time under memory pressure: the setting (minutes), capped at `cap_ms`; `None` when it says never.
+fn relief_after_ms(minutes: u64, cap_ms: u64) -> Option<u64> {
+    (HIBERNATE_ENABLED && minutes > 0).then(|| (minutes * 60_000).min(cap_ms))
+}
+
+/// Memory relief: puts to sleep now the chats idle for `after_ms` (never later than the setting; none when it is
+/// "never"). Returns how many did. Blocking: ending a process takes a while.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn hibernate_idle(app: &AppHandle, after_ms: u64) -> usize {
+    let Some(after_ms) = relief_after_ms(after_minutes(app), after_ms) else { return 0 };
+    let Some(state) = app.try_state::<ChatState>() else { return 0 };
+    let chats: Vec<Arc<Chat>> = lock(&state.sessions).values().map(|s| Arc::clone(&s.chat)).collect();
+    chats.iter().filter(|chat| chat.try_hibernate_after(after_ms)).count()
+}
+
 /// Starts (once) the thread that puts idle chats to sleep.
 pub(super) fn start_sweeper(app: &AppHandle) {
     static STARTED: std::sync::Once = std::sync::Once::new();
@@ -923,6 +941,13 @@ mod tests {
 
     fn verdict(f: &Facts) -> Result<(), Blocker> {
         eligibility(f, HIBERNATE_AFTER_MS, || Tree::Clear)
+    }
+
+    #[test]
+    fn memory_pressure_shortens_the_idle_time_but_keeps_never() {
+        assert_eq!(relief_after_ms(30, 60_000), Some(60_000));
+        assert_eq!(relief_after_ms(2, 5 * 60_000), Some(2 * 60_000));
+        assert_eq!(relief_after_ms(0, 60_000), None);
     }
 
     #[test]

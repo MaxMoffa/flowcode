@@ -2,6 +2,28 @@
 
 use super::*;
 
+/// A chat still running for a window whose page is being rebuilt, as the new
+/// page gets it (`window_take_init`) to take it back (`chat_rejoin`).
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LiveChat {
+    pub chat_id: String,
+    pub agent: String,
+    pub cwd: String,
+    pub profile: Option<String>,
+    pub session_id: Option<String>,
+    pub shell: Option<String>,
+    pub prompted: bool,
+}
+
+/// The modes announced at the start, showing the mode the chat is in now.
+fn with_current_mode(mut modes: Option<Value>, current: Option<String>) -> Option<Value> {
+    if let (Some(Value::Object(modes)), Some(current)) = (&mut modes, current) {
+        modes.insert("currentModeId".into(), Value::String(current));
+    }
+    modes
+}
+
 pub struct ChatState {
     pub(super) sessions: Mutex<HashMap<String, ChatSession>>,
     /// Counts the chats started or ended and the status changes, so the
@@ -382,6 +404,70 @@ impl ChatState {
         })
     }
 
+    /// What a new page of window `label` can take back: its own chats, still
+    /// running. Delegated children stay with their parent.
+    pub(crate) fn live_of(&self, label: &str) -> Vec<LiveChat> {
+        lock(&self.sessions)
+            .values()
+            .map(|s| &s.chat)
+            .filter(|c| c.owner == label && c.link.is_none() && !c.closed.load(Ordering::Relaxed) && !c.exited.load(Ordering::Acquire))
+            .map(|c| LiveChat {
+                chat_id: c.id.clone(),
+                agent: c.agent.clone(),
+                cwd: c.cwd.clone(),
+                profile: c.profile.clone(),
+                session_id: lock(&c.session_id).clone(),
+                shell: c.shell.clone(),
+                prompted: c.prompted.load(Ordering::Acquire),
+            })
+            .collect()
+    }
+
+    /// What `chat_start` answered, as the chat stands now, for a rebuilt page of
+    /// its own window. Only reads: a hibernated chat stays asleep.
+    pub(crate) fn rejoin(&self, label: &str, chat_id: &str) -> Result<ChatStarted, String> {
+        let chat = self.get(chat_id)?;
+        if chat.owner != label {
+            return Err("unknown chat".into());
+        }
+        let modes = lock(&chat.modes).clone();
+        let current = lock(&chat.current_mode).clone();
+        let models = lock(&chat.models).as_ref().map(ChatModels::to_json);
+        let thought = lock(&chat.thought).as_ref().map(ThoughtLevels::to_json);
+        Ok(ChatStarted {
+            chat_id: chat.id.clone(),
+            session_id: chat.session_id()?,
+            modes: with_current_mode(modes, current),
+            models,
+            thought,
+            loaded: chat.prompted.load(Ordering::Acquire),
+            wsl_distro: chat.wsl_distro.clone(),
+            acp_version: chat.protocol.version(),
+        })
+    }
+
+    /// Ends those of `ids` that the window `label` owns, with what they
+    /// delegated: its rebuilt page has no tab for them.
+    pub(crate) fn release(&self, app: &AppHandle, label: &str, ids: &[String]) {
+        for id in ids {
+            let session = {
+                let mut sessions = lock(&self.sessions);
+                if sessions.get(id).is_some_and(|s| s.chat.owner == label) { sessions.remove(id) } else { None }
+            };
+            let Some(session) = session else { continue };
+            let children = self.take_children(&session.chat);
+            self.changed();
+            let app = app.clone();
+            std::thread::spawn(move || {
+                if let Some(session_id) = lock(&session.chat.session_id).clone() {
+                    persist_preview(&app, &session.chat.log, &session_id);
+                }
+                drop(session);
+                drop(children);
+            });
+        }
+    }
+
     /// Waits for the agent's answer, so it runs on the blocking pool. Agents
     /// only send `current_mode_update` for switches of their own, so once
     /// one is accepted it is logged as one: every view (the window, the
@@ -457,7 +543,8 @@ impl ChatState {
         Ok(std::path::PathBuf::from(&chat.cwd))
     }
 
-    /// Lists a started chat as a session of its owner window. Refused when that
+    /// Lists a started chat as a session of its owner window (one being rebuilt
+    /// after a crash counts as open). Refused when that
     /// window closed while the agent was starting, and its `kill_owned_by` (run
     /// by `on_window_event` on `Destroyed`) then had nothing to kill. Tauri takes
     /// a destroyed window out of its map *before* running the `Destroyed`
@@ -470,7 +557,7 @@ impl ChatState {
         hibernate::start_sweeper(app);
         lock(&self.sessions).insert(chat_id.clone(), ChatSession { chat });
         // The headless host owns its chats with no window at all.
-        if owner != crate::headless::OWNER && app.get_window(&owner).is_none() {
+        if owner != crate::headless::OWNER && !crate::webview_health::window_open_or_reviving(app, &owner) {
             // `None` if `kill_owned_by` got it first; either way it dies.
             let orphan = lock(&self.sessions).remove(&chat_id);
             self.changed();
@@ -1516,5 +1603,18 @@ mod tests {
         assert!(!transient_start_failure("codex", "auth_required: sign in"));
         assert!(!transient_start_failure("claude", "failed to initialize sqlite state runtime"));
         assert!(!transient_start_failure("codex", "initialize timed out after 180s: sqlite"));
+    }
+}
+
+#[cfg(test)]
+mod rejoin_tests {
+    use super::*;
+
+    #[test]
+    fn a_rejoined_chat_shows_the_mode_it_is_in() {
+        let modes = Some(json!({ "currentModeId": "default", "availableModes": [] }));
+        assert_eq!(with_current_mode(modes.clone(), Some("plan".into())), Some(json!({ "currentModeId": "plan", "availableModes": [] })));
+        assert_eq!(with_current_mode(modes.clone(), None), modes);
+        assert_eq!(with_current_mode(None, Some("plan".into())), None);
     }
 }

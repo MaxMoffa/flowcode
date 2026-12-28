@@ -671,6 +671,12 @@ fn watchers() -> &'static Mutex<HashMap<String, (String, String, u64)>> {
     WATCHERS.get_or_init(Default::default)
 }
 
+/// Whether an agent drives the page: it ran a tool on it (until released), watches it, or is acting right now.
+#[cfg(windows)]
+pub(crate) fn agent_held(label: &str) -> bool {
+    lock(pages()).contains_key(label) || lock(watchers()).contains_key(label) || lock(&tab_locks().busy).contains(label)
+}
+
 /// Forgets a controlled page: its console buffer and its user-input watch. Returns what was kept.
 fn forget_label(label: &str) -> Option<PageState> {
     lock(watchers()).remove(label);
@@ -1577,6 +1583,8 @@ pub(crate) fn call(app: &AppHandle, owner: &Owner, agent: Option<&str>, tool: &s
     let lock_wait = resolve_wait(deadline_ms, now_ms()).ok_or("the Flowcode tool call timed out")?.min(TAB_LOCK_TIMEOUT);
     let _tab = tab_locks().acquire(&page.label, lock_wait)?;
     crate::chat_mcp::check_deadline(deadline_ms, now_ms())?;
+    // With the tab held, so memory relief can't suspend it again behind this.
+    crate::mem_relief::wake(&page.app, &page.label);
     platform::ensure_console(&page.app, &page.label);
     let mut described = None;
     let result = run_tool(&page, tool, args, &checked, spec.nav.is_some(), &mut described)?;

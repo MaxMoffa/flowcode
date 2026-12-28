@@ -215,6 +215,13 @@ pub async fn chat_renew(app: AppHandle, chat_id: String) -> Result<ChatStarted, 
     crate::blocking(move || app.state::<ChatState>().renew(&app, &chat_id)).await
 }
 
+/// A page rebuilt after a crash takes back a chat of its window (see
+/// `ChatState::rejoin`).
+#[tauri::command]
+pub async fn chat_rejoin(window: tauri::Window, state: State<'_, ChatState>, chat_id: String) -> Result<ChatStarted, String> {
+    state.rejoin(window.label(), &chat_id)
+}
+
 /// Resolves only once the agent is dead: the terminal handoff awaits it
 /// before running `claude --resume` on the same session, which must not find
 /// the chat's agent still holding it.
