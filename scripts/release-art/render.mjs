@@ -1027,6 +1027,44 @@ const COVERS = {
     for (const [x, y] of [[14, 44], [80, 68], [150, 42]]) firefly(c, x, y);
     return c;
   },
+  /** 0.54.0 "The big picture": a giant phone standing on a pad, its whole screen one
+   * picture (a sunset pond) with thumbnails under it; the frog looks up at it. */
+  "v0.54.0"() {
+    const c = nightPond(540);
+    wordmark(c, "0.54.0");
+    reeds(c, 4, 86, 18, 1); reeds(c, 152, 86, 16, -1);
+    lilyPad(c, 34, 82, 24, 5);
+    lilyPad(c, 104, 84, 34, 5);
+    // the phone (x 82..125, y 10..83)
+    const L = 82, T = 10, Wd = 44, Ht = 74;
+    c.rect(L - 1, T - 1, Wd + 2, Ht + 2, C.shadow);
+    c.rect(L, T, Wd, Ht, C.screenEdge);
+    c.rect(L + 1, T + 1, Wd - 2, Ht - 2, C.screenEdgeDark);
+    const sL = L + 3, sT = T + 4, sW = Wd - 6, sH = Ht - 8;
+    c.rect(sL, sT, sW, sH, C.shadow);
+    // the picture: a sunset over the pond
+    const pT = sT + 6, pH = 44, sea = pT + 27;
+    ["#4a2e4a", "#7d3f55", "#b95a4e", "#e08a4f", "#f0b765"].forEach((col, k) => c.rect(sL, pT + k * 6, sW, Math.min(6, sea - pT - k * 6), col));
+    c.ellipse(sL + 19, sea - 4, 8, 8, "#ffe9a8");
+    c.rect(sL, sea, sW, pT + pH - sea, "#2a3d55");
+    for (const [y, h] of [[1, 8], [4, 6], [7, 7], [10, 4]]) c.hline(sL + 19 - h, sL + 19 + h, sea + y, "#f0b765");
+    c.hline(sL + 2, sL + 8, sea + 6, "#47617d"); c.hline(sL + 29, sL + 35, sea + 4, "#47617d"); c.hline(sL + 27, sL + 33, sea + 13, "#47617d");
+    c.ellipse(sL + 8, sea + 12, 6, 2, C.padHi);
+    // close button above, thumbnails under it, the first one selected
+    for (const k of [0, 1, 2]) { c.set(sL + 2 + k, sT + 2 + k, C.ink); c.set(sL + 4 - k, sT + 2 + k, C.ink); }
+    const thumbs = ["#e08a4f", "#5f9148", "#3b6ea8"];
+    c.rect(sL + 5, sT + 53, 9, 9, C.ink);
+    thumbs.forEach((col, k) => {
+      c.rect(sL + 6 + k * 10, sT + 54, 7, 7, col);
+      c.rect(sL + 6 + k * 10, sT + 58, 7, 3, C.water[2]);
+    });
+    // the glow of the screen on the water, and the frog looking up
+    c.hline(84, 124, 88, C.glint);
+    frog(c, 20, 58, { cols: 26, rows: 21 });
+    c.hline(10, 52, 88, C.ripple); c.hline(56, 74, 86, C.rippleHi); c.hline(130, 150, 88, C.ripple);
+    for (const [x, y] of [[14, 44], [62, 48], [70, 66], [146, 50]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
