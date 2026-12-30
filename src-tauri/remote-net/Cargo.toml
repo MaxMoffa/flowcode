@@ -1,6 +1,6 @@
 [package]
 name = "flowcode-remote-net"
-version = "0.54.0"
+version = "0.55.0"
 license = "Apache-2.0"
 edition = "2021"
 description = "How Flowcode's iroh endpoints find each other: relays, local network, path in use"
