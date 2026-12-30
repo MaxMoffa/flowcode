@@ -4,6 +4,7 @@ import { useBackHandler, useEscape } from "./back";
 import { tapFeedback } from "./haptics";
 import { t } from "./i18n";
 import { ChevronDownIcon, MonitorIcon, Svg } from "./icons";
+import { RouteCard, RouteLine } from "./RouteCard";
 import { forgetComputer, listComputers, showToast, switchComputer, useRemoteSelector, type Computer } from "./remote";
 import { useSheetDrag } from "./useSheetDrag";
 
@@ -16,6 +17,7 @@ export function ComputerSwitcher({ hostName, onAdd, pill, open: openProp, onOpen
   const open = openProp ?? ownOpen;
   const setOpen = onOpenChange ?? setOwnOpen;
   const status = useRemoteSelector((s) => s.status);
+  const route = useRemoteSelector((s) => (s.status === "online" ? s.route : null));
   const account = useRemoteSelector((s) => s.user?.display || s.user?.name);
   const [list, setList] = useState<Computer[] | null>(null);
   const close = useCallback(() => setOpen(false), [setOpen]);
@@ -52,6 +54,8 @@ export function ComputerSwitcher({ hostName, onAdd, pill, open: openProp, onOpen
       .then(setList)
       .catch((e) => showToast(typeof e === "string" ? e : t("forgetComputerFailed")));
   }
+
+  const card = route && <RouteCard route={route} computer={hostName ?? "..."} />;
 
   const items = (
     <>
@@ -116,6 +120,7 @@ export function ComputerSwitcher({ hostName, onAdd, pill, open: openProp, onOpen
                 {account && ` · ${account}`}
               </small>
             )}
+            {route?.kind === "relay" && <RouteLine route={route} />}
           </span>
           <Svg size={20}>
             <path d="m6 9 6 6 6-6" />
@@ -127,6 +132,7 @@ export function ComputerSwitcher({ hostName, onAdd, pill, open: openProp, onOpen
             <>
               <div className="cs-scrim" onClick={close} />
               <div className="cs-menu" role="menu" aria-label={t("computers")}>
+                {card}
                 {items}
               </div>
             </>
@@ -137,8 +143,11 @@ export function ComputerSwitcher({ hostName, onAdd, pill, open: openProp, onOpen
               <div className="cd-scrim" data-sheet-scrim onClick={close} />
               <section ref={drawer} className="cd" role="dialog" aria-modal="true" aria-label={t("computers")} aria-hidden={!open}>
                 <h2>{t("computers")}</h2>
-                <div className="cd-list" role="menu" aria-label={t("computers")}>
-                  {items}
+                <div className="cd-body">
+                  {card}
+                  <div className="cd-list" role="menu" aria-label={t("computers")}>
+                    {items}
+                  </div>
                 </div>
                 <div className="nts-grab" aria-hidden="true" />
               </section>

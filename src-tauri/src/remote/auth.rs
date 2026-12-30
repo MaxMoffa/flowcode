@@ -42,6 +42,9 @@ pub(super) struct Device {
     /// socket before it has one). A device of an older host gets the first administrator at setup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) user: Option<String>,
+    /// Fingerprint of the self-hosted relay this device said it knows (see `relay`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) relay_ack: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -53,9 +56,20 @@ pub(super) struct Config {
     pub(super) allow_phone_update: bool,
     #[serde(default)]
     pub(super) devices: Vec<Device>,
+    /// Whether the devices on the same network may find this computer by asking the network. Unset: yes, except on a
+    /// headless host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) lan_discovery: Option<bool>,
+    /// The UDP ports (IPv4, IPv6) of the last start, asked for again so the addresses devices remember stay good.
+    #[serde(default)]
+    pub(super) udp_ports: (u16, u16),
 }
 
 impl Config {
+    pub(super) fn lan_discovery_on(&self) -> bool {
+        self.lan_discovery.unwrap_or(!crate::headless::active())
+    }
+
     /// The device `token` was issued to, if `node_id` is the node that
     /// paired with it. Both must match.
     pub(super) fn authenticate(&self, token: &str, node_id: &str) -> Option<Device> {
@@ -93,6 +107,7 @@ impl Config {
             created_at: now,
             last_seen_at: None,
             user,
+            relay_ack: None,
         };
         self.devices.retain(|d| d.node_id != node_id);
         self.devices.push(device.clone());

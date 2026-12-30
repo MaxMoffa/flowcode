@@ -17,6 +17,7 @@ services:
       # FLOWCODE_HOST_NAME: ""   # what the host is called (else headless.json "name", else the first-run name,
       #                          # else the container's host name unless it looks like an id)
       TZ: UTC
+      # FLOWCODE_RELAY: "flowcode://relay?t=..."   # your own iroh relay (docker/relay); it holds the relay's token
       # FLOWCODE_MCP_HTTP_TOKEN: ""   # fixed MCP token (default: generated, kept in the volume)
       # PUID: "1000"                  # run as another uid than the image's 568 (a volume made by an older image)
       # FLOW_SPACE_KEY: ""            # run as a Flow OS space: this key is asked for everywhere (and is the MCP

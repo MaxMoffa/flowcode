@@ -11,7 +11,8 @@ the code or this file, not just one.
   n0 relays and address lookup, so a phone reaches it from any network with no
   VPN and no open port: it hole-punches a direct path and falls back to a
   relay. Everything is end-to-end encrypted and mutually authenticated by the
-  peers' keys; relays only forward ciphertext.
+  peers' keys; relays only forward ciphertext. The user can replace the public
+  relays with their own (see Self-hosted relay).
 - ALPN: `flowcode/remote/1` (`proto::ALPN`). A breaking protocol change gets a
   new ALPN, so an old phone fails the handshake instead of misreading frames.
 - The desktop's identity is a persisted secret key (`remote-node.key` in the
@@ -82,7 +83,7 @@ are not limited by that.
 | C to S | `pair {code, deviceName}` | New device: redeems the one-time code from the QR. |
 | C to S | `auth {token}` | Known device. The token must match **and** the connection's node id must be the one that paired. |
 | S to C | `paired {token, deviceName}` | Reply to `pair`. Store the token; it is never shown again. Followed by `ready`. |
-| S to C | `ready {deviceName, hostName, appVersion?, proto?, caps?}` | Handshake done. `appVersion` is the desktop's app version, `proto` its protocol revision (`proto::PROTOCOL_VERSION`, 2 today; absent = 1) and `caps` the optional features it supports (`proto::CAPABILITIES`: `rename`, `closeTab`, `profiles`, `profileLogin`, `profileAgents`, `newTabProfile`, `background`, `gemini`, `chat`, `agentViews`, `linkPreview`, `compress`, `terminalChat`, `chatRename`, `chatCloseTab`, `tabDeco`, `chatModel`, `desktopUpdate`, `preview`, `chatPreview`, `agentInsight`, `chatPromptAck`, `chatImageRequestId`, `browserTabs`, `chatConnectors`, `profileAccounts`, `projectMove`; the last two negotiate correlated prompt receipts and image requests without changing protocol revision 2; `preview` is the in-app browser (preview streams, below); `desktopUpdate` is updating the desktop from the phone (`updatecheck`, `updateinstall`, `update`); `profileLogin` is signing a non-default profile in, `profileAgents` signing out and the default profile's agents, `chat` the desktop's chat tabs (the `chat*` messages, `chats`, `chatevents`), `agentViews` the view plugins (`views`, `viewfile`), `compress` deflated frames after `hello`). A desktop that sends none of them is an old one (0.9 / 0.10): the phone assumes proto 1 and what those releases had (`LEGACY_CAPS`: `profiles`, `profileLogin`, `background`), hides the matching UI and shows a dismissable banner; below its minimum proto (`MIN_DESKTOP_PROTO`) it shows a blocking "update Flowcode" screen. A new feature adds a capability here, in `RemoteCap` and in the phone's `CAP_LABELS`. Followed by `usage` and `actions` with the current values, by `settings` once the desktop has published them, and by an unsolicited `tabs` with the current list (so the phone need not wait for the reply to its `list`; a phone should still send `list` after `ready`, which an older desktop answers and a newer one answers again with the same list). |
+| S to C | `ready {deviceName, hostName, appVersion?, proto?, caps?}` | Handshake done. `appVersion` is the desktop's app version, `proto` its protocol revision (`proto::PROTOCOL_VERSION`, 2 today; absent = 1) and `caps` the optional features it supports (`proto::CAPABILITIES`: `rename`, `closeTab`, `profiles`, `profileLogin`, `profileAgents`, `newTabProfile`, `background`, `gemini`, `chat`, `agentViews`, `linkPreview`, `compress`, `terminalChat`, `chatRename`, `chatCloseTab`, `tabDeco`, `chatModel`, `desktopUpdate`, `preview`, `chatPreview`, `agentInsight`, `chatPromptAck`, `chatImageRequestId`, `browserTabs`, `chatConnectors`, `profileAccounts`, `projectMove`, `hostRelay`; `chatPromptAck` and `chatImageRequestId` negotiate correlated prompt receipts and image requests without changing protocol revision 2; `preview` is the in-app browser (preview streams, below); `desktopUpdate` is updating the desktop from the phone (`updatecheck`, `updateinstall`, `update`); `profileLogin` is signing a non-default profile in, `profileAgents` signing out and the default profile's agents, `chat` the desktop's chat tabs (the `chat*` messages, `chats`, `chatevents`), `agentViews` the view plugins (`views`, `viewfile`), `compress` deflated frames after `hello`; `hostRelay` is the desktop's self-hosted relay, `hostrelay` / `relayack`). A desktop that sends none of them is an old one (0.9 / 0.10): the phone assumes proto 1 and what those releases had (`LEGACY_CAPS`: `profiles`, `profileLogin`, `background`), hides the matching UI and shows a dismissable banner; below its minimum proto (`MIN_DESKTOP_PROTO`) it shows a blocking "update Flowcode" screen. A new feature adds a capability here, in `RemoteCap` and in the phone's `CAP_LABELS`. Followed by `usage` and `actions` with the current values, by `settings` once the desktop has published them, and by an unsolicited `tabs` with the current list (so the phone need not wait for the reply to its `list`; a phone should still send `list` after `ready`, which an older desktop answers and a newer one answers again with the same list). |
 | S to C | `error {message, ptyId?, fatal}` | `fatal: true` means the server is closing the connection (bad code, bad token, too many attempts, device revoked). `message` is localized text for the user. |
 
 After a valid `pair` the desktop asks its user to confirm the new phone and
@@ -176,7 +177,8 @@ Client messages:
 | `browserop {op}` | Change the desktop's shared browser tabs. Needs `browserTabs`. `op` is tagged by `op`: `openUrl {url, nonce}` (http/https only, at most 4096 chars, `nonce` at most 64 bytes), `openFile {root, path, nonce}` (`root` is `{chatId}` or `{ptyId}`, resolved to that chat's or terminal tab's working folder; `path` is relative: absolute paths, drive letters and `..` segments are refused, `\` is read as `/`), `close {id}`, `back {id}`, `forward {id}` (page ids at most 64 bytes) and `navigate {id, url}` (url as `openUrl`). A refused op gets an `error`. The desktop passes the checked op to its leader window as the `remote://browser-op` event, which applies it; a page the phone opens never raises the desktop's browser panel or changes its active page. `nonce` comes back in the snapshot's `opened` so the phone can select the tab it got. |
 | `profile {op, ...}` | Manage the account profiles (see `profiles`). `op` is `create` (`name`, `color` as `#rrggbb`, optional `copySettings`, default true), `update` (`id`, `name`, `color`), `delete` (`id`, optional `deleteFiles`, default false) `login` (`id`, `cli`: `claude`, `codex`, `vibe` or `gemini`) or `logout` (`id`, `cli`). For `login` and `logout` an `id` of `""` is the default profile; `update`/`delete` need a real id. Strings are at most 64 bytes (`color`/`cli` 16); a malformed request gets an `error`. Only the desktop's remote leader window acts on it (the same window as `action`); `create`/`update`/`delete` apply the desktop's own rules (non-empty unique name, valid color) and a rejected one is simply not applied, the next `profiles` shows the truth. `login` opens the CLI's sign-in in a **new terminal tab on the desktop** (after checking the CLI is installed; otherwise the desktop offers to install it): the phone can then open that tab from its `tabs` list. `logout` signs the CLI out of the profile right away (no confirm on the desktop; the phone asks first). There is no reply; watch `profiles`. With cap `profileAccounts`, `id` of `login`/`logout` may also be an account ref (`<base>@<cli>.aN`, `@<cli>.aN` for the default profile) and three ops are added: `accountAdd` (`id`, `cli`; the desktop adds another account of that agent and starts its sign-in, so the phone's provider-auth dialog opens for the new ref), `accountRemove` (`ref`, `cli`; an extra account's folder is erased, a main one is only hidden from the list) and `entriesSet` (`id`, `entries: [{cli, account, rotate}]`: the profile's accounts in their new order and rotation flags; at most 64). `id`/`ref` are at most 128 bytes. |
 | `newtab {cwd?, cli?, profile?}` | Open a new terminal tab on the desktop, in `cwd` (else the shell's start folder), starting the agent `cli` (`claude`, `codex`, `vibe` or `gemini`) in it if given, under the account profile `profile` (`""` = the default one, an unknown id falls back to it; absent = automatic, the folder's project default). With cap `profileAccounts` `profile` may be an account ref (`<base>@<cli>.aN` of a profile, `@<cli>.aN` of the default one) that names the account to run; an unknown ref falls back to the default profile like an unknown id. The same goes for `newchat` and `resume`. A `cwd` that is not an existing folder on the computer, or an unknown `cli`, gets an `error`. There is no reply; the new tab shows in the next `tabs`. |
-| `hello {caps}` | Optional, sent once right after `ready` to a desktop that listed the matching capability. `compress`: this phone reads deflated frames, so the desktop may send them. Never sent to an older desktop, which would answer `error` for an unknown message. |
+| `hello {caps}` | Optional, sent once right after `ready` to a desktop that listed the matching capability. `compress`: this phone reads deflated frames, so the desktop may send them. `hostRelay`: this client stores the desktop's self-hosted relay, so the desktop sends `hostrelay` (now and on every change). Never sent to an older desktop, which would answer `error` for an unknown message. |
+| `relayack {fingerprint}` | Cap `hostRelay`: the relay of the last `hostrelay` is stored. `fingerprint` is that of `next`, or else `current`: `RelaySpec::fingerprint`, the first 8 bytes (16 lowercase hex characters) of the SHA-256 of the spec's JSON. Nothing is sent when both are absent; any other value is ignored. |
 | `ping` | Answered with `pong`. Send one now and then to detect a dead link. |
 
 Server messages:
@@ -206,6 +208,7 @@ Server messages:
 | `chatconnectors {chatId, connectors}` | Reply to `chatconnectors` and `chatconnectorset` (cap `chatConnectors`): the chat's `ChatConnector[]` (see Types). The desktop sends the fresh list after every `chatconnectorset`, also when the switch failed, so the phone replaces its optimistic state with it. |
 | `linkpreview {url, preview}` | Reply to `linkpreview`. `preview` is `{url, finalUrl, title?, description?, siteName?, image?, favicon?}` (the pictures are `data:` URIs, dropped if the frame would pass ~900 KiB), or `null` when the page has nothing to show or the desktop's `linkPreviews` setting is `never`. |
 | `agentinsight {key, cli?, context?, usage?, tools?}` | Reply to `agentinsight`. `key` is the requested `ptyId` / `chatId`, verbatim; `cli` the agent (absent: no such tab or chat, and then nothing else is set). Every other field is left out when it can't be read (agents in WSL, other than claude / codex, or without a session). `context` is `{used, window, model?}`; `usage` is `{input, output, cacheRead, cacheWrite, turns: number[], cost: number or null, model: string or null}`; `tools` is `{mcp: [{name, scope, transport, target}], skills: [{name, scope, estTokens}], memoryChars, memoryFiles: string[]}` (`mcp` and `skills` cut to 200 entries if it would pass ~256 KiB). |
+| `hostrelay {current?, next?}` | The desktop's self-hosted relay (cap `hostRelay`): `current` is in use (absent: the public relays), `next` is the one it moves to once every paired device has sent `relayack` for it. Each is a `RelaySpec` `{url, token?, udp}` (see Self-hosted relay). Sent after a `hello` with `hostRelay` and on every change, also while the client is in the background; only over iroh, never to the web UI, and not while the desktop cannot read its saved choice. The client replaces what it had stored and can use both. It holds access tokens: never log it, never hand it to a page. |
 | `pong` | Reply to `ping`. |
 | `error {message, ptyId?, fatal}` | A failed request (non-fatal) or the end of the connection (fatal). A message the desktop could not send because it exceeds one frame is dropped and reported with a non-fatal `error` (with its `ptyId` when it had one). |
 
@@ -484,7 +487,7 @@ page's own (cross-site WebSocket hijacking).
 The QR encodes a URL string:
 
 ```
-flowcode://pair?t=<base64url-no-padding( JSON {"node": "...", "code": "...", "host": "..."} )>
+flowcode://pair?t=<base64url-no-padding( JSON {"node": "...", "code": "...", "host": "...", "relay"?: {...}} )>
 ```
 
 - `node`: the desktop's `iroh_tickets::endpoint::EndpointTicket` string
@@ -493,6 +496,9 @@ flowcode://pair?t=<base64url-no-padding( JSON {"node": "...", "code": "...", "ho
   `ticket.endpoint_addr()`.
 - `code`: the one-time pairing code to send in `pair`.
 - `host`: the desktop's name, to show before connecting.
+- `relay` (optional): the `RelaySpec` of the self-hosted relay the desktop is
+  using, which the phone needs (for its token) before it can dial through it.
+  Absent with the public relays, and in tickets of older desktops.
 
 `proto::PairingTicket::{encode, parse}` implement this; `parse` trims
 whitespace and rejects anything not starting with `flowcode://pair?t=`.
@@ -510,6 +516,48 @@ let msg: ServerMsg = read_frame(&mut recv).await?;
 
 Later connections can dial the stored node id alone (iroh looks the address
 up), but keeping the ticket's `node` string is more robust offline.
+
+## Self-hosted relay (`hostRelay`)
+
+The desktop (or headless host) can use an iroh relay of its own instead of the
+public ones (`docker/relay`). It is described by a `RelaySpec`
+(`proto::RelaySpec`): `{"url": "https://relay.example.org", "token"?: "...",
+"udp"?: true}`. `token` is the relay's access token; `udp` (default true) says
+it also answers QUIC address discovery on UDP 7842. `url` must be `https`;
+plain `http` is accepted only for `localhost`, LAN and Tailscale addresses. As
+a link:
+
+```
+flowcode://relay?t=<base64url-no-padding( compact JSON of the RelaySpec )>
+```
+
+- **Changing relay.** A device can only use a relay whose token it has. A new
+  one is first `next`: it goes to every paired device in `hostrelay` over the
+  links that work today, and becomes `current` when all have answered
+  `relayack` (at once with no devices), or when the user forces it. Going back
+  to the public relays is immediate.
+- **Who learns it.** Paired devices through `hostrelay`, new ones through the
+  ticket's `relay`. They add it to their endpoint next to the public relays.
+- **Backup.** Unless turned off, a desktop whose own relay stays unreachable
+  for 20 s adds the public relays, and drops them once its own answers again.
+
+## Local network discovery
+
+A paired computer can be found with no server at all, over mDNS with the
+service name `flowcode` (not iroh's shared one). The desktop announces its node
+id while remote access is on and discovery is enabled (by default on for the
+desktop app, off for the headless host), with its **LAN addresses only**:
+private, link-local, loopback and IPv6 unique-local; never public or Tailscale
+ones. Clients do not advertise and only ask while dialing. An address is just a
+hint: the peer still has to prove its key, and the device its token
+(`src-tauri/remote-net/src/lan.rs`).
+
+## Fixed UDP port
+
+The desktop stores the UDP ports (IPv4, IPv6) its endpoint bound and asks for
+the same ones at the next start, so the direct addresses its devices remember
+(and any firewall rule) stay good. If they are taken it binds on free ones and
+stores those.
 
 ## Security notes
 

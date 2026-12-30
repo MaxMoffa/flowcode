@@ -1,0 +1,115 @@
+/* The connection path. --rt is the tone: direct green, relay blue, backup yellow. */
+.rt-lan,
+.rt-tailscale,
+.rt-internet {
+  --rt: var(--accent);
+}
+
+.rt-public,
+.rt-own {
+  --rt: var(--busy);
+}
+
+.rt-backup {
+  --rt: var(--wait);
+}
+
+.cs-title-text .rt-line {
+  color: var(--rt);
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-title .rt-line svg {
+  color: inherit;
+}
+
+.rt-card {
+  padding: 4px 6px 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.rt-card > b {
+  font-size: 14px;
+}
+
+.rt-card p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.rt-dia {
+  display: flex;
+  align-items: flex-start;
+  margin: 12px 0 10px;
+}
+
+.rt-dia > i {
+  flex: 1;
+  min-width: 10px;
+  height: 2px;
+  margin-top: 14px;
+  border-radius: 2px;
+  background: var(--rt);
+}
+
+.rt-node {
+  flex: none;
+  width: 68px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.rt-node span {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin: 0 auto 4px;
+  border-radius: 9px;
+  background: var(--surface-3);
+  color: var(--fg);
+}
+
+/* MonitorIcon comes at the default 20px. */
+.rt-node svg {
+  width: 16px;
+  height: 16px;
+}
+
+.rt-node.is-relay span {
+  border: 1.5px solid var(--rt);
+  background: transparent;
+  color: var(--rt);
+}
+
+.rt-card dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.rt-card dt {
+  color: var(--muted);
+}
+
+.rt-card dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.rt-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--rt);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}

@@ -4,11 +4,13 @@
 
 mod frame;
 mod msg;
+mod relay;
 mod ticket;
 pub mod tunnel;
 
 pub use frame::{encode_frame, read_frame, write_frame, write_frame_with, FrameError, COMPRESS_MIN, MAX_FRAME};
 pub use msg::*;
+pub use relay::RelaySpec;
 pub use ticket::{PairingTicket, TicketError};
 
 /// Short code both screens show while pairing, derived from the phone's node
@@ -35,7 +37,7 @@ pub const PROTOCOL_VERSION: u32 = 2;
 /// Features this desktop supports, sent in `ready` as `caps`, so the phone
 /// can hide what an older desktop lacks. Keep in step with `RemoteCap` in
 /// shared/remote-types.ts and docs/remote-protocol.md.
-pub const CAPABILITIES: &[&str] = &["fileExplorer", "rename", "profiles", "profileLogin", "providerAuth", "profileAgents", "newTabProfile", "background", "gemini", "opencode", "cline", "closeTab", "chat", "agentViews", "linkPreview", "compress", "terminalChat", "typedAgent", "chatRename", "chatCloseTab", "chatModel", "chatThought", "chatDefaults", "chatGoal", "chatClear", "chatImage", "chatWebImages", "desktopUpdate", "preview", "chatPreview", "agentInsight", "chatPromptAck", "chatImageRequestId", "chatCacheInfo", "git", "history", "resume", "tabOps", "chatAttach", "mcpIcon", "stats", "dictation", "chatResume", "browserTabs", "chatPaging", "agentMessages", "browserConsent", "resized", "historyDelete", "newTabShell", "fsSearch", "hostInfo", "fsExtra", "chatConnectors", "profileAccounts", "projectMove", "projectMoveHistory", "tabDeco", "chatHandoff"];
+pub const CAPABILITIES: &[&str] = &["fileExplorer", "rename", "profiles", "profileLogin", "providerAuth", "profileAgents", "newTabProfile", "background", "gemini", "opencode", "cline", "closeTab", "chat", "agentViews", "linkPreview", "compress", "terminalChat", "typedAgent", "chatRename", "chatCloseTab", "chatModel", "chatThought", "chatDefaults", "chatGoal", "chatClear", "chatImage", "chatWebImages", "desktopUpdate", "preview", "chatPreview", "agentInsight", "chatPromptAck", "chatImageRequestId", "chatCacheInfo", "git", "history", "resume", "tabOps", "chatAttach", "mcpIcon", "stats", "dictation", "chatResume", "browserTabs", "chatPaging", "agentMessages", "browserConsent", "resized", "historyDelete", "newTabShell", "fsSearch", "hostInfo", "fsExtra", "chatConnectors", "profileAccounts", "projectMove", "projectMoveHistory", "tabDeco", "chatHandoff", "hostRelay"];
 
 /// What a preview stream is pointed at. After `auth`, the phone opens one extra
 /// bidirectional stream per HTTP connection of its in-app browser. The first

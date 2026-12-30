@@ -187,6 +187,7 @@ pub(super) fn check(msg: &ClientMsg, scope: &dyn Scope) -> Verdict {
         | ClientMsg::DictStop { .. }
         | ClientMsg::DictCancel { .. }
         | ClientMsg::Background { .. }
+        | ClientMsg::RelayAck { .. }
         | ClientMsg::Ping => Verdict::Allow,
     }
 }

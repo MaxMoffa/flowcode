@@ -1,6 +1,6 @@
 //! The headless host's start: its accounts opened and made on the machine, remote access forced on, the pairing
 //! ticket printed for whoever reads the container's log, and what remote clients expect from a desktop published
-//! (see `publish`). Also the host's own stdin, where an operator types `pair` or `user ...`.
+//! (see `publish`). Also the host's own stdin, where an operator types `pair`, `relay ...` or `user ...`.
 
 use std::io::BufRead;
 use std::path::PathBuf;
@@ -93,6 +93,9 @@ pub fn start(app: &AppHandle) {
             return;
         };
         println!("Flowcode headless host ready - node {node}");
+        if let Ok(link) = std::env::var("FLOWCODE_RELAY") {
+            relay_command(&app, link.trim()).await;
+        }
         super::publish::start(&app);
         match users::get().map(|u| u.is_empty()) {
             Some(true) => println!("Flowcode headless: no account yet - open the web UI to create the administrator (or type `user add <name>` here)"),
@@ -131,7 +134,7 @@ async fn announce(app: &AppHandle, force: bool) {
     }
 }
 
-/// One line of the operator's stdin: `pair`, or `user add|reset|list|disable|enable ...`.
+/// One line of the operator's stdin: `pair`, `relay <link>|public|now|status`, or `user add|reset|list|disable|enable ...`.
 fn listen_stdin(app: &AppHandle) {
     let app = app.clone();
     let _ = std::thread::Builder::new().name("headless-stdin".into()).spawn(move || {
@@ -143,11 +146,38 @@ fn listen_stdin(app: &AppHandle) {
                     let app = app.clone();
                     tauri::async_runtime::spawn(async move { announce(&app, true).await });
                 }
+                [r, what] if r.eq_ignore_ascii_case("relay") => {
+                    let (app, what) = (app.clone(), what.to_string());
+                    tauri::async_runtime::spawn(async move { relay_command(&app, &what).await });
+                }
                 [u, rest @ ..] if u.eq_ignore_ascii_case("user") => user_command(&app, rest),
                 _ => {}
             }
         }
     });
+}
+
+/// `relay <link>`: use this relay; `relay public`: back to the public ones; `relay now`: move without waiting for the
+/// devices that do not know it yet; `relay status`. The link holds the relay's token, so it is never printed.
+async fn relay_command(app: &AppHandle, what: &str) {
+    let remote = app.state::<RemoteState>();
+    let result = match what {
+        "" => return,
+        "status" => Ok(()),
+        "now" => {
+            remote.relay_now().await;
+            Ok(())
+        }
+        "public" => remote.relay_use(None).await,
+        link => match flowcode_remote_proto::RelaySpec::parse(link) {
+            Some(spec) => remote.relay_use(Some(spec)).await,
+            None => Err("that is not a relay link".to_string()),
+        },
+    };
+    match result {
+        Ok(()) => println!("Flowcode headless: {}", remote.relay_line()),
+        Err(e) => eprintln!("Flowcode headless: relay not changed: {e}"),
+    }
 }
 
 fn say(result: Result<String, users::UserError>) {

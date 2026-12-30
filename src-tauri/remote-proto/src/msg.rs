@@ -528,6 +528,9 @@ pub enum ClientMsg {
     /// The phone is in the background: send only notifications until it says
     /// otherwise (`on: false`).
     Background { on: bool },
+    /// Answers `hostrelay`: the relay with this fingerprint (`RelaySpec::fingerprint`) is stored, so the desktop may
+    /// move to it.
+    RelayAck { fingerprint: String },
     Ping,
 }
 
@@ -797,6 +800,16 @@ pub enum ServerMsg {
     /// `{pages, activeId, servers, opened}`). Sent after `ready` once the desktop has
     /// published them, and again on every change. Needs `browserTabs`.
     BrowserTabs { tabs: serde_json::Value },
+    /// The relay of its own the desktop uses (`current`; absent: the public ones) and the one it moves to once every
+    /// device knows it (`next`). Sent after a `hello` with `hostRelay` and on every change; the client stores both and
+    /// answers `relayack` for `next`, or else `current`. They hold access tokens: never log them, never hand them to a
+    /// page.
+    HostRelay {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        current: Option<crate::RelaySpec>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next: Option<crate::RelaySpec>,
+    },
     /// The desktop's update state, as one JSON object:
     /// `{state, version?, currentVersion?, notes?, size?, stage?, downloaded?, total?, error?, allowed}`.
     /// `allowed` tells whether the user lets phones install updates.

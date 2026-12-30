@@ -13,23 +13,9 @@ import "../dialog/modal.css";
 import "./remote-access.css";
 import { formatCompactDuration } from "../lib/time";
 import { useSecondTick } from "../lib/useSecondTick";
-
-interface RemoteDevice {
-  id: string;
-  name: string;
-  createdAt: number;
-  lastSeenAt: number | null;
-  connected: boolean;
-}
-
-interface RemoteStatus {
-  enabled: boolean;
-  running: boolean;
-  nodeId: string | null;
-  error: string | null;
-  devices: RemoteDevice[];
-  allowPhoneUpdate: boolean;
-}
+import { routeWords } from "../remoteHosts/routeText";
+import { RelaySettings } from "./RelaySettings";
+import type { RemoteDevice, RemoteStatus } from "./remoteStatus";
 
 interface PairInfo {
   /** The flowcode://pair link the QR code encodes. */
@@ -428,7 +414,7 @@ export function RemoteAccessSettings() {
                   <span className="remote-access-device-name">{d.name}</span>
                   <span className="settings-field-hint">
                     {d.connected
-                      ? t("settings.remote.connected")
+                      ? [t("settings.remote.connected"), d.route && routeWords(d.route)].filter(Boolean).join(" · ")
                       : d.lastSeenAt
                         ? <LastSeen at={d.lastSeenAt} />
                         : t("settings.remote.neverSeen")}
@@ -454,6 +440,7 @@ export function RemoteAccessSettings() {
       )}
       {pairing && <PairDialog onClose={closePairing} />}
     </SettingsGroup>
+    {enabled && status && <RelaySettings status={status} onStatus={setStatus} refresh={refresh} />}
     </>
   );
 }

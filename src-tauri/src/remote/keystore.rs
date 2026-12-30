@@ -163,6 +163,30 @@ pub(super) fn acquire_instance_lock(key_path: &Path) -> Result<std::fs::File, St
     }
 }
 
+/// Reads the small secret file `path` written by `write_sealed`: `Ok(None)` when there is none, an error when it is
+/// there but cannot be opened (it must not be overwritten then).
+pub(super) fn read_sealed(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    let stored = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    let Some(blob) = stored.strip_prefix(SEALED_PREFIX.as_bytes()) else { return Ok(Some(stored)) };
+    let blob = std::str::from_utf8(blob).ok().and_then(|hex| decode_hex(hex.trim())).ok_or("the sealed file is damaged")?;
+    unseal(&blob).map(Some).ok_or_else(|| "the sealed file cannot be opened".to_string())
+}
+
+/// Writes a small secret file, sealed where the platform can and readable by the owner only elsewhere.
+pub(super) fn write_sealed(path: &Path, plain: &[u8]) -> Result<(), String> {
+    let content = if SEALING {
+        let blob = seal(plain).filter(|b| !b.is_empty()).ok_or("the file cannot be sealed")?;
+        format!("{SEALED_PREFIX}{}", to_hex(&blob)).into_bytes()
+    } else {
+        plain.to_vec()
+    };
+    write_private(path, &content).map_err(|e| e.to_string())
+}
+
 /// Writes through a temp file renamed into place, readable by the owner only
 /// on Unix (the file is the node's identity).
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {

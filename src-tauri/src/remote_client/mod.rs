@@ -133,6 +133,9 @@ pub struct HostInfo {
     /// Who this desktop is signed in as on a host with accounts (`ready.user`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user: Option<flowcode_remote_proto::ReadyUser>,
+    /// The path the live link is on; none while not online.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub route: Option<flowcode_remote_net::Route>,
     /// Counts the links that became usable: a new value means streams must be re-opened.
     pub link: u64,
 }
@@ -148,6 +151,7 @@ impl HostInfo {
             caps: Vec::new(),
             app_version: None,
             user: None,
+            route: None,
             link: 0,
         }
     }
@@ -491,20 +495,34 @@ impl RemoteClients {
         Ok(self.load_hosts()?.into_iter().find(|p| link::computer_id(&p.node) == id))
     }
 
-    /// Stores the relay the PC `id` is reachable through, so the next dial starts
-    /// from there. Writes only when it changed; true then.
-    fn remember_relay(&self, id: &str, open: &[iroh::RelayUrl]) -> Result<bool, String> {
-        let stale = |p: &Pairing| link::computer_id(&p.node) == id && link::refreshed_ticket(&p.node, open).is_some();
+    /// Stores the relay and the local addresses the PC `id` is reachable through, so the next dial starts
+    /// from there. Writes only when they changed; true then.
+    fn remember_relay(&self, id: &str, open: &[iroh::RelayUrl], direct: &[std::net::SocketAddr]) -> Result<bool, String> {
+        let stale = |p: &Pairing| link::computer_id(&p.node) == id && link::refreshed_ticket(&p.node, open, direct).is_some();
         if !self.load_hosts()?.iter().any(stale) {
             return Ok(false);
         }
         self.modify_hosts(|list| {
             for p in list.iter_mut().filter(|p| link::computer_id(&p.node) == id) {
-                if let Some(node) = link::refreshed_ticket(&p.node, open) {
+                if let Some(node) = link::refreshed_ticket(&p.node, open, direct) {
                     p.node = node;
                 }
             }
         })?;
+        Ok(true)
+    }
+
+    /// Stores what the PC `id` said of its own relays; false when it is not paired any more.
+    fn save_own_relays(&self, id: &str, own: &link::OwnRelays) -> Result<bool, String> {
+        let Some(pairing) = self.pairing_of(id)? else { return Ok(false) };
+        if pairing.relay != own.current || pairing.relay_next != own.next {
+            self.modify_hosts(|list| {
+                for p in list.iter_mut().filter(|p| link::computer_id(&p.node) == id) {
+                    p.relay.clone_from(&own.current);
+                    p.relay_next.clone_from(&own.next);
+                }
+            })?;
+        }
         Ok(true)
     }
 
@@ -549,7 +567,19 @@ impl RemoteClients {
         self.update_info(app, id, |info| {
             info.status = status;
             info.error = error;
+            if status != HostStatus::Online {
+                info.route = None;
+            }
         });
+    }
+
+    /// Tells the windows the path the link of `id` is on, when it is news.
+    fn set_route(&self, app: &AppHandle, id: &str, route: Option<flowcode_remote_net::Route>) {
+        let Some(route) = route else { return };
+        let known = self.lock().get(id).is_none_or(|c| c.info.route.as_ref().is_some_and(|old| !old.differs(&route)));
+        if !known {
+            self.update_info(app, id, |info| info.route = Some(route));
+        }
     }
 
     /// The connection record for `pairing`, created offline on first use.
@@ -689,7 +719,7 @@ pub async fn remote_host_pair(
     // first connection answers `login_required` (see `remote_host_login`).
     if parsed.code.is_empty() {
         let host_name = host::clean_peer_name(&parsed.host, "Flowcode");
-        let pairing = Pairing { node: parsed.node, token: String::new(), host_name, device_name };
+        let pairing = Pairing { node: parsed.node, token: String::new(), host_name, device_name, relay: parsed.relay, relay_next: None };
         let id = link::computer_id(&pairing.node);
         clients.modify_hosts(|list| {
             list.retain(|p| link::computer_id(&p.node) != id);
@@ -709,7 +739,7 @@ pub async fn remote_host_pair(
         r = async {
             let endpoint = clients.endpoint().await.map_err(LinkError::Transient)?;
             let device_name = device_name.clone();
-            link::handshake_with(&endpoint, &parsed.node, link::DIAL_TIMEOUT, ClientMsg::Pair { code: parsed.code.clone(), device_name }, || {}, |_| {}).await
+            link::handshake_with(&endpoint, &parsed.node, parsed.relay.as_slice(), link::DIAL_TIMEOUT, ClientMsg::Pair { code: parsed.code.clone(), device_name }, || {}, |_| {}).await
         } => Some(r),
         _ = &mut cancelled => None,
     };
@@ -723,7 +753,7 @@ pub async fn remote_host_pair(
     // the ticket's own host name / the name we asked for when nothing is left.
     let host_name = host::clean_peer_name(&session.host_name, &host::clean_peer_name(&parsed.host, "Flowcode"));
     let device_name = host::clean_peer_name(&session.device_name, &device_name);
-    let pairing = Pairing { node: parsed.node, token, host_name, device_name };
+    let pairing = Pairing { node: parsed.node, token, host_name, device_name, relay: parsed.relay, relay_next: None };
     let id = link::computer_id(&pairing.node);
     // Paired again with a known PC replaces its entry (new token).
     clients.modify_hosts(|list| {
@@ -750,10 +780,10 @@ pub async fn remote_host_login(app: AppHandle, clients: State<'_, Arc<RemoteClie
     let pairing = { let c = Arc::clone(&clients); let id = host_id.clone(); crate::blocking(move || c.pairing_of(&id)).await? }.ok_or_else(|| "unknown computer".to_string())?;
     let endpoint = clients.endpoint().await?;
     let login = ClientMsg::Login { user: name.trim().to_string(), password, device_name: pairing.device_name.clone() };
-    let session = link::handshake_with(&endpoint, &pairing.node, link::DIAL_TIMEOUT, login, || {}, |_| {}).await.map_err(|e| e.message().to_string())?;
+    let session = link::handshake_with(&endpoint, &pairing.node, &pairing.relays(), link::DIAL_TIMEOUT, login, || {}, |_| {}).await.map_err(|e| e.message().to_string())?;
     let token = session.token.clone().ok_or_else(|| "the computer did not issue a token".to_string())?;
     let host_name = host::clean_peer_name(&session.host_name, &pairing.host_name);
-    let updated = Pairing { node: pairing.node.clone(), token, host_name, device_name: pairing.device_name.clone() };
+    let updated = Pairing { token, host_name, ..pairing };
     let id = link::computer_id(&updated.node);
     // By node id: the stored address may have been refreshed meanwhile (`remember_relay`).
     let (host, replacement) = (id.clone(), updated.clone());
@@ -824,7 +854,7 @@ fn forget_blocking(app: AppHandle, clients: Arc<RemoteClients>, id: String) -> R
 pub fn remote_host_send(window: Window, clients: State<'_, Arc<RemoteClients>>, id: String, msg: serde_json::Value) -> Result<(), String> {
     let msg: ClientMsg = serde_json::from_value(msg).map_err(|e| format!("invalid message: {e}"))?;
     // Handshake messages are the Rust side's business only.
-    if matches!(msg, ClientMsg::Pair { .. } | ClientMsg::Auth { .. }) {
+    if matches!(msg, ClientMsg::Pair { .. } | ClientMsg::Auth { .. } | ClientMsg::RelayAck { .. }) {
         return Err("handshake messages cannot be sent".into());
     }
     // Several windows may view the same stream: every open is forwarded (each
@@ -922,7 +952,7 @@ mod tests {
         let (out, recv) = mpsc::channel(capacity);
         let mut conn = Conn::new(HostInfo {
             id: "host".into(), host_name: "PC".into(), device_name: "me".into(),
-            status: HostStatus::Online, error: None, caps: vec![], app_version: None, user: None, link: 0,
+            status: HostStatus::Online, error: None, caps: vec![], app_version: None, user: None, route: None, link: 0,
         });
         conn.out = Some(out.clone());
         (conn, out, recv)
@@ -1020,7 +1050,7 @@ mod tests {
             error: None,
             caps: vec!["compress".into()],
             app_version: None,
-            user: None,
+            user: None, route: None,
             link: 3,
         };
         let json = serde_json::to_value(&info).unwrap();

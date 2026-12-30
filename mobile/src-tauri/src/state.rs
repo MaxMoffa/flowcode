@@ -142,6 +142,8 @@ pub(crate) struct Inner {
     /// The live connection, for the in-app browser's extra streams (`preview`).
     pub(crate) conn: Option<iroh::endpoint::Connection>,
     pub(crate) state: StateEvent,
+    /// The path the live link is on; none while not online.
+    pub(crate) route: Option<flowcode_remote_net::Route>,
     /// A `flowcode://pair` link and when it arrived; see `PENDING_LINK_TTL`.
     pub(crate) pending_link: Option<(String, Instant)>,
 }
@@ -336,12 +338,15 @@ impl Remote {
         true
     }
 
-    /// Stores the relay the desktop `computer` (its node id) is reachable through,
+    /// Stores the relay and the local addresses the desktop `computer` (its node id) is reachable through,
     /// so the next dial starts from there. Writes only when it changed.
-    pub(crate) fn remember_relay(&self, computer: &str, open: &[iroh::RelayUrl]) {
-        let updated = store::update_node(&self.pairing_path(), &self.codec, |p| {
+    pub(crate) fn remember_relay(&self, computer: &str, open: &[iroh::RelayUrl], direct: &[std::net::SocketAddr]) {
+        let updated = store::update_pairing(&self.pairing_path(), &self.codec, |p| {
             // Switched to another desktop meanwhile: that relay is not its own.
-            if link::computer_id(&p.node) == computer { link::refreshed_ticket(&p.node, open) } else { None }
+            let fresh = if link::computer_id(&p.node) == computer { link::refreshed_ticket(&p.node, open, direct) } else { None };
+            let Some(node) = fresh else { return false };
+            p.node = node;
+            true
         });
         match updated {
             Ok(true) => self.log.push(format!("stored address updated: the desktop is on relay {}", open.first().map_or("", |r| r.as_str()))),
@@ -362,8 +367,52 @@ impl Remote {
     }
 
     pub(crate) fn emit(&self, app: &AppHandle, event: StateEvent) {
+        let online = event.status == Status::Online;
         self.lock().state = event.clone();
         let _ = app.emit("remote://state", event);
+        if !online {
+            self.set_route(app, None);
+        }
+    }
+
+    /// Tells the webview the path the link is on, when it is news.
+    pub(crate) fn set_route(&self, app: &AppHandle, route: Option<flowcode_remote_net::Route>) {
+        {
+            let mut inner = self.lock();
+            let same = match (&inner.route, &route) {
+                (Some(old), Some(new)) => !old.differs(new),
+                (None, None) => true,
+                _ => false,
+            };
+            if same {
+                return;
+            }
+            inner.route.clone_from(&route);
+        }
+        let _ = app.emit("remote://route", route);
+    }
+
+    /// The active desktop's own relays, as last stored.
+    pub(crate) fn stored_own_relays(&self) -> link::OwnRelays {
+        match store::load_pairing(&self.pairing_path(), &self.codec) {
+            store::PairingLoad::Found(p) => link::OwnRelays { current: p.relay, next: p.relay_next },
+            _ => Default::default(),
+        }
+    }
+
+    /// Stores what the desktop `computer` said of its own relays. False when that is not the stored desktop.
+    pub(crate) fn save_own_relays(&self, computer: &str, own: &link::OwnRelays) -> Result<bool, String> {
+        let mut found = false;
+        store::update_pairing(&self.pairing_path(), &self.codec, |p| {
+            found = link::computer_id(&p.node) == computer;
+            if !found || (p.relay == own.current && p.relay_next == own.next) {
+                return false;
+            }
+            p.relay.clone_from(&own.current);
+            p.relay_next.clone_from(&own.next);
+            true
+        })?;
+        Ok(found)
     }
 
     pub(crate) fn set_state(&self, app: &AppHandle, status: Status, host_name: Option<String>, error: Option<String>) {

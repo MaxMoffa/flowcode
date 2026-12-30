@@ -2,6 +2,7 @@
 //! reach and authenticate to the desktop. Free of Tauri so the smoke example
 //! can reuse the key handling.
 
+use flowcode_remote_proto::RelaySpec;
 use iroh::SecretKey;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -16,6 +17,19 @@ pub struct Pairing {
     pub token: String,
     pub host_name: String,
     pub device_name: String,
+    /// The self-hosted relay the desktop uses (`hostrelay`); none with the public ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<RelaySpec>,
+    /// The one it is about to move to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_next: Option<RelaySpec>,
+}
+
+impl Pairing {
+    /// The desktop's own relays, to know before dialing it.
+    pub fn relays(&self) -> Vec<RelaySpec> {
+        self.relay.iter().chain(&self.relay_next).cloned().collect()
+    }
 }
 
 /// Turns secrets into what lands on disk. The phone implements it with the
@@ -210,7 +224,7 @@ pub fn load_pairing(path: &Path, codec: &dyn Codec) -> PairingLoad {
     }
 }
 
-/// Serializes the writers of the pairing file, so `update_node` cannot bring back
+/// Serializes the writers of the pairing file, so `update_pairing` cannot bring back
 /// a pairing that was forgotten or replaced while it ran.
 static PAIRING_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -219,13 +233,14 @@ pub fn save_pairing(path: &Path, pairing: &Pairing, codec: &dyn Codec) -> Result
     write_pairing(path, pairing, codec)
 }
 
-/// Replaces the stored desktop's address with what `f` returns for the pairing;
-/// None (or no readable pairing) leaves the file alone. True when it was written.
-pub fn update_node(path: &Path, codec: &dyn Codec, f: impl FnOnce(&Pairing) -> Option<String>) -> Result<bool, String> {
+/// Changes the stored pairing with `f`, which says whether it changed anything;
+/// if not (or with no readable pairing) the file is left alone. True when it was written.
+pub fn update_pairing(path: &Path, codec: &dyn Codec, f: impl FnOnce(&mut Pairing) -> bool) -> Result<bool, String> {
     let _guard = PAIRING_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let PairingLoad::Found(mut pairing) = load_pairing(path, codec) else { return Ok(false) };
-    let Some(node) = f(&pairing) else { return Ok(false) };
-    pairing.node = node;
+    if !f(&mut pairing) {
+        return Ok(false);
+    }
     write_pairing(path, &pairing, codec)?;
     Ok(true)
 }
@@ -361,7 +376,7 @@ mod tests {
     }
 
     fn sample() -> Pairing {
-        Pairing { node: "n".into(), token: "secret-token".into(), host_name: "h".into(), device_name: "d".into() }
+        Pairing { node: "n".into(), token: "secret-token".into(), host_name: "h".into(), device_name: "d".into(), relay: None, relay_next: None }
     }
 
     #[test]
@@ -461,14 +476,18 @@ mod tests {
     }
 
     #[test]
-    fn update_node_changes_only_the_address_and_never_revives_a_pairing() {
+    fn an_update_never_revives_a_pairing_and_writes_only_changes() {
         let dir = temp("node");
         let path = dir.join("pairing");
-        assert_eq!(update_node(&path, &Xor, |_| Some("new".into())), Ok(false));
+        assert_eq!(update_pairing(&path, &Xor, |_| true), Ok(false));
         assert!(!path.exists());
         save_pairing(&path, &sample(), &Xor).unwrap();
-        assert_eq!(update_node(&path, &Xor, |_| None), Ok(false));
-        assert_eq!(update_node(&path, &Xor, |p| Some(format!("{}2", p.node))), Ok(true));
+        assert_eq!(update_pairing(&path, &Xor, |_| false), Ok(false));
+        let change = |p: &mut Pairing| {
+            p.node.push('2');
+            true
+        };
+        assert_eq!(update_pairing(&path, &Xor, change), Ok(true));
         let p = found(load_pairing(&path, &Xor));
         assert_eq!((p.node.as_str(), p.token.as_str()), ("n2", "secret-token"));
         let _ = std::fs::remove_dir_all(dir);

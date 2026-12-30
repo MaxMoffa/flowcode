@@ -131,6 +131,7 @@ pub(crate) async fn connect_once(app: &AppHandle, remote: &Remote, pairing: &Pai
     let session = link::handshake_with(
         &endpoint,
         &pairing.node,
+        &pairing.relays(),
         link::dial_timeout(failures, reused),
         ClientMsg::Auth { token: pairing.token.clone() },
         || remote.emit(app, StateEvent::new(Status::Connecting).host(host.clone()).phase(Phase::Handshake, failures, None)),

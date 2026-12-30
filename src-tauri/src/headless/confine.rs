@@ -42,7 +42,7 @@ pub fn home_owner(path: &str) -> Option<String> {
 // ---- children -------------------------------------------------------------------------------------------
 
 /// Variables of the host a child must never see: they open the host's own doors (the MCP bearer, the space key).
-pub const HOST_SECRETS: &[&str] = &["FLOWCODE_MCP_HTTP_TOKEN", "FLOW_SPACE_KEY", "FLOW_HOME_URL", "FLOWCODE_PAIR", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
+pub const HOST_SECRETS: &[&str] = &["FLOWCODE_MCP_HTTP_TOKEN", "FLOW_SPACE_KEY", "FLOW_HOME_URL", "FLOWCODE_PAIR", "FLOWCODE_RELAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
 
 /// The `setpriv` arguments that turn a process of the host (which holds CAP_SETUID/SETGID through the ambient set,
 /// see docker/entrypoint.sh) into the account's: its uid, gid and groups, and no capability left for anything it

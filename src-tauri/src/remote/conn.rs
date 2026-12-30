@@ -69,6 +69,7 @@ pub(super) async fn run_link(
     let mut update_rx = shared.update.subscribe();
     let mut profiles_rx = shared.profiles.subscribe();
     let mut notices_rx = shared.notices.subscribe();
+    let mut relay_rx = shared.relay.changed.subscribe();
     let mut chats_rx = shared.app.state::<ChatState>().watch_changes();
     let mut conn = Conn {
         shared: Arc::clone(&shared),
@@ -88,6 +89,7 @@ pub(super) async fn run_link(
         auth_requests: Arc::new(AtomicUsize::new(0)),
         auth_supported: false,
         resized_supported: false,
+        relay_supported: false,
         tasks: ConnTasks::default(),
     };
     if let Some(token) = token {
@@ -232,6 +234,8 @@ pub(super) async fn run_link(
                     conn.send(msg);
                 }
             }
+            // Also in the background: the computer waits for every device before it changes relay.
+            Ok(()) = relay_rx.changed() => conn.send_host_relay(),
             // Lagging just drops the notifications missed; a closed channel
             // (never, `Shared` holds the sender) would only disable this arm.
             notice = notices_rx.recv() => match notice {
@@ -330,6 +334,8 @@ pub(super) struct Conn {
     pub(super) auth_supported: bool,
     /// The client advertised `resized`: it follows the size of the ptys it has open.
     pub(super) resized_supported: bool,
+    /// The client advertised `hostRelay`: it keeps the relay this computer uses (see `relay`).
+    pub(super) relay_supported: bool,
     /// Per-request tasks, aborted with the connection.
     pub(super) tasks: ConnTasks,
 }

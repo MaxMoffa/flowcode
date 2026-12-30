@@ -95,6 +95,8 @@ pub fn run() {
             commands::upload_chat_file,
             commands::cancel_pair,
             commands::connect,
+            commands::remote_route,
+            commands::remote_own_relay,
             commands::send,
             commands::retry_now,
             commands::app_resumed,

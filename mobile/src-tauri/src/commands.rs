@@ -96,7 +96,7 @@ pub async fn pair(app: AppHandle, remote: State<'_, Arc<Remote>>, ticket: String
     // A link with no code (a host with accounts, where the account logs in instead): remembered as it is, and the
     // first connection answers `login_required` (see `login`).
     if parsed.code.is_empty() {
-        let pairing = Pairing { node: parsed.node, token: String::new(), host_name: parsed.host, device_name };
+        let pairing = Pairing { node: parsed.node, token: String::new(), host_name: parsed.host, device_name, relay: parsed.relay, relay_next: None };
         remote.log.push("pairing without a code: the host will ask to log in");
         return commit_pairing(&app, &remote, pairing, None);
     }
@@ -109,7 +109,7 @@ pub async fn pair(app: AppHandle, remote: State<'_, Arc<Remote>>, ticket: String
         r = async {
             let endpoint = remote.endpoint().await.map_err(LinkError::Transient)?;
             remote.log.push("pairing started");
-            link::handshake_with(&endpoint, &parsed.node, link::DIAL_TIMEOUT, ClientMsg::Pair { code: parsed.code.clone(), device_name }, || {}, |line| remote.log.push(line)).await
+            link::handshake_with(&endpoint, &parsed.node, parsed.relay.as_slice(), link::DIAL_TIMEOUT, ClientMsg::Pair { code: parsed.code.clone(), device_name }, || {}, |line| remote.log.push(line)).await
         } => Some(r),
         _ = &mut cancelled => None,
     };
@@ -141,6 +141,8 @@ pub async fn pair(app: AppHandle, remote: State<'_, Arc<Remote>>, ticket: String
         token,
         host_name: session.host_name.clone(),
         device_name: session.device_name.clone(),
+        relay: parsed.relay,
+        relay_next: None,
     };
     match commit_pairing(&app, &remote, pairing, Some(session)) {
         Ok(()) => Ok(()),
@@ -191,11 +193,11 @@ pub async fn login(app: AppHandle, remote: State<'_, Arc<Remote>>, user: String,
     let endpoint = remote.endpoint().await?;
     remote.log.push("login started");
     let login = ClientMsg::Login { user, password, device_name: current.device_name.clone() };
-    let session = link::handshake_with(&endpoint, &current.node, link::DIAL_TIMEOUT, login, || {}, |line| remote.log.push(line))
+    let session = link::handshake_with(&endpoint, &current.node, &current.relays(), link::DIAL_TIMEOUT, login, || {}, |line| remote.log.push(line))
         .await
         .map_err(|e| e.message().to_string())?;
     let token = session.token.clone().ok_or_else(|| "the host did not issue a token".to_string())?;
-    let pairing = Pairing { node: current.node, token, host_name: session.host_name.clone(), device_name: session.device_name.clone() };
+    let pairing = Pairing { token, host_name: session.host_name.clone(), device_name: session.device_name.clone(), ..current };
     store::save_pairing(&remote.pairing_path(), &pairing, &remote.codec)?;
     remote.log.push(format!("logged in on {}", pairing.host_name));
     remote.start_task(&app, Some(session));
@@ -238,11 +240,24 @@ pub fn connect(app: AppHandle, remote: State<'_, Arc<Remote>>) {
     remote.ensure_task(&app);
 }
 
+/// The path the live link is on (see `remote://route`), for a page that loads later.
+#[tauri::command]
+pub fn remote_route(remote: State<'_, Arc<Remote>>) -> Option<flowcode_remote_net::Route> {
+    remote.lock().route.clone()
+}
+
+/// Host name of the computer's self-hosted relay; none when it uses the public ones.
+#[tauri::command(async)]
+pub fn remote_own_relay(remote: State<'_, Arc<Remote>>) -> Option<String> {
+    let relay = remote.stored_own_relays().current?;
+    flowcode_remote_net::relay::url_of(&relay).map(|url| flowcode_remote_net::route::relay_host(&url))
+}
+
 #[tauri::command]
 pub fn send(remote: State<'_, Arc<Remote>>, msg: serde_json::Value) -> Result<(), String> {
     let msg: ClientMsg = serde_json::from_value(msg).map_err(|e| format!("invalid message: {e}"))?;
     // Handshake messages are the Rust side's business only.
-    if matches!(msg, ClientMsg::Pair { .. } | ClientMsg::Auth { .. }) {
+    if matches!(msg, ClientMsg::Pair { .. } | ClientMsg::Auth { .. } | ClientMsg::RelayAck { .. }) {
         return Err("handshake messages cannot be sent".into());
     }
     let out = remote.lock().out.clone();

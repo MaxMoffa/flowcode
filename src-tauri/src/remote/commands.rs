@@ -79,7 +79,7 @@ impl RemoteState {
         // addresses would be in the QR code.
         let _ = tokio::time::timeout(ONLINE_TIMEOUT, endpoint.online()).await;
         let node = EndpointTicket::new(endpoint.addr()).to_string();
-        let ticket = PairingTicket { node, code: code.clone(), host: shared.host_name() }.encode();
+        let ticket = PairingTicket { node, code: code.clone(), host: shared.host_name(), relay: shared.relay.plan().current }.encode();
         Ok(PairStart { ticket, code, expires_at })
     }
 

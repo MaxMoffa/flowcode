@@ -143,6 +143,7 @@ where
         created_at: now_ms(),
         last_seen_at: None,
         user: who.as_ref().map(|(user, _)| user.clone()),
+        relay_ack: None,
     };
     let (sink, stream) = ws.split();
     let stop = Arc::new(tokio::sync::Notify::new());

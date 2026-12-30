@@ -118,3 +118,46 @@
 .remote-access-device-name {
   font-size: 13px;
 }
+
+/* Own relay: the link with its two buttons, and the lines of what a test or a device says. */
+.relay-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.relay-link-input {
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: none;
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+}
+
+.relay-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.relay-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.relay-check svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.relay-check.is-warn svg,
+.settings-row-status.relay-warn {
+  color: var(--ansi-yellow);
+}
+
+.settings-row-status.relay-error {
+  color: var(--danger);
+}

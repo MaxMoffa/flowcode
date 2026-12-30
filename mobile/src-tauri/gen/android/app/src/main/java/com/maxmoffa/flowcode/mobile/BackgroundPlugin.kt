@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.util.Log
 import androidx.appcompat.app.AppCompatActivity
@@ -69,11 +70,31 @@ class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
     @Volatile
     private var pendingTab: String? = null
 
+    /** Declared above `init`, which assigns it: a later initializer would reset it to null. */
+    private var multicastLock: WifiManager.MulticastLock? = null
+
     init {
         ensureChannels(activity)
         takeTab(activity.intent)
         instance = this
         registerNetworkCallback()
+        // The plugin can load after the activity's first onResume.
+        holdMulticast(true)
+    }
+
+    // Without this lock Android drops incoming multicast, and mDNS never finds the computer on the Wi-Fi.
+    // Held only while the app is in front, to spare the battery.
+    private fun holdMulticast(hold: Boolean) {
+        try {
+            val lock = multicastLock
+                ?: (activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+                    .createMulticastLock("flowcode-mdns")
+                    .apply { setReferenceCounted(false) }
+                    .also { multicastLock = it }
+            if (hold) lock.acquire() else if (lock.isHeld) lock.release()
+        } catch (e: Exception) {
+            Log.w(TAG, "could not ${if (hold) "take" else "release"} the multicast lock: ${e.message}")
+        }
     }
 
     /** Reports network changes to Rust natively: the webview's JS listener is frozen while the app is hidden. */
@@ -196,7 +217,12 @@ class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
         startServiceIfArmed("stop")
     }
 
+    override fun onPause(activity: AppCompatActivity) {
+        holdMulticast(false)
+    }
+
     override fun onResume(activity: AppCompatActivity) {
+        holdMulticast(true)
         try {
             trigger("resumed", JSObject())
         } catch (e: Exception) {

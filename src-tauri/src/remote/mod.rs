@@ -30,6 +30,7 @@ mod lifecycle;
 mod preview;
 pub(crate) mod project_move;
 mod prompts;
+mod relay;
 mod replies;
 mod sizes;
 mod stream;
@@ -267,6 +268,8 @@ struct Running {
     shutdown: watch::Sender<bool>,
     /// Keeps the instance lock (see `acquire_instance_lock`) while running.
     _instance_lock: std::fs::File,
+    /// The self-hosted relay the endpoint is on (`None`: the public ones).
+    relay: Option<proto::RelaySpec>,
 }
 
 #[derive(Default)]
@@ -353,6 +356,9 @@ struct Shared {
     /// phone is sizing: a change means the tab moved and the new window
     /// must be told about the size override.
     size_owners: Mutex<HashMap<String, String>>,
+    relay: relay::HostRelay,
+    /// The answer to devices looking for this computer on the local network.
+    announce: flowcode_remote_net::lan::Announce,
 }
 
 /// Managed by Tauri (see lib.rs).
@@ -366,6 +372,10 @@ pub struct DeviceStatus {
     created_at: u64,
     last_seen_at: Option<u64>,
     connected: bool,
+    /// How the device reaches this computer right now.
+    route: Option<flowcode_remote_net::Route>,
+    /// Whether it knows the self-hosted relay in use, or the one about to be.
+    relay_ready: bool,
 }
 
 #[derive(Serialize)]
@@ -376,6 +386,8 @@ pub struct RemoteStatus {
     pub(crate) node_id: Option<String>,
     pub(crate) error: Option<String>,
     allow_phone_update: bool,
+    lan_discovery: bool,
+    relay: relay::RelayStatus,
     devices: Vec<DeviceStatus>,
 }
 
@@ -398,6 +410,7 @@ pub struct SizeInfo {
 
 pub use asuser::run_fs_op_if_requested;
 pub use commands::*;
+pub use relay::*;
 pub use web::{serve_web_socket, tunnel, upload_slot, web_upload, WebBody, WS_MAX_MESSAGE};
 use accept::*;
 use conn::*;
@@ -466,7 +479,7 @@ mod tests {
     fn pairing_ticket_carries_a_parsable_endpoint_ticket() {
         let addr = iroh::EndpointAddr::new(SecretKey::generate().public());
         let node = EndpointTicket::new(addr.clone()).to_string();
-        let url = PairingTicket { node, code: "abc".into(), host: "PC".into() }.encode();
+        let url = PairingTicket { node, code: "abc".into(), host: "PC".into(), relay: None }.encode();
         let parsed = PairingTicket::parse(&url).unwrap();
         assert_eq!(EndpointTicket::from_str(&parsed.node).unwrap().endpoint_addr(), &addr);
         assert_eq!(parsed.code, "abc");

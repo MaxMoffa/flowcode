@@ -24,6 +24,9 @@ import { ProfilesPage } from "./ProfilesSettings";
 import { BackgroundPage } from "./BackgroundSettings";
 import { setHapticsEnabled, useHapticsEnabled } from "./haptics";
 import { Diagnostics } from "./SettingsDiagnostics";
+import { RouteIcon, useOwnRelay } from "./RouteCard";
+import { routeTitle } from "./routeText";
+import { routeTone } from "../../shared/route";
 import { Group, MessageField, PaletteGrid, Segmented, Slider, Stepper, Toggle } from "./SettingsControls";
 import { ICONS, type SectionId } from "./settingsIcons";
 import { UpdatesPage } from "./UpdatesUi";
@@ -33,6 +36,35 @@ import { setDefaultView, useDefaultView } from "./defaultView";
 import { useReadyViews, viewFits, viewLabel } from "./viewCache";
 import { setUiScale, useUiScale } from "./uiScale";
 import { updates } from "./updates";
+
+/** The path the link is on and which relays the computer uses; nothing while offline. */
+function RouteRows({ computer }: { computer: string }) {
+  const route = useRemoteSelector((s) => (s.status === "online" ? s.route : null));
+  const own = useOwnRelay(route);
+  if (!route) return null;
+  return (
+    <>
+      <div className="set-row">
+        <span className="set-label">
+          {t("routePath")}
+          <small className="set-hint">{routeTitle(route)}</small>
+        </span>
+        <span className={"rt-value rt-" + routeTone(route)}>
+          <RouteIcon route={route} />
+          {route.rttMs} ms
+        </span>
+      </div>
+      {own !== undefined && (
+        <div className="set-row">
+          <span className="set-label">
+            {t("routeRelayOf", { host: computer })}
+            <small className="set-hint">{own ? t("routeRelayOwn", { host: own }) : t("routeRelayPublic")}</small>
+          </span>
+        </div>
+      )}
+    </>
+  );
+}
 
 function SectionRow({ id, title, summary, onOpen }: { id: SectionId; title: string; summary: string; onOpen: () => void }) {
   const { tone, icon } = ICONS[id];
@@ -319,6 +351,7 @@ export function SettingsScreen({ hostName, settings: s }: { hostName?: string; s
         <Group title={t("thisPhone")}>
           <Toggle label={t("hapticsSetting")} hint={t("hapticsHint")} on={haptics} onChange={setHapticsEnabled} />
           <Toggle label={t("remoteDictationSetting")} hint={t("remoteDictationHint")} on={dictDesktop} onChange={setDesktopDictationPref} />
+          <RouteRows computer={hostName ?? "..."} />
           <Diagnostics />
           <button
             type="button"

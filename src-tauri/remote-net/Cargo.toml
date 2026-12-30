@@ -1,0 +1,27 @@
+[package]
+name = "flowcode-remote-net"
+version = "0.54.0"
+license = "Apache-2.0"
+edition = "2021"
+description = "How Flowcode's iroh endpoints find each other: relays, local network, path in use"
+
+[lib]
+name = "flowcode_remote_net"
+
+[dependencies]
+flowcode-remote-proto = { path = "../remote-proto" }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["time", "rt", "sync", "net", "macros"] }
+futures-lite = "2"
+iroh = "1.3"
+# The relay client, to try a self-hosted relay before using it. Same version as iroh's own.
+iroh-relay = "1.3"
+# Address discovery check on the relay's UDP port (iroh's QUIC stack).
+noq = { version = "1.3", default-features = false, features = ["rustls", "runtime-tokio"] }
+rustls = { version = "0.23", default-features = false }
+# Finds a paired computer on the same network without a server.
+iroh-mdns-address-lookup = "0.6"
+
+[dev-dependencies]
+iroh-relay = { version = "1.3", features = ["server"] }
+tokio = { version = "1", features = ["time", "rt", "rt-multi-thread", "sync", "net", "macros"] }

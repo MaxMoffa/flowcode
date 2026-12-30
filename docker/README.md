@@ -42,6 +42,25 @@ own code in the web UI (account menu, "Collega app desktop"): the device is then
 in their home. Without a code the desktop can also log in with the account name and password.
 Pairing again: `docker attach flowcode-host`, type `pair` + Enter, or restart with `FLOWCODE_PAIR=1`.
 
+## Your own relay
+The desktop and the phone reach the host through iroh's public relays when no direct connection is possible. To use
+your own (see [relay/README.md](relay/README.md)), give the host the link the relay prints:
+```yaml
+environment:
+  FLOWCODE_RELAY: "flowcode://relay?t=..."
+```
+or type on the host's stdin (`docker attach flowcode-host`, detach with Ctrl-P Ctrl-Q):
+```
+relay <link>    # use this relay
+relay public    # back to the public relays, at once
+relay status    # which relay is in use, and how many devices know the coming one
+relay now       # move without waiting for the devices that do not know it yet
+```
+The host moves to a new relay only once every paired device has stored it (with no devices, at once). The choice is
+saved in the volume: removing `FLOWCODE_RELAY` does not undo it, `relay public` does. While the variable is set it
+is applied again at every start. Unlike the desktop's settings, the host does not try the relay first: check it with
+`relay status` and the relay's logs. The link contains the relay's token: treat it like a password.
+
 ## Web UI
 Open `http://localhost:7777/` in a browser: the desktop Flowcode UI, already connected to the container
 (its terminals, chats, files, history) of the account you log in as, with no pairing. Uploads, links to dev servers

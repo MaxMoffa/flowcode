@@ -210,7 +210,7 @@ pub(crate) async fn serve(app: &AppHandle, remote: &Arc<Remote>, mut session: Se
         let mut last_rx = Instant::now();
         // Large frames from a desktop that can deflate them come smaller; it
         // switches when it reads this, ahead of anything else we ask for.
-        let phone_caps: Vec<String> = ["compress", "providerAuth"].iter().filter(|cap| session.caps.iter().any(|c| c == **cap)).map(|cap| (*cap).to_string()).collect();
+        let phone_caps: Vec<String> = ["compress", "providerAuth", "hostRelay"].iter().filter(|cap| session.caps.iter().any(|c| c == **cap)).map(|cap| (*cap).to_string()).collect();
         if !phone_caps.is_empty() {
             if let Err(e) = send_frame(&mut session.send, &ClientMsg::Hello { caps: phone_caps }).await {
                 return Exit::Lost(e);
@@ -230,7 +230,9 @@ pub(crate) async fn serve(app: &AppHandle, remote: &Arc<Remote>, mut session: Se
         // the stream ends with the connection.
         let mut paths = session.conn.paths_stream();
         let mut last_path = String::new();
-        let mut last_relays: Vec<iroh::RelayUrl> = Vec::new();
+        let mut last_open: (Vec<iroh::RelayUrl>, Vec<std::net::SocketAddr>) = Default::default();
+        // The desktop's own relays: stored ones first, then what it says.
+        let mut own = remote.stored_own_relays();
         let mut counters = LinkCounters::of(&session.conn);
         let mut metrics = tokio::time::interval_at(tokio::time::Instant::now() + METRICS_FIRST, METRICS_EVERY);
         loop {
@@ -243,6 +245,7 @@ pub(crate) async fn serve(app: &AppHandle, remote: &Arc<Remote>, mut session: Se
                     let mut batch: Vec<ServerMsg> = Vec::new();
                     let mut end: Option<Exit> = None;
                     let mut batch_bytes = 0usize;
+                    let mut told: Option<link::OwnRelays> = None;
                     let mut item = incoming;
                     loop {
                         match item {
@@ -258,7 +261,12 @@ pub(crate) async fn serve(app: &AppHandle, remote: &Arc<Remote>, mut session: Se
                                 if let ServerMsg::Error { message, fatal: true, .. } = &msg {
                                     end = Some(Exit::Fatal(message.clone()));
                                 }
-                                batch.push(msg);
+                                // Holds a token: it stops here, the page never sees it.
+                                if let ServerMsg::HostRelay { current, next } = msg {
+                                    told = Some(link::OwnRelays { current, next });
+                                } else {
+                                    batch.push(msg);
+                                }
                             }
                             Some(Inbound::Skipped(e)) => {
                                 // Still proof that the link is alive.
@@ -285,6 +293,27 @@ pub(crate) async fn serve(app: &AppHandle, remote: &Arc<Remote>, mut session: Se
                     }
                     if let Some(exit) = end {
                         return exit;
+                    }
+                    if let Some(told) = told {
+                        // Waited for, so two of them cannot be stored in the wrong order.
+                        let (saver, computer, relays) = (Arc::clone(remote), session.conn.remote_id().to_string(), told.clone());
+                        let saved = tauri::async_runtime::spawn_blocking(move || saver.save_own_relays(&computer, &relays)).await;
+                        match saved {
+                            Ok(Ok(true)) => {
+                                told.learn(&session.endpoint).await;
+                                if let Some(ack) = told.ack() {
+                                    remote.log.push("the desktop's own relay is stored");
+                                    if let Err(e) = send_frame(&mut session.send, &ack).await {
+                                        return Exit::Lost(e);
+                                    }
+                                }
+                                own = told;
+                                remote.set_route(app, link::route_now(&session.conn, &session.endpoint, &own));
+                            }
+                            Ok(Ok(false)) => {}
+                            Ok(Err(e)) => remote.log.push(format!("cannot store the desktop's relay: {e}")),
+                            Err(e) => remote.log.push(format!("cannot store the desktop's relay: {e}")),
+                        }
                     }
                 }
                 outgoing = out_rx.recv() => {
@@ -322,15 +351,21 @@ pub(crate) async fn serve(app: &AppHandle, remote: &Arc<Remote>, mut session: Se
                             last_path = key;
                         }
                     }
-                    let relays = link::open_relays(&list);
-                    if !relays.is_empty() && relays != last_relays {
-                        last_relays.clone_from(&relays);
+                    if let Some(route) = link::route_now(&session.conn, &session.endpoint, &own) {
+                        remote.set_route(app, Some(route));
+                    }
+                    let open = (link::open_relays(&list), link::open_addrs(&list));
+                    if open != last_open {
+                        last_open.clone_from(&open);
                         // Off the loop: it reads (and seldom writes) a file through the Keystore.
                         let (remote, computer) = (Arc::clone(remote), session.conn.remote_id().to_string());
-                        tauri::async_runtime::spawn_blocking(move || remote.remember_relay(&computer, &relays));
+                        tauri::async_runtime::spawn_blocking(move || remote.remember_relay(&computer, &open.0, &open.1));
                     }
                 }
                 _ = metrics.tick() => {
+                    if let Some(route) = link::route_now(&session.conn, &session.endpoint, &own) {
+                        remote.set_route(app, Some(route));
+                    }
                     if let Some(line) = link_metrics(&session.conn, &mut counters) {
                         remote.log.push_metrics(&line);
                     }

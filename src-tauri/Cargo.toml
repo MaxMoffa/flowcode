@@ -1,5 +1,5 @@
 [workspace]
-members = ["installer", "shared", "remote-proto"]
+members = ["installer", "shared", "remote-proto", "remote-net"]
 
 [package]
 name = "flowcode"
@@ -71,6 +71,7 @@ iroh = "1.3"
 iroh-tickets = "1"
 futures-lite = "2"
 flowcode-remote-proto = { path = "remote-proto" }
+flowcode-remote-net = { path = "remote-net" }
 tokio = { version = "1", features = ["rt", "sync", "time", "macros", "net", "io-util", "process"] }
 # Phone in-app browser (remote/preview.rs): the desktop answers HTTP itself
 # for the `files` preview target.

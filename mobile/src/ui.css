@@ -531,11 +531,14 @@ button.card:active {
   font-size: 18px;
 }
 
-.cd-list {
+.cd-body {
   min-height: 0;
+  overflow-y: auto;
+}
+
+.cd-list {
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
 }
 
 .cd button {

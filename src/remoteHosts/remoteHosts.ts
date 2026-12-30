@@ -3,6 +3,7 @@
 // through. The connections live in the Rust backend (remote_host_* commands);
 // this is the window's mirror of them, shared by the header selector, the
 // remote tab strip and the views. One store per window.
+import type { Route } from "../../shared/route";
 import { useEffect, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -24,6 +25,8 @@ export interface HostInfo {
   deviceName: string;
   status: HostStatus;
   error?: string;
+  /** The path the link is on, only while online. */
+  route?: Route;
   caps: string[];
   appVersion?: string;
   /** Who this app is signed in as on a host with accounts (`ready.user`); absent on a host without. */

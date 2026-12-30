@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Flowcode — percorso di connessione e relay: varianti</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  --bg:#17120d;--surface:#1f1812;--surface2:#292019;--surface3:#352a20;--fg:#e7d8c5;--muted:#a89379;--border:rgba(232,184,128,.15);
+  --accent:#9db984;--blue:#7fb0e0;--yellow:#e0c060;--red:#e07a6a;--track:rgba(232,184,128,.1);--hover:rgba(232,184,128,.07);--on-accent:#17210f;
+}
+body.light{
+  --bg:#efe6d6;--surface:#f8f1e3;--surface2:#f1e8d7;--surface3:#e4d8c1;--fg:#3a2b17;--muted:#735d42;--border:rgba(120,80,36,.22);
+  --accent:#4f6e3a;--blue:#2f6fae;--yellow:#94690a;--red:#b8483a;--track:rgba(120,80,36,.1);--hover:rgba(140,88,32,.07);--on-accent:#fff;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 "Segoe UI",system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:20px 24px 60px}
+h1{font-size:19px;margin:0 0 4px}
+h2{font-size:15px;margin:0 0 2px}
+h3{font-size:13px;margin:0 0 8px}
+p{margin:0}
+.sub{color:var(--muted);max-width:760px}
+button{font:inherit;color:inherit}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.bar{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--border);padding:10px 0;margin:14px 0 24px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.bar span{color:var(--muted);margin-right:4px}
+.bar button{background:transparent;border:1px solid var(--border);border-radius:6px;padding:4px 10px;cursor:pointer}
+.bar button[aria-pressed=true]{background:var(--surface3)}
+.bar .push{margin-left:auto}
+section{margin-bottom:44px}
+.tag{font-size:11px;background:var(--accent);color:var(--on-accent);border-radius:99px;padding:1px 8px;margin-left:6px}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;margin-top:14px;align-items:start}
+@media(max-width:860px){.pair{grid-template-columns:minmax(0,1fr)}}
+svg{display:block;flex:none}
+
+/* finestra desktop */
+.win{border:1px solid var(--border);border-radius:10px;background:var(--surface);overflow:hidden;min-height:500px;position:relative}
+.head{height:42px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--border)}
+.pill{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 8px;border-radius:8px;background:color-mix(in srgb,var(--blue) 14%,transparent);border:1px solid color-mix(in srgb,var(--blue) 35%,transparent);font-weight:600;font-size:12.5px;white-space:nowrap;flex:none}
+.mon{position:relative}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+.dot.wait{background:var(--yellow)}
+.mon .dot{position:absolute;right:-3px;bottom:-1px;width:7px;height:7px;box-shadow:0 0 0 2px var(--surface)}
+.pill .sep{width:1px;height:14px;background:color-mix(in srgb,var(--blue) 40%,transparent)}
+.path{display:inline-flex;align-items:center;gap:5px;font-weight:500;color:var(--muted)}
+.path.relay{color:var(--blue)}.path.backup,.path.wait{color:var(--yellow)}
+.tab{height:28px;display:inline-flex;align-items:center;padding:0 10px;border-radius:7px;color:var(--muted);font-size:12.5px;white-space:nowrap}
+.tab.on{background:var(--surface3);color:var(--fg)}
+.chip{margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;background:var(--track);font-size:12px;white-space:nowrap}
+.fake{padding:18px;display:grid;gap:10px}
+.fake i{height:9px;border-radius:4px;background:var(--track)}
+.menu{position:absolute;top:40px;left:10px;width:300px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:5px;box-shadow:0 12px 30px rgba(0,0,0,.3)}
+.mi{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:6px}
+.mi .grow{flex:1;min-width:0}
+.mi small{color:var(--muted);font-size:11.5px;display:block}
+.hr{height:1px;background:var(--border);margin:5px 0}
+
+/* scheda percorso */
+.route{padding:11px 11px 12px}
+.route .ttl{font-weight:600;font-size:13px}
+.route .why{color:var(--muted);font-size:12px;margin-top:2px}
+.dia{display:flex;align-items:flex-start;margin:12px 0 10px}
+.nd{width:64px;text-align:center;font-size:11px;color:var(--muted);flex:none;line-height:1.25}
+.nd span{display:grid;place-items:center;width:30px;height:30px;margin:0 auto 4px;border-radius:9px;background:var(--surface3);color:var(--fg)}
+.nd.rl span{color:var(--c);border:1.5px solid var(--c);background:transparent}
+.ln{flex:1;height:2px;margin-top:14px;background:var(--c);border-radius:2px;min-width:10px}
+.ln.dash{background:repeating-linear-gradient(90deg,var(--c) 0 5px,transparent 5px 10px)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:12px}
+.kv dt{color:var(--muted)}.kv dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.kv{margin:0}
+
+/* telefono */
+.phone{width:300px;height:560px;border:7px solid var(--surface3);border-radius:34px;background:var(--surface);overflow:hidden;position:relative;margin:0 auto}
+.ph{padding:26px 14px 14px}
+.sw{display:inline-flex;align-items:center;gap:8px;font-weight:650;font-size:17px}
+.under{display:flex;align-items:center;gap:5px;font-size:12px;margin-top:3px}
+.card{background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:12px;margin-top:14px;display:grid;gap:9px}
+.card i{height:9px;border-radius:4px;background:var(--track)}
+.sheet{position:absolute;left:0;right:0;top:0;background:var(--surface2);border-bottom:1px solid var(--border);border-radius:0 0 22px 22px;padding:26px 10px 14px;box-shadow:0 14px 34px rgba(0,0,0,.35)}
+.sheet .mi{min-height:46px;font-size:14px}
+.grab{width:34px;height:4px;border-radius:9px;background:var(--border);margin:10px auto 0}
+.pros{color:var(--muted);margin-top:10px;max-width:760px}
+.pros b{color:var(--fg);font-weight:600}
+
+/* impostazioni */
+.set{border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden}
+.row{padding:14px 16px;border-bottom:1px solid var(--border);display:flex;gap:16px;align-items:center}
+.row:last-child{border:0}
+.row .grow{flex:1;min-width:0}
+.row p{color:var(--muted);font-size:12px;margin-top:2px}
+.seg{display:flex;border:1px solid var(--border);border-radius:8px;padding:2px;flex:none}
+.seg button{border:0;background:transparent;border-radius:6px;padding:5px 11px;cursor:pointer;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--surface3);color:var(--fg)}
+.btn{border:1px solid var(--border);background:transparent;border-radius:7px;padding:5px 12px;cursor:pointer;flex:none}
+.btn:hover{background:var(--hover)}
+.inp{width:100%;font:12px ui-monospace,Consolas,monospace;padding:7px 9px;border-radius:7px;border:1px solid var(--border);background:var(--bg);color:var(--fg);margin-top:8px}
+.swt{width:34px;height:20px;border-radius:99px;background:var(--accent);position:relative;flex:none}
+.swt::after{content:"";position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--surface)}
+.checks{display:grid;gap:5px;margin-top:10px;font-size:12px}
+.checks div{display:flex;gap:7px;align-items:center}
+.ok{color:var(--accent)}.wr{color:var(--yellow)}
+pre{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,Consolas,monospace;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:12px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;margin-top:14px}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.phrow{display:flex;align-items:center;gap:10px;padding:13px 4px;border-bottom:1px solid var(--border);font-size:14px}
+.phrow .grow{flex:1}.phrow small{display:block;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<main>
+<h1>Percorso di connessione e relay</h1>
+<p class="sub">Scegli un percorso qui sotto: desktop e telefono cambiano insieme. Nomi, indirizzi e latenze sono esempi.</p>
+<div class="bar" id="bar"></div>
+<div id="variants"></div>
+
+<section>
+  <h2>Impostazioni, desktop: scelta del relay</h2>
+  <p class="sub">Sta in Accesso remoto, sul PC che viene raggiunto. Telefoni e altri PC ricevono la scelta da lui.</p>
+  <div class="two"><div class="set" id="setDesk"></div><div><h3>Sul telefono: Impostazioni › Questo telefono</h3><div class="set" id="setPhone" style="padding:4px 14px"></div></div></div>
+</section>
+
+<section>
+  <h2>Il container</h2>
+  <p class="sub">Serve un server raggiungibile da internet con un nome di dominio. Al primo avvio il container stampa il link da incollare nelle impostazioni.</p>
+  <div class="two">
+<pre>services:
+  flowcode-relay:
+    image: ghcr.io/maxmoffa/flowcode-relay
+    restart: unless-stopped
+    environment:
+      RELAY_HOST: relay.esempio.it
+      ACME_EMAIL: tu@esempio.it
+    ports:
+      - "80:80"
+      - "443:443"
+      - "7842:7842/udp"
+    volumes:
+      - relay-data:/data   # certificato + token
+volumes:
+  relay-data:</pre>
+<pre>$ docker compose logs flowcode-relay
+
+Relay pronto: https://relay.esempio.it
+Certificato valido, UDP 7842 in ascolto
+
+Incolla in Flowcode › Accesso remoto › Relay:
+flowcode://relay?t=eyJ1cmwiOiJodHRwczovL3Jl…
+
+Contiene il token di accesso: non pubblicarlo.</pre>
+  </div>
+</section>
+</main>
+<script>
+const S={
+ lan:{b:"Rete locale",k:"direct",s:"Diretto",ms:3,t:"Diretto, rete locale",w:"I due dispositivi si parlano senza passare da altri server.",a:"192.168.1.20"},
+ lanoff:{b:"Locale senza internet",k:"direct",s:"Diretto",ms:3,t:"Diretto, rete locale",w:"Internet non risponde, ma Studio è sulla stessa rete: il collegamento funziona lo stesso.",a:"192.168.1.20"},
+ ts:{b:"Tailscale",k:"direct",s:"Diretto",ms:21,t:"Diretto, via Tailscale",w:"Il traffico passa dalla tua rete Tailscale.",a:"100.101.12.8"},
+ net:{b:"Diretto internet",k:"direct",s:"Diretto",ms:28,t:"Diretto, via internet",w:"I due dispositivi si parlano senza passare da altri server.",a:"203.0.113.7"},
+ iroh:{b:"Relay iroh",k:"relay",s:"Relay USA Est",ms:142,t:"Via relay pubblico iroh",w:"Il collegamento diretto non è disponibile. Se si libera, Flowcode ci passa da solo.",n:"iroh USA Est",a:"use1-1.relay.n0.iroh.link"},
+ own:{b:"Relay mio",k:"relay",s:"Relay mio",ms:34,t:"Via il tuo relay",w:"Il collegamento diretto non è disponibile. Se si libera, Flowcode ci passa da solo.",n:"Il tuo relay",a:"relay.esempio.it"},
+ back:{b:"Relay mio spento",k:"backup",s:"Relay di riserva",ms:142,t:"Via relay di riserva",w:"relay.esempio.it non risponde. Flowcode usa il relay pubblico iroh finché non torna.",n:"iroh USA Est",a:"use1-1.relay.n0.iroh.link"},
+ wait:{b:"In riconnessione",k:"wait",s:"Riconnessione",ms:null,t:"Riconnessione in corso",w:"Ultimo percorso usato: relay iroh USA Est.",a:null},
+};
+let cur="iroh",own=true;
+const $=s=>document.querySelector(s);
+const svg=(p,n=16)=>`<svg viewBox="0 0 24 24" width="${n}" height="${n}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const MON='<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/>',PHONE='<rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 18h2"/>',SRV='<rect x="4" y="4" width="16" height="7" rx="1.8"/><rect x="4" y="13" width="16" height="7" rx="1.8"/><path d="M8 7.5h.01M8 16.5h.01"/>';
+const DIR='<circle cx="5" cy="12" r="2.4"/><circle cx="19" cy="12" r="2.4"/><path d="M7.5 12h9"/>',REL='<circle cx="4.5" cy="17" r="2.2"/><circle cx="19.5" cy="17" r="2.2"/><circle cx="12" cy="6.5" r="2.6"/><path d="M6 15.3 10.2 8.6M18 15.3 13.8 8.6"/>',CHK='<path d="m5 12.5 4.5 4.5L19 7.5"/>',CHEV='<path d="m6 9 6 6 6-6"/>',WARN='<path d="M12 4 2.8 20h18.4zM12 10v4M12 17h.01"/>';
+const ic=(s,n)=>svg(s.k==="direct"?DIR:REL,n);
+const ms=s=>s.ms?` · ${s.ms} ms`:"";
+const dot=s=>`<i class="dot ${s.k==="wait"?"wait":""}"></i>`;
+const col=s=>({direct:"var(--accent)",relay:"var(--blue)"}[s.k]||"var(--yellow)");
+function route(s,phone){
+  const line=`<div class="ln ${s.k==="wait"?"dash":""}"></div>`;
+  return `<div class="route" style="--c:${col(s)}"><div class="ttl">${s.t}</div><div class="why">${s.w}</div>
+  <div class="dia"><div class="nd"><span>${svg(phone?PHONE:MON)}</span>${phone?"Telefono":"Questo PC"}</div>${line}${s.n?`<div class="nd rl"><span>${svg(SRV)}</span>${s.n}</div>${line}`:""}<div class="nd"><span>${svg(MON)}</span>Studio</div></div>
+  ${s.a?`<dl class="kv"><dt>Latenza</dt><dd>${s.ms} ms</dd><dt>${s.n?"Relay":"Indirizzo"}</dt><dd>${s.a}</dd>${s.n?`<dt>Contenuto</dt><dd>Cifrato, il relay non lo legge</dd>`:""}</dl>`:""}</div>`;
+}
+const others=(sub)=>`<div class="mi">${svg(MON)}<span class="grow">Questo PC</span></div>
+ <div class="mi" style="background:var(--hover)">${dot(S[cur])}<span class="grow">Studio${sub?`<small>${S[cur].s}${ms(S[cur])}</small>`:""}</span>${svg(CHK,14)}</div>
+ <div class="mi">${dot(S.lan)}<span class="grow">NAS${sub?"<small>Diretto · 4 ms</small>":""}</span></div><div class="hr"></div><div class="mi"><span class="grow">Collega un altro PC…</span></div><div class="mi"><span class="grow">Gestisci PC collegati</span></div>`;
+function desk(v){
+  const s=S[cur],quiet=s.k==="direct";
+  const inPill=v==="A"&&!quiet?`<span class="sep"></span><span class="path ${s.k}">${ic(s,14)}${s.s}</span>`:"";
+  return `<div class="win"><div class="head"><span class="pill"><span class="mon">${svg(MON)}${dot(s)}</span>Studio${inPill}${svg(CHEV,11)}</span><span class="tab on">api server</span><span class="tab">sito</span>
+  ${v==="B"?`<span class="chip"><span class="path ${s.k}">${ic(s,14)}${s.s}${ms(s)}</span></span>`:""}</div>
+  <div class="fake"><i style="width:70%"></i><i style="width:52%"></i><i style="width:61%"></i></div>
+  <div class="menu" ${v==="B"?'style="left:auto;right:10px"':""}>${v==="A"?route(s)+'<div class="hr"></div>'+others(false):v==="B"?route(s):others(true)}</div></div>`;
+}
+function phone(v){
+  const s=S[cur];
+  const line=`<div class="under path ${s.k}">${ic(s,14)}${s.s}${ms(s)}</div>`;
+  const top=`<div class="sw">${dot(s)}Studio${svg(CHEV,14)}</div>`;
+  const list=`<div class="mi">${svg(MON)}<span class="grow">Studio${v==="C"?`<small>${s.s}${ms(s)}</small>`:""}</span>${svg(CHK,16)}</div><div class="mi">${svg(MON)}<span class="grow">NAS</span></div><div class="mi" style="color:var(--accent)"><span class="grow">Aggiungi computer</span></div>`;
+  const head=v==="A"?(s.k==="direct"?top:top+line):v==="B"?top+line:top;
+  return `<div class="phone"><div class="ph">${head}<div class="card"><i style="width:80%"></i><i style="width:55%"></i></div><div class="card"><i style="width:60%"></i><i style="width:72%"></i></div><div class="card"><i style="width:66%"></i><i style="width:40%"></i></div></div>
+  <div class="sheet"><div style="padding:0 9px 6px">${head}</div>${v==="C"?"":route(s,true)+'<div class="hr"></div>'}${list}<div class="grab"></div></div></div>`;
+}
+const V=[["A","Si vede solo quando conta","Collegamento diretto: niente in più. Con un relay, il nome compare accanto al PC. Dettagli nel menu che si apre già oggi da lì.","<b>A favore:</b> nessun rumore quando va tutto bene, un solo posto da guardare. <b>Contro:</b> la latenza del diretto si vede solo aprendo il menu.",1],
+["B","Sempre visibile","Chip fissa in fondo alle schede sul desktop, riga fissa sotto il nome sul telefono.","<b>A favore:</b> stato e latenza a colpo d'occhio. <b>Contro:</b> toglie spazio alle schede e un numero che cambia attira l'occhio."],
+["C","Solo nel menu","Una riga sotto ogni PC nell'elenco, nessuno schema.","<b>A favore:</b> il più leggero, confronta tutti i PC insieme. <b>Contro:</b> non ti accorgi di essere su un relay se non apri il menu."]];
+function draw(){
+  $("#bar").innerHTML="<span>Percorso</span>"+Object.entries(S).map(([k,s])=>`<button data-s="${k}" aria-pressed="${k===cur}">${s.b}</button>`).join("")+`<button class="push" data-theme aria-pressed="false">Tema chiaro/scuro</button>`;
+  $("#variants").innerHTML=V.map(([v,n,d,p,r])=>`<section><h2>${v}. ${n}${r?'<span class="tag">consigliata</span>':""}</h2><p class="sub">${d}</p><div class="pair">${desk(v)}${phone(v)}</div><p class="pros">${p}</p></section>`).join("");
+  const chk=(c,i,x)=>`<div><span class="${c}">${svg(i,14)}</span>${x}</div>`;
+  $("#setDesk").innerHTML=`<div class="row"><div class="grow"><b>Relay</b><p>Usato quando i dispositivi non riescono a parlarsi direttamente.</p></div><div class="seg"><button data-own="0" aria-pressed="${!own}">Pubblici iroh</button><button data-own="1" aria-pressed="${own}">Il mio</button></div></div>`+(own?
+  `<div class="row"><div class="grow"><b>Link del relay</b><input class="inp" aria-label="Link del relay" readonly value="flowcode://relay?t=eyJ1cmwiOiJodHRwczovL3JlbGF5…"><div class="checks">${chk("ok",CHK,"relay.esempio.it risponde, 34 ms")}${chk("ok",CHK,"Token accettato")}${chk("ok",CHK,"UDP 7842 aperta: aiuta i collegamenti diretti")}</div></div><button class="btn">Prova</button></div>
+  <div class="row"><div class="grow"><b>Relay iroh come riserva</b><p>Se il tuo relay non risponde, passa a quelli pubblici finché non torna.</p></div><span class="swt" role="img" aria-label="Attivo"></span></div>
+  <div class="row"><div class="grow"><b>Dispositivi aggiornati: 2 di 3</b><div class="checks">${chk("ok",CHK,"Pixel")}${chk("ok",CHK,"Portatile")}${chk("wr",WARN,"Tablet: riceverà il relay al prossimo collegamento")}</div><p style="margin-top:8px">Il cambio parte quando tutti hanno il nuovo relay. Se lo fai partire ora, il Tablet potrebbe dover essere abbinato di nuovo.</p></div><button class="btn">Cambia ora</button></div>`
+  :`<div class="row"><div class="grow"><b>In uso: iroh USA Est</b><p>Scelto da iroh in base alla latenza. Gratuito, nessuna configurazione.</p></div></div>`);
+  $("#setDesk").innerHTML+=`<div class="row"><div class="grow"><b>Trovami nella rete locale</b><p>I dispositivi abbinati sulla stessa rete si collegano direttamente, anche senza internet. Chi non è abbinato non può entrare.</p></div><span class="swt" role="img" aria-label="Attivo"></span></div>`;
+  const s=S[cur];
+  $("#setPhone").innerHTML=`<div class="phrow"><span class="grow">Percorso<small>${s.t}</small></span><span class="path ${s.k}">${ic(s,16)}${s.ms?s.ms+" ms":"…"}</span></div><div class="phrow"><span class="grow">Relay di Studio<small>${own?"relay.esempio.it, impostato dal computer":"Pubblici iroh, impostato dal computer"}</small></span></div><div class="phrow" style="border:0"><span class="grow">Diagnostica connessione</span>+</div>`;
+}
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.s){cur=b.dataset.s;draw();$(`[data-s=${cur}]`).focus({preventScroll:true})}
+  else if(b.dataset.own){own=b.dataset.own==="1";draw()}
+  else if("theme" in b.dataset)document.body.classList.toggle("light")});
+if(new URLSearchParams(location.search).get("s") in S)cur=new URLSearchParams(location.search).get("s");
+draw();
+</script>
+</body>
+</html>

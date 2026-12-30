@@ -68,6 +68,8 @@ impl RemoteState {
             pending_release: Mutex::new(HashMap::new()),
             release_seq: AtomicU64::new(0),
             size_owners: Mutex::new(HashMap::new()),
+            relay: relay::HostRelay::load(dir.join("remote-relay.key")),
+            announce: Default::default(),
         }))
     }
 
@@ -113,13 +115,28 @@ impl Shared {
     pub(super) fn status(&self) -> RemoteStatus {
         let config = lock(&self.config).clone();
         let runtime = lock(&self.runtime);
-        let connected: Vec<String> = lock(&self.conns).values().map(|c| c.device_id.clone()).collect();
+        let plan = self.relay.plan();
+        let endpoint = runtime.running.as_ref().map(|r| r.endpoint.clone());
+        let offline = endpoint.as_ref().is_some_and(|e| !flowcode_remote_net::route::relay_reachable(e));
+        // device id -> the path its connection is on (a browser has none).
+        let connected: HashMap<String, Option<flowcode_remote_net::Route>> = lock(&self.conns)
+            .values()
+            .map(|c| {
+                let route = match &c.link {
+                    Link::Iroh(connection) => flowcode_remote_net::route::route_of(&connection.paths(), plan.current.as_ref(), plan.next.as_ref(), offline),
+                    Link::Web(_) => None,
+                };
+                (c.device_id.clone(), route)
+            })
+            .collect();
         RemoteStatus {
             enabled: config.enabled,
             running: runtime.running.is_some(),
             node_id: runtime.running.as_ref().map(|r| r.node_id.clone()),
             error: runtime.error.clone(),
             allow_phone_update: config.allow_phone_update,
+            lan_discovery: config.lan_discovery_on(),
+            relay: self.relay.status(endpoint.as_ref(), &config.devices),
             devices: config
                 .devices
                 .iter()
@@ -128,7 +145,9 @@ impl Shared {
                     name: d.name.clone(),
                     created_at: d.created_at,
                     last_seen_at: d.last_seen_at,
-                    connected: connected.contains(&d.id),
+                    connected: connected.contains_key(&d.id),
+                    route: connected.get(&d.id).cloned().flatten(),
+                    relay_ready: plan.known_by(d),
                 })
                 .collect(),
         }
@@ -140,6 +159,7 @@ impl Shared {
         self.save();
         if enabled {
             self.start().await;
+            self.advance_relay_locked(false).await;
         } else {
             self.stop().await;
         }
@@ -153,9 +173,11 @@ impl Shared {
             runtime.running.take()
         };
         lock(&self.pairings).active = None;
+        self.relay.stop_backup();
         if let Some(running) = running {
             // Every connection watches this and hangs up.
             let _ = running.shutdown.send(true);
+            let _ = self.announce.set(running.endpoint.id(), false);
             running.endpoint.close().await;
         }
     }
@@ -192,20 +214,31 @@ impl Shared {
         if let Ok(idle) = IdleTimeout::try_from(QUIC_IDLE_TIMEOUT) {
             transport = transport.max_idle_timeout(Some(idle));
         }
-        let endpoint = Endpoint::builder(presets::N0)
-            .secret_key(secret)
-            .alpns(vec![proto::ALPN.to_vec()])
-            .transport_config(transport.build())
-            .bind()
-            .await
-            .map_err(|e| {
-                if is_italian() {
-                    format!("Impossibile avviare la connessione: {e}")
-                } else {
-                    format!("Cannot start the connection: {e}")
-                }
-            })?;
+        let transport = transport.build();
+        self.relay.reload();
+        let relay = self.relay.plan().current;
+        let builder = || {
+            Endpoint::builder(presets::N0)
+                .secret_key(secret.clone())
+                .alpns(vec![proto::ALPN.to_vec()])
+                .transport_config(transport.clone())
+                .relay_mode(flowcode_remote_net::relay::start_mode(relay.as_ref()))
+                .address_lookup(self.announce.clone())
+        };
+        let (v4, v6) = lock(&self.config).udp_ports;
+        let (endpoint, ports) = flowcode_remote_net::lan::bind_on(flowcode_remote_net::lan::Ports { v4, v6 }, builder).await.map_err(|e| {
+            if is_italian() {
+                format!("Impossibile avviare la connessione: {e}")
+            } else {
+                format!("Cannot start the connection: {e}")
+            }
+        })?;
+        if (ports.v4, ports.v6) != (v4, v6) {
+            lock(&self.config).udp_ports = (ports.v4, ports.v6);
+            self.save();
+        }
         let node_id = endpoint.id().to_string();
+        self.apply_lan_discovery(&endpoint);
         self.log.line(&format!("endpoint started, node {}", short_id(&node_id)));
         // The addresses a phone can reach us on directly: every interface iroh
         // found, a VPN's (Tailscale 100.x) and the LAN's included.
@@ -229,7 +262,7 @@ impl Shared {
         tauri::async_runtime::spawn(tabs_task(Arc::clone(self), shutdown_rx.clone()));
         tauri::async_runtime::spawn(chat_alerts_task(Arc::clone(self), shutdown_rx.clone()));
         tauri::async_runtime::spawn(accept_loop(Arc::clone(self), endpoint.clone(), shutdown_rx));
-        Ok(Running { endpoint, node_id, shutdown: shutdown_tx, _instance_lock: instance_lock })
+        Ok(Running { endpoint, node_id, shutdown: shutdown_tx, _instance_lock: instance_lock, relay })
     }
 
     /// Whether `node_id` is the node of a paired device.
@@ -311,13 +344,15 @@ impl Shared {
         }
     }
 
-    pub(super) fn revoke(&self, device_id: &str) {
+    pub(super) fn revoke(self: &Arc<Self>, device_id: &str) {
         lock(&self.config).devices.retain(|d| d.id != device_id);
         self.save();
         for conn in lock(&self.conns).values().filter(|c| c.device_id == device_id) {
             let _ = conn.kick.send(Some(Kick::Revoked));
         }
         self.devices_changed();
+        // It may have been the last one a new relay was waiting for.
+        self.advance_relay();
     }
 }
 

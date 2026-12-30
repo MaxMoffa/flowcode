@@ -4,5 +4,7 @@
 <dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>Flowcode uses the microphone for dictation in the chat.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Flowcode connects directly to your paired devices on the same network.</string>
 </dict>
 </plist>

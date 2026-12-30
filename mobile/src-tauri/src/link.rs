@@ -2,10 +2,12 @@
 //! handshake. Free of Tauri so the smoke example drives exactly the code the
 //! app uses.
 
-use flowcode_remote_proto::{read_frame, write_frame, ClientMsg, FrameError, ServerMsg, ALPN};
+use flowcode_remote_net::{lan, relay, route, Route};
+use flowcode_remote_proto::{read_frame, write_frame, ClientMsg, FrameError, RelaySpec, ServerMsg, ALPN};
 use iroh::endpoint::{presets, Connection, QuicTransportConfig, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr, RelayUrl, SecretKey, TransportAddr};
 use iroh_tickets::endpoint::EndpointTicket;
+use std::net::SocketAddr;
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
@@ -56,6 +58,7 @@ impl Drop for ConnectionGuard {
 /// the session is dropped, even if another connection handle is still held.
 pub struct Session {
     _guard: ConnectionGuard,
+    pub endpoint: Endpoint,
     pub conn: Connection,
     pub send: SendStream,
     pub recv: RecvStream,
@@ -99,34 +102,44 @@ pub async fn bind(key: SecretKey) -> Result<Endpoint, String> {
     // is still well under the idle timeout. (The per-path keep-alive cannot be
     // raised above 5 s: iroh ignores larger values.)
     transport = transport.keep_alive_interval(KEEP_ALIVE);
-    Endpoint::builder(presets::N0)
+    let endpoint = Endpoint::builder(presets::N0)
         .secret_key(key)
         .transport_config(transport.build())
         .bind()
         .await
-        .map_err(|e| format!("cannot start the network endpoint: {e}"))
+        .map_err(|e| format!("cannot start the network endpoint: {e}"))?;
+    lan::Find::install(&endpoint);
+    Ok(endpoint)
 }
 
 /// Opens the stream and runs the handshake with `first` (a `pair` or `auth`
 /// message), returning once the desktop says `ready`.
 pub async fn handshake(endpoint: &Endpoint, node: &str, first: ClientMsg) -> Result<Session, LinkError> {
-    handshake_with(endpoint, node, DIAL_TIMEOUT, first, || {}, |_| {}).await
+    handshake_with(endpoint, node, &[], DIAL_TIMEOUT, first, || {}, |_| {}).await
 }
 
 /// Like [`handshake`], calling `on_connected` once the dial succeeded and the
 /// auth exchange begins (lets the UI tell "searching" from "authenticating").
 /// `log` receives one short line per step, for the diagnostics list.
 /// `dial_timeout` bounds the dial alone (see `FIRST_DIAL_TIMEOUT`).
+/// `relays`: the desktop's own ones, which want the token they come with.
 pub async fn handshake_with(
     endpoint: &Endpoint,
     node: &str,
+    relays: &[RelaySpec],
     dial_timeout: Duration,
     first: ClientMsg,
     on_connected: impl FnOnce(),
     log: impl Fn(String),
 ) -> Result<Session, LinkError> {
     let ticket = EndpointTicket::from_str(node).map_err(|e| LinkError::Fatal(format!("bad desktop address: {e}")))?;
-    let addr = ticket.endpoint_addr();
+    let mut addr = ticket.endpoint_addr().clone();
+    for spec in relays {
+        relay::learn(endpoint, spec).await;
+        if let Some(url) = relay::url_of(spec) {
+            addr = addr.with_relay_url(url);
+        }
+    }
     // The ticket's addresses are only hints: iroh looks the node id up as well
     // (address lookup runs alongside whatever the address already carries), so
     // a relay or IP that has gone stale doesn't strand the dial.
@@ -210,7 +223,7 @@ pub async fn handshake_with(
     };
     log(format!("handshake ok in {} ms", handshake_started.elapsed().as_millis()));
     let (app_version, proto, caps, user) = info;
-    Ok(Session { _guard: guard, conn, send, recv, host_name, device_name, app_version, proto, caps, user, token })
+    Ok(Session { _guard: guard, endpoint: endpoint.clone(), conn, send, recv, host_name, device_name, app_version, proto, caps, user, token })
 }
 
 fn frame_err(e: FrameError) -> LinkError {
@@ -248,22 +261,64 @@ pub fn open_relays(paths: &iroh::endpoint::PathList<'_>) -> Vec<RelayUrl> {
     out
 }
 
-/// `node_ticket` with its relay replaced by the one the desktop was just reached
-/// through (`open`, see `open_relays`); None when it is already right or no relay
-/// is known. A stored relay the desktop has left costs each dial about a second.
-pub fn refreshed_ticket(node_ticket: &str, open: &[RelayUrl]) -> Option<String> {
-    let ticket = EndpointTicket::from_str(node_ticket).ok()?;
-    let addr = ticket.endpoint_addr();
-    let current = open.first()?;
-    let mut stored = addr.relay_urls();
-    if let (Some(only), None) = (stored.next(), stored.next()) {
-        if open.contains(only) {
-            return None;
+/// The IP addresses `paths` reach the peer at.
+pub fn open_addrs(paths: &iroh::endpoint::PathList<'_>) -> Vec<SocketAddr> {
+    let mut out: Vec<SocketAddr> = Vec::new();
+    for path in paths.iter() {
+        if let TransportAddr::Ip(addr) = path.remote_addr() {
+            let addr = SocketAddr::new(addr.ip().to_canonical(), addr.port());
+            if !out.contains(&addr) {
+                out.push(addr);
+            }
         }
     }
-    let kept = addr.addrs.iter().filter(|a| !a.is_relay()).cloned();
-    let addrs = kept.chain([TransportAddr::Relay(current.clone())]);
-    Some(EndpointTicket::new(EndpointAddr::from_parts(addr.id, addrs)).to_string())
+    out
+}
+
+/// `node_ticket` with its relay replaced by the one the desktop was just reached
+/// through (`open`, see `open_relays`) and the local addresses it answered at
+/// (`direct`) added; None when that changes nothing. A stored relay the desktop
+/// has left costs each dial about a second, and an address on the local network
+/// makes the next dial there independent of any server.
+pub fn refreshed_ticket(node_ticket: &str, open: &[RelayUrl], direct: &[SocketAddr]) -> Option<String> {
+    let ticket = EndpointTicket::from_str(node_ticket).ok()?;
+    let addr = ticket.endpoint_addr();
+    let stored: Vec<&RelayUrl> = addr.relay_urls().collect();
+    let relays: Vec<RelayUrl> = match open.first() {
+        Some(current) if !matches!(stored[..], [only] if open.contains(only)) => vec![current.clone()],
+        _ => stored.into_iter().cloned().collect(),
+    };
+    let ips: Vec<SocketAddr> = addr.ip_addrs().copied().collect();
+    let addrs = relays.into_iter().map(TransportAddr::Relay).chain(lan::merge_addrs(&ips, direct).into_iter().map(TransportAddr::Ip));
+    let fresh = EndpointAddr::from_parts(addr.id, addrs);
+    (fresh != *addr).then(|| EndpointTicket::new(fresh).to_string())
+}
+
+/// The path `session`'s link is on now, given the desktop's own relay and the coming one.
+pub fn route_now(conn: &Connection, endpoint: &Endpoint, own: &OwnRelays) -> Option<Route> {
+    route::route_of(&conn.paths(), own.current.as_ref(), own.next.as_ref(), !route::relay_reachable(endpoint))
+}
+
+/// The desktop's self-hosted relays, as `hostrelay` tells them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OwnRelays {
+    pub current: Option<RelaySpec>,
+    pub next: Option<RelaySpec>,
+}
+
+impl OwnRelays {
+    /// What to answer once they are stored; none when the desktop uses the public relays.
+    pub fn ack(&self) -> Option<ClientMsg> {
+        let spec = self.next.as_ref().or(self.current.as_ref())?;
+        Some(ClientMsg::RelayAck { fingerprint: spec.fingerprint() })
+    }
+
+    /// Makes `endpoint` able to use them.
+    pub async fn learn(&self, endpoint: &Endpoint) {
+        for spec in self.current.iter().chain(&self.next) {
+            relay::learn(endpoint, spec).await;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -277,17 +332,35 @@ mod recovery_tests {
         let ip = "192.168.1.5:4433".parse().unwrap();
         let stored = EndpointTicket::new(EndpointAddr::new(id).with_ip_addr(ip).with_relay_url(eu.clone())).to_string();
         // Unknown, unchanged, or still open beside another one: nothing to write.
-        assert_eq!(refreshed_ticket(&stored, &[]), None);
-        assert_eq!(refreshed_ticket(&stored, std::slice::from_ref(&eu)), None);
-        assert_eq!(refreshed_ticket(&stored, &[us.clone(), eu]), None);
-        assert_eq!(refreshed_ticket("not a ticket", std::slice::from_ref(&us)), None);
+        assert_eq!(refreshed_ticket(&stored, &[], &[]), None);
+        assert_eq!(refreshed_ticket(&stored, std::slice::from_ref(&eu), &[ip]), None);
+        assert_eq!(refreshed_ticket(&stored, &[us.clone(), eu], &[]), None);
+        assert_eq!(refreshed_ticket("not a ticket", std::slice::from_ref(&us), &[]), None);
 
-        let fresh = refreshed_ticket(&stored, std::slice::from_ref(&us)).unwrap();
+        let fresh = refreshed_ticket(&stored, std::slice::from_ref(&us), &[]).unwrap();
         assert_eq!(computer_id(&fresh), computer_id(&stored));
         let ticket = EndpointTicket::from_str(&fresh).unwrap();
         assert_eq!(ticket.endpoint_addr().relay_urls().collect::<Vec<_>>(), [&us]);
         assert_eq!(ticket.endpoint_addr().ip_addrs().collect::<Vec<_>>(), [&ip]);
-        assert_eq!(refreshed_ticket(&fresh, &[us]), None);
+        assert_eq!(refreshed_ticket(&fresh, std::slice::from_ref(&us), &[]), None);
+        // The computer moved to another port, on a link with no relay at all.
+        let moved = "192.168.1.5:5000".parse().unwrap();
+        let fresh = EndpointTicket::from_str(&refreshed_ticket(&fresh, &[], &[moved]).unwrap()).unwrap();
+        assert_eq!(fresh.endpoint_addr().ip_addrs().collect::<Vec<_>>(), [&moved]);
+        assert_eq!(fresh.endpoint_addr().relay_urls().collect::<Vec<_>>(), [&us]);
+    }
+
+    #[test]
+    fn the_coming_relay_is_the_one_acknowledged() {
+        let spec = |url: &str| RelaySpec { url: url.into(), token: None, udp: true };
+        let (a, b) = (spec("https://a.example"), spec("https://b.example"));
+        assert!(OwnRelays::default().ack().is_none());
+        let ack = |own: OwnRelays| match own.ack() {
+            Some(ClientMsg::RelayAck { fingerprint }) => fingerprint,
+            _ => panic!(),
+        };
+        assert_eq!(ack(OwnRelays { current: Some(a.clone()), next: None }), a.fingerprint());
+        assert_eq!(ack(OwnRelays { current: Some(a), next: Some(b.clone()) }), b.fingerprint());
     }
 
     #[test]

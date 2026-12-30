@@ -189,6 +189,8 @@ const ALL_SETTINGS: readonly SettingEntry[] = [
   { id: "remoteAccess", section: "remote",label: "settings.remote.label", desc: "settings.remote.desc", keywords: "accesso remoto remote access telefono phone mobile cellulare qr collega pair dispositivi devices revoca revoke" },
   { id: "remoteApp", section: "remote",label: "settings.remote.appLabel", desc: "settings.remote.appDesc", keywords: "app android apk scarica download installa install telefono phone mobile cellulare qr" },
   { id: "remoteDevices", section: "remote",label: "settings.remote.devices", keywords: "accesso remoto remote access telefono phone dispositivi devices collega pair qr revoca revoke" },
+  { id: "remoteRelay", section: "remote", label: "settings.remote.relay.label", desc: "settings.remote.relay.desc", keywords: "relay server proprio own self hosted iroh riserva backup link token connessione connection percorso path" },
+  { id: "remoteLan", section: "remote", label: "settings.remote.lan.label", desc: "settings.remote.lan.desc", keywords: "rete locale local network lan discovery scoperta offline senza internet" },
   { id: "hostSelectorAlways", section: "remote", label: "remoteHosts.always.label", desc: "remoteHosts.always.desc", keywords: "selettore selector pc header intestazione mostra show nascondi hide barra" },
   { id: "remoteHosts", section: "remote", label: "remoteHosts.label", desc: "remoteHosts.desc", keywords: "altri pc other computers collega connect pair remoto remote host selettore selector disconnetti disconnect rimuovi remove" },
   { id: "features", section: "funzionalita", label: "settings.section.features", desc: "settings.section.features.desc", keywords: "plugin funzionalità features barra rapida quick bar shortcuts scorciatoie importa crea" },

@@ -8,6 +8,7 @@ import { explorerMock } from "./devMockExplorer";
 import { gitMock } from "./devMockGit";
 import { providerAuthMock } from "./devMockProviderAuth";
 import type { BrowserTabsSnapshot, ClientMsg, Tab } from "../../shared/remote-types";
+import type { Route } from "../../shared/route";
 
 const tabs: Tab[] = [
   { ptyId: "p1", tabId: "t1", window: "w1", label: "flowcode", cwd: "C:/Users/massi/Progetti/flowcode", cols: 80, rows: 24, cli: "claude", status: "waiting", context: { used: 16000, window: 200000 } },
@@ -221,6 +222,20 @@ const answers = location.search.includes("pairing-ok");
 // ?mock&down: the link never comes up (ghost loader, then the link screen), to check them in a browser.
 const linkDown = location.search.includes("down");
 
+// The path the mock link is on: ?route=lan|offline|tailscale|own|backup, a public relay by default.
+const relayed = { kind: "relay", addr: "use1-1.relay.n0.iroh.link", rttMs: 142, offline: false } as const;
+const lan: Route = { kind: "direct", net: "lan", addr: "192.168.1.20", rttMs: 3, offline: false };
+const routes: Record<string, Route> = {
+  public: { ...relayed, relay: "public" },
+  lan,
+  offline: { ...lan, offline: true },
+  tailscale: { kind: "direct", net: "tailscale", addr: "100.101.12.8", rttMs: 21, offline: false },
+  own: { ...relayed, relay: "own", addr: "relay.esempio.it", rttMs: 34 },
+  backup: { ...relayed, relay: "backup" },
+};
+const routeName = new URLSearchParams(location.search).get("route") ?? "public";
+const mockRoute = routes[routeName] ?? routes.public;
+
 /** A gradient JPEG as base64 (no prefix), standing in for a phone photo. */
 function mockPhoto(size: number, seed: number): string {
   const c = document.createElement("canvas");
@@ -249,6 +264,7 @@ mockIPC(
           setTimeout(() => {
             resolve(null);
             void emit("remote://state", { status: "online", hostName: "Il mio PC" });
+            void emit("remote://route", mockRoute);
             void chatHello();
             void emit("remote://msgs", [{ t: "tabs", tabs }]);
             void emit("remote://msgs", [{ t: "usage", items: usage }]);
@@ -269,6 +285,7 @@ mockIPC(
         }
         setTimeout(async () => {
           await emit("remote://state", { status: "online", hostName: "Il mio PC" });
+          await emit("remote://route", mockRoute);
           await chatHello();
           await emit("remote://msgs", [{ t: "tabs", tabs }]);
           await emit("remote://msgs", [{ t: "usage", items: usage }]);
@@ -277,6 +294,10 @@ mockIPC(
           await emit("remote://msgs", [{ t: "actions", actions: mockActions }]);
         }, 50);
         return null;
+      case "remote_route":
+        return linkDown || unpaired ? null : mockRoute;
+      case "remote_own_relay":
+        return routeName === "own" || routeName === "backup" ? "relay.esempio.it" : null;
       case "computers":
         return [{ id: "dev", hostName: "Il mio PC", active: true }];
       case "switch_computer":

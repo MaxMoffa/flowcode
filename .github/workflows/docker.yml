@@ -4,6 +4,9 @@ name: Docker host image
 # ghcr.io/<owner>/flowcode-host. Each architecture builds on its own native
 # runner (no QEMU: the Rust build would take hours emulated), then one
 # multi-arch tag points at both.
+#
+# The `relay` job, on its own, publishes the self-hosted relay (docker/relay) to
+# ghcr.io/<owner>/flowcode-relay. It only copies a script onto the official image, so QEMU is enough.
 on:
   workflow_dispatch:
   push:
@@ -104,3 +107,54 @@ jobs:
           TAGS="-t $IMAGE:latest -t $IMAGE:${GITHUB_SHA::7}"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then TAGS="$TAGS -t $IMAGE:${GITHUB_REF_NAME#v}"; fi
           docker buildx imagetools create $TAGS "$IMAGE:$GITHUB_SHA-amd64" "$IMAGE:$GITHUB_SHA-arm64"
+
+  relay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image name and tags
+        id: meta
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/flowcode-relay"
+          tags="$image:latest,$image:${GITHUB_SHA::7}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tags="$tags,$image:${GITHUB_REF_NAME#v}"; fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: docker/relay
+          platforms: linux/amd64
+          load: true
+          tags: flowcode-relay:smoke
+      # Before anything is published: it answers, prints its link, and (second run) takes 80/443 as its own user.
+      - name: Smoke test
+        run: |
+          set -o pipefail
+          answers() {
+            for i in $(seq 1 30); do docker exec "$1" /entrypoint.sh healthcheck >/dev/null 2>&1 && return 0; sleep 1; done
+            docker logs "$1" >&2; return 1
+          }
+          docker run -d --name proxy -e RELAY_HOST=relay.example.org -e RELAY_TOKEN=ci-check-token \
+            -e RELAY_BEHIND_PROXY=1 -p 127.0.0.1:3340:3340 flowcode-relay:smoke
+          answers proxy
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:3340/healthz
+          docker logs proxy 2>&1 | grep -q 'flowcode://relay?t=' || { echo "no link in the logs" >&2; docker logs proxy >&2; exit 1; }
+          # TLS mode, with an ACME directory that refuses connections: no request leaves the runner.
+          docker run -d --name tls -e RELAY_HOST=relay.example.org -e ACME_EMAIL=ci@example.org \
+            -e IROH_RELAY_ACME_URL=https://127.0.0.1:1/directory --cap-drop ALL --read-only \
+            --security-opt no-new-privileges --sysctl net.ipv4.ip_unprivileged_port_start=0 flowcode-relay:smoke
+          answers tls
+          [ "$(docker inspect -f '{{.State.Running}}' tls)" = true ] || { docker logs tls >&2; exit 1; }
+          docker rm -f proxy tls
+      - uses: docker/build-push-action@v6
+        with:
+          context: docker/relay
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}

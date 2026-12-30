@@ -6,6 +6,8 @@ import { PairHostDialog } from "./PairHostDialog";
 import { hostSelectorVisible } from "./hostSelectorVisible";
 import { useTerminalSettings } from "../terminal/TerminalSettingsContext";
 import { isWeb } from "../web/isWeb";
+import { RouteCard, RouteIcon } from "./RouteCard";
+import { lastRoute, shortRouteLabel } from "./routeText";
 import "./remote-hosts.css";
 
 export function MonitorIcon({ size = 16 }: { size?: number }) {
@@ -49,6 +51,18 @@ function HostMenuRow({ id, hide }: { id: string; hide: () => void }) {
       <span className="context-menu-label">{host.hostName}</span>
       {active && <Check />}
     </button>
+  );
+}
+
+/** The path to the PC in front, atop the menu; follows the connection like the rows. */
+function HostMenuRoute({ id }: { id: string }) {
+  const host = useHost(id);
+  if (!host || host.status === "offline") return null;
+  return (
+    <>
+      <RouteCard host={host} />
+      <div className="context-menu-separator" />
+    </>
   );
 }
 
@@ -99,6 +113,7 @@ export function HostSelector({ isNarrow, onManage }: HostSelectorProps) {
     const items: ContextMenuItem[] = isWeb
       ? hosts.map((h) => ({ label: `host:${h.id}`, custom: <HostMenuRow id={h.id} hide={hide} /> }))
       : [
+          ...(active ? [{ label: "host-route", custom: <HostMenuRoute id={active.id} /> }] : []),
           { label: t("remoteHosts.thisPc"), icon: <MonitorIcon size={14} />, checked: activeId === LOCAL_HOST, onSelect: () => setActiveHost(LOCAL_HOST) },
           ...hosts.map((h) => ({ label: `host:${h.id}`, custom: <HostMenuRow id={h.id} hide={hide} /> })),
           { label: "host-sep", separator: true },
@@ -117,7 +132,8 @@ export function HostSelector({ isNarrow, onManage }: HostSelectorProps) {
   const [latest] = useState<{ fn: () => void }>(() => ({ fn: () => {} }));
   latest.fn = () => {
     const anchor = document.querySelector<HTMLElement>("[data-host-menu-anchor]")?.getBoundingClientRect();
-    if (anchor) openAt(Math.max(8, anchor.right - 220), anchor.bottom + 4);
+    // The route card makes the menu wider.
+    if (anchor) openAt(Math.max(8, anchor.right - (active && !isWeb ? 300 : 220)), anchor.bottom + 4);
     else openAt(8, 44);
   };
   useEffect(() => {
@@ -127,6 +143,10 @@ export function HostSelector({ isNarrow, onManage }: HostSelectorProps) {
   }, [latest]);
 
   const visible = isWeb ? hosts.length > 0 : hostSelectorVisible(hosts, !!active, hostSelectorAlways);
+  // Kept for the card's "reconnecting" state, whether or not the menu was ever opened.
+  if (active) lastRoute(active.id, active.route);
+  // Only a relay is worth the header's space: a direct link is the expected case.
+  const relayRoute = !isWeb && !isNarrow && active?.status === "online" && active.route?.kind === "relay" ? active.route : null;
   const title = active ? t("remoteHosts.selector", { name }) : t("remoteHosts.thisPc");
 
   return (
@@ -145,6 +165,15 @@ export function HostSelector({ isNarrow, onManage }: HostSelectorProps) {
             {active && <StatusDot host={active} />}
           </span>
           {active && !isNarrow && <span className="host-selector-name">{name}</span>}
+          {relayRoute && (
+            <>
+              <span className="host-selector-sep" />
+              <span className={"host-selector-route" + (relayRoute.relay === "backup" ? " is-backup" : "")}>
+                <RouteIcon route={relayRoute} />
+                {shortRouteLabel(relayRoute)}
+              </span>
+            </>
+          )}
           <Chevron />
         </button>
       )}

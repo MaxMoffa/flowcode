@@ -30,6 +30,8 @@ const EMIT_BATCH: usize = 64;
 const WRITE_BATCH_BYTES: usize = 64 * 1024;
 /// Retry period after a refusal or an unusable host: it may be a restarting or updated PC.
 const SLOW_RETRY: Duration = Duration::from_secs(60);
+/// How often the round trip shown for the link is refreshed.
+const ROUTE_EVERY: Duration = Duration::from_secs(10);
 /// Oldest host protocol this client can talk to.
 const MIN_HOST_PROTO: u32 = 2;
 /// Distinct undecodable message kinds logged per link, at most.
@@ -130,7 +132,7 @@ async fn connect_once(app: &AppHandle, clients: &RemoteClients, id: &str, log: &
     if failures > 0 {
         endpoint.network_change().await;
     }
-    link::handshake_with(&endpoint, &pairing.node, link::DIAL_TIMEOUT, ClientMsg::Auth { token: pairing.token.clone() }, || {}, |line| log.push(line)).await
+    link::handshake_with(&endpoint, &pairing.node, &pairing.relays(), link::DIAL_TIMEOUT, ClientMsg::Auth { token: pairing.token.clone() }, || {}, |line| log.push(line)).await
 }
 
 /// Connects, serves, and reconnects until the pairing is gone, the PC refuses
@@ -198,7 +200,7 @@ pub(super) async fn host_loop(app: &AppHandle, clients: &Arc<RemoteClients>, id:
         }
         log.push(format!("online with {host_name}"));
         let online_since = Instant::now();
-        let exit = serve(app, clients, id, &log, session, host_name, device_name).await;
+        let exit = serve(app, clients, id, &log, session, host_name, device_name, link::OwnRelays { current: pairing.relay, next: pairing.relay_next }).await;
         // Forgotten while the link was up: nothing to redial.
         if matches!(clients.pairing_of(id), Ok(None)) {
             log.push("pairing is gone");
@@ -223,7 +225,8 @@ pub(super) async fn host_loop(app: &AppHandle, clients: &Arc<RemoteClients>, id:
     }
 }
 
-async fn serve(app: &AppHandle, clients: &Arc<RemoteClients>, id: &str, log: &Arc<ConnLog>, mut session: Session, host_name: String, device_name: String) -> Exit {
+#[allow(clippy::too_many_arguments)]
+async fn serve(app: &AppHandle, clients: &Arc<RemoteClients>, id: &str, log: &Arc<ConnLog>, mut session: Session, host_name: String, device_name: String, mut own: link::OwnRelays) -> Exit {
     let (out_tx, mut out_rx) = mpsc::channel::<ClientMsg>(OUT_QUEUE);
     // The link is installed before `online` is published: a view that reacts to
     // it finds `out` and `quic` ready. One lock for both, so the info a window
@@ -242,6 +245,7 @@ async fn serve(app: &AppHandle, clients: &Arc<RemoteClients>, id: &str, log: &Ar
             conn.info.caps = session.caps.clone();
             conn.info.app_version = session.app_version.clone();
             conn.info.user = session.user.clone();
+            conn.info.route = link::route_now(&session.conn, &session.endpoint, &own);
             conn.info.link += 1;
             conn.info.clone()
         })
@@ -272,7 +276,7 @@ async fn serve(app: &AppHandle, clients: &Arc<RemoteClients>, id: &str, log: &Ar
         let mut last_rx = Instant::now();
         // Large frames from a peer that can deflate them come smaller; it
         // switches when it reads this, ahead of anything else we ask for.
-        let caps: Vec<String> = ["compress", "resized"].into_iter().filter(|c| session.caps.iter().any(|h| h == c)).map(String::from).collect();
+        let caps: Vec<String> = ["compress", "resized", "hostRelay"].into_iter().filter(|c| session.caps.iter().any(|h| h == c)).map(String::from).collect();
         if !caps.is_empty() {
             if let Err(e) = send_frame(&mut session.send, &ClientMsg::Hello { caps }).await {
                 return Exit::Lost(e);
@@ -285,13 +289,15 @@ async fn serve(app: &AppHandle, clients: &Arc<RemoteClients>, id: &str, log: &Ar
         // The relay the PC is reached through, kept in its stored address; the
         // stream ends with the connection.
         let mut paths = session.conn.paths_stream();
-        let mut last_relays: Vec<iroh::RelayUrl> = Vec::new();
+        let mut last_open: (Vec<iroh::RelayUrl>, Vec<std::net::SocketAddr>) = Default::default();
+        let mut look = tokio::time::interval(ROUTE_EVERY);
         loop {
             tokio::select! {
                 incoming = in_rx.recv() => {
                     // One webview event for the whole burst already waiting.
                     let mut batch: Vec<ServerMsg> = Vec::new();
                     let mut end: Option<Exit> = None;
+                    let mut told: Option<link::OwnRelays> = None;
                     let mut item = incoming;
                     loop {
                         match item {
@@ -301,7 +307,10 @@ async fn serve(app: &AppHandle, clients: &Arc<RemoteClients>, id: &str, log: &Ar
                                     end = Some(Exit::Fatal(message.clone()));
                                 }
                                 // Pongs only prove the link is alive; the answers of a project copy go to the task running it.
-                                if !matches!(msg, ServerMsg::Pong) && !super::project_move::route(id, &msg) {
+                                if let ServerMsg::HostRelay { current, next } = msg {
+                                    // Holds a token: it stops here, no window ever sees it.
+                                    told = Some(link::OwnRelays { current, next });
+                                } else if !matches!(msg, ServerMsg::Pong) && !super::project_move::route(id, &msg) {
                                     batch.push(msg);
                                 }
                             }
@@ -338,6 +347,25 @@ async fn serve(app: &AppHandle, clients: &Arc<RemoteClients>, id: &str, log: &Ar
                     if let Some(exit) = end {
                         return exit;
                     }
+                    if let Some(told) = told {
+                        // Waited for, so two of them cannot be stored in the wrong order.
+                        let (saver, host, relays) = (Arc::clone(clients), id.to_string(), told.clone());
+                        match crate::blocking(move || saver.save_own_relays(&host, &relays)).await {
+                            Ok(true) => {
+                                told.learn(&session.endpoint).await;
+                                if let Some(ack) = told.ack() {
+                                    log.push("the computer's own relay is stored");
+                                    if let Err(e) = send_frame(&mut session.send, &ack).await {
+                                        return Exit::Lost(e);
+                                    }
+                                }
+                                own = told;
+                                clients.set_route(app, id, link::route_now(&session.conn, &session.endpoint, &own));
+                            }
+                            Ok(false) => {}
+                            Err(e) => log.push(format!("cannot store the computer's relay: {e}")),
+                        }
+                    }
                 }
                 outgoing = out_rx.recv() => {
                     let Some(first) = outgoing else { return Exit::Lost("stopped".into()) };
@@ -360,17 +388,19 @@ async fn serve(app: &AppHandle, clients: &Arc<RemoteClients>, id: &str, log: &Ar
                     }
                 }
                 Some(list) = paths.next() => {
-                    let relays = link::open_relays(&list);
-                    if !relays.is_empty() && relays != last_relays {
-                        last_relays.clone_from(&relays);
+                    clients.set_route(app, id, link::route_now(&session.conn, &session.endpoint, &own));
+                    let open = (link::open_relays(&list), link::open_addrs(&list));
+                    if open != last_open {
+                        last_open.clone_from(&open);
                         let (clients, id, log) = (Arc::clone(clients), id.to_string(), Arc::clone(log));
-                        tauri::async_runtime::spawn_blocking(move || match clients.remember_relay(&id, &relays) {
-                            Ok(true) => log.push(format!("stored address updated: the computer is on relay {}", relays[0])),
+                        tauri::async_runtime::spawn_blocking(move || match clients.remember_relay(&id, &open.0, &open.1) {
+                            Ok(true) => log.push("stored address updated".to_string()),
                             Ok(false) => {}
                             Err(e) => log.push(format!("cannot update the stored address: {e}")),
                         });
                     }
                 }
+                _ = look.tick() => clients.set_route(app, id, link::route_now(&session.conn, &session.endpoint, &own)),
                 _ = ping.tick() => {
                     if last_rx.elapsed() > DEAD_AFTER {
                         return Exit::Lost("the computer stopped answering".into());

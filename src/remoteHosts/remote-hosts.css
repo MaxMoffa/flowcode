@@ -295,3 +295,119 @@
   color: var(--fg-muted);
   font-size: 13px;
 }
+
+/* The path to the PC in front: its name in the header pill, and the card atop the PC menu. */
+.host-selector-sep {
+  width: 1px;
+  height: 14px;
+  background: color-mix(in srgb, var(--host) 40%, transparent);
+}
+
+.host-selector-route {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  white-space: nowrap;
+  color: var(--ansi-blue);
+}
+
+.host-selector-route.is-backup {
+  color: var(--ansi-yellow);
+}
+
+.route-card {
+  --tone: var(--ansi-green, var(--accent));
+  width: 270px;
+  padding: 6px 0;
+  cursor: default;
+}
+
+.route-card.tone-public,
+.route-card.tone-own {
+  --tone: var(--ansi-blue);
+}
+
+.route-card.tone-backup,
+.route-card.tone-waiting {
+  --tone: var(--ansi-yellow);
+}
+
+.route-title {
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.route-why {
+  margin-top: 2px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.route-diagram {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 12px;
+}
+
+.route-node {
+  flex: 0 0 64px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.route-node span {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  margin: 0 auto 4px;
+  border: 1.5px solid transparent;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--fg-muted) 16%, transparent);
+  color: var(--fg);
+}
+
+.route-node.is-relay span {
+  border-color: var(--tone);
+  background: transparent;
+  color: var(--tone);
+}
+
+.route-line {
+  flex: 1 1 auto;
+  min-width: 10px;
+  height: 2px;
+  margin-top: 14px;
+  border-radius: 2px;
+  background: var(--tone);
+}
+
+.route-line.is-dashed {
+  background: repeating-linear-gradient(90deg, var(--tone) 0 5px, transparent 5px 10px);
+}
+
+.route-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 12px;
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+
+.route-facts dt {
+  color: var(--fg-muted);
+}
+
+.route-facts dd {
+  margin: 0;
+  color: var(--fg);
+  text-align: right;
+  overflow-wrap: anywhere;
+}

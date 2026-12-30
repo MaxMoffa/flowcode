@@ -16,6 +16,9 @@ pub struct PairingTicket {
     pub code: String,
     /// The desktop's name, to show before connecting.
     pub host: String,
+    /// The relay of its own the desktop is reached through; absent with the public ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<crate::RelaySpec>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -56,7 +59,7 @@ mod tests {
     use super::*;
 
     fn sample() -> PairingTicket {
-        PairingTicket { node: "endpointabc".into(), code: "0123abcd".into(), host: "Max PC".into() }
+        PairingTicket { node: "endpointabc".into(), code: "0123abcd".into(), host: "Max PC".into(), relay: None }
     }
 
     #[test]
@@ -65,6 +68,15 @@ mod tests {
         assert!(url.starts_with("flowcode://pair?t="));
         assert_eq!(PairingTicket::parse(&url), Ok(sample()));
         assert_eq!(PairingTicket::parse(&format!("  {url}\n")), Ok(sample()));
+    }
+
+    #[test]
+    fn carries_the_relay_and_reads_links_without_one() {
+        let relay = crate::RelaySpec { url: "https://relay.example.org".into(), token: Some("s".into()), udp: true };
+        let ticket = PairingTicket { relay: Some(relay), ..sample() };
+        assert_eq!(PairingTicket::parse(&ticket.encode()), Ok(ticket));
+        let old = BASE64URL_NOPAD.encode(br#"{"node":"n","code":"c","host":"h"}"#);
+        assert_eq!(PairingTicket::parse(&format!("flowcode://pair?t={old}")).unwrap().relay, None);
     }
 
     #[test]

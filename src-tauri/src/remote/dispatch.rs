@@ -133,7 +133,10 @@ impl Conn {
             ClientMsg::Hello { caps } => {
                 self.auth_supported = caps.iter().any(|cap| cap == "providerAuth");
                 self.resized_supported = caps.iter().any(|cap| cap == "resized");
+                self.relay_supported = caps.iter().any(|cap| cap == "hostRelay");
+                self.send_host_relay();
             }
+            ClientMsg::RelayAck { fingerprint } => self.shared.relay_acked(self.id, &fingerprint),
             ClientMsg::Auth { .. } | ClientMsg::Pair { .. } | ClientMsg::Login { .. } => {}
             ClientMsg::Ping => self.send(ServerMsg::Pong),
             ClientMsg::List => {
