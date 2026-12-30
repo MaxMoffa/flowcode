@@ -109,6 +109,8 @@ export type ChatItem =
   | { type: "notice"; id: string; severity: string; title: string; description?: string }
   /** The goal (`/goal`) ended at this point: reached, or given up as impossible (Claude). A marker in the conversation; the composer's chip says the rest. */
   | { type: "goal"; id: string; status: "complete" | "failed"; objective: string; at: number; durationMs?: number; iterations?: number; reason?: string }
+  /** A CI run the chat waited on ended at this point (`_flowcode/waits`); a command's result is already on its tool row. */
+  | { type: "waitEnd"; id: string; state: "ok" | "failed"; title: string; url: string | null; durationMs: number; at: number }
   /** The agent of a crash's diagnosis chat attached its diagnosis to the crash report (`_flowcode/crashdiagnosis`). */
   | { type: "diagnosis"; id: string }
   /** A message another tab's agent sent this chat (`_flowcode/peer_in`, then the `user` event that delivered it). `raw`: rebuilt from a replayed framed prompt, whose chunks may still come. */
@@ -176,6 +178,8 @@ export interface ChatModelState {
   resumeLimitId: string | null;
   /** The agent's background commands as ACP v2 reports them (the last `_flowcode/background`); null until one came (v1 chats never get one). */
   background: BackgroundEntry[] | null;
+  /** What the chat waits on (commands, CI runs), as the last `_flowcode/waits` listed it; ended ones stay in it. */
+  waits: Wait[];
   /** Consent cards of the agent's browser use waiting on the host (`_flowcode/browser_consent`); a viewer on another device shows them (drop the expired with `liveConsents`). */
   browserConsents?: BrowserConsentInfo[];
   /** The backend put the idle agent to sleep (`hibernated`) or is bringing it back (`waking`); absent while it is up (`_flowcode/hibernation`). */
@@ -216,7 +220,107 @@ export function parseBackground(params: unknown): BackgroundEntry[] | null {
 }
 
 export function initialChat(): ChatModelState {
-  return { items: [], plan: null, commands: [], currentModeId: null, currentModelId: null, status: "starting", lastSeq: -1, turnActive: false, notice: null, turn: null, delegateRequests: [], task: null, goal: null, goalActions: [], resume: null, resumeLimitId: null, background: null };
+  return { items: [], plan: null, commands: [], currentModeId: null, currentModelId: null, status: "starting", lastSeq: -1, turnActive: false, notice: null, turn: null, delegateRequests: [], task: null, goal: null, goalActions: [], resume: null, resumeLimitId: null, background: null, waits: [] };
+}
+
+/** How one job of a CI wait stands. */
+export type WaitJobState = "queued" | "running" | "ok" | "failed" | "skipped";
+
+export interface WaitJob {
+  name: string;
+  state: WaitJobState;
+  startedAt: number | null;
+  endedAt: number | null;
+  stepsDone: number;
+  stepsTotal: number;
+  /** How long it usually takes, ms; null when unknown. */
+  expectedMs: number | null;
+}
+
+/** Something the chat waits on, exactly as the backend says it (times in ms; the views compute progress and ETA). */
+export interface Wait {
+  /** `cmd:<toolCallId>` or `ci:<runId>`. */
+  id: string;
+  kind: "command" | "ci";
+  /** The call that shows the command, or that led to the run. */
+  toolCallId: string | null;
+  /** The command, or `<workflow> · <branch>`. */
+  title: string;
+  state: "running" | "ok" | "failed" | "cancelled";
+  startedAt: number;
+  endedAt: number | null;
+  /** p25, median and p75 of the past successful runs, and how many; null with too few. */
+  estimate: { low: number; mid: number; high: number; runs: number } | null;
+  /** CI only. */
+  jobs: WaitJob[] | null;
+  /** CI only. */
+  url: string | null;
+}
+
+/** The backend's event with what the chat waits on (params: `{ waits: Wait[] }`, the whole list each time). */
+export const WAITS_EXT_METHOD = "_flowcode/waits";
+
+const WAIT_STATES: readonly string[] = ["running", "ok", "failed", "cancelled"];
+const JOB_STATES: readonly string[] = ["queued", "running", "ok", "failed", "skipped"];
+
+function parseWaitEstimate(raw: unknown): Wait["estimate"] {
+  const e = record(raw);
+  const low = numOrNull(e.low);
+  const mid = numOrNull(e.mid);
+  const high = numOrNull(e.high);
+  return low === null || mid === null || high === null || mid <= 0 ? null : { low, mid, high, runs: numOrNull(e.runs) ?? 0 };
+}
+
+function parseWaitJob(raw: unknown): WaitJob | null {
+  const j = record(raw);
+  if (typeof j.name !== "string" || !JOB_STATES.includes(j.state as string)) return null;
+  return {
+    name: j.name,
+    state: j.state as WaitJobState,
+    startedAt: numOrNull(j.startedAt),
+    endedAt: numOrNull(j.endedAt),
+    stepsDone: numOrNull(j.stepsDone) ?? 0,
+    stepsTotal: numOrNull(j.stepsTotal) ?? 0,
+    expectedMs: numOrNull(j.expectedMs),
+  };
+}
+
+/** The `_flowcode/waits` list, checked; null when it is not one. */
+export function parseWaits(params: unknown): Wait[] | null {
+  const list = (params as { waits?: unknown } | null)?.waits;
+  if (!Array.isArray(list)) return null;
+  const waits: Wait[] = [];
+  for (const raw of list) {
+    const w = record(raw);
+    const startedAt = numOrNull(w.startedAt);
+    if (typeof w.id !== "string" || w.id === "" || (w.kind !== "command" && w.kind !== "ci") || typeof w.title !== "string" || !WAIT_STATES.includes(w.state as string) || startedAt === null) continue;
+    waits.push({
+      id: w.id,
+      kind: w.kind,
+      toolCallId: str(w.toolCallId),
+      title: w.title,
+      state: w.state as Wait["state"],
+      startedAt,
+      endedAt: numOrNull(w.endedAt),
+      estimate: parseWaitEstimate(w.estimate),
+      jobs: Array.isArray(w.jobs) ? w.jobs.flatMap((j) => parseWaitJob(j) ?? []) : null,
+      url: str(w.url),
+    });
+  }
+  return waits;
+}
+
+/** Takes the waits the backend lists; a CI run that was running and now has an outcome leaves a line in the conversation. */
+function applyWaits(state: ChatModelState, params: unknown, seq: number, at: number): ChatModelState {
+  const waits = parseWaits(params);
+  if (!waits) return state;
+  const running = new Set(state.waits.filter((w) => w.kind === "ci" && w.state === "running").map((w) => w.id));
+  const ended: ChatItem[] = waits.flatMap((w) =>
+    running.has(w.id) && (w.state === "ok" || w.state === "failed")
+      ? [{ type: "waitEnd" as const, id: `wait-${w.id}-${seq}`, state: w.state, title: w.title, url: w.url, durationMs: Math.max(0, (w.endedAt ?? at) - w.startedAt), at }]
+      : [],
+  );
+  return ended.length > 0 ? { ...state, waits, items: [...state.items, ...ended] } : { ...state, waits };
 }
 
 /** The backend's event saying `/clear` replaced the session on the same agent process: the conversation starts over (params: `{}`). */
@@ -524,6 +628,8 @@ function appendText(state: ChatModelState, type: "user" | "agent" | "thought", t
 export function streamOf(item: ChatItem): string {
   if (item.type === "tool") return item.call.parentToolUseId ?? "";
   if (item.type === "agent" || item.type === "thought") return item.parentToolUseId ?? "";
+  // A CI outcome can land while the agent is writing: its own stream, so the text isn't cut in two.
+  if (item.type === "waitEnd") return "\0wait";
   return "";
 }
 
@@ -905,6 +1011,7 @@ function reduce(state: ChatModelState, ev: ChatEvent): ChatModelState {
         const background = parseBackground(ev.params);
         return background ? { ...state, background } : state;
       }
+      if (ev.method === WAITS_EXT_METHOD) return applyWaits(state, ev.params, ev.seq, ev.at);
       if (ev.method === GOAL_EXT_METHOD) return applyGoal(state, ev.params, ev.seq, ev.at);
       if (ev.method === DIAGNOSIS_EXT_METHOD) return withItems(state, [...state.items, { type: "diagnosis", id: `diagnosis-${ev.seq}` }]);
       if (ev.method === PEER_IN_METHOD) {

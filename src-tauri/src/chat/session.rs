@@ -143,6 +143,8 @@ pub(super) struct Chat {
     pub(super) prompt_images: AtomicBool,
     /// What the views were told about the chat's goal.
     pub(super) goal: Mutex<goal::GoalTrack>,
+    /// The commands and CI runs the chat waits on (`waits.rs`).
+    pub(super) waits: waits::Waits,
     /// The message to send by itself once the usage limit resets.
     pub(super) resume: Mutex<Option<ScheduledResume>>,
     /// Numbers the schedules, so a replaced one's timer gives up.
@@ -269,7 +271,10 @@ impl Chat {
             }
             (before, *status, opened)
         };
-        self.last_event_at.store(now_ms(), Ordering::Relaxed);
+        // The list of waits is Flowcode's own, not the agent doing something: it keeps no turn or chat awake.
+        if !matches!(&body, ChatBody::Ext { method, .. } if method == waits::WAITS_EXT_METHOD) {
+            self.last_event_at.store(now_ms(), Ordering::Relaxed);
+        }
         // The adapter's result of an autonomous cycle; with a prompt of ours pending, its response ends the turn instead.
         let ends_autonomous = self.protocol == AcpProtocol::V1
             && self.autonomous.load(Ordering::Acquire)
@@ -296,6 +301,10 @@ impl Chat {
         drop(log);
         if after != before {
             self.changed();
+        }
+        // Not a replayed history's: it moves nothing.
+        if before != ChatStatus::Starting {
+            self.waits_event(&event.body);
         }
         if live {
             self.alert(&event.body);
@@ -372,6 +381,7 @@ impl Chat {
             lock(&self.children).clear();
             lock(&self.launches).clear();
             *lock(&self.goal) = goal::GoalTrack::default();
+            self.waits.reset();
             *lock(&self.status) = ChatStatus::Idle;
             self.autonomous.store(false, Ordering::Release);
             self.status_at.store(now_ms(), Ordering::Relaxed);
@@ -907,7 +917,15 @@ impl Chat {
             crate::context::note_agent_window(session, &update);
         }
         crate::chat_images::stash_images(&mut update);
-        let _ = self.emit_when(ChatBody::Update { update }, stale);
+        // What the chat may now be waiting on: the main agent's live calls only.
+        let starting = *lock(&self.status) == ChatStatus::Starting;
+        let replaying = lock(&self.v2).state.replaying;
+        let child_session = params.get("sessionId").and_then(Value::as_str).is_some_and(|session| lock(&self.children).contains_key(session));
+        let note = waits::observable(starting, replaying, child_session, &update).then(|| waits::Note::of(&update)).flatten();
+        let logged = self.emit_when(ChatBody::Update { update }, stale);
+        if let (Ok(()), Some(note)) = (logged, note) {
+            self.waits_observe(note);
+        }
         self.watch_autonomous();
     }
 
@@ -963,7 +981,10 @@ impl Chat {
                 }
                 acp_v2::Out::RequiresAction => lock(&self.v2).running = true,
                 acp_v2::Out::Idle { stop_reason, error, background } => self.v2_idle(stop_reason, error, background),
-                acp_v2::Out::Background(params) => self.emit(ChatBody::Ext { method: BACKGROUND_EXT_METHOD.to_string(), params }),
+                acp_v2::Out::Background(params) => {
+                    self.waits_background(&params);
+                    self.emit(ChatBody::Ext { method: BACKGROUND_EXT_METHOD.to_string(), params });
+                }
             }
         }
     }
@@ -1241,6 +1262,8 @@ impl Chat {
         for request_id in asks.into_values() {
             self.emit(ChatBody::AskResolved { request_id, action: "cancel".to_string(), content: None });
         }
+        // Before the exit, so the views end the waits first.
+        self.waits_stop();
         for pending in drained.into_values() {
             match pending {
                 Pending::Waiter(tx) => {
@@ -1316,6 +1339,7 @@ impl Chat {
     /// agent as a child of its own). The reader thread reaps it.
     pub(super) fn kill(&self) {
         self.closed.store(true, Ordering::Relaxed);
+        self.waits.halt();
         self.release_token();
         self.kill_wsl_group();
         let mut child = lock(&self.child);

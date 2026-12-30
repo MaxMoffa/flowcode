@@ -238,6 +238,7 @@ pub async fn chat_close(app: AppHandle, chat_id: String) -> Result<(), String> {
         // What the chat showed last, for the next time this session opens.
         if let Some(session) = &session {
             if let Some(session_id) = lock(&session.chat.session_id).clone() {
+                session.chat.waits_stop();
                 persist_preview(&app, &session.chat.log, &session_id);
             }
         }

@@ -584,6 +584,7 @@ impl Chat {
     fn freeze(&self) {
         *lock(&self.hib_snapshot) = Some(self.snapshot());
         self.retire_process();
+        self.waits_commands_ended();
         lock(&self.v2).reset();
         // Asleep for a while: shrink every old tool output (no recent window) and free spare capacity.
         lock(&self.log).compact_all();

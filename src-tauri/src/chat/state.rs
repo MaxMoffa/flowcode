@@ -460,6 +460,7 @@ impl ChatState {
             let app = app.clone();
             std::thread::spawn(move || {
                 if let Some(session_id) = lock(&session.chat.session_id).clone() {
+                    session.chat.waits_stop();
                     persist_preview(&app, &session.chat.log, &session_id);
                 }
                 drop(session);
@@ -1375,6 +1376,7 @@ pub(super) fn start_once(
         cline_spawns: Mutex::new(cline::Spawns::default()),
         prompt_images: AtomicBool::new(false),
         goal: Mutex::new(goal::GoalTrack::default()),
+        waits: Default::default(),
         resume: Mutex::new(None),
         resume_gen: AtomicU64::new(0),
         autonomous: AtomicBool::new(false),

@@ -31,7 +31,8 @@ import { BackgroundTerminalsCard } from "../../shared/BackgroundTerminalsCard";
 import { backgroundTerminals } from "./backgroundTerminals";
 import { buildTimeline, isGuardianReview, liveTool, subagentPrompt, subagentState, subagentTimeline, type TimelineSegment } from "./chatTimeline";
 import { CLI_INFO, cliName } from "../agents/cliInfo";
-import { delegatesOf, type ChatItem } from "./chatModel";
+import { delegatesOf, type ChatItem, type Wait } from "./chatModel";
+import { useOpenLink } from "../terminal/useOpenLink";
 import { DelegateCards, DelegateRequests } from "./DelegateCards";
 import { BrowserControlCards } from "../browser/BrowserControlCard";
 import type { ChatAttachment, ChatCommand } from "./chatTypes";
@@ -53,6 +54,8 @@ import { getDictationAutoSend, useDictationShortcuts } from "./dictationModels";
 import { DictationSetupDialog } from "./DictationSetupDialog";
 import { Reveal, RevealList } from "../lib/Reveal";
 import { SizeReveal } from "../lib/SizeReveal";
+import { WaitsCard, WaitsSummary } from "../../shared/WaitsCard";
+import { shownWaits, waitOutput, type WaitTranslate } from "./waitView";
 import { reducedMotion } from "../lib/motion";
 import "./chat.css";
 
@@ -772,6 +775,18 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   // Scanning every tool call is the costly part of an event: it runs at low priority, the terminals card may lag a frame.
   const terminalItems = useDeferredValue(model.items);
   const terminals = useMemo(() => (sub ? [] : backgroundTerminals(terminalItems, agent, model.background).filter((term) => term.running)), [sub, terminalItems, agent, model.background]);
+  // What the chat waits on; a subagent's view shows none. The clock is inside the small views, not here.
+  // A preview is what the chat last showed: its waits may be long over.
+  const waits = useMemo(() => (sub || previewing ? [] : shownWaits(model.waits, terminalItems, terminals)), [sub, previewing, model.waits, terminalItems, terminals]);
+  const runningWaits = waits.filter((w) => w.state === "running").length;
+  const outputOfWait = (wait: Wait) => waitOutput(wait, model.items, terminals);
+  const waitText: WaitTranslate = (key, params) => t(`chat.wait.${key}`, params);
+  const openLink = useOpenLink();
+  const [waitsOpen, setWaitsOpen] = useState(false);
+  const closeWaits = () => setWaitsOpen(false);
+  useEffect(() => {
+    if (runningWaits === 0) setWaitsOpen(false);
+  }, [runningWaits]);
   const [navZone, setNavZone] = useState<"input" | "sub" | "term">("input");
   const [navIndex, setNavIndex] = useState(0);
   const [subsOpen, setSubsOpen] = useState(false);
@@ -809,17 +824,19 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
   // The status line under the box opens one card at a time, above the box; outside click and Escape close it.
   const showSubsCard = subsOpen && runningSubs.length > 0;
   const showTermsCard = termsOpen && !showSubsCard && terminals.length > 0;
+  const showWaitsCard = waitsOpen && !showSubsCard && !showTermsCard && runningWaits > 0;
   // The card that was last open keeps its content while the card collapses, so the other one doesn't flash.
-  const dockKindRef = useRef<"subs" | "terms">("terms");
+  const dockKindRef = useRef<"subs" | "terms" | "waits">("terms");
   if (showSubsCard) dockKindRef.current = "subs";
   else if (showTermsCard) dockKindRef.current = "terms";
+  else if (showWaitsCard) dockKindRef.current = "waits";
   // An item that just ran out stays 1s as a green check before the strip lets go of it.
-  const [done, setDone] = useState({ subs: false, terms: false });
-  const prevCounts = useRef({ subs: runningSubs.length, terms: terminals.length });
-  const doneTimers = useRef<{ subs?: number; terms?: number }>({});
+  const [done, setDone] = useState({ subs: false, terms: false, waits: false });
+  const prevCounts = useRef({ subs: runningSubs.length, terms: terminals.length, waits: runningWaits });
+  const doneTimers = useRef<{ subs?: number; terms?: number; waits?: number }>({});
   useEffect(() => {
-    const now = { subs: runningSubs.length, terms: terminals.length };
-    for (const kind of ["subs", "terms"] as const) {
+    const now = { subs: runningSubs.length, terms: terminals.length, waits: runningWaits };
+    for (const kind of ["subs", "terms", "waits"] as const) {
       if (prevCounts.current[kind] > 0 && now[kind] === 0) {
         setDone((d) => ({ ...d, [kind]: true }));
         window.clearTimeout(doneTimers.current[kind]);
@@ -834,26 +851,31 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
       }
     }
     prevCounts.current = now;
-  }, [runningSubs.length, terminals.length]);
+  }, [runningSubs.length, terminals.length, runningWaits]);
   useEffect(() => {
     const timers = doneTimers.current;
     return () => {
       window.clearTimeout(timers.subs);
       window.clearTimeout(timers.terms);
+      window.clearTimeout(timers.waits);
     };
   }, []);
-  const cardShown = showSubsCard || showTermsCard;
-  const stripShown = runningSubs.length > 0 || terminals.length > 0 || done.subs || done.terms;
+  const cardShown = showSubsCard || showTermsCard || showWaitsCard;
+  // The green check of a finished wait needs a wait to name (a /clear or a subagent view leaves none).
+  const waitsItem = runningWaits > 0 || (done.waits && waits.length > 0);
+  const stripShown = runningSubs.length > 0 || terminals.length > 0 || waitsItem || done.subs || done.terms;
   const dockCardRef = useRef<HTMLDivElement>(null);
   const dockStatusRef = useRef<HTMLDivElement>(null);
-  useOutsideClose(showSubsCard || showTermsCard, [dockCardRef, dockStatusRef], () => {
+  useOutsideClose(cardShown, [dockCardRef, dockStatusRef], () => {
     closeSubs();
     closeTerms();
+    closeWaits();
   }, { escape: true, skipHandled: true });
   const toggleSubsCard = () => {
     if (subsOpen) closeSubs();
     else {
       closeTerms();
+      closeWaits();
       setSubsOpen(true);
       setNavZone("sub");
       setNavIndex(runningSubs.length - 1);
@@ -864,7 +886,16 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
     if (showTermsCard) closeTerms();
     else {
       closeSubs();
+      closeWaits();
       setTermsOpen(true);
+    }
+  };
+  const toggleWaitsCard = () => {
+    if (showWaitsCard) closeWaits();
+    else {
+      closeSubs();
+      closeTerms();
+      setWaitsOpen(true);
     }
   };
   useEffect(() => {
@@ -1182,11 +1213,12 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
       }
     }
     if (!e.nativeEvent.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !listening && !transcribing) {
-      if (e.key === "Escape" && navZone === "input" && (showSubsCard || showTermsCard)) {
+      if (e.key === "Escape" && navZone === "input" && cardShown) {
         // A card opened by click: Escape only closes it (it must not also stop the running turn).
         e.preventDefault();
         closeSubs();
         closeTerms();
+        closeWaits();
         return;
       }
       if (navZone === "sub") {
@@ -1218,12 +1250,14 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
         if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter" || e.key === "Escape") return;
       } else if (e.key === "ArrowUp" && runningSubs.length > 0 && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) {
         e.preventDefault();
+        closeWaits();
         setSubsOpen(true);
         setNavZone("sub");
         setNavIndex(runningSubs.length - 1);
         return;
       } else if (e.key === "ArrowDown" && terminals.length > 0 && e.currentTarget.selectionStart === draft.length && e.currentTarget.selectionEnd === draft.length) {
         e.preventDefault();
+        closeWaits();
         setTermsOpen(true);
         setNavZone("term");
         setNavIndex(0);
@@ -1272,6 +1306,14 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
         e.preventDefault();
         if (terms) toggleTermsCard();
         else toggleSubsCard();
+      }
+      return;
+    }
+    // Alt+A ("attese"): the waits card (Alt+W closes the tab in the web build).
+    if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && e.code === "KeyA") {
+      if (runningWaits > 0) {
+        e.preventDefault();
+        toggleWaitsCard();
       }
       return;
     }
@@ -1686,6 +1728,8 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                     onToggle={closeSubs}
                     onUngrouped={foldSubs}
                   />
+                ) : dockKindRef.current === "waits" ? (
+                  <WaitsCard waits={waits} outputOf={outputOfWait} t={waitText} onOpenUrl={(url, e) => openLink(e, url)} />
                 ) : (
                   <BackgroundTerminalsCard
                     headless
@@ -1973,6 +2017,12 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
                       <span className="chat-dockstatus-label">{t("chat.status.terminals")}</span>
                       <b key={terminals.length > 0 ? terminals.length : "done"}>{terminals.length > 0 ? terminals.length : "✓"}</b>
                       <kbd>Alt T</kbd>
+                    </button>
+                  </SizeReveal>
+                  <SizeReveal axis="width" show={waitsItem}>
+                    <button type="button" className={`chat-dockstatus-item${showWaitsCard ? " is-open" : ""}`} title={`${t("chat.status.waits")} · Alt A`} aria-expanded={showWaitsCard} disabled={runningWaits === 0} onClick={toggleWaitsCard}>
+                      <WaitsSummary waits={waits} outputOf={outputOfWait} t={waitText} />
+                      <kbd>Alt A</kbd>
                     </button>
                   </SizeReveal>
                   <span className="chat-dockstatus-grow" />

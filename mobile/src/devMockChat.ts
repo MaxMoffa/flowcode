@@ -76,6 +76,19 @@ const manyModels = {
 };
 const mockModels = new URLSearchParams(location.search).get("models") === "many" ? manyModels : fewModels;
 
+/** What c1 waits on: a CI run with its jobs and a test command whose output counts; a shorter run that just passed leaves its line. */
+const waitsEv = (...waits: Record<string, unknown>[]): Ev => ({ kind: "ext", method: "_flowcode/waits", params: { waits } });
+const ago = (seconds: number) => Date.now() - seconds * 1000;
+const job = (name: string, state: string, ran: number, expected: number) => ({ name, state, startedAt: state === "queued" ? null : ago(ran), endedAt: state === "ok" ? Date.now() : null, stepsDone: state === "ok" ? 8 : 3, stepsTotal: 8, expectedMs: expected * 1000 });
+const lintWait = { id: "ci:1", kind: "ci", toolCallId: null, title: "Lint · master", state: "running", startedAt: ago(540), endedAt: null, estimate: null, jobs: null, url: "https://github.com/example/flowcode/actions/runs/1" };
+const ciWait = {
+  id: "ci:2", kind: "ci", toolCallId: null, title: "CI · master", state: "running", startedAt: ago(380), endedAt: null,
+  estimate: { low: 740_000, mid: 800_000, high: 1_056_000, runs: 12 },
+  jobs: [job("Frontend", "ok", 380, 90), job("Rust · ubuntu", "ok", 380, 300), job("Rust · macOS", "running", 380, 420), job("Rust · Windows", "running", 380, 800)],
+  url: "https://github.com/example/flowcode/actions/runs/2",
+};
+const testWait = { id: "cmd:w1", kind: "command", toolCallId: "w1", title: "npm run test", state: "running", startedAt: ago(48), endedAt: null, estimate: null, jobs: null, url: null };
+
 const history: Record<string, Ev[]> = {
   c1: [
     { kind: "user", text: "Il banner di riconnessione resta visibile dopo che il collegamento torna online. Puoi sistemarlo?" },
@@ -107,6 +120,10 @@ const history: Record<string, Ev[]> = {
     update("tool_call", { toolCallId: "bg1", title: "npm run dev", kind: "execute", status: "completed", toolName: "Bash", rawInput: { command: "npm run dev", description: "Dev server Vite", run_in_background: true }, startedAt: Date.now() - 84000, content: [{ type: "content", content: { type: "text", text: "Command running in background with ID: bash_1" } }] }),
     update("tool_call", { toolCallId: "bg2", title: "cargo check", kind: "execute", status: "completed", toolName: "Bash", rawInput: { command: "cargo check --manifest-path src-tauri/Cargo.toml", description: "Controllo del backend Rust", run_in_background: true }, startedAt: Date.now() - 42000, content: [{ type: "content", content: { type: "text", text: "Command running in background with ID: bash_2" } }] }),
     update("tool_call", { toolCallId: "bg3", title: "BashOutput", kind: "other", status: "completed", toolName: "BashOutput", rawInput: { bash_id: "bash_1" }, content: [{ type: "content", content: { type: "text", text: "> flowcode@0.27.0 dev\n> vite\n\n  VITE v8.3.0  ready in 312 ms\n\n  ➜  Local:   http://localhost:1420/\n14:32:08 [vite] page reload src/App.tsx" } }] }),
+    waitsEv(lintWait),
+    waitsEv({ ...lintWait, state: "ok", endedAt: Date.now() }, ciWait),
+    update("tool_call", { toolCallId: "w1", title: "npm run test", kind: "execute", status: "in_progress", toolName: "Bash", rawInput: { command: "npm run test" }, startedAt: ago(48), content: [{ type: "content", content: { type: "text", text: "> vitest run\n\n ✓ src/chat (24%)\n Tests  318/1284" } }] }),
+    waitsEv({ ...lintWait, state: "ok", endedAt: Date.now() }, ciWait, testWait),
     text("agent_message_chunk", "I controlli girano in background: intanto continuo con il resto. Ho sistemato il reset di phase e attempt, ora ricontrollo i punti in cui `status` torna online e aggiorno i test della riconnessione.\n\nAppena `cargo check` finisce guardo il risultato e ti dico com'è andata."),
     { kind: "permission", requestId: "r1", toolCall: { toolCallId: "t3", title: "npm run build", kind: "execute", status: "pending" }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "always", name: "Always allow", kind: "allow_always" }, { optionId: "reject", name: "Reject", kind: "reject_once" }] },
   ],

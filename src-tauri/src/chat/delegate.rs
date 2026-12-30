@@ -543,6 +543,7 @@ fn stop_finished(app: &AppHandle, child_id: &str) {
 fn close_child(state: &ChatState, child_id: &str) {
     let child = lock(&state.sessions).remove(child_id);
     if let Some(child) = child {
+        child.chat.waits_stop();
         child.chat.emit(ChatBody::Exit { code: None });
         state.changed();
         drop(child);

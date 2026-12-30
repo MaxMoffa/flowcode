@@ -1,4 +1,5 @@
 import { GoalMarker } from "./GoalMarker";
+import { WaitMarker } from "./WaitMarker";
 import { DiagnosisAttachedCard } from "../crash/DiagnosisChatParts";
 import { memo, useMemo, useState } from "react";
 import { permissionDetail } from "./permissionDetail";
@@ -542,6 +543,8 @@ export const ChatItemView = memo(function ChatItemView({ item }: ChatItemViewPro
       );
     case "goal":
       return <GoalMarker item={item} />;
+    case "waitEnd":
+      return <WaitMarker item={item} />;
     case "diagnosis":
       return <DiagnosisAttachedCard />;
     case "peer":

@@ -18,6 +18,7 @@ import type { ChatRotation } from "./remote";
 import { DelegateStrip } from "./ChatDelegates";
 import { ChatPeerCard, ChatPeerOut } from "./ChatPeer";
 import { ChatGoalMarker } from "./ChatGoalMarker";
+import { ChatWaitMarker } from "./ChatWaitMarker";
 import { ChatImages, ChatUserImages } from "./ChatImage";
 import { ChatLinkPreviews } from "./ChatLinkPreviews";
 import { ChatMarkdown } from "./ChatMarkdown";
@@ -416,6 +417,8 @@ const Item = memo(function Item({ item, onLink }: { item: ChatItem; onLink: (url
       );
     case "goal":
       return <ChatGoalMarker item={item} />;
+    case "waitEnd":
+      return <ChatWaitMarker item={item} onLink={onLink} />;
     case "stop":
       return (
         <div className="chat-stop" role="status">

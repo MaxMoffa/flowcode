@@ -4372,7 +4372,16 @@ button.chat-dstrip-row:active { background: color-mix(in srgb, var(--fg) 6%, tra
 .chat-shelf .chat-card.is-listening { box-shadow: inset 0 0 0 1.5px var(--accent); }
 
 /* Activity pills: running terminals and subagents, each opening its own drawer. */
-.chat-act-row { display: flex; gap: 6px; margin-bottom: 10px; }
+/* Scrolls sideways when the pills don't fit; the padding (taken back by the margin) keeps their ring from being clipped. A side with more fades. */
+.chat-act-row { display: flex; flex: none; gap: 6px; margin-bottom: 8px; padding: 2px 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.chat-act-row::-webkit-scrollbar { display: none; }
+.chat-act-row.has-left { -webkit-mask-image: linear-gradient(90deg, transparent, #000 24px); mask-image: linear-gradient(90deg, transparent, #000 24px); }
+.chat-act-row.has-right { -webkit-mask-image: linear-gradient(270deg, transparent, #000 24px); mask-image: linear-gradient(270deg, transparent, #000 24px); }
+.chat-act-row.has-left.has-right { -webkit-mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
+.chat-act-row > .chat-act-pill { flex: none; white-space: nowrap; }
+.chat-act-waits { padding: 4px 8px; }
+/* The stacked layouts (tablet, split screen) have no shelf: the row, waits only there, keeps the reading column. */
+.chat-stack > .chat-act-row { width: calc(100% - 20px); max-width: var(--chat-col); margin-left: auto; margin-right: auto; }
 .chat-act-pill { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border: 0; border-radius: 999px; font: inherit; font-size: 12.5px; color: var(--muted); background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent); }
 .chat-act-pill b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
 .chat-act-pill.is-open { color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -4418,3 +4427,10 @@ button.chat-dstrip-row:active { background: color-mix(in srgb, var(--fg) 6%, tra
   flex: 0 1 auto;
   max-width: 85%;
 }
+
+/* A CI run the chat waited on ended here: one line. */
+.chat-wait-marker { --g: var(--ansi-green, var(--accent)); display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 0 7px; margin: 12px 0; font-size: 12.5px; }
+.chat-wait-marker.is-failed { --g: var(--danger); }
+.chat-wait-marker > :first-child { color: var(--g); font-weight: 700; }
+.chat-wait-marker > a, .chat-wait-marker > b { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.chat-wait-marker-time { color: var(--fg-muted, var(--muted)); font-variant-numeric: tabular-nums; }

@@ -15,6 +15,7 @@ import { SubagentTray } from "../../shared/SubagentTray";
 import { toolTitleText } from "../../src/chat/mcpToolLabel";
 import { TerminalJump, TerminalsContext } from "./ChatTerminals";
 import { ChatActivity } from "./ChatActivity";
+import { shownWaits, waitOutput } from "../../src/chat/waitView";
 import { ChatSkeleton } from "./ChatOpening";
 import { backgroundTerminals, type BackgroundTerminal } from "../../src/chat/backgroundTerminals";
 import { ChatEmptyFrog } from "../../src/chat/ChatEmptyFrog";
@@ -61,6 +62,8 @@ import { findSubagent, isGuardianReview, nestSubagents, subagentInfo, subagentSt
 
 /** Distance from the end of the thread that still counts as "at the bottom". */
 const BOTTOM_SLACK = 80;
+const NO_TERMINALS: ReadonlyMap<string, BackgroundTerminal> = new Map();
+const NO_SUBS: never[] = [];
 
 /** Playful verbs the thinking line cycles through while no tool runs. */
 const THINKING_VERBS = ["chatVerb1", "chatVerb2", "chatVerb3", "chatVerb4", "chatVerb5", "chatVerb6", "chatVerb7", "chatVerb8"] as const;
@@ -202,6 +205,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
   const terminalsRef = useRef<ReadonlyMap<string, BackgroundTerminal>>(freshTerminals);
   terminalsRef.current = stableTerminals(terminalsRef.current, freshTerminals);
   const terminals = terminalsRef.current;
+  const waits = useMemo(() => shownWaits(model.waits, model.items, terminals.values()), [model.waits, model.items, terminals]);
   const runningSubs = useMemo(() => sub || exited ? [] : nestSubagents(model.items).flatMap((item) =>
     item.type === "subagent" && subagentState(item).running ? [item] : []), [model.items, sub, exited]);
   const starting = status === "starting";
@@ -739,7 +743,8 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
           </div>
           <div className={shelf ? "chat-shelf" : "chat-stack"} ref={shelfRef}>
           {shelf && <div className={"chat-shelf-line" + (working ? " is-busy" : "")} aria-hidden="true" />}
-          {shelf && !sub && !exited && <ChatActivity terminals={terminals} subs={runningSubs} scrollRef={scrollRef} onOpenSub={openSubFromTray} />}
+          {/* Without the shelf, terminals and subagents have their own places: only the waits go in the row. */}
+          {!sub && !exited && <ChatActivity terminals={shelf ? terminals : NO_TERMINALS} subs={shelf ? runningSubs : NO_SUBS} waits={waits} outputOf={(wait) => waitOutput(wait, model.items, terminals.values())} onLink={onLink} scrollRef={scrollRef} onOpenSub={openSubFromTray} />}
           {!sub && providerError && <ProviderAuthNotice cli={info.agent} profile={info.profile} error={providerError.message} errorId={providerError.id} />}
           <PermissionBar pending={pending} onAnswer={answerPermission} />
           <BrowserConsentBar consents={model.browserConsents} />

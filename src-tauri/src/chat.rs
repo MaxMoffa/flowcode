@@ -24,6 +24,7 @@ pub(crate) mod delegate;
 pub(crate) mod goal;
 mod acp_v2;
 mod v2_turn;
+mod waits;
 mod attachments;
 mod cline;
 mod commands;

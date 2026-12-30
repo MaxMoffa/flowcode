@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flowcode · Attese in chat: varianti</title>
+<style>
+  :root { --mono: "Cascadia Code", Consolas, ui-monospace, monospace; --ease: cubic-bezier(.2,.8,.2,1); }
+  .dark { --fg:#e8e9ec; --muted:#a3a5ac; --border:rgba(255,255,255,.1); --line:rgba(255,255,255,.09); --accent:#6ea8fe; --warn:#e3a857; --ok:#3fb950; --bad:#f0716a;
+    --glass:rgba(36,38,43,.86); --tint:rgba(17,18,20,.76); --bubble:#2a2c31; --hover:rgba(255,255,255,.06); --track:rgba(255,255,255,.13); --water:#234a5c; --pad:#3d7a4a; --pad-off:#33424a;
+    --wall:radial-gradient(120% 80% at 10% 0%,#23324d 0%,transparent 60%),#15161a; }
+  .carta { --fg:#2b2723; --muted:#6d655d; --border:rgba(60,45,30,.16); --line:rgba(60,45,30,.12); --accent:#3b6fd8; --warn:#a4660f; --ok:#2f7d3c; --bad:#c23a33;
+    --glass:rgba(255,252,246,.9); --tint:rgba(246,241,232,.82); --bubble:#ebe4d8; --hover:rgba(60,45,30,.06); --track:rgba(60,45,30,.15); --water:#b9d6dd; --pad:#5f9a58; --pad-off:#a9bdb6;
+    --wall:radial-gradient(120% 80% at 10% 0%,#f3d9b5 0%,transparent 60%),#f1ebe0; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#0b0c0e; color:#e8e9ec; font:14px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+  .wrap { max-width:1360px; margin:0 auto; padding:0 32px; }
+  h1 { font-size:24px; font-weight:600; margin:32px 0 6px; }
+  h2 { font-size:18px; font-weight:600; margin:44px 0 6px; }
+  .lead { color:#a3a5ac; max-width:820px; margin:0 0 12px; }
+  code { font-family:var(--mono); font-size:.86em; background:rgba(255,255,255,.08); padding:1px 4px; border-radius:4px; }
+  :focus-visible { outline:2px solid #6ea8fe; outline-offset:2px; }
+
+  .bar { position:sticky; top:0; z-index:5; background:#0b0c0e; border-bottom:1px solid rgba(255,255,255,.09); padding:10px 0; }
+  .bar .wrap { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; }
+  .g { display:inline-flex; align-items:center; gap:2px; font-size:12.5px; color:#a3a5ac; }
+  .g > span { margin-right:6px; }
+  .g button { font:inherit; color:#e8e9ec; background:none; border:0; border-radius:7px; padding:4px 9px; cursor:pointer; }
+  .g button:hover { background:rgba(255,255,255,.06); }
+  .g button[aria-pressed=true] { background:rgba(110,168,254,.18); color:#8dbbff; }
+  .g input { width:180px; accent-color:#6ea8fe; }
+
+  .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:32px 28px; margin-top:22px; }
+  @media (max-width:980px) { .grid { grid-template-columns:minmax(0,1fr); } .wrap { padding:0 16px; } }
+  .v h3 { margin:0 0 2px; font-size:15px; font-weight:600; }
+  .v > p { margin:0 0 10px; color:#a3a5ac; font-size:13px; min-height:40px; }
+  .v dl { display:grid; grid-template-columns:auto 1fr; gap:3px 12px; margin:10px 0 0; font-size:13px; color:#a3a5ac; }
+  .v dt { color:#e8e9ec; } .v dd { margin:0; }
+  .rec { color:#7fd18b; font-weight:400; font-size:13px; margin-left:8px; }
+
+  .pane { position:relative; height:470px; border-radius:14px; overflow:hidden; border:1px solid rgba(255,255,255,.1); background:var(--wall); color:var(--fg); font-size:13px; margin:0 auto; display:flex; flex-direction:column; }
+  .pane::before { content:""; position:absolute; inset:0; background:var(--tint); }
+  .pane.phone { max-width:380px; }
+  .thread { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; justify-content:flex-end; gap:12px; padding:0 28px 14px; overflow:hidden; }
+  .phone .thread { padding:0 16px 12px; }
+  .u { align-self:flex-end; background:var(--bubble); border-radius:16px 16px 4px 16px; padding:7px 13px; max-width:80%; }
+  .thread code { background:var(--hover); }
+  .tool { color:var(--muted); font:12px var(--mono); }
+  .foot { position:relative; padding:0 14px 14px; }
+  .phone .foot { padding:0 10px 10px; }
+  .dock { border-radius:22px; background:var(--glass); box-shadow:inset 0 0 0 1px var(--border); overflow:hidden; }
+  .comp .ph { color:var(--muted); padding:13px 18px 10px; }
+  .comp .row { display:flex; align-items:center; padding:0 12px 11px; color:var(--muted); font-size:12px; }
+  .comp .row i { flex:1; } .send { width:28px; height:28px; border-radius:50%; background:var(--accent); color:#fff; display:grid; place-items:center; }
+
+  /* shared pieces */
+  .n { font-variant-numeric:tabular-nums; }
+  .mut { color:var(--muted); }
+  .track { position:relative; height:4px; border-radius:4px; background:var(--track); overflow:hidden; }
+  .track b { position:absolute; inset:0 auto 0 0; background:var(--accent); border-radius:4px; transition:width 300ms linear; }
+  .s-over .track b { background:var(--warn); } .s-ok .track b { background:var(--ok); } .s-bad .track b { background:var(--bad); }
+  .track.ind b { width:28%; animation:ind 1.8s ease-in-out infinite alternate; }
+  @keyframes ind { from { left:0; } to { left:72%; } }
+  .segs { display:flex; gap:3px; } .segs .track { flex:1; }
+  .ttl { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  .hd { display:flex; align-items:baseline; gap:8px; } .hd .eta { margin-left:auto; white-space:nowrap; }
+  .s-over .eta { color:var(--warn); } .s-ok .eta { color:var(--ok); } .s-bad .eta { color:var(--bad); }
+  .jobs { display:grid; gap:4px; margin-top:9px; }
+  .job { display:grid; grid-template-columns:14px minmax(0,1fr) auto; gap:8px; align-items:center; font-size:12.5px; }
+  .job span:nth-child(2) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ic { width:14px; height:14px; display:block; }
+  .ic.run { animation:spin 1.4s linear infinite; } @keyframes spin { to { transform:rotate(1turn); } }
+  .basis { color:var(--muted); font-size:12px; margin-top:8px; }
+  .ring { width:16px; height:16px; transform:rotate(-90deg); flex:none; }
+  .ring.ind { animation:spin 1.6s linear infinite; }
+  button.plain { font:inherit; color:inherit; background:none; border:0; padding:0; text-align:left; cursor:pointer; width:100%; }
+
+  /* A */
+  .sect { padding:12px 16px; border-bottom:1px solid var(--line); }
+  .sect > div + div { margin-top:14px; }
+  .strip { display:flex; align-items:center; height:35px; padding:0 8px; border-top:1px solid var(--line); font-size:12px; color:var(--muted); }
+  .it { display:inline-flex; align-items:center; gap:7px; height:26px; padding:0 10px; border-radius:99px; border:0; background:none; font:inherit; color:inherit; white-space:nowrap; min-width:0; }
+  button.it { cursor:pointer; color:var(--fg); } button.it:hover, button.it[aria-expanded=true] { background:var(--hover); }
+  .dot { width:7px; height:7px; border-radius:50%; background:var(--accent); }
+  .phone .strip .opt { display:none; }
+  /* B */
+  .block { border-radius:14px; background:var(--glass); box-shadow:inset 0 0 0 1px var(--border); padding:12px 14px; }
+  .block .segs, .block > .track { margin-top:9px; }
+  .res { display:flex; align-items:center; gap:8px; } .res .ttl { font-weight:400; }
+  /* C */
+  .top .hd { padding:10px 16px 8px; } .top .track { border-radius:0; height:3px; } .top .track b { border-radius:0; }
+  .top .segs { gap:2px; } .top .jobs { padding:10px 16px 12px; margin:0; } .top .basis { padding:0 16px 10px; margin:0; }
+  .top.sep { border-bottom:1px solid var(--line); }
+  /* D */
+  .pond { position:relative; height:58px; border-radius:12px; background:var(--water); overflow:hidden; margin-bottom:8px; }
+  .lp { position:absolute; bottom:9px; width:42px; height:11px; border-radius:50%; background:var(--pad-off); transform:translateX(-50%); transition:background 300ms; }
+  .lp.on { background:var(--pad); }
+  .frog { position:absolute; bottom:15px; width:30px; height:24px; margin-left:-15px; transition:left 500ms var(--ease); image-rendering:pixelated; }
+  .frog.hop { animation:hop 500ms var(--ease); } @keyframes hop { 45% { transform:translateY(-14px); } }
+
+  table { border-collapse:collapse; width:100%; font-size:13.5px; } th,td { text-align:left; vertical-align:top; padding:9px 16px 9px 0; border-bottom:1px solid rgba(255,255,255,.09); }
+  th { font-weight:600; color:#a3a5ac; } td:first-child { font-weight:600; white-space:nowrap; } .scroll { overflow-x:auto; }
+  .cols { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 40px; } @media (max-width:800px) { .cols { grid-template-columns:minmax(0,1fr); } }
+  .cols h2 { margin-top:36px; } ul,ol { padding-left:18px; margin:6px 0; } li { margin:5px 0; color:#c6c8ce; }
+  pre { font:12.5px/1.6 var(--mono); background:#15171b; border-radius:10px; padding:14px 16px; overflow-x:auto; margin:8px 0; }
+  @media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Attese in chat</h1>
+  <p class="lead">Quando l'agente aspetta una CI, dei test o un comando lungo, la chat mostra a che punto è e quanto manca. Le quattro varianti qui sotto leggono lo stesso stato: cambia tipo di attesa ed esito per vedere come reagiscono. I dati della demo sono esempi.</p>
+</div>
+
+<div class="bar"><div class="wrap">
+  <div class="g" data-k="kind"><span>Attesa</span><button data-v="ci">CI</button><button data-v="test">Test</button><button data-v="build">Build</button><button data-v="unk">Sconosciuta</button></div>
+  <div class="g" data-k="out"><span>Esito</span><button data-v="ok">Riesce</button><button data-v="over">Più lenta</button><button data-v="bad">Fallisce</button></div>
+  <div class="g" data-k="two"><span>Insieme</span><button data-v="0">1</button><button data-v="1">2</button></div>
+  <div class="g"><button id="play">Pausa</button><input id="t" type="range" min="0" max="1000" aria-label="Avanzamento della demo"></div>
+  <div class="g" data-k="w"><button data-v="desk">Desktop</button><button data-v="phone">Telefono</button></div>
+  <div class="g" data-k="theme"><button data-v="dark">Scuro</button><button data-v="carta">Carta</button></div>
+</div></div>
+
+<div class="wrap">
+  <div class="grid">
+    <div class="v"><h3>A · Nella striscia di stato<span class="rec">Consigliata su desktop</span></h3>
+      <p>Terza voce accanto a Subagent e Terminali. Tempo rimasto sempre visibile, dettagli con un clic.</p>
+      <div class="pane" id="A"></div>
+      <dl><dt>Pro</dt><dd>Nessuna superficie nuova, non scorre via, regge più attese.</dd><dt>Contro</dt><dd>Da chiusa è discreta. Il telefono non ha questa striscia.</dd></dl></div>
+    <div class="v"><h3>B · Nel flusso<span class="rec">Consigliata su telefono</span></h3>
+      <p>Un blocco nel punto in cui l'attesa è partita. Alla fine si riduce a una riga con l'esito.</p>
+      <div class="pane" id="B"></div>
+      <dl><dt>Pro</dt><dd>Contesto chiaro e traccia nella cronologia. Sul telefono i terminali sono già così.</dd><dt>Contro</dt><dd>Scorre via se la chat continua.</dd></dl></div>
+    <div class="v"><h3>C · Sopra il composer</h3>
+      <p>Una riga con barra da bordo a bordo, in cima al box di scrittura. Clic per i dettagli.</p>
+      <div class="pane" id="C"></div>
+      <dl><dt>Pro</dt><dd>La barra più leggibile, impossibile da perdere.</dd><dt>Contro</dt><dd>Occupa altezza e si contende il posto con domande e permessi.</dd></dl></div>
+    <div class="v"><h3>D · Lo stagno</h3>
+      <p>Prende il posto della rana che pensa: ogni ninfea è una tappa, la rana salta quando è completata.</p>
+      <div class="pane" id="D"></div>
+      <dl><dt>Pro</dt><dd>Molto Flowcode, e rende piacevole aspettare.</dd><dt>Contro</dt><dd>Meno precisa, una sola attesa alla volta, solo mentre l'agente è fermo ad aspettare.</dd></dl></div>
+  </div>
+
+  <h2>Come funziona</h2>
+  <p class="lead">Flowcode osserva da solo ciò che l'agente ha lanciato, senza spendere token. L'agente interviene solo per attese che Flowcode non può riconoscere. Un'attesa compare dopo 10 secondi, così i comandi brevi non lampeggiano.</p>
+  <div class="scroll"><table>
+    <tr><th>Attesa</th><th>Come la riconosce</th><th>Avanzamento</th><th>Tempo rimasto</th></tr>
+    <tr><td>CI GitHub</td><td><code>gh run watch/view</code>, un link a una run nell'output, oppure le run nate da un <code>git push</code></td><td>Job e step reali, letti con <code>gh run view --json jobs</code> ogni 15 s</td><td>Durata delle run passate dello stesso workflow</td></tr>
+    <tr><td>Test e download</td><td>Comando in corso con output che contiene <code>318/1284</code> o <code>45%</code></td><td>Reale, dall'ultima riga utile</td><td>Dalla velocità corrente</td></tr>
+    <tr><td>Build e script</td><td>Comando in corso già visto in questo progetto</td><td>Stimato dal tempo trascorso</td><td>Durate precedenti dello stesso comando</td></tr>
+    <tr><td>Altro</td><td>L'agente lo dichiara con un tool MCP, oppure comando mai visto</td><td>Quello dichiarato, altrimenti nessuna percentuale</td><td>Solo se c'è una base, altrimenti il tempo trascorso</td></tr>
+  </table></div>
+
+  <div class="cols">
+    <div><h2>Una stima onesta</h2>
+      <p class="lead">Le ultime 12 CI riuscite di Flowcode sono durate da 9 a 31 minuti, con mediana 13. Un conto alla rovescia al secondo mentirebbe.</p>
+      <ul>
+        <li>Si mostra un intervallo ("12–18 min"), preso dalla fascia centrale delle durate passate.</li>
+        <li>Servono almeno 3 esecuzioni riuscite. Prima, solo il tempo trascorso.</li>
+        <li>I job paralleli non si sommano: conta quello che finirà per ultimo.</li>
+        <li>Oltre la stima la barra diventa ambra e dice "più del solito". Non resta ferma al 99%.</li>
+      </ul></div>
+    <div><h2>Il tool per l'agente</h2>
+      <p class="lead">Nuovo <code>track_wait</code> nel server MCP di Flowcode. L'agente dice una volta cosa osservare, poi ci pensa Flowcode.</p>
+<pre>track_wait({
+  title: "Deploy su staging",
+  watch: { terminal: "bash_3",
+           pattern: "step (\\d+) of (\\d+)" },
+  eta_seconds: 240   // facoltativo
+})</pre></div>
+    <div><h2>Dove gira</h2>
+      <ul>
+        <li>Il motore sta nel backend Rust, sulla macchina della chat. Telefono e PC collegati ricevono lo stesso stato con un evento <code>_flowcode/waits</code>.</li>
+        <li>Alla fine: esito nella chat e notifica desktop, se la chat non è in primo piano.</li>
+        <li>Le durate restano in locale, per progetto e comando.</li>
+      </ul></div>
+    <div><h2>Limiti</h2>
+      <ul>
+        <li>Con ACP v2 l'output dei terminali arriva in diretta. Con gli agenti in v1 si vede solo ciò che l'agente legge: lì vale la stima dal tempo.</li>
+        <li>La CI richiede <code>gh</code> installato e autenticato. Se manca, resta il tempo trascorso.</li>
+        <li>Alcuni programmi nascondono la barra fuori da un terminale vero, per esempio <code>cargo</code>.</li>
+      </ul></div>
+  </div>
+
+  <h2>Ordine di lavoro</h2>
+  <ol>
+    <li><b>Motore e interfaccia</b>: terminali, storico durate, variante scelta su desktop e telefono.</li>
+    <li><b>CI GitHub</b>: riconoscimento delle run, job e step, stima per workflow.</li>
+    <li><b>Tool <code>track_wait</code></b> per tutto il resto.</li>
+  </ol>
+
+  <h2>Da decidere</h2>
+  <ol style="margin-bottom:60px">
+    <li><b>Quale variante?</b> Consiglio A su desktop e B su telefono, con la riga di esito di B anche su desktop.</li>
+    <li><b>A fine attesa Flowcode risveglia l'agente?</b> Consiglio un pulsante "Riprendi alla fine" su ogni attesa, spento di base: il risveglio apre un turno e consuma token. Serve solo agli agenti che non si risvegliano da soli.</li>
+  </ol>
+</div>
+
+<script>
+const S = { kind:"ci", out:"ok", two:"0", w:"desk", theme:"dark", t:380, play:true, openA:true, openC:false };
+const $ = (s, r=document) => r.querySelector(s);
+const clock = s => { s=Math.round(s); return s<60 ? s+" s" : Math.floor(s/60)+" min"+(s%60 && s<300 ? " "+s%60+" s" : ""); };
+const K = {
+  ci:   { title:"CI · master", short:"CI", cmd:"gh run watch", est:800, lo:.93, hi:1.32, basis:"Stima dalle ultime 12 run riuscite",
+          jobs:[["Frontend",90],["Rust · ubuntu",300],["Rust · macOS",380],["Rust · Windows",800]] },
+  test: { title:"npm run test", short:"Test", cmd:"npm run test", est:140, total:1284, basis:"Avanzamento letto dall'output" },
+  build:{ title:"cargo test", short:"Build", cmd:"cargo test", est:190, lo:.9, hi:1.2, basis:"Stima dalle ultime 8 esecuzioni" },
+  unk:  { title:"./deploy.sh staging", short:"Deploy", cmd:"./deploy.sh staging", est:240, basis:"Prima volta: nessuna stima disponibile" },
+};
+/* One wait as every variant reads it. */
+function view(kind, out, p) {
+  const k = K[kind], slow = out==="over" ? 1.6 : 1, failAt = .7, dur = k.est*slow;
+  const st = out==="bad" && p>=failAt ? "bad" : p>=1 ? "ok" : null;
+  const el = Math.min(p, st==="bad" ? failAt : 1)*dur;
+  const v = { ...k, state:st||"run", el, pct:null, count:"", steps:null };
+  if (k.jobs) {
+    v.steps = k.jobs.map(([n,d],i) => { const last = i===k.jobs.length-1, D = last ? d*slow : d;
+      const s = st==="bad" && last ? "bad" : el>=D ? "ok" : "run"; return { n, s, t:Math.min(el,D), f:s!=="run" ? 1 : Math.min(.95, el/d) }; });
+    v.count = v.steps.filter(s=>s.s==="ok").length+" di "+k.jobs.length+" job";
+  }
+  if (k.total) v.count = Math.round(k.total*Math.min(1,el/dur))+" di "+k.total;
+  const r = el/k.est;
+  if (kind!=="unk") v.pct = st==="ok" ? 1 : k.total ? el/dur : r<.9 ? r : .9+.08*(1-Math.exp(-(r-.9)*3));
+  if (st==="ok") v.eta = "Finito in "+clock(el);
+  else if (st==="bad") v.eta = "Errore dopo "+clock(el);
+  else if (kind==="unk") v.eta = "da "+clock(el);
+  else if (k.total) v.eta = "circa "+clock(Math.max(1,dur-el));
+  else if (r>k.hi) { v.state = "over"; v.eta = "più del solito, da "+clock(el); }
+  else { const lo=Math.max(0,(k.est*k.lo-el)/60), hi=(k.est*k.hi-el)/60, a=Math.max(1,Math.round(lo)), b=Math.ceil(hi);
+    v.eta = b<=1 ? "circa un minuto" : a>=b ? "circa "+b+" min" : a+"–"+b+" min"; }
+  v.fin = v.state==="ok"||v.state==="bad";
+  return v;
+}
+const icon = s => s==="ok" ? '<svg class="ic" viewBox="0 0 14 14" fill="none" stroke="var(--ok)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Riuscito"><path d="m3 7.5 2.7 2.7L11 4.5"/></svg>'
+  : s==="bad" ? '<svg class="ic" viewBox="0 0 14 14" stroke="var(--bad)" stroke-width="2" stroke-linecap="round" role="img" aria-label="Fallito"><path d="m4 4 6 6m0-6-6 6"/></svg>'
+  : '<svg class="ic run" viewBox="0 0 14 14" fill="none" stroke-width="2" role="img" aria-label="In corso"><circle cx="7" cy="7" r="5" stroke="var(--track)"/><path d="M7 2a5 5 0 0 1 5 5" stroke="var(--accent)" stroke-linecap="round"/></svg>';
+const track = (f, label) => f===null ? '<div class="track ind" role="progressbar" aria-label="In corso"><b></b></div>'
+  : `<div class="track" role="progressbar" aria-label="${label||"Avanzamento"}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(f*100)}"><b style="width:${f*100}%"></b></div>`;
+const bar = v => v.steps ? `<div class="segs">${v.steps.map(s=>`<div class="s-${s.s} track-w" style="flex:1">${track(s.f,s.n)}</div>`).join("")}</div>` : track(v.fin ? 1 : v.pct);
+const jobs = v => v.steps ? `<div class="jobs">${v.steps.map(s=>`<div class="job">${icon(s.s)}<span>${s.n}</span><span class="n mut">${clock(s.t)}</span></div>`).join("")}</div>` : "";
+const hd = v => `<div class="hd"><span class="ttl">${v.title}</span><span class="mut n">${v.count}</span><span class="eta n">${v.eta}</span></div>`;
+const ring = v => { const c=2*Math.PI*6, f=v.fin?1:v.pct, col=v.state==="ok"?"--ok":v.state==="bad"?"--bad":v.state==="over"?"--warn":"--accent";
+  return `<svg class="ring${f===null?" ind":""}" viewBox="0 0 16 16" fill="none" stroke-width="2.5" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="var(--track)"/><circle cx="8" cy="8" r="6" stroke="var(${col})" stroke-linecap="round" stroke-dasharray="${c*(f===null?.3:f)} ${c}"/></svg>`; };
+const result = v => `<div class="res s-${v.state}">${icon(v.state)}<span class="ttl">${v.title}</span><span class="eta n">${v.eta}</span></div>`;
+const thread = (vs, extra) => `<div class="thread"><div class="u">Pubblica la correzione e controlla che passi tutto</div>
+  <div>Correzione pronta. Ora aspetto l'esito prima di chiudere.</div><div class="tool">${vs.map(v=>v.cmd).join("<br>")}</div>${extra}</div>`;
+const comp = '<div class="comp"><div class="ph">Scrivi un messaggio…</div><div class="row">Auto<i></i><span class="send" aria-hidden="true">↑</span></div></div>';
+const after = vs => vs.filter(v=>v.fin).map(result).join("");
+
+/* Pixel frog: g body, d shade, w eye, k pupil. */
+const PX = ["..gg....gg..",".gwkg..gwkg.",".gggggggggg.","gggggggggggg","gdddddddddgg",".gggggggggg.","ggg.gggg.ggg","gg..g..g..gg"], PC = {g:"#7ccf6b",d:"#3f8a45",w:"#fff",k:"#17231a"};
+const FROG = `<svg viewBox="0 0 12 8" width="30" height="24" preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true">${PX.map((r,y)=>[...r].map((c,x)=>PC[c]?`<rect x="${x}" y="${y}" width="1" height="1" fill="${PC[c]}"/>`:"").join("")).join("")}</svg>`;
+
+let html = {}, lastPad = null;
+const put = (id, h) => { if (html[id]!==h) { html[id]=h; const a=document.activeElement, f=a && a.dataset && a.dataset.t && $("#"+id).contains(a); $("#"+id).innerHTML=h; if (f) $("#"+id+" [data-t]")?.focus(); } };
+function pond(v) {
+  const el = $("#D .pond"), n = v.steps ? v.steps.length+1 : v.pct===null ? 1 : 6;
+  const at = v.steps ? v.steps.filter(s=>s.s==="ok").length : v.pct===null ? 0 : Math.floor((v.state==="ok"?1:v.pct)*(n-1)+1e-6);
+  const x = i => n===1 ? 50 : 8+84*i/(n-1);
+  if (!el || +el.dataset.n!==n) return { n, at, x, fresh:true };
+  el.querySelectorAll(".lp").forEach((p,i)=>p.classList.toggle("on", i<=at));
+  const f = $(".frog", el); f.style.left = x(at)+"%";
+  if (lastPad!==at) { f.classList.remove("hop"); void f.offsetWidth; f.classList.add("hop"); lastPad = at; }
+  return { n, at, x, fresh:false };
+}
+function render() {
+  const p = S.t/1000, vs = [view(S.kind,S.out,p)];
+  if (S.two==="1") vs.push(view(S.kind==="test"?"build":"test","ok",Math.min(1,p*1.25)));
+  document.querySelectorAll(".pane").forEach(e => e.className = `pane ${S.theme}${S.w==="phone"?" phone":""}`);
+  const live = vs.filter(v=>!v.fin), main = live[0];
+
+  put("A", thread(vs, after(vs)) + `<div class="foot"><div class="dock">${main&&S.openA ? `<div class="sect">${live.map(v=>`<div class="s-${v.state}">${hd(v)}<div style="margin-top:8px">${bar(v)}</div>${jobs(v)}<div class="basis">${v.basis}</div></div>`).join("")}</div>`:""}${comp}
+    <div class="strip"><span class="it opt"><span class="dot"></span>Subagent <b>1</b></span>${main ? `<button class="it s-${main.state}" data-t="openA" aria-expanded="${S.openA}">${ring(main)}<span>${live.length>1?live.length+" attese":main.short}</span><span class="eta n">${main.eta}</span></button>`:""}</div></div></div>`);
+
+  put("B", thread(vs, vs.map(v=>v.fin ? result(v) : `<div class="block s-${v.state}">${hd(v)}${v.steps?bar(v):`<div style="margin-top:9px">${bar(v)}</div>`}${jobs(v)}<div class="basis">${v.basis}</div></div>`).join("")) + `<div class="foot"><div class="dock">${comp}</div></div>`);
+
+  put("C", thread(vs, after(vs)) + `<div class="foot"><div class="dock">${live.map(v=>`<div class="top s-${v.state}"><button class="plain" data-t="openC" aria-expanded="${S.openC}">${hd(v)}</button>${S.openC?jobs(v)+`<div class="basis"${v.steps?"":' style="padding-top:0"'}>${v.basis}</div>`:""}${bar(v)}</div>`).join("")}${comp}</div></div>`);
+
+  const w = main || vs[0], q = pond(w), key = [w.title,q.n,S.out].join();
+  if (q.fresh || html.Dk!==key) {
+    html.Dk = key; lastPad = q.at;
+    $("#D").innerHTML = thread([w], `<div id="Dw"><div class="pond" data-n="${q.n}">${Array.from({length:q.n},(_,i)=>`<span class="lp${i<=q.at?" on":""}" style="left:${q.x(i)}%"></span>`).join("")}<span class="frog" style="left:${q.x(q.at)}%">${FROG}</span></div><div class="cap"></div></div>`) + `<div class="foot"><div class="dock">${comp}</div></div>`;
+  }
+  $("#D .cap").innerHTML = `<div class="s-${w.state}">${hd(w)}<div class="basis" style="margin-top:2px">${live.length>1?"E un'altra attesa in corso":w.basis}</div></div>`;
+
+  $("#t").value = S.t; $("#play").textContent = S.play ? "Pausa" : "Avvia";
+  document.querySelectorAll("[data-k] button").forEach(b=>b.setAttribute("aria-pressed", S[b.parentNode.dataset.k]===b.dataset.v));
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.t) S[b.dataset.t] = !S[b.dataset.t];
+  else if (b.id==="play") { S.play = !S.play; if (S.play && S.t>=1000) S.t = 0; }
+  else if (b.dataset.v) { const k=b.parentNode.dataset.k; S[k]=b.dataset.v; if (k==="kind") S.t=380; if (k==="out") S.t = S.out==="ok"?380:S.out==="over"?860:720; if (k==="kind"||k==="out") S.play = false; }
+  render();
+});
+$("#t").addEventListener("input", e => { S.t=+e.target.value; S.play=false; render(); });
+let hold = 0;
+setInterval(() => { if (!S.play) return; if (S.t>=1000) { if (++hold<14) return; hold=0; S.t=0; } else S.t=Math.min(1000,S.t+4); render(); }, 250);
+if (matchMedia("(prefers-reduced-motion:reduce)").matches) S.play = false;
+render();
+</script>
+</body>
+</html>

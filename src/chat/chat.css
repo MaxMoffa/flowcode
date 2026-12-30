@@ -4953,6 +4953,10 @@ summary.chat-step-row {
   box-shadow: inset 0 0 0 1px var(--border);
 }
 
+.chat-dockstatus-item .wait-summary-mark {
+  color: var(--wait-tone);
+}
+
 .chat-dockstatus-item b {
   display: inline-block;
   min-width: 1ch;
@@ -4981,6 +4985,7 @@ summary.chat-step-row {
 /* Narrow pane: dot + count only (the label is in the button's title). */
 @container chat-pane (max-width: 520px) {
   .chat-dockstatus-label,
+  .chat-dockstatus-item .wait-summary-label,
   .chat-dockstatus-item kbd,
   .chat-dockstatus-hint {
     display: none;
@@ -5023,6 +5028,12 @@ summary.chat-step-row {
 /* The card, top section of the dock: no box of its own, a full-width line closes it. */
 .chat-dockcard {
   padding: 8px 12px 0;
+}
+
+.chat-dockcard .waits-card {
+  max-height: min(320px, 40vh);
+  overflow-y: auto;
+  padding: 4px 8px 2px;
 }
 
 .chat-dockcard > .chat-dock-line {
@@ -5089,3 +5100,10 @@ summary.chat-step-row {
 @media (prefers-reduced-motion: reduce) {
   .chat-sleep-chip.is-waking .chat-sleep-dot { animation: none; }
 }
+
+/* A CI run the chat waited on ended here: one line. */
+.chat-wait-marker { --g: var(--ansi-green, var(--accent)); display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 0 7px; margin: 12px 0; font-size: 12.5px; }
+.chat-wait-marker.is-failed { --g: var(--danger); }
+.chat-wait-marker > :first-child { color: var(--g); font-weight: 700; }
+.chat-wait-marker > a, .chat-wait-marker > b { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.chat-wait-marker-time { color: var(--fg-muted, var(--muted)); font-variant-numeric: tabular-nums; }
