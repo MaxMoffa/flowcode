@@ -402,6 +402,13 @@ pub enum ClientMsg {
     ChatModel { chat_id: String, model_id: String },
     /// Switch the chat's agent to another of the thinking levels it offers (`ChatInfo::thought`).
     ChatThought { chat_id: String, value: String },
+    /// Make `value` what new chats of the chat's agent start with (`kind`: `model` or `mode`); absent: the agent's own again.
+    ChatDefault {
+        chat_id: String,
+        kind: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+    },
     /// Pause, resume or clear the chat's goal (`action`: `pause`, `resume` or `clear`).
     ChatGoal { chat_id: String, action: String },
     /// Hand the chat's session over to a desktop terminal tab, as Ctrl+` does there.
@@ -1024,6 +1031,9 @@ pub struct ChatInfo {
     /// `{ currentId, available: [{ id, name, description? }] }`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thought: Option<serde_json::Value>,
+    /// What a new chat of the agent starts with: `{ model, mode }` (ids the chat offers, or null). Absent from an older desktop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defaults: Option<serde_json::Value>,
     /// Position of the tab in its window's strip, counted over terminals and
     /// chats together (absent from an older desktop).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1445,6 +1455,8 @@ mod tests {
         assert_eq!(msg, ClientMsg::ChatModel { chat_id: "c1".into(), model_id: "opus".into() });
         let msg: ClientMsg = serde_json::from_str(r#"{"t":"chatthought","chatId":"c1","value":"high"}"#).unwrap();
         assert_eq!(msg, ClientMsg::ChatThought { chat_id: "c1".into(), value: "high".into() });
+        let msg: ClientMsg = serde_json::from_str(r#"{"t":"chatdefault","chatId":"c1","kind":"model","value":null}"#).unwrap();
+        assert_eq!(msg, ClientMsg::ChatDefault { chat_id: "c1".into(), kind: "model".into(), value: None });
         let msg: ClientMsg = serde_json::from_str(r#"{"t":"newchat","cli":"claude"}"#).unwrap();
         assert_eq!(msg, ClientMsg::NewChat { cli: "claude".into(), cwd: None, profile: None, in_chat: None, request_id: None });
         let events = vec![serde_json::json!({ "seq": 1 })];
@@ -1463,6 +1475,7 @@ mod tests {
             modes: None,
             models: None,
             thought: None,
+            defaults: None,
             order: None,
             notify: None,
             active_at: None,

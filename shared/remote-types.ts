@@ -95,6 +95,8 @@ export interface ChatInfo {
   models?: unknown;
   /** The thinking levels the agent offers, normalized by the desktop (`{ currentId, available: [{ id, name, description? }] }`); absent when it offers none, or from older desktops. */
   thought?: unknown;
+  /** What a new chat of the agent starts with: `{ model, mode }`, ids the chat offers or null; absent from older desktops. */
+  defaults?: unknown;
   /** Position in its window's strip, terminals and chats counted together; absent from older desktops. */
   order?: number;
   /** `false` when muted; chat tabs cannot be muted on the desktop today, so normally absent. */
@@ -500,6 +502,8 @@ export type RemoteCap =
   | "chatModel"
   /** `chatthought`: switching a chat's thinking level. */
   | "chatThought"
+  /** `chatdefault`: what new chats of an agent start with (`ChatInfo.defaults`). */
+  | "chatDefaults"
   /** `chatgoal`: pausing, resuming or stopping a chat's goal. */
   | "chatGoal"
   /** `chatresume`: editing or cancelling the message scheduled for the usage limit's reset. */
@@ -698,6 +702,8 @@ export type ClientMsg =
   | { t: "chatmodel"; chatId: string; modelId: string }
   /** Switches the chat's agent to another thinking level it offers (`ChatInfo.thought`). */
   | { t: "chatthought"; chatId: string; value: string }
+  /** Needs "chatDefaults": makes `value` what new chats of the chat's agent start with; null: the agent's own again. The next `chats` carries the outcome. */
+  | { t: "chatdefault"; chatId: string; kind: "model" | "mode"; value: string | null }
   /** Pauses, resumes or clears the chat's goal (the actions it advertises in its `_flowcode/goal` event). */
   | { t: "chatgoal"; chatId: string; action: "pause" | "resume" | "clear" }
   /** Starts a fresh conversation in the chat's tab, as `/clear` does on the desktop: the tab stays. The chat keeps its `chatId` and gets a new `sessionId` when its agent can replace the session in place, otherwise it gets a new `chatId`. */

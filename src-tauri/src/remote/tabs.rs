@@ -100,6 +100,7 @@ impl Shared {
                     modes: chat.modes.clone(),
                     models: chat.models.clone(),
                     thought: chat.thought.clone(),
+                    defaults: Some(chat.defaults.clone()),
                     order: tab.index,
                     notify: tab.notify,
                     active_at: Some(chat.status_at),

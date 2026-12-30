@@ -461,6 +461,20 @@ impl Conn {
                     }
                 });
             }
+            // What new chats start with: the phones' list says the outcome with a fresh `chats`.
+            ClientMsg::ChatDefault { chat_id, kind, value } => {
+                if chat_id.len() > MAX_ID_BYTES || !matches!(kind.as_str(), "model" | "mode") || value.as_ref().is_some_and(|v| v.is_empty() || v.len() > MAX_ID_BYTES) {
+                    self.error(tr("Richiesta non valida", "Invalid request"), None);
+                    return;
+                }
+                let (app, out) = (self.shared.app.clone(), self.out_tx.clone());
+                tauri::async_runtime::spawn(async move {
+                    if let Err(message) = crate::chat::chat_set_default(app, chat_id, kind, value).await {
+                        let message = format!("{}: {message}", tr("Impossibile cambiare il predefinito", "Couldn't change the default"));
+                        let _ = out.try_send(ServerMsg::Error { message, pty_id: None, chat_id: None, fatal: false });
+                    }
+                });
+            }
             // As `ChatThought`, for the goal controls.
             ClientMsg::ChatGoal { chat_id, action } => {
                 if chat_id.len() > MAX_ID_BYTES || !matches!(action.as_str(), "pause" | "resume" | "clear") {

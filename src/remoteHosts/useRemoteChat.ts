@@ -3,7 +3,7 @@ import { acknowledgePrompt, pauseUnconfirmedPrompt, promptRequestId, foldReplayB
 import { t } from "../i18n";
 import { eventsActivity } from "../chat/cacheWarning";
 import { forgetCacheWarning } from "../chat/useCacheWarning";
-import { applyLocalError, initialChat, isAgentBusy } from "../chat/chatModel";
+import { applyLocalError, initialChat, isAgentBusy, normalizeDefaults } from "../chat/chatModel";
 import { ECHO_TIMEOUT_MS, echoLanded, withEcho, type Echo } from "./optimisticEcho";
 import { registerRemoteChatApi, registerRemoteChatClear, touchRemoteChats } from "./remoteChatHandles";
 import type { ChatSession } from "../chat/useChat";
@@ -418,6 +418,10 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
       }),
     [hostId, chatId, update],
   );
+  // The host keeps the defaults; its next chat list says the outcome.
+  const canSetDefault = !!host?.caps.includes("chatDefaults");
+  const setDefault = useCallback((kind: "model" | "mode", value: string | null) => void sendToHost(hostId, { t: "chatdefault", chatId, kind, value }).then(warnNotSent), [hostId, chatId, warnNotSent]);
+  const defaults = useMemo(() => normalizeDefaults(info?.defaults), [info?.defaults]);
   // Pause, resume or clear the goal: the host runs it.
   const canGoal = !!host?.caps.includes("chatGoal");
   const goalAction = useCallback((action: "pause" | "resume" | "clear") => sendToHost(hostId, { t: "chatgoal", chatId, action }).then(() => {}), [hostId, chatId]);
@@ -565,6 +569,8 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
     modes,
     models,
     thought,
+    defaults,
+    setDefault: canSetDefault ? setDefault : undefined,
     // A chat on another PC: its host doesn't report the protocol version here.
     acpVersion: null,
     chatId,

@@ -1,5 +1,5 @@
 import { Svg } from "./icons";
-import type { ModeKind } from "./chatModeDefaults";
+import type { ModeKind } from "./chatModeKind";
 
 /** One icon per mode family; stroke icons like the rest of icons.tsx. */
 export function ModeIcon({ kind, size = 18 }: { kind: ModeKind; size?: number }) {

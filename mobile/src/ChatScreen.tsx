@@ -31,17 +31,16 @@ import { ChatFileLinks } from "./ChatMarkdown";
 import { fileLinkPage } from "./agentPreview";
 import { localLinkPage, pageLabel, type Page } from "./browserUrl";
 import { useChatBrowser } from "./useChatBrowser";
-import { defaultModeToApply } from "./chatModeDefaults";
 import { chatModels, chatModes, chatThought, chatStatus, emptySession, pendingAsks, pendingPermissions } from "./chatSession";
 import { useTwoFingerSwipe } from "./chatSwipe";
 import { useCacheWarning } from "../../src/chat/useCacheWarning";
 import { loadChatCacheInfo } from "./chatCacheInfo";
 import { dismissHoldTip, useHoldTipSeen } from "./holdTip";
-import { answerChatAsk, answerChatPermission, cancelChat, clearChat, closeChatTab, forceChatPrompt, loadOlderChat, consumeClear, lastChatViews, recentClearTab, renameChat, sendChatPrompt, setChatMode, setChatGoal, setChatModel, setChatThought, unqueueChatPrompt, resumeChat, onNewChatEvents, useChatInfo, useChatSession, useFollowChat } from "./chats";
+import { answerChatAsk, answerChatPermission, cancelChat, clearChat, closeChatTab, forceChatPrompt, loadOlderChat, consumeClear, lastChatViews, recentClearTab, renameChat, sendChatPrompt, setChatDefault, setChatMode, setChatGoal, setChatModel, setChatThought, unqueueChatPrompt, resumeChat, onNewChatEvents, useChatInfo, useChatSession, useFollowChat } from "./chats";
+import { normalizeDefaults } from "../../src/chat/chatModel";
 import { agentName, shortCwd } from "./common";
 import { defaultViewFor } from "./defaultView";
 import { lastInWindow } from "./homeSessions";
-import { onChatGone } from "./chatGone";
 import { buzzForChatEvent, tapFeedback } from "./haptics";
 import { speechLocale, t } from "./i18n";
 import { AgentLogo, AgentsIcon, BackIcon, ArrowDownIcon, ChevronDownIcon, CloseIcon, CopyIcon, GlobeIcon, PencilIcon, SendIcon, StopIcon, Svg, SwapIcon } from "./icons";
@@ -74,10 +73,6 @@ const folderName = (cwd: string) => cwd.split(/[\\/]+/).filter(Boolean).pop() ??
 const formatCacheTokens = (n: number): string => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 
 /** `embedded`: the wide layout's main card, whose tab strip already says which chat this is, so there is no back button. `onTerminal` hands the session to a desktop terminal tab (App opens it once it appears). `onSwitch` opens another terminal from the agents drawer. */
-/** Chats whose default mode was already tried, so it is applied at most once per chat. */
-const defaultModeTried = new Set<string>();
-onChatGone((id) => void defaultModeTried.delete(id));
-
 export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onBrowser, onOpenPage, pendingPage, onOpenPending, onDismissPending, onOpenChat }: { chatId: string; onBack: () => void; onTerminal: (chat: ChatInfo) => void; onSwitch?: (ptyId: string) => void; embedded?: boolean; onBrowser?: () => void; onOpenPage?: (page: Page) => void; pendingPage?: Page | null; onOpenPending?: () => void; onDismissPending?: () => void; onOpenChat?: (chatId: string) => void }) {
   const browser = useChatBrowser(embedded ? null : chatId);
   const canBrowse = useSupports("preview");
@@ -291,13 +286,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
   const canSetModel = useSupports("chatModel");
   const models = canSetModel ? chatModels(info, model) : null;
   const thought = chatThought(info, model);
-  // A new chat starts in the agent's default mode for this device, once.
-  useEffect(() => {
-    if (!info || !modes || defaultModeTried.has(chatId)) return;
-    const wanted = defaultModeToApply({ agent: info.agent, offered: modes.availableModes.map((m) => m.id), currentModeId: modes.currentModeId, liveModeId: model.currentModeId, itemCount: model.items.length, loaded: session.loaded, ready: status === "idle" });
-    if (status === "idle" && session.loaded) defaultModeTried.add(chatId);
-    if (wanted) setChatMode(chatId, wanted);
-  });
+  const canSetDefault = useSupports("chatDefaults");
 
   /** Shows another view; the terminal isn't one the phone draws: the desktop turns the session into a terminal tab and App opens it. */
   const pick = useCallback(
@@ -818,7 +807,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
                   onClose={() => setComposerOpen(false)}
                   onOpen={() => setComposerOpen(true)}
                   onDraftChange={setHasComposerDraft}
-                  chatId={chatId} agent={info?.agent ?? ""} busy={working} commands={model.commands} commandsLoading={starting} canClear={canClear} modes={modes} onMode={(modeId) => setChatMode(chatId, modeId)} models={models} onModel={(modelId) => setChatModel(chatId, modelId)} thought={thought} onThought={(value) => setChatThought(chatId, value)} goal={model.goal} goalActions={model.goalActions} goalItems={model.items} onGoal={(a) => setChatGoal(chatId, a)} onSend={sendPrompt} onSendNow={sendNow} onStop={() => cancelChat(chatId)} subagentTray={shelf ? undefined : <SubagentTray items={runningSubs} onOpen={openSubFromTray} openLabel={t("chatSubOpen")} expanded={subsOpen} onToggle={toggleSubs} onUngrouped={foldSubs} countLabel={(n) => t("chatSubCount", { n })} />} />
+                  chatId={chatId} agent={info?.agent ?? ""} busy={working} commands={model.commands} commandsLoading={starting} canClear={canClear} modes={modes} onMode={(modeId) => setChatMode(chatId, modeId)} models={models} onModel={(modelId) => setChatModel(chatId, modelId)} thought={thought} onThought={(value) => setChatThought(chatId, value)} defaults={normalizeDefaults(info?.defaults)} onDefault={canSetDefault ? (kind, value) => setChatDefault(chatId, kind, value) : undefined} goal={model.goal} goalActions={model.goalActions} goalItems={model.items} onGoal={(a) => setChatGoal(chatId, a)} onSend={sendPrompt} onSendNow={sendNow} onStop={() => cancelChat(chatId)} subagentTray={shelf ? undefined : <SubagentTray items={runningSubs} onOpen={openSubFromTray} openLabel={t("chatSubOpen")} expanded={subsOpen} onToggle={toggleSubs} onUngrouped={foldSubs} countLabel={(n) => t("chatSubCount", { n })} />} />
               </div>
             </>
           )}

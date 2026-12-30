@@ -10,7 +10,6 @@ import { addCall } from "../calls/callStore";
 import { t } from "../i18n";
 import { readAgentToolsConfig } from "../agents/agentToolsSettings";
 import { useConfirmDialog } from "../dialog/ConfirmDialogContext";
-import { readString, writeString } from "../lib/storage";
 import { getConfiguredShell } from "../terminal/TerminalSettingsContext";
 import { NO_ACTIVITY, resumedActivity, trackActivity, type ChatActivity } from "./cacheWarning";
 import { applyEvents, applyLocalError, delegatesOf, forceCancels, initialChat, isAgentBusy, isAgentExited, liveModels, liveThought, mergeReplay, settleAttached, settleChat, type ChatModelState, type GoalAction } from "./chatModel";
@@ -19,6 +18,7 @@ import { prefetchChatBody } from "../agentViews/builtins";
 import { acquireStart, type StartSlot } from "./startQueue";
 import type { ChatAttachment, ChatEvent, ChatModels, ChatModes, ChatStartResult, ChatStatus, ChatThought } from "./chatTypes";
 import { isProviderAuthError } from "../../shared/providerAuth";
+import { importLegacyDefaults, useChatDefaults, type DefaultKind } from "./chatDefaults";
 import { forgetGoalChat } from "./GoalChip";
 import { forgetCacheWarning } from "./useCacheWarning";
 import { isNetworkError } from "../../shared/network";
@@ -36,10 +36,6 @@ export interface QueuedMessage {
 let queueSeq = 0;
 /** A fresh id for a queued message. */
 export const newQueueId = () => `q${++queueSeq}`;
-
-// The model and thinking level the user picked last, per agent: the next new chat starts with them.
-const lastModelKey = (agent: AgentCli) => `flowcode.chatLastModel.${agent}`;
-const lastThoughtKey = (agent: AgentCli) => `flowcode.chatLastThought.${agent}`;
 
 type ChatPhase = "starting" | "ready" | "failed";
 
@@ -347,6 +343,7 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
             startSlotRef.current = slot;
             await slot.ready;
             if (cancelled) return;
+            await importLegacyDefaults();
           }
           // Attach mode joins a running chat instead of starting one; its id and distro are known already.
           const started: ChatStartResult = attachChatId
@@ -727,7 +724,6 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
     const id = chatIdRef.current;
     const before = modelsRef.current?.currentModelId ?? null;
     if (!id || modelId === before) return;
-    writeString(lastModelKey(agent), modelId);
     setModelState((m) => ({ ...m, currentModelId: modelId }));
     invoke("chat_set_model", { chatId: id, modelId }).catch((err) => {
       if (chatIdRef.current !== id) return;
@@ -735,6 +731,13 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
       setModelState((m) => applyLocalError(m.currentModelId === modelId ? { ...m, currentModelId: before } : m, t("chat.model.failed", { error: String(err) })));
     });
   }, [agent]);
+
+  const defaults = useChatDefaults(phase === "ready" ? chatId : null, models);
+  /** Makes a model or mode what new chats of this agent start with (`null`: the agent's own again). This chat stays as it is. */
+  const setDefault = useCallback((kind: DefaultKind, value: string | null) => {
+    const id = chatIdRef.current;
+    if (id) invoke("chat_set_default", { chatId: id, kind, value }).catch((err) => failed(id, err));
+  }, [failed]);
 
   /** Stops one of the agent's background commands (ACP v2, one it offered to stop); the `_flowcode/background` event shows the outcome. */
   const cancelBackground = useCallback((terminalId: string | null, toolCallId: string) => {
@@ -773,7 +776,6 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
     const id = chatIdRef.current;
     const before = thoughtRef.current;
     if (!id || !before || value === before.currentId) return;
-    writeString(lastThoughtKey(agent), value);
     setModelState((m) => ({ ...m, thought: { ...before, currentId: value } }));
     invoke("chat_set_thought", { chatId: id, value }).catch((err) => {
       if (chatIdRef.current !== id) return;
@@ -781,29 +783,6 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
       setModelState((m) => applyLocalError(m.thought?.currentId === value ? { ...m, thought: before } : m, t("chat.thought.failed", { error: String(err) })));
     });
   }, [agent]);
-
-  // A brand-new chat starts with the model and thinking level picked last for this agent, once. The level follows
-  // the model (a switch can reset it), so it goes second, when the wanted model is the live one.
-  const restoredRef = useRef<{ chatId: string; model: boolean; thought: boolean } | null>(null);
-  useEffect(() => {
-    if (!chatId || phase !== "ready" || resumedRef.current || loaded || attachChatId || rejoinedRef.current === chatId) return;
-    if (restoredRef.current?.chatId !== chatId) restoredRef.current = { chatId, model: false, thought: false };
-    const done = restoredRef.current;
-    const wantedModel = readString(lastModelKey(agent));
-    const switchModel = !!wantedModel && !!models && wantedModel !== models.currentModelId && models.availableModels.some((m) => m.modelId === wantedModel);
-    if (!done.model) {
-      if (!models && !thought) return;
-      done.model = true;
-      if (switchModel) {
-        setModel(wantedModel!);
-        return;
-      }
-    }
-    if (done.thought || !thought || switchModel) return;
-    done.thought = true;
-    const wantedThought = readString(lastThoughtKey(agent));
-    if (wantedThought && wantedThought !== thought.currentId && thought.available.some((l) => l.id === wantedThought)) setThought(wantedThought);
-  }, [chatId, phase, loaded, attachChatId, agent, models, thought, setModel, setThought]);
 
   /** Arms the message to send by itself at the usage limit's reset (`limitId`: the limit item it answers). */
   const scheduleResume = useCallback((at: number, text: string, limitId: string) => {
@@ -940,11 +919,13 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
     forgetCacheWarning(id);
   }, []);
 
-  return { model, phase, error, modes, models, thought, acpVersion, chatId, wslDistro, authRequired, offline: !online, networkFailed, profileId: profileId ?? null, queued, canAttach: true, resumed: resumedRef.current, loaded, clearCount, previewing, older, sessionId: sessionIdRef.current, lastActivityAt: activityRef.current.at, usageTokens: activityRef.current.tokens, send, cancel, answerPermission, answerAsk, answerDelegatePermission, answerDelegateAsk, attached: !!attachChatId, setMode, setModel, setThought, goalAction, cancelBackground, scheduleResume, updateResume, unqueue, force, restart, clear, close };
+  return { model, phase, error, modes, models, thought, defaults, setDefault: attachChatId ? undefined : setDefault, acpVersion, chatId, wslDistro, authRequired, offline: !online, networkFailed, profileId: profileId ?? null, queued, canAttach: true, resumed: resumedRef.current, loaded, clearCount, previewing, older, sessionId: sessionIdRef.current, lastActivityAt: activityRef.current.at, usageTokens: activityRef.current.tokens, send, cancel, answerPermission, answerAsk, answerDelegatePermission, answerDelegateAsk, attached: !!attachChatId, setMode, setModel, setThought, goalAction, cancelBackground, scheduleResume, updateResume, unqueue, force, restart, clear, close };
 }
 
 /** One running chat session, as `useChat` hands it to an agent view. */
-export type ChatSession = Omit<ReturnType<typeof useChat>, "answerAsk" | "clear" | "answerDelegatePermission" | "answerDelegateAsk" | "attached" | "authRequired" | "offline" | "networkFailed" | "goalAction" | "cancelBackground" | "scheduleResume" | "updateResume" | "older" | "previewing" | "restart"> & {
+export type ChatSession = Omit<ReturnType<typeof useChat>, "answerAsk" | "clear" | "answerDelegatePermission" | "answerDelegateAsk" | "attached" | "authRequired" | "offline" | "networkFailed" | "goalAction" | "cancelBackground" | "setDefault" | "scheduleResume" | "updateResume" | "older" | "previewing" | "restart"> & {
+  /** Makes a model or mode what new chats of the agent start with (`null`: the agent's own again); absent for a delegated chat or a host that can't. */
+  setDefault?: (kind: DefaultKind, value: string | null) => void;
   /** Starts the agent again; absent for a chat running on another PC whose host cannot resume sessions. */
   restart?: () => void;
   /** Older events of the log not loaded yet: `has` says there are some, `load` fetches the previous page and puts it in front of the conversation. Absent for a chat running on another PC (it sends its whole history). */

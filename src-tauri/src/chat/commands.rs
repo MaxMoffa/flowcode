@@ -36,10 +36,18 @@ pub async fn chat_start(
     }
     let tools = ToolsConfig { diagnosis: diagnosis.clone(), ..tools.unwrap_or_default() };
     let extras = Extras { tools, link: None, acp_v2: acp_v2.unwrap_or(true) };
+    let diagnosing = diagnosis.is_some();
     let (chat, started) = {
         let app = app.clone();
-        crate::blocking(move || start_blocking(app, owner, agent, cwd, profile, resume_session_id, strict_resume.unwrap_or(false), shell, extras))
-            .await?
+        crate::blocking(move || {
+            let (chat, mut started) = start_blocking(app, owner, agent, cwd, profile, resume_session_id, strict_resume.unwrap_or(false), shell, extras)?;
+            // A diagnosis chat gets a mode of its own below.
+            if !diagnosing {
+                chat.start_with_defaults(&mut started);
+            }
+            Ok((chat, started))
+        })
+        .await?
     };
     if diagnosis.is_some() {
         if let Err(error) = delegate::set_diagnosis_mode(&chat) {
@@ -65,7 +73,12 @@ pub(crate) async fn start_headless_chat(
     let extras = Extras { tools, link: None, acp_v2 };
     let (chat, started) = {
         let app = app.clone();
-        crate::blocking(move || start_blocking(app, crate::headless::OWNER.to_string(), agent, cwd, profile, None, false, shell, extras)).await?
+        crate::blocking(move || {
+            let (chat, mut started) = start_blocking(app, crate::headless::OWNER.to_string(), agent, cwd, profile, None, false, shell, extras)?;
+            chat.start_with_defaults(&mut started);
+            Ok((chat, started))
+        })
+        .await?
     };
     app.state::<ChatState>().adopt(&app, chat)?;
     Ok(started)

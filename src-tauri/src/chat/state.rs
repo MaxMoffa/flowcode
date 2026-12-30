@@ -17,7 +17,7 @@ pub(crate) struct LiveChat {
 }
 
 /// The modes announced at the start, showing the mode the chat is in now.
-fn with_current_mode(mut modes: Option<Value>, current: Option<String>) -> Option<Value> {
+pub(super) fn with_current_mode(mut modes: Option<Value>, current: Option<String>) -> Option<Value> {
     if let (Some(Value::Object(modes)), Some(current)) = (&mut modes, current) {
         modes.insert("currentModeId".into(), Value::String(current));
     }
@@ -102,6 +102,7 @@ impl ChatState {
                 modes: lock(&s.chat.modes).clone(),
                 models: lock(&s.chat.models).as_ref().map(ChatModels::to_json),
                 thought: lock(&s.chat.thought).as_ref().map(ThoughtLevels::to_json),
+                defaults: s.chat.defaults_json(),
                 wsl_distro: if s.chat.wsl { s.chat.wsl_distro.clone() } else { None },
                 status: *lock(&s.chat.status),
                 status_at: s.chat.status_at.load(Ordering::Relaxed),
@@ -389,10 +390,7 @@ impl ChatState {
         }
         chat.changed();
         std::thread::spawn(move || drop(children));
-        // Messages queued for the chat go to the new session.
-        crate::agent_messages::on_renewed(app, chat_id);
-        eprintln!("chat: timing {} renew {} ms", chat.agent, t.elapsed().as_millis());
-        Ok(ChatStarted {
+        let mut started = ChatStarted {
             chat_id: chat_id.to_string(),
             session_id,
             modes,
@@ -401,7 +399,13 @@ impl ChatState {
             loaded: false,
             wsl_distro: chat.wsl_distro.clone(),
             acp_version: chat.protocol.version(),
-        })
+        };
+        // A fresh conversation starts like a new chat.
+        chat.start_with_defaults(&mut started);
+        // Messages queued for the chat go to the new session.
+        crate::agent_messages::on_renewed(app, chat_id);
+        eprintln!("chat: timing {} renew {} ms", chat.agent, t.elapsed().as_millis());
+        Ok(started)
     }
 
     /// What a new page of window `label` can take back: its own chats, still
@@ -500,7 +504,9 @@ impl ChatState {
         let chat = self.get(chat_id)?;
         crate::blocking(move || {
             chat.ensure_awake()?;
-            chat.set_thought(&value).map(|_| ())
+            chat.set_thought(&value)?;
+            chat.remember_thought(&value);
+            Ok(())
         })
         .await
     }

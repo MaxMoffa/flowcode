@@ -97,7 +97,21 @@ pub(super) fn models_from_config_options(options: &Value) -> Option<ChatModels> 
     let config_id = opt_str(option, "id")?;
     let current = opt_str(option, "currentValue")?;
     let available = select_choices(option)?;
+    let (current, available) = without_default_row(current, available);
     Some(ChatModels { current, available, via: ModelVia::ConfigOption { config_id } })
+}
+
+/// Claude lists "Default" beside the model it stands for, naming that model in its description: the row says nothing
+/// more, so the real model takes its place (as the current one too). Kept when no single model matches: it is then
+/// the only row for what it runs. The same rule as `withoutDefaultRow` in src/chat/chatModel.ts.
+fn without_default_row(current: String, mut available: Vec<ModelChoice>) -> (String, Vec<ModelChoice>) {
+    let real = available.iter().find(|m| m.id == "default").and_then(|row| row.description.clone()).and_then(|named| {
+        let mut same = available.iter().filter(|m| m.id != "default" && (m.name == named || m.id == named));
+        same.next().filter(|_| same.next().is_none()).map(|m| m.id.clone())
+    });
+    let Some(real) = real else { return (current, available) };
+    available.retain(|m| m.id != "default");
+    (if current == "default" { real } else { current }, available)
 }
 
 /// The choices of a `select` config option, flat (`{ value, name,
@@ -396,6 +410,22 @@ mod tests {
         // The option went away.
         assert_eq!(thought_after_config_update(Some(&before), &json!([])), Some(None));
         assert_eq!(thought_after_config_update(None, &json!([])), None);
+    }
+
+    #[test]
+    fn claudes_default_row_gives_way_to_the_model_it_names() {
+        let list = |current: &str, named: &str| json!([{ "id": "model", "category": "model", "type": "select", "currentValue": current, "options": [
+            { "value": "default", "name": "Default (recommended)", "description": named },
+            { "value": "opus", "name": "Opus 5.6" },
+            { "value": "sonnet", "name": "Sonnet 5.6" },
+        ] }]);
+        let ids = |m: &ChatModels| m.available.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+        let models = models_from_config_options(&list("default", "Opus 5.6")).unwrap();
+        assert_eq!((models.current.as_str(), ids(&models)), ("opus", vec!["opus".to_string(), "sonnet".into()]));
+        assert_eq!(models_from_config_options(&list("sonnet", "Opus 5.6")).unwrap().current, "sonnet");
+        // Nobody else stands for it: the row stays.
+        let kept = models_from_config_options(&list("default", "claude-something-new")).unwrap();
+        assert_eq!((kept.current.as_str(), kept.available.len()), ("default", 3));
     }
 
     #[test]

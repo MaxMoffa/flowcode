@@ -402,6 +402,12 @@ export function setChatThought(chatId: string, value: string) {
     if (!ok) showToast(t("chatThoughtSendFailed"));
   });
 }
+/** Makes a model or mode what new chats of the agent start with (null: the agent's own again); the desktop's next chat list shows it. */
+export function setChatDefault(chatId: string, kind: "model" | "mode", value: string | null) {
+  void sendChecked({ t: "chatdefault", chatId, kind, value }).then((ok) => {
+    if (!ok) showToast(t("chatDefaultSendFailed"));
+  });
+}
 /** Pauses, resumes or stops the chat's goal; the desktop's `_flowcode/goal` event shows the result. Resolves once the desktop has the request. */
 export function setChatGoal(chatId: string, action: "pause" | "resume" | "clear"): Promise<void> {
   return sendChecked({ t: "chatgoal", chatId, action }).then((ok) => {

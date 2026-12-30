@@ -654,6 +654,18 @@ describe("the model list from events", () => {
     expect(liveModels(s.models, s.currentModelId)?.currentModelId).toBe("y");
   });
 
+  it("drops Claude's Default row in favour of the model it names", () => {
+    const options = (current: string, named: string) => [
+      { id: "model", category: "model", type: "select", currentValue: current, options: [{ value: "default", name: "Default (recommended)", description: named }, { value: "opus", name: "Opus 5.6" }, { value: "sonnet", name: "Sonnet 5.6" }] },
+    ];
+    const s = run([update({ sessionUpdate: "config_option_update", configOptions: options("default", "Opus 5.6") })]);
+    expect(s.currentModelId).toBe("opus");
+    expect(s.models?.availableModels.map((m) => m.modelId)).toEqual(["opus", "sonnet"]);
+    expect(configModels(options("sonnet", "Opus 5.6"))?.currentModelId).toBe("sonnet");
+    // Nobody else stands for it: the row stays.
+    expect(configModels(options("default", "claude-something-new"))).toMatchObject({ currentModelId: "default", availableModels: { length: 3 } });
+  });
+
   it("normalizes the backend's models and config options defensively", () => {
     expect(normalizeModels({ availableModels: [{ modelId: "a", name: "A" }, { name: "no id" }, null] })).toEqual({ currentModelId: "a", availableModels: [{ modelId: "a", name: "A" }] });
     expect(normalizeModels({ currentModelId: "a", availableModels: [] })).toBeNull();

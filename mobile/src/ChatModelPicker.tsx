@@ -8,6 +8,7 @@ import { tapFeedback } from "./haptics";
 import { t } from "./i18n";
 import { showToast } from "./remote";
 import { safeStorage } from "./store";
+import { StarIcon } from "./ChatModeIcons";
 import { CheckIcon, ChevronDownIcon, CloseIcon, Svg } from "./icons";
 
 const ChipIcon = ({ size = 18 }: { size?: number }) => (
@@ -51,6 +52,8 @@ export function ChatModelPicker({
   thought = null,
   busy,
   agent,
+  defaultId = null,
+  onDefault,
   onModel,
   onThought,
 }: {
@@ -60,6 +63,10 @@ export function ChatModelPicker({
   /** The thinking levels (more than one), shown under the models; the pill also shows the current one. */
   thought?: ChatThought | null;
   busy: boolean;
+  /** The model new chats of the agent start with; null when the desktop doesn't say. */
+  defaultId?: string | null;
+  /** Changes it (null: the agent's own again); absent when the desktop can't. */
+  onDefault?: (modelId: string | null) => void;
   onModel: (modelId: string) => void;
   onThought?: (value: string) => void;
 }) {
@@ -152,6 +159,29 @@ export function ChatModelPicker({
   const recentModels = models && grouped ? recents.map((id) => models.availableModels.find((m) => m.modelId === id)).filter((m): m is ChatModelOption => !!m) : [];
   const showRecents = !q && recentModels.length >= 2;
 
+  const tag = (m: ChatModelOption) => m.modelId === defaultId && <span className="chat-default-tag">{t("chatModelDefault")}</span>;
+  const star = (m: ChatModelOption) => {
+    if (!onDefault) return null;
+    const isDefault = m.modelId === defaultId;
+    const shown = grouped?.names.get(m.modelId) ?? m.name;
+    return (
+      <button
+        type="button"
+        className={"chat-mode-star" + (isDefault ? " on" : "")}
+        aria-pressed={isDefault}
+        aria-label={t(isDefault ? "chatModeClearDefault" : "chatModeSetDefault", { name: shown })}
+        // Like the rows: the search keeps its focus, so the list doesn't shift under the tap.
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          tapFeedback();
+          onDefault(isDefault ? null : m.modelId);
+        }}
+      >
+        <StarIcon filled={isDefault} />
+      </button>
+    );
+  };
+
   const renderCompact = (m: ChatModelOption, opts: { label?: string; old?: boolean } = {}) => {
     const on = m.modelId === models?.currentModelId;
     return (
@@ -159,11 +189,15 @@ export function ChatModelPicker({
         <button type="button" role="radio" aria-checked={on} className="chat-mode-pick chat-model-compact" {...pressProps(m)} onClick={tap(() => pick(m.modelId))}>
           <span className="chat-model-check">{on && <CheckIcon />}</span>
           <span className="chat-mode-text">
-            <span className="chat-model-compact-name">{grouped?.names.get(m.modelId) ?? m.name}</span>
+            <span className="chat-model-compact-name">
+              {grouped?.names.get(m.modelId) ?? m.name}
+              {tag(m)}
+            </span>
             {on && <span className="chat-model-compact-id">{m.modelId}</span>}
           </span>
           {opts.label && <span className="chat-model-compact-group">{opts.label}</span>}
         </button>
+        {star(m)}
       </div>
     );
   };
@@ -259,10 +293,14 @@ export function ChatModelPicker({
             >
               <span className="chat-model-check">{on && <CheckIcon />}</span>
               <span className="chat-mode-text">
-                <span className="chat-mode-name">{m.name}</span>
+                <span className="chat-mode-name">
+                  {m.name}
+                  {tag(m)}
+                </span>
                 {m.description && <span className="chat-mode-desc">{m.description}</span>}
               </span>
             </button>
+            {star(m)}
           </div>
         </Fragment>
       );

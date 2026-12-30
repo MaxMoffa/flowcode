@@ -217,7 +217,7 @@ export async function chatMockConnect() {
   await emit("remote://msgs", [{ t: "chats", chats: [...infos] }]);
 }
 
-export const chatMockCaps = ["chat", "agentViews", "agentInsight", "chatModel", "chatClear", "chatRename", "chatCloseTab", "chatCacheInfo", "chatGoal", "chatAttach", "chatConnectors"];
+export const chatMockCaps = ["chat", "agentViews", "agentInsight", "chatModel", "chatDefaults", "chatClear", "chatRename", "chatCloseTab", "chatCacheInfo", "chatGoal", "chatAttach", "chatConnectors"];
 
 export const mockViews = [
   {
@@ -235,7 +235,7 @@ export const mockViews = [
   },
 ];
 
-export function chatMock(msg: { t?: string; chatId?: string; text?: string; afterSeq?: number; optionId?: string | null; requestId?: string; action?: string; content?: Record<string, unknown>; cli?: string; cwd?: string; label?: string; modeId?: string; ptyId?: string; id?: string; on?: boolean } | undefined) {
+export function chatMock(msg: { t?: string; chatId?: string; text?: string; afterSeq?: number; optionId?: string | null; requestId?: string; action?: string; content?: Record<string, unknown>; cli?: string; cwd?: string; label?: string; modeId?: string; ptyId?: string; id?: string; on?: boolean; kind?: string; value?: string | null } | undefined) {
   if (!msg?.t) return;
   init();
   const { chatId = "" } = msg;
@@ -347,6 +347,11 @@ export function chatMock(msg: { t?: string; chatId?: string; text?: string; afte
         },
       };
       later(80, () => void emit("remote://msgs", [reply]));
+      break;
+    }
+    case "chatdefault": {
+      for (const i of infos) i.defaults = { ...(i.defaults as object | undefined), [String(msg.kind)]: msg.value ?? (msg.kind === "model" ? "opus" : "default") };
+      later(80, () => void emit("remote://msgs", [{ t: "chats", chats: [...infos] }]));
       break;
     }
     case "chatmode": {

@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { useOutsideClose } from "../hooks/useOutsideClose";
-import { readString, removeKey, writeString } from "../lib/storage";
 import type { AgentCli } from "../agents/cliInfo";
-import { CLI_INFO } from "../agents/cliInfo";
+import { DefaultStar, DefaultTag } from "./DefaultMark";
 import type { ChatSession } from "./useChat";
 
 type ModeKind = "ask" | "edit" | "plan" | "readonly" | "auto" | "bypass" | "code" | "chat" | "generic";
@@ -98,32 +97,17 @@ function ModeIcon({ kind, size }: { kind: ModeKind; size: number }) {
   );
 }
 
-const defaultKey = (agent: AgentCli) => `flowcode.chatDefaultMode.${agent}`;
-
-/** The composer's mode pill and the menu it opens upward. Also applies the
- * agent's default mode (if set) once to a brand-new session. */
+/** The composer's mode pill and the menu it opens upward. The default mode (what new chats start with) is marked on its row. */
 export default function ChatModeSelect({ chat, agent }: { chat: ChatSession; agent: AgentCli }) {
   const { t } = useI18n();
   const modes = chat.modes;
   const currentModeId = chat.model.currentModeId ?? modes?.currentModeId ?? null;
   const [open, setOpen] = useState(false);
-  const [defaultId, setDefaultId] = useState<string | null>(() => readString(defaultKey(agent)));
+  const defaultId = chat.defaults?.mode ?? null;
   const anchorRef = useRef<HTMLDivElement>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   useOutsideClose(open, [anchorRef], () => setOpen(false), { escape: true });
-
-  // Apply the stored default once per new session, before the user picks one.
-  const appliedRef = useRef<string | null>(null);
-  const { chatId, resumed, phase } = chat;
-  const hasModes = !!modes;
-  useEffect(() => {
-    if (!chatId || !hasModes || resumed || phase !== "ready" || appliedRef.current === chatId) return;
-    appliedRef.current = chatId;
-    const stored = readString(defaultKey(agent));
-    if (stored && stored !== chat.modes?.currentModeId && chat.modes?.availableModes.some((m) => m.id === stored)) chat.setMode(stored);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chatId, hasModes, resumed, phase, agent]);
 
   useEffect(() => {
     if (!open) return;
@@ -136,22 +120,13 @@ export default function ChatModeSelect({ chat, agent }: { chat: ChatSession; age
   if (!modes || modes.availableModes.length === 0) return null;
   const currentMode = modes.availableModes.find((m) => m.id === currentModeId);
   const pillKind = currentMode ? kindOf(currentMode.id, currentMode.name) : "generic";
-  const agentLabel = CLI_INFO[agent]?.label ?? agent;
 
   const close = () => {
     setOpen(false);
     pillRef.current?.focus();
   };
 
-  const toggleDefault = (id: string) => {
-    if (defaultId === id) {
-      removeKey(defaultKey(agent));
-      setDefaultId(null);
-    } else {
-      writeString(defaultKey(agent), id);
-      setDefaultId(id);
-    }
-  };
+  const toggleDefault = (id: string) => chat.setDefault?.("mode", defaultId === id ? null : id);
 
   const onMenuKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []);
@@ -204,7 +179,6 @@ export default function ChatModeSelect({ chat, agent }: { chat: ChatSession; age
             const kind = kindOf(mode.id, mode.name);
             const selected = mode.id === currentModeId;
             const isDefault = mode.id === defaultId;
-            const starLabel = isDefault ? t("chat.mode.clearDefault", { agent: agentLabel }) : t("chat.mode.setDefault", { agent: agentLabel });
             return (
               <div key={mode.id} className={`chat-mode-row is-${kind}${selected ? " is-selected" : ""}${isDefault ? " is-default" : ""}`}>
                 <button
@@ -223,15 +197,14 @@ export default function ChatModeSelect({ chat, agent }: { chat: ChatSession; age
                     <ModeIcon kind={kind} size={16} />
                   </span>
                   <span className="chat-mode-text">
-                    <span className="chat-mode-title">{mode.name}</span>
+                    <span className="chat-mode-title">
+                      {mode.name}
+                      {isDefault && <DefaultTag kind="mode" />}
+                    </span>
                     {mode.description && <span className="chat-mode-desc">{mode.description}</span>}
                   </span>
                 </button>
-                <button type="button" tabIndex={-1} className="chat-mode-star" title={starLabel} aria-label={starLabel} aria-pressed={isDefault} onClick={() => toggleDefault(mode.id)}>
-                  <svg viewBox="0 0 24 24" width="15" height="15" fill={isDefault ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" />
-                  </svg>
-                </button>
+                {chat.setDefault && <DefaultStar kind="mode" on={isDefault} agent={agent} onToggle={() => toggleDefault(mode.id)} />}
               </div>
             );
           })}

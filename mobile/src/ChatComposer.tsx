@@ -4,7 +4,7 @@ import { useChatConnectors } from "./useChatConnectors";
 import { ComposerPlus } from "./ComposerPlus";
 import type { ChatCommand, ChatModels, ChatModes, ChatThought } from "../../src/chat/chatTypes";
 import { buildMenu, commandText, displayName, type MenuEntry } from "../../src/chat/commandMenu";
-import { goalEnded, type ChatGoal as Goal, type ChatItem, type GoalAction } from "../../src/chat/chatModel";
+import { goalEnded, type ChatDefaults, type ChatGoal as Goal, type ChatItem, type GoalAction } from "../../src/chat/chatModel";
 import { CommandChip } from "../../src/chat/CommandChip";
 import { AdaptiveSheet } from "./AdaptiveSheet";
 import { useBackHandler, useEscape } from "./back";
@@ -14,7 +14,7 @@ import { buzz, tapFeedback } from "./haptics";
 import { t } from "./i18n";
 import { ModeIcon, StarIcon } from "./ChatModeIcons";
 import { ChatModelPicker } from "./ChatModelPicker";
-import { getDefaultMode, isRiskyKind, modeKind, setDefaultMode } from "./chatModeDefaults";
+import { isRiskyKind, modeKind } from "./chatModeKind";
 import { BackIcon, CloseIcon, SendIcon, StopIcon, Svg } from "./icons";
 import { onChatGone } from "./chatGone";
 import { AttachStrip, useAttachments } from "./useAttachments";
@@ -173,7 +173,7 @@ interface ChatComposerProps {
   onOpen?: () => void;
   onDraftChange?: (hasDraft: boolean) => void;
   chatId: string;
-  /** The agent CLI, which the default mode is kept per. */
+  /** The agent CLI, which recent models are kept per. */
   agent: string;
   busy: boolean;
   modes: ChatModes | null;
@@ -184,6 +184,10 @@ interface ChatComposerProps {
   /** The thinking levels the agent offers (more than one), shown in the model drawer. */
   thought?: ChatThought | null;
   onThought?: (value: string) => void;
+  /** What new chats of the agent start with, as the desktop says; null from an older one. */
+  defaults?: ChatDefaults | null;
+  /** Changes it (null: the agent's own again); absent when the desktop can't. */
+  onDefault?: (kind: "model" | "mode", value: string | null) => void;
   onSend: (text: string, files: ChatAttachmentRef[]) => void;
   /** Hold on send while the agent works: queue the message and force it now (the desktop's Ctrl+Enter). */
   onSendNow?: (text: string, files: ChatAttachmentRef[]) => void;
@@ -227,6 +231,8 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
   thought = null,
   onModel,
   onThought,
+  defaults = null,
+  onDefault,
   onSend,
   onSendNow,
   onStop,
@@ -273,7 +279,6 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
   const connectorsOn = useRemoteSelector((s) => !!s.host?.caps.includes("chatConnectors"));
   const conns = useChatConnectors(chatId, connectorsOn && plusOpen);
   const [modeOpen, setModeOpen] = useState(false);
-  const [defaultMode, setDefault] = useState(() => getDefaultMode(agent));
   const [picked, setPicked] = useState<MenuEntry | null>(() => pickedDrafts.get(chatId) ?? null);
   /** The "/" button over a draft that already has text: the list opens and the text stays, as the instructions. */
   const [forced, setForced] = useState(false);
@@ -520,7 +525,7 @@ ${latest.current}` : added);
                   <div className="chat-pick-body" role="radiogroup" aria-label={t("chatModes")}>
                     {modes.availableModes.map((m) => {
                       const kind = modeKind(m);
-                      const isDefault = defaultMode === m.id;
+                      const isDefault = defaults?.mode === m.id;
                       return (
                         <div key={m.id} className={"chat-mode-row" + (m.id === current.id ? " on" : "") + (isRiskyKind(kind) ? " risky" : "")}>
                           <button
@@ -538,24 +543,25 @@ ${latest.current}` : added);
                               <ModeIcon kind={kind} />
                             </span>
                             <span className="chat-mode-text">
-                              <span className="chat-mode-name">{m.name}</span>
+                              <span className="chat-mode-name">
+                                {m.name}
+                                {isDefault && <span className="chat-default-tag">{t("chatModeDefault")}</span>}
+                              </span>
                               {m.description && <span className="chat-mode-desc">{m.description}</span>}
                             </span>
                           </button>
-                          <button
+                          {onDefault && <button
                             type="button"
                             className={"chat-mode-star" + (isDefault ? " on" : "")}
                             aria-pressed={isDefault}
                             aria-label={isDefault ? t("chatModeClearDefault", { name: m.name }) : t("chatModeSetDefault", { name: m.name })}
                             onClick={() => {
                               tapFeedback();
-                              const next = isDefault ? null : m.id;
-                              setDefaultMode(agent, next);
-                              setDefault(next);
+                              onDefault("mode", isDefault ? null : m.id);
                             }}
                           >
                             <StarIcon filled={isDefault} />
-                          </button>
+                          </button>}
                         </div>
                       );
                     })}
@@ -566,7 +572,7 @@ ${latest.current}` : added);
                 </button>
               </div>
             ) : null}
-            {onModel && onThought && <ChatModelPicker models={models} agent={agent} thought={thought} busy={busy} onModel={onModel} onThought={onThought} />}
+            {onModel && onThought && <ChatModelPicker models={models} agent={agent} thought={thought} busy={busy} defaultId={defaults?.model ?? null} onDefault={onDefault && ((id) => onDefault("model", id))} onModel={onModel} onThought={onThought} />}
           </div>
           <button type="button" {...keepFocus} tabIndex={-1} className={"chat-slash" + (menu ? " on" : "")} aria-label={t("chatCmdTitle")} aria-expanded={menu !== null} onClick={toggleMenu}>/</button>
           </div>

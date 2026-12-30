@@ -65,6 +65,7 @@ pub(super) fn check(msg: &ClientMsg, scope: &dyn Scope) -> Verdict {
         | ClientMsg::ChatMode { chat_id, .. }
         | ClientMsg::ChatModel { chat_id, .. }
         | ClientMsg::ChatThought { chat_id, .. }
+        | ClientMsg::ChatDefault { chat_id, .. }
         | ClientMsg::ChatGoal { chat_id, .. }
         | ClientMsg::ChatTerminal { chat_id }
         | ClientMsg::ChatRename { chat_id, .. }

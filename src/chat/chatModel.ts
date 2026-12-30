@@ -506,7 +506,28 @@ export function normalizeModels(raw: unknown): ChatModels | null {
     (x): x is ChatModelOption => !!x && typeof x.modelId === "string" && x.modelId !== "" && typeof x.name === "string",
   );
   if (availableModels.length === 0) return null;
-  return { currentModelId: str(m.currentModelId) ?? availableModels[0].modelId, availableModels };
+  return withoutDefaultRow({ currentModelId: str(m.currentModelId) ?? availableModels[0].modelId, availableModels });
+}
+
+/** Claude lists "Default" beside the model it stands for, naming that model in its description: the real one takes the row's place. Kept when no single model matches. The backend does the same (`without_default_row`); here for raw agent updates and older hosts. */
+function withoutDefaultRow(models: ChatModels): ChatModels {
+  const named = models.availableModels.find((m) => m.modelId === "default")?.description;
+  const same = named ? models.availableModels.filter((m) => m.modelId !== "default" && (m.name === named || m.modelId === named)) : [];
+  if (same.length !== 1) return models;
+  return { currentModelId: models.currentModelId === "default" ? same[0].modelId : models.currentModelId, availableModels: models.availableModels.filter((m) => m.modelId !== "default") };
+}
+
+/** What a new chat of an agent starts with, among what the chat offers; null: unknown. */
+export interface ChatDefaults {
+  model: string | null;
+  mode: string | null;
+}
+
+/** The backend's `{ model, mode }`, checked; null from a host that doesn't say. */
+export function normalizeDefaults(raw: unknown): ChatDefaults | null {
+  if (!raw || typeof raw !== "object") return null;
+  const d = raw as Record<string, unknown>;
+  return { model: str(d.model), mode: str(d.mode) };
 }
 
 /** The backend's normalized thinking levels (`{ currentId, available }`, the `_flowcode/thought` params and `ChatInfo.thought`), checked; null when there are none (`available: []` = the agent offers no level any more). */
@@ -542,7 +563,7 @@ export function configModels(configOptions: unknown): ChatModels | null {
     const e = (typeof entry === "object" && entry !== null ? entry : {}) as Record<string, unknown>;
     return Array.isArray(e.options) ? e.options.flatMap((v) => choice(v, str(e.name) ?? str(e.group))) : choice(entry, null);
   });
-  return availableModels.length > 0 ? { currentModelId, availableModels } : null;
+  return availableModels.length > 0 ? withoutDefaultRow({ currentModelId, availableModels }) : null;
 }
 
 /** The announced models with the live current one (from events) over the announced one; null when there is no choice to make (fewer than two models). */
@@ -917,9 +938,9 @@ function applyUpdate(state: ChatModelState, update: ChatUpdate, seq: number, at:
     case "current_mode_update":
       return { ...state, currentModeId: (update.currentModeId as string) ?? state.currentModeId };
     case "config_option_update": {
-      const modelId = configModelValue(update.configOptions);
       // The list too when the option carries it (the backend's `_flowcode/model` that follows says the same).
       const models = configModels(update.configOptions);
+      const modelId = models?.currentModelId ?? configModelValue(update.configOptions);
       if (modelId === null || (modelId === state.currentModelId && !models)) return state;
       return { ...state, currentModelId: modelId, ...(models ? { models } : {}) };
     }

@@ -149,6 +149,11 @@ pub(crate) fn home_for_cwd(cwd: &str) -> Option<std::path::PathBuf> {
     child_identity(cwd).map(|r| r.home)
 }
 
+/// The account whose folder `cwd` is in; `None` without accounts or outside every account's folder.
+pub(crate) fn account_of_cwd(cwd: &str) -> Option<String> {
+    users_mode().then(|| confine::home_owner(cwd)).flatten()
+}
+
 /// The home a terminal's account has (see `homectx`): `None` without accounts.
 pub(crate) fn pty_home(pty_id: &str) -> Option<std::path::PathBuf> {
     if !users_mode() {

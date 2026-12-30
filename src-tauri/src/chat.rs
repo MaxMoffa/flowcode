@@ -28,6 +28,7 @@ mod waits;
 mod attachments;
 mod cline;
 mod commands;
+mod defaults;
 mod errors;
 mod flow_view;
 mod hibernate;
@@ -45,6 +46,7 @@ pub(crate) use flow_view::{ChatWatch, PendingPermission};
 #[cfg(test)]
 pub(crate) use flow_view::{CallNote, ErrorNote, PermissionOption};
 pub use commands::*;
+pub use defaults::*;
 use errors::*;
 use hibernate::*;
 #[cfg(windows)]
@@ -328,6 +330,8 @@ pub(crate) struct ChatSummary {
     pub models: Option<Value>,
     /// The normalized thinking levels (`ThoughtLevels::to_json`), when the agent offers any.
     pub thought: Option<Value>,
+    /// What a new chat of the agent starts with (`Chat::defaults_json`).
+    pub defaults: Value,
     /// The WSL distro the agent runs in; `None` on Windows.
     pub wsl_distro: Option<String>,
     pub status: ChatStatus,

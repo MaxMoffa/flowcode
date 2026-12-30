@@ -6,6 +6,7 @@ import { readJson, writeJson } from "../lib/storage";
 import type { ChatModelOption } from "./chatTypes";
 import { GROUP_MIN, groupModels, matchesModel } from "./modelGroups";
 import { splitModelVersions } from "./modelVersions";
+import { DefaultStar, DefaultTag } from "./DefaultMark";
 import type { HandoffPanelSlot } from "../agentViews/types";
 import type { ChatSession } from "./useChat";
 
@@ -34,7 +35,7 @@ function ChipIcon({ size }: { size: number }) {
 /** The composer's model pill (beside the mode one) and the menu it opens
  * upward: the models, then the thinking level. Hidden unless the agent offers
  * a choice of either (with levels only, the pill shows just the level). */
-export default function ChatModelSelect({ chat, agent, renderHandoff }: { chat: Pick<ChatSession, "models" | "setModel" | "model" | "thought" | "setThought">; agent: AgentCli; /** The "continue with another agent" panel, opened by the menu's last row in the menu's own place. */ renderHandoff?: HandoffPanelSlot }) {
+export default function ChatModelSelect({ chat, agent, renderHandoff }: { chat: Pick<ChatSession, "defaults" | "setDefault" | "models" | "setModel" | "model" | "thought" | "setThought">; agent: AgentCli; /** The "continue with another agent" panel, opened by the menu's last row in the menu's own place. */ renderHandoff?: HandoffPanelSlot }) {
   const { t } = useI18n();
   const models = chat.models;
   const thought = chat.thought;
@@ -75,6 +76,9 @@ export default function ChatModelSelect({ chat, agent, renderHandoff }: { chat: 
 
   if ((!models || !split) && !thought) return null;
   const currentId = models?.currentModelId ?? null;
+  const defaultId = chat.defaults?.model ?? null;
+  const toggleDefault = (id: string) => chat.setDefault?.("model", defaultId === id ? null : id);
+  const star = (id: string) => chat.setDefault && <DefaultStar kind="model" on={id === defaultId} agent={agent} onToggle={() => toggleDefault(id)} />;
   const current = models?.availableModels.find((m) => m.modelId === currentId);
   const level = thought ? (thought.available.find((l) => l.id === thought.currentId) ?? null) : null;
   const busy = chat.model.status === "busy" || chat.model.status === "waiting";
@@ -143,6 +147,13 @@ export default function ChatModelSelect({ chat, agent, renderHandoff }: { chat: 
       }
       return;
     }
+    // D marks the row as the default; with a search box plain letters go there, so it takes Ctrl.
+    const rowId = active?.dataset.modelId;
+    if (rowId && e.key.toLowerCase() === "d" && !e.altKey && !e.metaKey && (e.ctrlKey || !input)) {
+      e.preventDefault();
+      toggleDefault(rowId);
+      return;
+    }
     const isHeader = !!active?.classList.contains("chat-model-grp");
     const groupKey = active?.dataset.groupKey;
     if (isHeader && groupKey && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
@@ -205,11 +216,12 @@ export default function ChatModelSelect({ chat, agent, renderHandoff }: { chat: 
       return (
         <Fragment key={m.modelId}>
           {newGroup && <div className="chat-model-group">{m.group}</div>}
-          <div className={`chat-mode-row${selected ? " is-selected" : ""}`}>
+          <div className={`chat-mode-row${selected ? " is-selected" : ""}${m.modelId === defaultId ? " is-default" : ""}`}>
             <button
               type="button"
               role="menuitemradio"
               aria-checked={selected}
+              data-model-id={m.modelId}
               className="chat-mode-item"
               onClick={() => {
                 close();
@@ -220,10 +232,14 @@ export default function ChatModelSelect({ chat, agent, renderHandoff }: { chat: 
                 {selected ? "✓" : ""}
               </span>
               <span className="chat-mode-text">
-                <span className="chat-mode-title">{m.name}</span>
+                <span className="chat-mode-title">
+                  {m.name}
+                  {m.modelId === defaultId && <DefaultTag kind="model" />}
+                </span>
                 {m.description && <span className="chat-mode-desc">{m.description}</span>}
               </span>
             </button>
+            {star(m.modelId)}
           </div>
         </Fragment>
       );
@@ -232,13 +248,14 @@ export default function ChatModelSelect({ chat, agent, renderHandoff }: { chat: 
   const renderCompact = (m: ChatModelOption, opts: { label?: string; old?: boolean; groupKey?: string } = {}) => {
     const selected = m.modelId === currentId;
     return (
-      <div key={m.modelId} className={`chat-mode-row${selected ? " is-selected" : ""}${opts.old ? " is-old" : ""}`}>
+      <div key={m.modelId} className={`chat-mode-row${selected ? " is-selected" : ""}${opts.old ? " is-old" : ""}${m.modelId === defaultId ? " is-default" : ""}`}>
         <button
           type="button"
           role="menuitemradio"
           aria-checked={selected}
           className="chat-mode-item chat-model-compact"
           title={m.description ?? m.modelId}
+          data-model-id={m.modelId}
           data-group-key={opts.groupKey}
           onClick={() => pick(m.modelId)}
         >
@@ -246,8 +263,10 @@ export default function ChatModelSelect({ chat, agent, renderHandoff }: { chat: 
             {selected ? "✓" : ""}
           </span>
           <span className="chat-model-compact-name">{grouped?.names.get(m.modelId) ?? m.name}</span>
+          {m.modelId === defaultId && <DefaultTag kind="model" />}
           {opts.label && <span className="chat-model-compact-group">{opts.label}</span>}
         </button>
+        {star(m.modelId)}
       </div>
     );
   };

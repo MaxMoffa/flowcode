@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flowcode · Modello e modalità: il predefinito</title>
+<style>
+  :root { --sans:"IBM Plex Sans","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+  .dark { --page:#120e0b; --fg:#e7d8c5; --muted:#a08a6f; --border:rgba(232,184,128,.14); --strong:rgba(231,216,197,.22); --accent:#9db984; --on:#0e0a07; --warn:#d1a752; --bg:#1a1511; --menu:#2a231d; --sheet:#292420; --hover:rgba(232,184,128,.08); --card:#211b16; --track:#4a4239; --scrim:rgba(0,0,0,.45); color-scheme:dark; }
+  .light { --page:#efe8db; --fg:#3a2b17; --muted:#7a6448; --border:rgba(120,80,36,.18); --strong:rgba(58,43,23,.28); --accent:#4f6e3a; --on:#fffdf9; --warn:#8a6a1f; --bg:#f7f2e8; --menu:#fffdf9; --sheet:#fffdf9; --hover:rgba(140,88,32,.08); --card:#fffaf1; --track:#d8cbb6; --scrim:rgba(58,43,23,.28); color-scheme:light; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--fg); font:14px/1.5 var(--sans); }
+  button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; text-align:left; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .wrap { max-width:1120px; margin:0 auto; padding:0 24px; }
+  h1 { font-size:24px; font-weight:600; margin:32px 0 6px; }
+  h2 { font-size:18px; font-weight:600; margin:0 0 4px; }
+  h2 span { margin-left:8px; color:var(--accent); font-size:13px; font-weight:500; }
+  p { margin:0 0 10px; max-width:760px; }
+  .mut { color:var(--muted); }
+  section { padding:36px 0 8px; }
+  code { font:.88em ui-monospace,Consolas,monospace; background:var(--hover); padding:1px 4px; border-radius:4px; }
+
+  .bar { position:sticky; top:0; z-index:9; background:var(--page); border-bottom:1px solid var(--border); padding:10px 0; margin-top:16px; }
+  .bar .wrap { display:flex; flex-wrap:wrap; gap:8px 20px; align-items:center; }
+  .sw { display:inline-flex; gap:2px; }
+  .sw button, .act { padding:5px 11px; border-radius:7px; }
+  .sw button:hover, .act:hover { background:var(--hover); }
+  .sw button[aria-pressed=true] { background:color-mix(in srgb,var(--accent) 18%,transparent); font-weight:600; }
+  .act { border:1px solid var(--border); }
+  #state { margin-left:auto; color:var(--muted); font-size:13px; }
+  #state b { color:var(--fg); font-weight:600; }
+
+  .pair { display:grid; grid-template-columns:minmax(0,1fr) 372px; gap:28px; margin-top:16px; align-items:start; }
+  .pair h3 { margin:0 0 6px; font-size:13px; font-weight:500; color:var(--muted); }
+  @media (max-width:900px) { .pair { grid-template-columns:minmax(0,1fr); } .wrap { padding:0 14px; } }
+  .stage { position:relative; height:600px; overflow:hidden; border:1px solid var(--border); border-radius:14px; background:var(--bg); }
+  .phone .stage { height:660px; border-radius:32px; max-width:372px; }
+
+  /* desktop */
+  .comp { position:absolute; left:20px; right:20px; bottom:18px; border:1px solid var(--border); border-radius:18px; background:var(--card); padding:13px 16px 10px; }
+  .comp .ph { color:var(--muted); margin-bottom:12px; }
+  .pills { display:flex; gap:6px; }
+  .pill { display:inline-flex; align-items:center; gap:7px; height:32px; padding:0 12px; border-radius:16px; background:var(--hover); font-size:13px; white-space:nowrap; }
+  .pill.on { box-shadow:inset 0 0 0 1px var(--strong); }
+  .menu { position:absolute; left:20px; bottom:122px; width:340px; max-width:calc(100% - 40px); padding:6px; border:1px solid var(--border); border-radius:10px; background:var(--menu); box-shadow:0 10px 30px rgba(0,0,0,.2); }
+  .cap { padding:4px 8px 6px; color:var(--muted); font-size:12px; font-weight:600; }
+  .row { --t:var(--accent); position:relative; display:flex; align-items:center; border-radius:8px; }
+  .row.risk { --t:var(--warn); }
+  .row:hover, .row:focus-within { background:var(--hover); }
+  .row.sel { background:color-mix(in srgb,var(--t) 13%,transparent); }
+  .pick { flex:1; min-width:0; display:flex; align-items:center; gap:10px; padding:8px 4px 8px 10px; border-radius:8px; }
+  .chk { flex:none; width:16px; color:var(--accent); display:grid; place-items:center; }
+  .ico { flex:none; width:28px; height:28px; border-radius:7px; display:grid; place-items:center; color:var(--t); background:color-mix(in srgb,var(--t) 16%,transparent); }
+  .txt { flex:1; min-width:0; }
+  .nm { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; }
+  .ds { color:var(--muted); font-size:11.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tag { flex:none; padding:1px 7px; border-radius:99px; font-size:11px; font-weight:500; color:var(--accent); background:color-mix(in srgb,var(--accent) 15%,transparent); }
+  .star { flex:none; display:grid; place-items:center; width:30px; height:30px; margin-right:4px; border-radius:6px; color:var(--muted); opacity:0; }
+  .row:hover .star, .row:focus-within .star, .star.on { opacity:1; }
+  .star.on { color:var(--accent); }
+  .star:hover { background:var(--hover); color:var(--fg); }
+  .sep { height:1px; margin:5px 0; background:var(--border); }
+  .older { display:flex; justify-content:space-between; width:100%; padding:7px 12px 7px 36px; color:var(--muted); font-size:12.5px; }
+  .think { padding:8px 10px 6px; border-top:1px solid var(--border); margin-top:4px; font-size:12px; color:var(--muted); }
+  .think div:first-child { display:flex; justify-content:space-between; } .think b { color:var(--fg); }
+  .line { position:relative; height:3px; margin:12px 6px 8px; border-radius:3px; background:linear-gradient(90deg,var(--accent) 66%,var(--track) 66%); }
+  .line::after { content:""; position:absolute; left:66%; top:-6px; width:15px; height:15px; margin-left:-7px; border-radius:50%; background:var(--accent); }
+
+  /* B */
+  .fdef { display:flex; align-items:center; gap:10px; margin-top:4px; padding:9px 8px 6px 10px; border-top:1px solid var(--border); font-size:12.5px; color:var(--muted); }
+  .fdef span { flex:1; min-width:0; } .fdef b { white-space:nowrap; color:var(--fg); font-weight:600; }
+  .btn { flex:none; padding:5px 11px; border-radius:7px; background:var(--accent); color:var(--on); font-weight:600; font-size:12.5px; }
+  /* C */
+  .seg { display:flex; padding:3px; margin:2px 2px 8px; border-radius:9px; background:var(--hover); }
+  .seg button { flex:1; text-align:center; padding:5px 8px; border-radius:7px; font-size:12.5px; color:var(--muted); }
+  .seg button[aria-pressed=true] { background:var(--menu); color:var(--fg); font-weight:600; box-shadow:0 0 0 1px var(--border); }
+
+  /* phone */
+  .scrim { position:absolute; inset:0; background:var(--scrim); }
+  .sheet { position:absolute; left:0; right:0; bottom:0; max-height:94%; overflow-y:auto; border-top:1px solid var(--strong); border-radius:28px 28px 0 0; background:var(--sheet); padding-bottom:14px; }
+  .grab { width:38px; height:4px; margin:10px auto 2px; border-radius:9px; background:var(--strong); }
+  .sheet h4 { margin:0; padding:10px 18px 8px; font-size:19px; font-weight:650; }
+  .sheet .row { border-radius:0; min-height:58px; border-top:1px solid var(--border); }
+  .sheet .row.sel { box-shadow:inset 3px 0 0 var(--t); }
+  .sheet .row:not(.sel):hover { background:none; }
+  .sheet .pick { gap:12px; padding:9px 4px 9px 16px; }
+  .sheet .nm { font-size:15px; } .sheet .ds { font-size:12.5px; } .sheet .tag { font-size:12px; }
+  .sheet .ico { width:34px; height:34px; border-radius:10px; }
+  .sheet .star { opacity:1; width:52px; height:52px; margin:0; }
+  .sheet .older { padding:13px 18px 13px 44px; font-size:14px; border-top:1px solid var(--border); }
+  .sheet .think { padding:13px 18px 8px; margin:0; font-size:12.5px; }
+  .sheet .fdef { padding:13px 16px 6px 18px; font-size:13.5px; margin:0; } .sheet .btn { padding:11px 15px; border-radius:12px; font-size:14px; }
+  .sheet .seg { margin:2px 16px 12px; border-radius:13px; } .sheet .seg button { padding:10px; border-radius:10px; font-size:14px; } .sheet .seg button[aria-pressed=true] { background:var(--bg); }
+  .sheet .sep, .sheet .cap { display:none; }
+
+  .facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 40px; margin:12px 0 0; max-width:900px; font-size:13.5px; }
+  .facts div { padding:4px 0; } @media (max-width:700px) { .facts { grid-template-columns:1fr; } }
+  table { border-collapse:collapse; width:100%; font-size:13.5px; } td,th { padding:9px 16px 9px 0; text-align:left; vertical-align:top; border-bottom:1px solid var(--border); } th { color:var(--muted); font-weight:500; }
+  .scroll { overflow-x:auto; } li { margin:5px 0; max-width:760px; } footer { height:48px; }
+</style>
+</head>
+<body class="dark">
+<div class="wrap">
+  <h1>Modello e modalità: il predefinito</h1>
+  <p>Ogni modello compare una volta sola. Il predefinito diventa un segno sulla sua riga, uguale per modelli e modalità, su desktop e telefono.</p>
+  <p class="mut">I menu sono cliccabili e condividono lo stato: cambia una scelta e guarda come la mostra ogni variante. «Nuova chat» riparte dal predefinito.</p>
+</div>
+<div class="bar"><div class="wrap">
+  <div class="sw" id="kind"><button data-v="model">Modello</button><button data-v="mode">Modalità</button></div>
+  <button class="act" id="new">Nuova chat</button>
+  <button class="act" id="reset">Azzera predefinito</button>
+  <div class="sw" id="theme"><button data-v="dark">Scuro</button><button data-v="light">Chiaro</button></div>
+  <div id="state" aria-live="polite"></div>
+</div></div>
+
+<div class="wrap">
+  <section><h2>Adesso</h2>
+    <p id="nowtext"></p>
+    <div class="pair" data-var="now"></div>
+  </section>
+  <section><h2>A · Segno sulla riga<span>Consigliata</span></h2>
+    <p>Etichetta «Predefinito» accanto al nome. La stella sulle altre righe sposta il predefinito senza toccare la chat aperta: su desktop appare al passaggio del mouse, su telefono è sempre visibile.</p>
+    <div class="pair" data-var="A"></div>
+    <div class="facts"><div><b>Pro:</b> un clic solo, il gesto esiste già nelle modalità, scegliere un modello chiude il menu come oggi.</div><div><b>Contro:</b> su telefono resta una colonna di stelle.</div></div>
+  </section>
+  <section><h2>B · Proposta in fondo</h2>
+    <p>Nessuna stella. Se la chat usa qualcosa di diverso dal predefinito, in fondo al menu compare il pulsante per usarlo anche nelle nuove chat.</p>
+    <div class="pair" data-var="B"></div>
+    <div class="facts"><div><b>Pro:</b> righe pulite, frase esplicita, bersaglio grande sul telefono.</div><div><b>Contro:</b> il menu deve restare aperto dopo la scelta, e per cambiare predefinito devi cambiare anche la chat.</div></div>
+  </section>
+  <section><h2>C · Questa chat o nuove chat</h2>
+    <p>Un selettore in cima decide a cosa si applica la scelta. L'elenco è lo stesso nelle due viste.</p>
+    <div class="pair" data-var="C"></div>
+    <div class="facts"><div><b>Pro:</b> distinzione impossibile da fraintendere.</div><div><b>Contro:</b> un controllo in più in un menu che si apre spesso, e il rischio di scegliere nella vista sbagliata.</div></div>
+  </section>
+
+  <section><h2>Regole comuni alle tre varianti</h2>
+    <div class="scroll"><table>
+      <tr><th></th><th>Oggi</th><th>Proposta</th></tr>
+      <tr><td>Riga doppia</td><td>Claude invia «Default» più il modello vero</td><td>Solo il modello vero, segnato come predefinito</td></tr>
+      <tr><td>Modello delle nuove chat</td><td>Desktop: l'ultimo scelto, senza dirlo. Telefono: nessuna regola propria</td><td>Il predefinito. Provare un modello in una chat non cambia le successive</td></tr>
+      <tr><td>Modalità delle nuove chat</td><td>Stella, salvata a parte su PC e telefono</td><td>Stesso segno dei modelli, stesso valore su PC e telefono</td></tr>
+      <tr><td>Nessuna scelta fatta</td><td>Riga «Default» selezionata</td><td>Il segno sta sul modello consigliato dall'agente e lo segue se cambia</td></tr>
+      <tr><td>Ragionamento</td><td>Ultimo livello usato</td><td>Salvato insieme al modello predefinito</td></tr>
+      <tr><td>Predefinito non più disponibile</td><td>Ignorato in silenzio</td><td>Si torna al consigliato dall'agente</td></tr>
+    </table></div>
+  </section>
+  <section><h2>Come si toglie la riga doppia</h2>
+    <ul>
+      <li>La riga <code>default</code> di Claude viene tolta da Flowcode, quando il modello che rappresenta è già in elenco. Se la chat la usava, risulta selezionato il modello vero.</li>
+      <li>Se Flowcode non riconosce il modello dietro a «Default», lascia la riga: in quel caso è l'unica voce che lo rappresenta.</li>
+      <li>L'adapter di Claude 0.101.0 saprebbe toglierla da sé con la capacità <code>recommendedValue</code>. Non la usiamo: imporrebbe anche il ragionamento «medium» a chi non ha scelto un livello.</li>
+      <li>Per tutti gli agenti, il consigliato è il modello con cui parte una chat nuova.</li>
+    </ul>
+  </section>
+  <footer></footer>
+</div>
+
+<script>
+const DATA = {
+  model: { title:"Modello", rec:"opus", items:[
+    ["opus","Opus 5.6","Per lavori complessi"],["sonnet","Sonnet 5.6","Per il lavoro di tutti i giorni"],["haiku","Haiku 5.5","Risposte rapide"],["fable","Fable 5.2","Per i compiti più difficili"]] },
+  mode: { title:"Modalità di lavoro", rec:"ask", items:[
+    ["ask","Manual","Chiede prima di agire"],["edit","Accept edits","Accetta le modifiche ai file"],["plan","Plan","Prepara un piano, non modifica"],["auto","Auto","Decide da sé cosa chiedere"],["bypass","Bypass permissions","Salta tutti i controlli"]] },
+};
+const ICON = {
+  ask:'<path d="M8 13V5.5a1.5 1.5 0 013 0V12M11 11V4a1.5 1.5 0 013 0v8M14 11V6a1.5 1.5 0 013 0v8c0 4-2.5 6-5.5 6S7 18.5 5.5 15.5L4 12.5a1.4 1.4 0 012.4-1.4L8 13"/>',
+  edit:'<path d="M4 20l1-4L15.5 5.5a2.1 2.1 0 013 3L8 19zM14 7l3 3M14 20l2 2 5-5"/>',
+  plan:'<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/>',
+  auto:'<path d="M4 20L15 9M14 4l1 2 2 1-2 1-1 2-1-2-2-1 2-1zM19 12l.7 1.3L21 14l-1.3.7L19 16l-.7-1.3L17 14l1.3-.7z"/>',
+  bypass:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  chip:'<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M10 10h4v4h-4zM9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>',
+  star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+  check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+};
+const svg = (n, s = 16, fill = "none") => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="${fill}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
+
+const S = { kind:"model", theme:"dark", scope:"chat", cur:{ model:"sonnet", mode:"ask" }, def:{ model:null, mode:"plan" } };
+const eff = k => S.def[k] ?? DATA[k].rec;
+const nameOf = (k, id) => DATA[k].items.find(i => i[0] === id)[1];
+
+function row(v, k, [id, name, desc], phone) {
+  const isDef = eff(k) === id, forNew = v === "C" && S.scope === "new";
+  const sel = forNew ? isDef : S.cur[k] === id;
+  const now = v === "now";
+  const tag = !now && isDef && !forNew ? '<span class="tag">Predefinito</span>' : "";
+  const filled = now ? S.def[k] === id : isDef;
+  const star = (now && k === "mode") || v === "A"
+    ? `<button class="star${filled ? " on" : ""}" data-def="${id}" aria-pressed="${filled}" aria-label="${filled ? name + " è il predefinito" : "Usa " + name + " nelle nuove chat"}" title="${filled ? "Predefinito per le nuove chat" : "Usa nelle nuove chat"}">${svg("star", phone ? 19 : 15, filled ? "currentColor" : "none")}</button>` : "";
+  const lead = k === "mode" ? `<span class="ico">${svg(id)}</span>` : `<span class="chk">${sel ? svg("check") : ""}</span>`;
+  return `<div class="row${sel ? " sel" : ""}${id === "bypass" ? " risk" : ""}"><button class="pick" role="radio" aria-checked="${sel}" data-pick="${id}">${lead}<span class="txt"><span class="nm">${name}${tag}</span><span class="ds" style="display:block">${desc}</span></span></button>${star}</div>`;
+}
+
+function body(v, k, phone) {
+  const d = DATA[k];
+  let h = "";
+  if (v === "C") h += `<div class="seg"><button data-scope="chat" aria-pressed="${S.scope === "chat"}">Questa chat</button><button data-scope="new" aria-pressed="${S.scope === "new"}">Nuove chat</button></div>`;
+  h += `<div role="radiogroup" aria-label="${d.title}">`;
+  // Today's extra row: "Default" repeats the model it stands for.
+  if (v === "now" && k === "model") h += `<div class="row"><button class="pick" data-pick="${d.rec}"><span class="chk"></span><span class="txt"><span class="nm">Default (recommended)</span><span class="ds" style="display:block">${nameOf(k, d.rec)}</span></span></button></div>`;
+  h += d.items.map(i => row(v, k, i, phone)).join("") + "</div>";
+  if (k === "model") h += `<div class="sep"></div><div class="older"><span>Versioni precedenti</span><span>›</span></div><div class="think"><div><span>Ragionamento</span><b>High</b></div><div class="line"></div></div>`;
+  if (v === "B") {
+    const same = S.cur[k] === eff(k);
+    h += same ? `<div class="fdef"><span>Anche le nuove chat partono con <b>${nameOf(k, eff(k))}</b></span></div>`
+      : `<div class="fdef"><span>Le nuove chat partono con <b>${nameOf(k, eff(k))}</b></span><button class="btn" data-def="${S.cur[k]}">Usa ${nameOf(k, S.cur[k])}</button></div>`;
+  }
+  return h;
+}
+
+function render() {
+  const k = S.kind, d = DATA[k];
+  document.body.className = S.theme;
+  for (const id of ["kind", "theme"]) document.querySelectorAll(`#${id} button`).forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S[id]));
+  document.getElementById("state").innerHTML = `Questa chat: <b>${nameOf(k, S.cur[k])}</b> · Nuove chat: <b>${nameOf(k, eff(k))}</b>${S.def[k] ? "" : " (consigliato)"}`;
+  document.getElementById("nowtext").textContent = k === "model"
+    ? "«Default» e Opus 5.6 sono lo stesso modello su due righe. Non c'è modo di scegliere un predefinito: su desktop vale in silenzio l'ultimo usato."
+    : "La stella c'è, ma senza una parola che la spieghi, e quella del telefono è separata da quella del PC.";
+  document.querySelectorAll(".pair").forEach(p => {
+    const v = p.dataset.var;
+    p.innerHTML = `<div class="desk"><h3>Desktop</h3><div class="stage"><div class="menu">${v === "C" ? "" : `<div class="cap">${d.title}</div>`}${body(v, k, false)}</div>
+      <div class="comp"><div class="ph">Scrivi un messaggio…</div><div class="pills"><span class="pill${k === "mode" ? " on" : ""}">${svg(S.cur.mode, 15)}${nameOf("mode", S.cur.mode)}</span><span class="pill${k === "model" ? " on" : ""}">${svg("chip", 15)}${nameOf("model", S.cur.model)}</span></div></div></div></div>
+      <div class="phone"><h3>Telefono</h3><div class="stage"><div class="scrim"></div><div class="sheet"><div class="grab"></div><h4>${d.title}</h4>${body(v, k, true)}</div></div></div>`;
+  });
+}
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const k = S.kind, pair = b.closest(".pair"), ds = b.dataset;
+  if (b.id === "new") S.cur = { model:eff("model"), mode:eff("mode") };
+  else if (b.id === "reset") S.def[k] = null;
+  else if (b.parentElement.id) S[b.parentElement.id] = ds.v;
+  else if (ds.scope) S.scope = ds.scope;
+  else if (ds.def) S.def[k] = ds.def === DATA[k].rec ? null : ds.def; // the agent's own pick = follow the agent
+  else if (ds.pick) { if (pair.dataset.var === "C" && S.scope === "new") S.def[k] = ds.pick === DATA[k].rec ? null : ds.pick; else S.cur[k] = ds.pick; }
+  else return;
+  // Rebuilding drops focus: put it back on the same control.
+  const key = ["def", "pick", "scope"].find(n => ds[n]), where = pair && [pair.dataset.var, b.closest(".phone") ? ".phone" : ".desk"];
+  render();
+  if (key && where) document.querySelector(`[data-var="${where[0]}"] ${where[1]} [data-${key}="${ds[key]}"]`)?.focus({ preventScroll:true });
+});
+render();
+</script>
+</body>
+</html>
