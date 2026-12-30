@@ -1065,6 +1065,49 @@ const COVERS = {
     for (const [x, y] of [[14, 44], [62, 48], [70, 66], [146, 50]]) firefly(c, x, y);
     return c;
   },
+  /** 0.55.0 "The short way home": two frogs joined by a straight row of stepping stones (the
+   * direct link), while the long way round goes up to a lighthouse on the far shore (your own relay). */
+  "v0.55.0"() {
+    const c = nightPond(550);
+    wordmark(c, "0.55.0");
+    reeds(c, 3, 86, 16, 1); reeds(c, 154, 86, 14, -1);
+    // the lighthouse on its rock, lamp lit, its beam clear of the version number
+    const X = 92, B = 56;
+    for (let k = 1; k <= 24; k++) {
+      const h = Math.floor(k / 6);
+      c.rect(X + 4 + k, B - 32 - h, 1, 2 * h + 1, k < 9 ? "#8a7440" : k < 17 ? "#5f5138" : "#3d3436");
+    }
+    c.ellipse(X, B + 1, 14, 4, C.screenEdgeDark);
+    c.ellipse(X, B, 12, 3, C.screenEdge);
+    for (let y = 0; y < 28; y++) {
+      const half = 3 + Math.floor(y / 9);
+      c.hline(X - half - 1, X + half + 1, B - 28 + y, C.shadow);
+      c.hline(X - half, X + half, B - 28 + y, Math.floor(y / 6) % 2 ? "#d2705f" : "#f3ead6");
+    }
+    c.rect(X - 1, B - 4, 3, 5, C.shadow);
+    c.rect(X - 5, B - 29, 11, 1, C.screenEdge);
+    c.rect(X - 3, B - 35, 7, 6, C.amber);
+    c.rect(X - 1, B - 34, 3, 4, "#fff6d8");
+    c.rect(X - 4, B - 36, 9, 1, C.screenEdgeDark);
+    c.rect(X - 2, B - 38, 5, 2, "#d2705f");
+    // the long way: up to the lighthouse and down again
+    c.dots(curve(34, 62, 52, 40, X - 14, B - 6), 4, C.starDim);
+    c.dots(curve(X + 14, B - 6, 122, 46, 128, 62), 4, C.starDim);
+    // the short way: stepping stones, each with a lit edge
+    lilyPad(c, 28, 82, 24, 5);
+    lilyPad(c, 134, 82, 24, 5);
+    for (let k = 0; k < 5; k++) {
+      const x = 59 + k * 11;
+      c.ellipse(x, 80, 4, 2, C.shadow);
+      c.ellipse(x, 79, 4, 2, C.moss);
+      c.hline(x - 2, x + 2, 78, C.prompt);
+    }
+    frog(c, 15, 60, { cols: 24, rows: 19 });
+    frog(c, 123, 60, { cols: 24, rows: 19, flip: true, cursor: false, pal: { green: "#e0a66b", dark: "#4a2e1e", white: "#ebebeb" } });
+    c.hline(8, 44, 89, C.ripple); c.hline(60, 100, 86, C.rippleHi); c.hline(116, 150, 89, C.ripple);
+    for (const [x, y] of [[14, 46], [52, 66], [148, 44]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
