@@ -31,6 +31,24 @@ struct FilePayload {
     data: String,
 }
 
+impl Photos {
+    /// Opens Android's share sheet with `text` as a file called `name`.
+    pub fn share_text(&self, name: &str, text: &str) -> Result<(), String> {
+        #[cfg(target_os = "android")]
+        {
+            use base64::Engine;
+            let data = base64::engine::general_purpose::STANDARD.encode(text);
+            let payload = FilePayload { name: name.into(), mime: "text/plain".into(), data };
+            self.handle.run_mobile_plugin::<serde_json::Value>("textShare", payload).map(|_| ()).map_err(|e| e.to_string())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (name, text);
+            Err("sharing is not available here".to_string())
+        }
+    }
+}
+
 #[cfg(not(target_os = "android"))]
 const UNSUPPORTED: &str = "recent photos are not available here";
 #[cfg(not(target_os = "android"))]

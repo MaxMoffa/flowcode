@@ -9,6 +9,7 @@ use super::link::{self, LinkError, Session};
 use super::store::Pairing;
 use super::{cache_put, HostStatus, MsgsEvent, RemoteClients, EVT_MSGS, OUT_QUEUE};
 use flowcode_remote_proto::{ClientMsg, FrameError, ServerMsg};
+use futures_lite::StreamExt;
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -125,7 +126,7 @@ async fn connect_once(app: &AppHandle, clients: &RemoteClients, id: &str, log: &
     }
     clients.set_status(app, id, HostStatus::Connecting, None);
     let endpoint = clients.endpoint().await.map_err(LinkError::Transient)?;
-    // Cheap and harmless when nothing changed; cures stale paths when it did.
+    // Lets iroh notice new interfaces now; it does nothing when they are the same.
     if failures > 0 {
         endpoint.network_change().await;
     }
@@ -184,9 +185,9 @@ pub(super) async fn host_loop(app: &AppHandle, clients: &Arc<RemoteClients>, id:
         let host_name = clean_peer_name(&session.host_name, &pairing.host_name);
         let device_name = clean_peer_name(&session.device_name, &pairing.device_name);
         if host_name != pairing.host_name {
-            let (node, name) = (pairing.node.clone(), host_name.clone());
+            let name = host_name.clone();
             let renamed = clients.modify_hosts(|list| {
-                if let Some(p) = list.iter_mut().find(|p| p.node == node) {
+                if let Some(p) = list.iter_mut().find(|p| link::computer_id(&p.node) == id) {
                     p.host_name = name;
                 }
             });
@@ -222,7 +223,7 @@ pub(super) async fn host_loop(app: &AppHandle, clients: &Arc<RemoteClients>, id:
     }
 }
 
-async fn serve(app: &AppHandle, clients: &RemoteClients, id: &str, log: &ConnLog, mut session: Session, host_name: String, device_name: String) -> Exit {
+async fn serve(app: &AppHandle, clients: &Arc<RemoteClients>, id: &str, log: &Arc<ConnLog>, mut session: Session, host_name: String, device_name: String) -> Exit {
     let (out_tx, mut out_rx) = mpsc::channel::<ClientMsg>(OUT_QUEUE);
     // The link is installed before `online` is published: a view that reacts to
     // it finds `out` and `quic` ready. One lock for both, so the info a window
@@ -281,6 +282,10 @@ async fn serve(app: &AppHandle, clients: &RemoteClients, id: &str, log: &ConnLog
             return Exit::Lost(e);
         }
         let mut warned_unknown: HashSet<String> = HashSet::new();
+        // The relay the PC is reached through, kept in its stored address; the
+        // stream ends with the connection.
+        let mut paths = session.conn.paths_stream();
+        let mut last_relays: Vec<iroh::RelayUrl> = Vec::new();
         loop {
             tokio::select! {
                 incoming = in_rx.recv() => {
@@ -352,6 +357,18 @@ async fn serve(app: &AppHandle, clients: &RemoteClients, id: &str, log: &ConnLog
                         if let Err(e) = send_bytes(&mut session.send, &buf).await {
                             return Exit::Lost(e);
                         }
+                    }
+                }
+                Some(list) = paths.next() => {
+                    let relays = link::open_relays(&list);
+                    if !relays.is_empty() && relays != last_relays {
+                        last_relays.clone_from(&relays);
+                        let (clients, id, log) = (Arc::clone(clients), id.to_string(), Arc::clone(log));
+                        tauri::async_runtime::spawn_blocking(move || match clients.remember_relay(&id, &relays) {
+                            Ok(true) => log.push(format!("stored address updated: the computer is on relay {}", relays[0])),
+                            Ok(false) => {}
+                            Err(e) => log.push(format!("cannot update the stored address: {e}")),
+                        });
                     }
                 }
                 _ = ping.tick() => {

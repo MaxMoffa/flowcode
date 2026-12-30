@@ -16,11 +16,28 @@ pub(crate) const FOREGROUND_DEAD_AFTER: Duration = Duration::from_secs(15);
 /// must not be redialed once a second forever).
 pub(crate) const STABLE_AFTER: Duration = Duration::from_secs(10);
 /// After this many consecutive failed dials the iroh endpoint is rebuilt:
-/// its sockets may be bound to a network that no longer exists.
+/// its sockets may be bound to a network that no longer exists. (PC to PC; the
+/// phone uses `should_rebuild_endpoint`.)
+#[allow(dead_code)] // desktop only
 pub(crate) const REBUILD_ENDPOINT_EVERY: u32 = 2;
 /// Same, while the app is hidden: rebuilding an endpoint wakes the radio, and
 /// nobody is waiting for the answer.
 pub(crate) const HIDDEN_REBUILD_ENDPOINT_EVERY: u32 = 10;
+/// Whether the phone starts the next dial on a fresh endpoint. `reused`: the dial
+/// that just failed ran on an endpoint from before it. Such an endpoint may hold
+/// dead sockets and a dead relay connection (Android froze the app, the network
+/// went away), which iroh notices late: one failure is enough. A failure on a
+/// fresh endpoint says nothing against it, so the next dial keeps it.
+pub(crate) fn should_rebuild_endpoint(failures: u32, visible: bool, reused: bool) -> bool {
+    if failures == 0 {
+        false
+    } else if visible {
+        reused
+    } else {
+        failures.is_multiple_of(HIDDEN_REBUILD_ENDPOINT_EVERY)
+    }
+}
+
 /// Hidden and offline for this long (a PC that went to sleep): stop dialing
 /// until the app is visible again or the network changes.
 pub(crate) const HIDDEN_GIVE_UP_AFTER: Duration = Duration::from_secs(30 * 60);
@@ -73,6 +90,17 @@ mod tests {
         assert_eq!(retry_after_link(7, STABLE_AFTER, false, true), (1, Duration::from_secs(1)));
         // A hidden app with background mode enabled still avoids immediate redials.
         assert_eq!(retry_after_link(7, STABLE_AFTER, false, false), (1, Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn a_failed_dial_on_a_reused_endpoint_rebuilds_it_at_once() {
+        assert!(!should_rebuild_endpoint(0, true, true));
+        assert!(should_rebuild_endpoint(1, true, true));
+        assert!(!should_rebuild_endpoint(1, true, false));
+        assert!(should_rebuild_endpoint(2, true, true));
+        // Hidden: rarely, to spare the radio.
+        assert!(!should_rebuild_endpoint(1, false, true));
+        assert!(should_rebuild_endpoint(10, false, true));
     }
 
     #[test]

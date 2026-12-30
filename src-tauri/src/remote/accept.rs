@@ -39,7 +39,11 @@ pub(super) async fn accept_loop(shared: Arc<Shared>, endpoint: Endpoint, mut shu
                             }
                         },
                         Err(e) => {
-                            shared.log.line(&format!("incoming {from}: not accepted: {e}"));
+                            let noted = lock(&shared.rejects).note(&guard.source, Instant::now());
+                            if let Some(skipped) = noted {
+                                let more = if skipped > 0 { format!(" ({skipped} more from there since the last such line)") } else { String::new() };
+                                shared.log.line(&format!("incoming {from}: not accepted: {e}{more}"));
+                            }
                             None
                         }
                     };

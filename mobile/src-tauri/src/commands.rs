@@ -3,7 +3,7 @@
 use crate::background;
 use crate::connlog;
 use crate::link;
-use crate::state::{PairGuard, PairingState, Phase, Remote, Status, TicketInfo, PENDING_LINK_TTL};
+use crate::state::{LinkCheck, PairGuard, PairingState, Phase, Recovery, Remote, Status, TicketInfo, PENDING_LINK_TTL};
 use crate::store::{self, Pairing};
 use flowcode_remote_proto::{preview_header, ClientMsg, PairingTicket, PreviewTarget, UploadMeta, UploadReply, UPLOAD_MAX_BYTES};
 use link::LinkError;
@@ -361,7 +361,8 @@ pub fn retry_now(remote: State<'_, Arc<Remote>>) {
 }
 
 /// A link hidden for longer than this is restarted on resume even if it still
-/// answers: events sent to a frozen webview may have been lost.
+/// answers: events sent to a frozen webview may have been lost. Android may also
+/// have frozen the app by then, so without an answer the endpoint goes too.
 const RESUME_KEEP_MAX_HIDDEN: Duration = Duration::from_secs(30);
 
 /// Resume replaces background work immediately. Repeated visible events leave
@@ -388,60 +389,95 @@ pub(crate) async fn resume(app: &AppHandle, remote: Arc<Remote>) {
     if remote.bg_settings().enabled {
         remote.queue(ClientMsg::Background { on: false });
     }
-    let state = remote.lock().state.clone();
-    let mut restart = state.restart_on_resume(was_hidden);
-    // A link that answers a ping right away is healthy: keep it instead of
-    // tearing it down (a long hide may have lost events, so it restarts then).
+    let long_hidden = hidden_for.is_some_and(|d| d >= RESUME_KEEP_MAX_HIDDEN);
     // A second resume right after one (native onResume and the JS event both call this) lost nothing: no ping, no restart.
-    // A resume with no hide at all and no recent resume still counts as a missed hide (see `restart_on_resume`).
+    // A resume with no hide at all and no recent resume still counts as a missed hide: the link is checked.
     let duplicate = {
         let mut last = LAST_RESUME.lock().unwrap_or_else(|e| e.into_inner());
         let dup = !was_hidden && last.map_or(false, |t| t.elapsed() < Duration::from_secs(3));
         *last = Some(std::time::Instant::now());
         dup
     };
-    if duplicate {
+    let state = remote.lock().state.clone();
+    let recovery = if duplicate {
         remote.log.push("resume: duplicate, nothing to do");
-        restart = false;
-    } else if restart && state.status == Status::Online && hidden_for.map_or(true, |d| d < RESUME_KEEP_MAX_HIDDEN) {
-        if remote.link_answers(Duration::from_secs(2)).await {
-            remote.log.push("resume: link answered a ping, kept");
-            restart = false;
-        } else {
-            remote.log.push("resume: no answer to a ping, restarting the link");
+        Recovery::Keep
+    } else if state.status == Status::Online {
+        // A link that answers a ping right away is healthy. After a long hide it
+        // is more likely dead: less time to prove otherwise.
+        match remote.check_link(Duration::from_secs(if long_hidden { 1 } else { 2 })).await {
+            LinkCheck::Answered if long_hidden => {
+                remote.log.push("resume: link alive after a long hide, reopened to replay what the page missed");
+                Recovery::Restart
+            }
+            LinkCheck::Answered => {
+                remote.log.push("resume: link answered a ping, kept");
+                Recovery::Keep
+            }
+            LinkCheck::Silent => {
+                remote.log.push("resume: no answer to a ping, starting over on a new endpoint");
+                Recovery::Rebuild
+            }
+            LinkCheck::Replaced => {
+                let now = remote.lock().state.clone();
+                if now.status == Status::Online { Recovery::Keep } else { now.resume_offline(long_hidden) }
+            }
         }
-    }
-    recover_link(app, &remote, restart).await;
+    } else {
+        state.resume_offline(long_hidden)
+    };
+    recover_link(app, &remote, recovery).await;
 }
 
 /// Network recovery does not mark a hidden app visible or bypass pairing.
 #[tauri::command]
 pub async fn network_changed(app: AppHandle, remote: State<'_, Arc<Remote>>) -> Result<(), String> {
-    on_network_changed(&app, &Arc::clone(&remote)).await;
+    let remote = Arc::clone(&remote);
+    remote.log.push("network event from the page");
+    if remote.idle() {
+        return Ok(());
+    }
+    // The page's `online` event also comes without a new network (the native
+    // callback reports those): it must not cut a dial or a link that works.
+    let state = remote.lock().state.clone();
+    let recovery = if state.status == Status::Online {
+        remote.network_change().await;
+        if remote.check_link(Duration::from_secs(2)).await == LinkCheck::Silent { Recovery::Restart } else { Recovery::Keep }
+    } else if state.status == Status::Connecting {
+        Recovery::Keep
+    } else {
+        Recovery::Restart
+    };
+    recover_link(&app, &remote, recovery).await;
     Ok(())
 }
 
-/// The body of `network_changed`, also run from the native network callback (the webview's JS is frozen while hidden).
+/// The phone's default network is another one, says the native callback (it
+/// also runs while hidden, when the webview's JS is frozen).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) async fn on_network_changed(app: &AppHandle, remote: &Arc<Remote>) {
-    remote.log.push("network changed");
+    remote.log.push("the phone moved to another network");
     if !remote.idle() {
-        recover_link(app, remote, true).await;
+        recover_link(app, remote, Recovery::Restart).await;
     }
 }
 
-async fn recover_link(app: &AppHandle, remote: &Arc<Remote>, restart_running: bool) {
-    remote.network_change().await;
+async fn recover_link(app: &AppHandle, remote: &Arc<Remote>, recovery: Recovery) {
+    if recovery == Recovery::Rebuild {
+        remote.rebuild.store(true, Ordering::SeqCst);
+    } else {
+        remote.network_change().await;
+    }
     if remote.pairing.load(Ordering::SeqCst) {
         return;
     }
     let running = remote.lock().task.is_some();
     if running {
-        if restart_running {
-            let phase = remote.lock().state.phase;
+        if recovery != Recovery::Keep {
+            let dialing = remote.lock().state.dialing();
             let age = remote.dial_started.lock().unwrap_or_else(|e| e.into_inner()).map(|t| t.elapsed());
-            let dialing = matches!(phase, Some(Phase::Dialing) | Some(Phase::Handshake));
             match age {
-                Some(age) if dialing && age < FRESH_DIAL => {
+                Some(age) if recovery == Recovery::Restart && dialing && age < FRESH_DIAL => {
                     remote.log.push(format!("recovery: dial in progress for {} ms, left running", age.as_millis()));
                 }
                 _ => remote.restart.send_replace(()),
@@ -584,6 +620,18 @@ pub fn take_pending_tab(remote: State<'_, Arc<Remote>>) -> Option<String> {
 #[tauri::command]
 pub fn connection_log(remote: State<'_, Arc<Remote>>) -> Vec<connlog::Entry> {
     remote.log.snapshot()
+}
+
+/// Opens the share sheet with the connection log kept on disk (it survives
+/// restarts, unlike the list on screen).
+// `(async)`: reads files and waits for the plugin.
+#[tauri::command(async)]
+pub fn share_connection_log(remote: State<'_, Arc<Remote>>, photos: State<'_, crate::photos::Photos>) -> Result<(), String> {
+    let text = connlog::read_file(&remote.log_path());
+    if text.is_empty() {
+        return Err("the log is empty".into());
+    }
+    photos.share_text("flowcode-connection.txt", &text)
 }
 
 // `(async)`: promoting the next computer reads the Keystore.

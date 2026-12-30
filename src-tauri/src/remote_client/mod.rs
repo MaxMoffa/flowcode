@@ -17,7 +17,7 @@ mod store;
 mod backoff;
 #[allow(dead_code)]
 #[path = "../../../mobile/src-tauri/src/connlog.rs"]
-mod connlog;
+pub(crate) mod connlog;
 
 mod host;
 pub mod project_move;
@@ -491,6 +491,23 @@ impl RemoteClients {
         Ok(self.load_hosts()?.into_iter().find(|p| link::computer_id(&p.node) == id))
     }
 
+    /// Stores the relay the PC `id` is reachable through, so the next dial starts
+    /// from there. Writes only when it changed; true then.
+    fn remember_relay(&self, id: &str, open: &[iroh::RelayUrl]) -> Result<bool, String> {
+        let stale = |p: &Pairing| link::computer_id(&p.node) == id && link::refreshed_ticket(&p.node, open).is_some();
+        if !self.load_hosts()?.iter().any(stale) {
+            return Ok(false);
+        }
+        self.modify_hosts(|list| {
+            for p in list.iter_mut().filter(|p| link::computer_id(&p.node) == id) {
+                if let Some(node) = link::refreshed_ticket(&p.node, open) {
+                    p.node = node;
+                }
+            }
+        })?;
+        Ok(true)
+    }
+
     // -- endpoint --
 
     async fn endpoint(&self) -> Result<Endpoint, String> {
@@ -738,8 +755,9 @@ pub async fn remote_host_login(app: AppHandle, clients: State<'_, Arc<RemoteClie
     let host_name = host::clean_peer_name(&session.host_name, &pairing.host_name);
     let updated = Pairing { node: pairing.node.clone(), token, host_name, device_name: pairing.device_name.clone() };
     let id = link::computer_id(&updated.node);
-    let (node, replacement) = (updated.node.clone(), updated.clone());
-    { let c = Arc::clone(&clients); crate::blocking(move || c.modify_hosts(|list| { if let Some(p) = list.iter_mut().find(|p| p.node == node) { *p = replacement; } })).await?; }
+    // By node id: the stored address may have been refreshed meanwhile (`remember_relay`).
+    let (host, replacement) = (id.clone(), updated.clone());
+    { let c = Arc::clone(&clients); crate::blocking(move || c.modify_hosts(|list| { if let Some(p) = list.iter_mut().find(|p| link::computer_id(&p.node) == host) { *p = replacement; } })).await?; }
     clients.ensure_conn(&updated);
     clients.update_info(&app, &id, |info| { info.host_name = updated.host_name.clone(); info.error = None; });
     let _ = app.emit(EVT_LIST, ());

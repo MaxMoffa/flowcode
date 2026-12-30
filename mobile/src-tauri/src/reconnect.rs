@@ -1,7 +1,7 @@
 //! The reconnect side of `Remote`: the backoff sleep, starting and stopping
 //! the loop task, and the loop that dials, serves and redials.
 
-use crate::backoff::{retry_after_link, HIDDEN_GIVE_UP_AFTER, HIDDEN_REBUILD_ENDPOINT_EVERY, REBUILD_ENDPOINT_EVERY};
+use crate::backoff::{retry_after_link, should_rebuild_endpoint, HIDDEN_GIVE_UP_AFTER};
 use crate::link::{self, LinkError, Session};
 use crate::serve::{serve, Exit};
 use crate::state::{Phase, Remote, StateEvent, Status};
@@ -37,6 +37,16 @@ impl Remote {
             return;
         }
         self.log.push("suspended in background");
+        // Closed now, while it still can be: Android may freeze the app for hours,
+        // and a thawed endpoint looks alive with every socket behind it dead.
+        let remote = Arc::clone(self);
+        tauri::async_runtime::spawn(async move {
+            // Not under a resume that got here first, nor a `pair` holding it.
+            let unwanted = || !remote.visible.load(Ordering::SeqCst) && !remote.pairing.load(Ordering::SeqCst);
+            if remote.reset_endpoint(unwanted).await {
+                remote.log.push("endpoint closed for the suspension");
+            }
+        });
         self.set_state(app, Status::Offline, host_name, None);
     }
 
@@ -98,31 +108,39 @@ impl Remote {
 /// One dial + handshake with the stored desktop.
 pub(crate) async fn connect_once(app: &AppHandle, remote: &Remote, pairing: &Pairing, failures: u32) -> Result<Session, LinkError> {
     let host = Some(pairing.host_name.clone());
-    // Repeated failures may mean the endpoint is stuck on a dead network
-    // (Wi-Fi <-> mobile switch, Android suspending the app): start over with a
-    // fresh one. Not while a `pair` holds the current endpoint.
-    if failures > 0 && failures.is_multiple_of(if remote.visible.load(Ordering::SeqCst) { REBUILD_ENDPOINT_EVERY } else { HIDDEN_REBUILD_ENDPOINT_EVERY }) && !remote.pairing.load(Ordering::SeqCst) {
-        remote.log.push(format!("endpoint rebuilt after {failures} failed attempts"));
-        remote.reset_endpoint().await;
+    // The endpoint may be stuck on a dead network (Wi-Fi <-> mobile switch,
+    // Android freezing the app): start over with a fresh one. Not while a
+    // `pair` holds the current endpoint.
+    if !remote.pairing.load(Ordering::SeqCst) {
+        let asked = remote.rebuild.swap(false, Ordering::SeqCst);
+        let failed = should_rebuild_endpoint(failures, remote.visible.load(Ordering::SeqCst), remote.dial_reused.load(Ordering::SeqCst));
+        if (asked || failed) && remote.reset_endpoint(|| true).await {
+            remote.log.push(if asked { "old endpoint closed: it may have died while the app was away".to_string() } else { format!("old endpoint closed after {failures} failed attempts") });
+        }
     }
     remote.emit(app, StateEvent::new(Status::Connecting).host(host.clone()).phase(Phase::Dialing, failures, None));
     *remote.dial_started.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-    let endpoint = remote.endpoint().await.map_err(LinkError::Transient)?;
-    // Cheap and harmless when nothing changed; cures stale paths when it did.
-    // Also on the first attempt: after a cold start or an Android suspend the
-    // reused endpoint may still hold paths from before.
-    remote.log.push(format!("network change signalled to iroh before dialing (attempt {failures})"));
-    endpoint.network_change().await;
-    let dial_timeout = if failures == 0 { link::FIRST_DIAL_TIMEOUT } else { link::DIAL_TIMEOUT };
-    link::handshake_with(
+    let (endpoint, reused) = remote.endpoint_reused().await.map_err(LinkError::Transient)?;
+    remote.dial_reused.store(reused, Ordering::SeqCst);
+    if reused {
+        // Lets iroh notice new interfaces now. No cure for an endpoint that is
+        // dead on the same network: that is what the rebuild above is for.
+        endpoint.network_change().await;
+    }
+    remote.log.push(format!("dialing on a {} endpoint (failure count {failures})", if reused { "reused" } else { "new" }));
+    let session = link::handshake_with(
         &endpoint,
         &pairing.node,
-        dial_timeout,
+        link::dial_timeout(failures, reused),
         ClientMsg::Auth { token: pairing.token.clone() },
         || remote.emit(app, StateEvent::new(Status::Connecting).host(host.clone()).phase(Phase::Handshake, failures, None)),
         |line| remote.log.push(line),
     )
-    .await
+    .await?;
+    if let Some(relay) = endpoint.addr().relay_urls().next() {
+        remote.log.push(format!("this phone is on relay {relay}"));
+    }
+    Ok(session)
 }
 
 /// Connects, serves, and reconnects until the pairing is gone or the task is

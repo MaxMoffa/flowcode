@@ -53,16 +53,20 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let bg_path = dir.join("background.json");
+            let log = ConnLog::to_file(dir.join("connection.log"));
+            log.push(format!("app started, version {}", env!("CARGO_PKG_VERSION")));
             let remote = Arc::new(Remote {
                 dir,
                 codec: app.state::<SecureStore>().inner().clone(),
                 endpoint: tokio::sync::Mutex::new(None),
+                rebuild: AtomicBool::new(false),
+                dial_reused: AtomicBool::new(false),
                 inner: Mutex::new(Inner { state: StateEvent::new(Status::Connecting), ..Default::default() }),
                 restart: watch::channel(()).0,
                 pairing: AtomicBool::new(false),
                 others_lock: Mutex::new(()),
                 pair_cancel: Notify::new(),
-                log: ConnLog::default(),
+                log,
                 background: app.state::<Background>().inner().clone(),
                 bg: Mutex::new(background::load(&bg_path)),
                 bg_texts: Mutex::new((String::new(), String::new())),
@@ -71,7 +75,7 @@ pub fn run() {
                 bg_capped: AtomicBool::new(false),
                 cap_task: Mutex::new(None),
                 hidden_at: Mutex::new(None),
-                rx_count: AtomicU64::new(0),
+                pong_count: AtomicU64::new(0),
                 dial_started: Mutex::new(None),
             });
             app.manage(Arc::clone(&remote));
@@ -96,6 +100,7 @@ pub fn run() {
             commands::app_resumed,
             commands::network_changed,
             commands::connection_log,
+            commands::share_connection_log,
             commands::app_hidden,
             commands::suspend_link,
             commands::background_settings,

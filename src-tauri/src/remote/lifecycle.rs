@@ -46,6 +46,7 @@ impl RemoteState {
             auth_limiter: Mutex::new(AuthLimiter::default()),
             unknown_limiter: Mutex::new(UnknownLimiter::default()),
             log: ConnLog::new(dir.join("remote.log")),
+            rejects: Mutex::new(connlog::Rejects::default()),
             waiters: Mutex::new(HashMap::new()),
             pair_waiters: Mutex::new(HashMap::new()),
             last_active: Mutex::new(HashMap::new()),

@@ -1,41 +1,42 @@
 //! One line per connection event, to stderr and a small rotating file.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use crate::util::{lock, now_ms};
 
-/// `remote.log` is rotated (to `remote.log.old`) once it grows past this.
-pub(crate) const LOG_CAP_BYTES: u64 = 256 * 1024;
+/// Shared with the phone app, which keeps such a file too.
+pub(crate) use crate::remote_client::connlog::{append_capped, format_utc, LOG_CAP_BYTES};
 
-/// `YYYY-MM-DD HH:MM:SS.mmm` (UTC) for a Unix time in milliseconds.
-pub(crate) fn format_utc(ms: u64) -> String {
-    let (secs, millis) = (ms / 1000, ms % 1000);
-    let (days, rem) = ((secs / 86_400) as i64, secs % 86_400);
-    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}.{millis:03}", rem / 3600, rem % 3600 / 60, rem % 60)
-}
+/// Folds the "not accepted" lines of one source. The relays' late address-probe
+/// replies are packets no connection wants, one every minute or so for days: a
+/// line each pushed everything useful out of the log.
+#[derive(Default)]
+pub(super) struct Rejects(std::collections::HashMap<String, (Instant, u32)>);
 
-/// Appends `line` to `path`; a file already past `cap` bytes first becomes
-/// `<path>.old` (replacing the previous one), so the log never exceeds ~2x cap.
-pub(crate) fn append_capped(path: &Path, line: &str, cap: u64) {
-    use std::io::Write;
-    if std::fs::metadata(path).is_ok_and(|m| m.len() >= cap) {
-        let mut old = path.as_os_str().to_owned();
-        old.push(".old");
-        let _ = std::fs::rename(path, old);
-    }
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(file, "{line}");
+/// A source is logged again after this long, with how many were left out.
+const REJECT_LOG_EVERY: Duration = Duration::from_secs(60 * 60);
+/// Sources remembered at once; strangers must not grow the map without end.
+const MAX_REJECT_SOURCES: usize = 64;
+
+impl Rejects {
+    /// Counts one from `source`: `Some(n)` when it is to be logged, `n` being those
+    /// left out since the last line; None when it is only counted.
+    pub(super) fn note(&mut self, source: &str, now: Instant) -> Option<u32> {
+        if let Some((logged, skipped)) = self.0.get_mut(source) {
+            if now.duration_since(*logged) < REJECT_LOG_EVERY {
+                *skipped += 1;
+                return None;
+            }
+            *logged = now;
+            return Some(std::mem::take(skipped));
+        }
+        if self.0.len() >= MAX_REJECT_SOURCES {
+            self.0.clear();
+        }
+        self.0.insert(source.to_string(), (now, 0));
+        Some(0)
     }
 }
 
@@ -96,6 +97,17 @@ mod tests {
         assert!(current.contains("line 19"));
         assert!(!old.contains("line 19"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn repeated_rejects_of_a_source_are_counted_not_logged() {
+        let (mut rejects, start) = (Rejects::default(), Instant::now());
+        assert_eq!(rejects.note("ip:1", start), Some(0));
+        assert_eq!(rejects.note("ip:1", start + Duration::from_secs(1)), None);
+        assert_eq!(rejects.note("ip:1", start + Duration::from_secs(2)), None);
+        assert_eq!(rejects.note("ip:2", start + Duration::from_secs(2)), Some(0));
+        assert_eq!(rejects.note("ip:1", start + REJECT_LOG_EVERY), Some(2));
+        assert_eq!(rejects.note("ip:1", start + REJECT_LOG_EVERY * 2), Some(0));
     }
 
     #[test]

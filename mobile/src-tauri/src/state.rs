@@ -29,6 +29,25 @@ pub(crate) enum Status {
     Offline,
 }
 
+/// What a recovery event (resume, network change) does to the running link or dial.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Recovery {
+    Keep,
+    /// Redial now, on the same endpoint.
+    Restart,
+    /// Redial now, on a fresh endpoint.
+    Rebuild,
+}
+
+/// Outcome of `Remote::check_link`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum LinkCheck {
+    Answered,
+    Silent,
+    /// The link ended, or a new one took its place, before an answer came.
+    Replaced,
+}
+
 /// Where a reconnect attempt is.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -62,10 +81,22 @@ impl StateEvent {
         StateEvent { status, ..Default::default() }
     }
 
-    /// The OS can freeze the WebView before it reports hidden. Refresh an
-    /// apparently online link too, but never cancel an already visible dial.
-    pub(crate) fn restart_on_resume(&self, was_hidden: bool) -> bool {
-        was_hidden || self.status == Status::Online || self.status == Status::Offline || self.phase == Some(Phase::Waiting)
+    pub(crate) fn dialing(&self) -> bool {
+        matches!(self.phase, Some(Phase::Dialing) | Some(Phase::Handshake))
+    }
+
+    /// What a resume does when no link is online (an online one is asked first,
+    /// see `resume`). After a long hide Android may have frozen the app, so the
+    /// endpoint is suspect; otherwise a dial in progress (or about to start, at
+    /// launch) is as good as a new one.
+    pub(crate) fn resume_offline(&self, long_hidden: bool) -> Recovery {
+        if long_hidden {
+            Recovery::Rebuild
+        } else if self.status == Status::Connecting {
+            Recovery::Keep
+        } else {
+            Recovery::Restart
+        }
     }
 
     pub(crate) fn host(mut self, host_name: Option<String>) -> Self {
@@ -120,8 +151,12 @@ pub(crate) struct Remote {
     /// Seals the key and pairing files (Android Keystore; pass-through elsewhere).
     /// Its calls block briefly, which is fine on the async runtime workers.
     pub(crate) codec: SecureStore,
-    /// Created lazily and rebuilt after repeated failures (`reset_endpoint`).
+    /// Created lazily, closed on suspend and rebuilt after failures (`reset_endpoint`).
     pub(crate) endpoint: tokio::sync::Mutex<Option<Endpoint>>,
+    /// The next dial must not reuse the endpoint (`Recovery::Rebuild`).
+    pub(crate) rebuild: AtomicBool,
+    /// The last dial ran on an endpoint that existed before it; see `should_rebuild_endpoint`.
+    pub(crate) dial_reused: AtomicBool,
     pub(crate) inner: Mutex<Inner>,
     /// Interrupts dial, handshake, serve, or backoff and resets failures.
     /// A watch version retains events between stages without leaving stale
@@ -154,8 +189,9 @@ pub(crate) struct Remote {
     pub(crate) cap_task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     /// When the app went out of sight (cleared on resume).
     pub(crate) hidden_at: Mutex<Option<Instant>>,
-    /// Messages received from the desktop on any link: a resume ping is answered when it grows.
-    pub(crate) rx_count: AtomicU64,
+    /// Pongs received on any link: a `check_link` ping is answered when it grows. Not any
+    /// message: those buffered while Android had the app frozen arrive on a dead link too.
+    pub(crate) pong_count: AtomicU64,
     /// When the current dial began; recovery events leave a dial younger than `FRESH_DIAL` alone.
     pub(crate) dial_started: Mutex<Option<Instant>>,
 }
@@ -201,22 +237,22 @@ impl Remote {
         self.rearm_with(store::load_pairing(&self.pairing_path(), &self.codec).is_paired());
     }
 
-    /// Sends a Ping on the live link and waits up to `wait` for anything to come
-    /// back; false if there is no link or it stays silent.
-    pub(crate) async fn link_answers(&self, wait: Duration) -> bool {
-        if self.lock().out.is_none() {
-            return false;
-        }
-        let before = self.rx_count.load(Ordering::SeqCst);
-        self.queue(ClientMsg::Ping);
+    /// Sends a Ping on the live link and waits up to `wait` for the Pong.
+    pub(crate) async fn check_link(&self, wait: Duration) -> LinkCheck {
+        let Some(link) = self.lock().out.clone() else { return LinkCheck::Replaced };
+        let before = self.pong_count.load(Ordering::SeqCst);
+        let _ = link.try_send(ClientMsg::Ping);
         let deadline = Instant::now() + wait;
         while Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            if self.rx_count.load(Ordering::SeqCst) > before {
-                return true;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            if !self.lock().out.as_ref().is_some_and(|o| o.same_channel(&link)) {
+                return LinkCheck::Replaced;
+            }
+            if self.pong_count.load(Ordering::SeqCst) > before {
+                return LinkCheck::Answered;
             }
         }
-        false
+        LinkCheck::Silent
     }
 
     /// Queues a message on the live link, if there is one.
@@ -257,6 +293,10 @@ impl Remote {
         }
     }
 
+    pub(crate) fn log_path(&self) -> PathBuf {
+        self.dir.join("connection.log")
+    }
+
     pub(crate) fn key_path(&self) -> PathBuf {
         self.dir.join("device.key")
     }
@@ -266,28 +306,54 @@ impl Remote {
     }
 
     pub(crate) async fn endpoint(&self) -> Result<Endpoint, String> {
+        self.endpoint_reused().await.map(|(endpoint, _)| endpoint)
+    }
+
+    /// The endpoint, bound now if there is none, and whether it already existed.
+    pub(crate) async fn endpoint_reused(&self) -> Result<(Endpoint, bool), String> {
         let mut slot = self.endpoint.lock().await;
         if let Some(endpoint) = slot.as_ref().filter(|e| !e.is_closed()) {
-            return Ok(endpoint.clone());
+            return Ok((endpoint.clone(), true));
         }
         let key = store::load_or_create_key(&self.key_path(), &self.codec)?;
         let endpoint = link::bind(key).await?;
         *slot = Some(endpoint.clone());
-        Ok(endpoint)
+        Ok((endpoint, false))
     }
 
-    /// Throws the endpoint away; the next `endpoint()` binds a fresh one.
-    pub(crate) async fn reset_endpoint(&self) {
-        let old = self.endpoint.lock().await.take();
-        if let Some(old) = old {
-            // Closed before the next bind: two endpoints with one key alive at
-            // once would fight over the relay's single slot for this node id.
-            let _ = tokio::time::timeout(Duration::from_secs(2), old.close()).await;
+    /// Throws the endpoint away if `wanted` still holds once the endpoint is ours;
+    /// the next `endpoint()` binds a fresh one. True when there was one.
+    pub(crate) async fn reset_endpoint(&self, wanted: impl FnOnce() -> bool) -> bool {
+        // The lock is held across the close, so the new one is not bound before:
+        // two endpoints with one key alive at once would fight over the relay's
+        // single slot for this node id.
+        let mut slot = self.endpoint.lock().await;
+        if !wanted() {
+            return false;
+        }
+        let Some(old) = slot.take() else { return false };
+        let _ = tokio::time::timeout(Duration::from_secs(2), old.close()).await;
+        true
+    }
+
+    /// Stores the relay the desktop `computer` (its node id) is reachable through,
+    /// so the next dial starts from there. Writes only when it changed.
+    pub(crate) fn remember_relay(&self, computer: &str, open: &[iroh::RelayUrl]) {
+        let updated = store::update_node(&self.pairing_path(), &self.codec, |p| {
+            // Switched to another desktop meanwhile: that relay is not its own.
+            if link::computer_id(&p.node) == computer { link::refreshed_ticket(&p.node, open) } else { None }
+        });
+        match updated {
+            Ok(true) => self.log.push(format!("stored address updated: the desktop is on relay {}", open.first().map_or("", |r| r.as_str()))),
+            Ok(false) => {}
+            Err(e) => self.log.push(format!("cannot update the stored address: {e}")),
         }
     }
 
-    /// Tells iroh the network may have changed (Android does not expose that to
-    /// native code), so it re-probes its paths instead of trusting stale ones.
+    /// Tells iroh the network may have changed, so it rebinds and re-probes now
+    /// rather than at its next look. It compares the interfaces first and does
+    /// nothing when they are the same: it does not revive an endpoint that went
+    /// stale while the app was frozen (`Recovery::Rebuild` does).
     pub(crate) async fn network_change(&self) {
         let endpoint = self.endpoint.lock().await.clone();
         if let Some(endpoint) = endpoint {
@@ -310,16 +376,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resume_replaces_background_work_and_backoff_without_cancelling_a_fresh_dial() {
+    fn resume_cuts_the_backoff_but_a_dial_only_after_a_long_hide() {
         for phase in [Phase::Dialing, Phase::Handshake] {
             let state = StateEvent::new(Status::Connecting).phase(phase, 4, None);
-            assert!(state.restart_on_resume(true));
-            assert!(!state.restart_on_resume(false));
+            assert_eq!(state.resume_offline(true), Recovery::Rebuild);
+            assert_eq!(state.resume_offline(false), Recovery::Keep);
         }
-        assert!(StateEvent::new(Status::Offline).phase(Phase::Waiting, 8, None).restart_on_resume(false));
-        assert!(StateEvent::new(Status::Online).restart_on_resume(true));
-        // A missing hidden event must not leave an apparently online zombie.
-        assert!(StateEvent::new(Status::Online).restart_on_resume(false));
+        // At launch the page's resume arrives before the first dial has begun.
+        assert_eq!(StateEvent::new(Status::Connecting).resume_offline(false), Recovery::Keep);
+        let waiting = StateEvent::new(Status::Offline).phase(Phase::Waiting, 8, None);
+        assert_eq!(waiting.resume_offline(false), Recovery::Restart);
+        assert_eq!(waiting.resume_offline(true), Recovery::Rebuild);
     }
 
     #[test]

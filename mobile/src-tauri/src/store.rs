@@ -210,12 +210,33 @@ pub fn load_pairing(path: &Path, codec: &dyn Codec) -> PairingLoad {
     }
 }
 
+/// Serializes the writers of the pairing file, so `update_node` cannot bring back
+/// a pairing that was forgotten or replaced while it ran.
+static PAIRING_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn save_pairing(path: &Path, pairing: &Pairing, codec: &dyn Codec) -> Result<(), String> {
+    let _guard = PAIRING_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    write_pairing(path, pairing, codec)
+}
+
+/// Replaces the stored desktop's address with what `f` returns for the pairing;
+/// None (or no readable pairing) leaves the file alone. True when it was written.
+pub fn update_node(path: &Path, codec: &dyn Codec, f: impl FnOnce(&Pairing) -> Option<String>) -> Result<bool, String> {
+    let _guard = PAIRING_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let PairingLoad::Found(mut pairing) = load_pairing(path, codec) else { return Ok(false) };
+    let Some(node) = f(&pairing) else { return Ok(false) };
+    pairing.node = node;
+    write_pairing(path, &pairing, codec)?;
+    Ok(true)
+}
+
+fn write_pairing(path: &Path, pairing: &Pairing, codec: &dyn Codec) -> Result<(), String> {
     let bytes = serde_json::to_vec_pretty(pairing).map_err(|e| e.to_string())?;
     write_secret(path, &bytes, codec).map_err(|e| format!("cannot save the pairing: {e}"))
 }
 
 pub fn forget_pairing(path: &Path) {
+    let _guard = PAIRING_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let _ = std::fs::remove_file(path);
 }
 
@@ -436,6 +457,20 @@ mod tests {
         let load = load_pairing(&path, &Xor);
         assert!(matches!(load, PairingLoad::Corrupt(_)));
         assert!(!load.is_paired());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn update_node_changes_only_the_address_and_never_revives_a_pairing() {
+        let dir = temp("node");
+        let path = dir.join("pairing");
+        assert_eq!(update_node(&path, &Xor, |_| Some("new".into())), Ok(false));
+        assert!(!path.exists());
+        save_pairing(&path, &sample(), &Xor).unwrap();
+        assert_eq!(update_node(&path, &Xor, |_| None), Ok(false));
+        assert_eq!(update_node(&path, &Xor, |p| Some(format!("{}2", p.node))), Ok(true));
+        let p = found(load_pairing(&path, &Xor));
+        assert_eq!((p.node.as_str(), p.token.as_str()), ("n2", "secret-token"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

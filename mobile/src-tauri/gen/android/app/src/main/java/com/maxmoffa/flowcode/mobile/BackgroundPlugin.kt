@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Log
 import androidx.appcompat.app.AppCompatActivity
@@ -25,6 +26,11 @@ import java.util.concurrent.atomic.AtomicInteger
 
 private const val TAG = "BackgroundPlugin"
 private const val PERMISSION_ALIAS = "notifications"
+private val TRANSPORTS = listOf(
+    NetworkCapabilities.TRANSPORT_WIFI,
+    NetworkCapabilities.TRANSPORT_CELLULAR,
+    NetworkCapabilities.TRANSPORT_ETHERNET,
+)
 
 @InvokeArg
 class ArmArgs {
@@ -77,15 +83,31 @@ class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
         try {
             val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             val callback = object : ConnectivityManager.NetworkCallback() {
-                // The first callback after registering reports the current network, not a change.
-                private var first = true
+                // Only a new default network counts: Rust cuts the link and any older dial for it. A loss
+                // is not reported, there is nothing to dial on until the next network, which is.
+                private var current: Network? = null
+                /** What `current` runs on; behind a VPN the network stays the same and only this changes. */
+                private var transports: List<Int>? = null
+
                 override fun onAvailable(network: Network) {
-                    if (first) { first = false; return }
-                    report()
+                    if (network == current) return
+                    // The first callback after registering reports the network already in use.
+                    val first = current == null
+                    current = network
+                    transports = null
+                    if (!first) report()
                 }
-                override fun onLost(network: Network) {
-                    report()
+
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    if (network != current) return
+                    val now = TRANSPORTS.filter { capabilities.hasTransport(it) }
+                    val before = transports
+                    transports = now
+                    // A VPN between two networks may have none for a moment: the next one is the change.
+                    if (now.isEmpty()) transports = before
+                    else if (before != null && before != now) report()
                 }
+
                 private fun report() {
                     try {
                         trigger("network", JSObject())

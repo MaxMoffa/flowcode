@@ -320,7 +320,19 @@ class PhotosPlugin(private val activity: Activity) : Plugin(activity) {
     /** Opens the share sheet on a cached copy of the picture; copies older than an hour are dropped. */
     @Command
     fun imageShare(invoke: Invoke) {
-        val args = imageArgs(invoke) ?: return
+        share(invoke, imageArgs(invoke) ?: return)
+    }
+
+    /** The same for a text file (the connection log). */
+    @Command
+    fun textShare(invoke: Invoke) {
+        val args = invoke.parseArgs(FileArgs::class.java)
+        args.name = safeName(args.name)
+        args.mime = "text/plain"
+        share(invoke, args)
+    }
+
+    private fun share(invoke: Invoke, args: FileArgs) {
         worker.execute {
             try {
                 val shared = File(activity.cacheDir, SHARED_DIR)
@@ -328,7 +340,7 @@ class PhotosPlugin(private val activity: Activity) : Plugin(activity) {
                 shared.listFiles()?.filter { it.lastModified() < old }?.forEach { it.deleteRecursively() }
                 // Its own folder, so the name stays and a picture still being read is not overwritten.
                 val dir = File(shared, UUID.randomUUID().toString())
-                if (!dir.mkdirs()) throw IOException("The picture could not be prepared")
+                if (!dir.mkdirs()) throw IOException("The file could not be prepared")
                 val file = File(dir, args.name)
                 file.writeBytes(Base64.decode(args.data, Base64.DEFAULT))
                 val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.updates", file)
@@ -342,11 +354,11 @@ class PhotosPlugin(private val activity: Activity) : Plugin(activity) {
                         activity.startActivity(Intent.createChooser(send, null))
                         invoke.resolve(JSObject())
                     } catch (e: Exception) {
-                        invoke.reject(e.message ?: "The picture could not be shared")
+                        invoke.reject(e.message ?: "The file could not be shared")
                     }
                 }
             } catch (e: Throwable) {
-                invoke.reject(e.message ?: "The picture could not be shared")
+                invoke.reject(e.message ?: "The file could not be shared")
             }
         }
     }

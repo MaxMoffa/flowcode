@@ -2,11 +2,12 @@
 //! and writes, and the guard that tears the connection down.
 
 use crate::backoff::{DEAD_AFTER, FOREGROUND_DEAD_AFTER, FOREGROUND_PING_EVERY, PING_EVERY};
-use crate::link::Session;
+use crate::link::{self, Session};
 use crate::state::{Remote, OUT_QUEUE};
 use flowcode_remote_proto::{ClientMsg, FrameError, ServerMsg};
 use futures_lite::StreamExt;
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::mpsc;
@@ -168,7 +169,7 @@ fn link_metrics(conn: &iroh::endpoint::Connection, last: &mut LinkCounters) -> O
     Some(line)
 }
 
-pub(crate) async fn serve(app: &AppHandle, remote: &Remote, mut session: Session) -> Exit {
+pub(crate) async fn serve(app: &AppHandle, remote: &Arc<Remote>, mut session: Session) -> Exit {
     let (out_tx, mut out_rx) = mpsc::channel::<ClientMsg>(OUT_QUEUE);
     {
         let mut inner = remote.lock();
@@ -229,6 +230,7 @@ pub(crate) async fn serve(app: &AppHandle, remote: &Remote, mut session: Session
         // the stream ends with the connection.
         let mut paths = session.conn.paths_stream();
         let mut last_path = String::new();
+        let mut last_relays: Vec<iroh::RelayUrl> = Vec::new();
         let mut counters = LinkCounters::of(&session.conn);
         let mut metrics = tokio::time::interval_at(tokio::time::Instant::now() + METRICS_FIRST, METRICS_EVERY);
         loop {
@@ -247,7 +249,9 @@ pub(crate) async fn serve(app: &AppHandle, remote: &Remote, mut session: Session
                             Some(Inbound::Msg(msg, size)) => {
                                 batch_bytes += size;
                                 last_rx = Instant::now();
-                                remote.rx_count.fetch_add(1, Ordering::SeqCst);
+                                if matches!(msg, ServerMsg::Pong) {
+                                    remote.pong_count.fetch_add(1, Ordering::SeqCst);
+                                }
                                 if let ServerMsg::Notify { title, body, tab_id } = &msg {
                                     remote.on_notify(title, body, tab_id.as_deref());
                                 }
@@ -259,7 +263,6 @@ pub(crate) async fn serve(app: &AppHandle, remote: &Remote, mut session: Session
                             Some(Inbound::Skipped(e)) => {
                                 // Still proof that the link is alive.
                                 last_rx = Instant::now();
-                                remote.rx_count.fetch_add(1, Ordering::SeqCst);
                                 if !warned_unknown {
                                     warned_unknown = true;
                                     remote.log.push(format!("skipped a message this version does not understand: {e}"));
@@ -318,6 +321,13 @@ pub(crate) async fn serve(app: &AppHandle, remote: &Remote, mut session: Session
                             remote.log.push(format!("path: {line}"));
                             last_path = key;
                         }
+                    }
+                    let relays = link::open_relays(&list);
+                    if !relays.is_empty() && relays != last_relays {
+                        last_relays.clone_from(&relays);
+                        // Off the loop: it reads (and seldom writes) a file through the Keystore.
+                        let (remote, computer) = (Arc::clone(remote), session.conn.remote_id().to_string());
+                        tauri::async_runtime::spawn_blocking(move || remote.remember_relay(&computer, &relays));
                     }
                 }
                 _ = metrics.tick() => {

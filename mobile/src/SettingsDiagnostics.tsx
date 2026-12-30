@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { t } from "./i18n";
-import { connectionLog } from "./remote";
+import { connectionLog, shareConnectionLog, showToast } from "./remote";
 
 const pad = (n: number, len = 2) => String(n).padStart(len, "0");
 
@@ -18,7 +18,7 @@ function linkSummary(events: { text: string }[]): string | null {
   return null;
 }
 
-/** Collapsible list of the core's recent connection events, with a copy button to paste into a bug report. */
+/** Collapsible list of the core's recent connection events, with copy and share buttons for a bug report (the shared file goes further back). */
 export function Diagnostics() {
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<string[]>([]);
@@ -62,6 +62,9 @@ export function Diagnostics() {
           <div style={{ display: "flex", gap: 8 }}>
             <button type="button" className="btn ghost" onClick={() => void copy()}>
               {copied ? t("connDiagCopied") : t("connDiagCopy")}
+            </button>
+            <button type="button" className="btn ghost" onClick={() => void shareConnectionLog().catch(() => showToast(t("connDiagShareFailed")))}>
+              {t("connDiagShare")}
             </button>
             <button type="button" className="btn ghost" onClick={refresh}>
               {t("connDiagRefresh")}

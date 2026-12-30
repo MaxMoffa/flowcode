@@ -370,6 +370,9 @@ export const unpair = (): Promise<void> => invoke("unpair");
 /** The core's last connection events (dial, handshake, backoff, close reasons), oldest first. */
 export const connectionLog = (): Promise<{ at: number; text: string }[]> => invoke<{ at: number; text: string }[]>("connection_log").catch(() => []);
 
+/** Opens the share sheet with the longer log kept on the phone's disk. */
+export const shareConnectionLog = (): Promise<void> => invoke<void>("share_connection_log");
+
 /** A desktop this phone is paired with. */
 export interface Computer {
   id: string;

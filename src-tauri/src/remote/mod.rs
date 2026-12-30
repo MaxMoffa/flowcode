@@ -306,6 +306,8 @@ struct Shared {
     unknown_limiter: Mutex<UnknownLimiter>,
     /// Connection diagnostics: stderr plus `remote.log` next to the node key.
     log: ConnLog,
+    /// Which "not accepted" lines are only counted.
+    rejects: Mutex<connlog::Rejects>,
     waiters: Mutex<HashMap<String, oneshot::Sender<SnapshotReply>>>,
     /// Pairing requests awaiting the user's answer on the desktop.
     pair_waiters: Mutex<HashMap<String, oneshot::Sender<bool>>>,

@@ -4,7 +4,7 @@
 
 use flowcode_remote_proto::{read_frame, write_frame, ClientMsg, FrameError, ServerMsg, ALPN};
 use iroh::endpoint::{presets, Connection, QuicTransportConfig, RecvStream, SendStream};
-use iroh::{Endpoint, SecretKey};
+use iroh::{Endpoint, EndpointAddr, RelayUrl, SecretKey, TransportAddr};
 use iroh_tickets::endpoint::EndpointTicket;
 use std::str::FromStr;
 use std::time::{Duration, Instant};
@@ -12,10 +12,23 @@ use std::time::{Duration, Instant};
 /// A phone user is watching the spinner: 12 s is enough for a relay round trip
 /// plus hole punching, and failing sooner lets the (short) backoff retry.
 pub(crate) const DIAL_TIMEOUT: Duration = Duration::from_secs(12);
-/// The first dial after a start or recovery often hangs on stale paths from the
-/// stored address; giving up sooner lets the retry (with a network change
-/// signalled) go out while the user is still looking.
+/// The first dial after a recovery, on an endpoint from before it: the endpoint
+/// may be dead, and giving up sooner lets the retry go out on a fresh one while
+/// the user is still looking.
 pub(crate) const FIRST_DIAL_TIMEOUT: Duration = Duration::from_secs(6);
+/// The first dial on a fresh endpoint: nothing stale to give up on, and it also
+/// has to reach the relay first, so a slow network gets more time.
+pub(crate) const FRESH_DIAL_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long a dial may take after `failures` failed ones; `reused`: on an
+/// endpoint that already existed.
+pub(crate) fn dial_timeout(failures: u32, reused: bool) -> Duration {
+    match (failures, reused) {
+        (0, true) => FIRST_DIAL_TIMEOUT,
+        (0, false) => FRESH_DIAL_TIMEOUT,
+        _ => DIAL_TIMEOUT,
+    }
+}
 /// QUIC idle timeout. iroh sends keep-alives every 5 s by default, so this only
 /// fires when the path is really dead; it must stay above the app's 60 s
 /// silence timer (`DEAD_AFTER`), otherwise QUIC would drop a link the app
@@ -220,9 +233,69 @@ pub fn computer_id(node_ticket: &str) -> String {
     EndpointTicket::from_str(node_ticket).map_or_else(|_| node_ticket.to_string(), |t| t.endpoint_addr().id.to_string())
 }
 
+/// The relays `paths` reach the peer through, the selected path's first.
+pub fn open_relays(paths: &iroh::endpoint::PathList<'_>) -> Vec<RelayUrl> {
+    let mut out: Vec<RelayUrl> = Vec::new();
+    for selected in [true, false] {
+        for path in paths.iter().filter(|p| p.is_selected() == selected) {
+            if let TransportAddr::Relay(url) = path.remote_addr() {
+                if !out.contains(url) {
+                    out.push(url.clone());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `node_ticket` with its relay replaced by the one the desktop was just reached
+/// through (`open`, see `open_relays`); None when it is already right or no relay
+/// is known. A stored relay the desktop has left costs each dial about a second.
+pub fn refreshed_ticket(node_ticket: &str, open: &[RelayUrl]) -> Option<String> {
+    let ticket = EndpointTicket::from_str(node_ticket).ok()?;
+    let addr = ticket.endpoint_addr();
+    let current = open.first()?;
+    let mut stored = addr.relay_urls();
+    if let (Some(only), None) = (stored.next(), stored.next()) {
+        if open.contains(only) {
+            return None;
+        }
+    }
+    let kept = addr.addrs.iter().filter(|a| !a.is_relay()).cloned();
+    let addrs = kept.chain([TransportAddr::Relay(current.clone())]);
+    Some(EndpointTicket::new(EndpointAddr::from_parts(addr.id, addrs)).to_string())
+}
+
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
+
+    #[test]
+    fn the_stored_relay_follows_the_desktop() {
+        let id = SecretKey::generate().public();
+        let (eu, us) = (RelayUrl::from_str("https://eu.example./").unwrap(), RelayUrl::from_str("https://us.example./").unwrap());
+        let ip = "192.168.1.5:4433".parse().unwrap();
+        let stored = EndpointTicket::new(EndpointAddr::new(id).with_ip_addr(ip).with_relay_url(eu.clone())).to_string();
+        // Unknown, unchanged, or still open beside another one: nothing to write.
+        assert_eq!(refreshed_ticket(&stored, &[]), None);
+        assert_eq!(refreshed_ticket(&stored, std::slice::from_ref(&eu)), None);
+        assert_eq!(refreshed_ticket(&stored, &[us.clone(), eu]), None);
+        assert_eq!(refreshed_ticket("not a ticket", std::slice::from_ref(&us)), None);
+
+        let fresh = refreshed_ticket(&stored, std::slice::from_ref(&us)).unwrap();
+        assert_eq!(computer_id(&fresh), computer_id(&stored));
+        let ticket = EndpointTicket::from_str(&fresh).unwrap();
+        assert_eq!(ticket.endpoint_addr().relay_urls().collect::<Vec<_>>(), [&us]);
+        assert_eq!(ticket.endpoint_addr().ip_addrs().collect::<Vec<_>>(), [&ip]);
+        assert_eq!(refreshed_ticket(&fresh, &[us]), None);
+    }
+
+    #[test]
+    fn a_fresh_endpoint_gets_more_time_than_a_reused_one() {
+        assert_eq!(dial_timeout(0, true), FIRST_DIAL_TIMEOUT);
+        assert_eq!(dial_timeout(0, false), FRESH_DIAL_TIMEOUT);
+        assert_eq!(dial_timeout(1, false), DIAL_TIMEOUT);
+    }
 
     async fn local_endpoint() -> Endpoint {
         Endpoint::builder(presets::Minimal)
