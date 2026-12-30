@@ -70,8 +70,9 @@ class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
     @Volatile
     private var pendingTab: String? = null
 
-    /** Declared above `init`, which assigns it: a later initializer would reset it to null. */
+    // Declared above `init`, which assigns them: a later initializer would reset them to null.
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     init {
         ensureChannels(activity)
@@ -98,8 +99,6 @@ class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /** Reports network changes to Rust natively: the webview's JS listener is frozen while the app is hidden. */
-    private var networkCallback: ConnectivityManager.NetworkCallback? = null
-
     private fun registerNetworkCallback() {
         try {
             val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
