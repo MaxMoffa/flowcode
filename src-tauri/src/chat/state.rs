@@ -48,6 +48,33 @@ impl Default for ChatState {
     }
 }
 
+impl Chat {
+    /// The chat as the lists show it. Every value is taken in its own `let`: a guard taken inside a struct literal
+    /// lives until the whole literal is built, and `defaults_json` locks `modes` and `models` again.
+    fn summary(&self) -> ChatSummary {
+        let defaults = self.defaults_json();
+        let session_id = lock(&self.session_id).clone();
+        let modes = lock(&self.modes).clone();
+        let models = lock(&self.models).as_ref().map(ChatModels::to_json);
+        let thought = lock(&self.thought).as_ref().map(ThoughtLevels::to_json);
+        let status = *lock(&self.status);
+        ChatSummary {
+            chat_id: self.id.clone(),
+            agent: self.agent.clone(),
+            cwd: self.cwd.clone(),
+            profile: self.profile.clone(),
+            session_id,
+            modes,
+            models,
+            thought,
+            defaults,
+            wsl_distro: if self.wsl { self.wsl_distro.clone() } else { None },
+            status,
+            status_at: self.status_at.load(Ordering::Relaxed),
+        }
+    }
+}
+
 impl ChatState {
     pub(crate) fn shutdown(&self) {
         let sessions = std::mem::take(&mut *lock(&self.sessions));
@@ -91,23 +118,8 @@ impl ChatState {
 
     /// Every running chat, in no particular order.
     pub(crate) fn list(&self) -> Vec<ChatSummary> {
-        lock(&self.sessions)
-            .values()
-            .map(|s| ChatSummary {
-                chat_id: s.chat.id.clone(),
-                agent: s.chat.agent.clone(),
-                cwd: s.chat.cwd.clone(),
-                profile: s.chat.profile.clone(),
-                session_id: lock(&s.chat.session_id).clone(),
-                modes: lock(&s.chat.modes).clone(),
-                models: lock(&s.chat.models).as_ref().map(ChatModels::to_json),
-                thought: lock(&s.chat.thought).as_ref().map(ThoughtLevels::to_json),
-                defaults: s.chat.defaults_json(),
-                wsl_distro: if s.chat.wsl { s.chat.wsl_distro.clone() } else { None },
-                status: *lock(&s.chat.status),
-                status_at: s.chat.status_at.load(Ordering::Relaxed),
-            })
-            .collect()
+        let chats: Vec<Arc<Chat>> = lock(&self.sessions).values().map(|s| Arc::clone(&s.chat)).collect();
+        chats.iter().map(|chat| chat.summary()).collect()
     }
 
     /// The events after `after_seq` and a receiver of every one that follows -
