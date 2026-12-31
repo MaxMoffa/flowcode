@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { formatSize, shortCwd } from "./common";
 import { joinPath, useListing } from "./fileListing";
+import { Ghost } from "./Ghost";
 import { t } from "./i18n";
 import { BackIcon, FileIcon, FolderIcon, HomeIcon } from "./icons";
 import type { Tab } from "./remote";
@@ -32,7 +33,7 @@ export function WideFiles({ tab, activeFile, onOpenFile }: { tab: Tab | undefine
         </button>
       </header>
       <div className="wf-list">
-        {entries === null && <div className="tm-empty">{t("loading")}</div>}
+        {entries === null && <Ghost kind="rows" />}
         {entries?.length === 0 && <div className="tm-empty">{t("noEntries")}</div>}
         {cap.rows?.map((e) => {
           const p = joinPath(path, e.name);

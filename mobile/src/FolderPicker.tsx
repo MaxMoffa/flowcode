@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { AdaptiveSheet } from "./AdaptiveSheet";
 import { useBackHandler, useEscape } from "./back";
 import { folderName, useExplorer } from "./explorerRemote";
+import { Ghost } from "./Ghost";
 import { t } from "./i18n";
 import { isHidden, setShowHidden, useShowHidden } from "./hiddenFiles";
 import { BackIcon, ChevronIcon, CloseIcon, FolderIcon } from "./icons";
@@ -48,7 +49,7 @@ export function FolderPicker({ value, suggestions, onPick, onClose, allowDefault
           {suggested.length > 0 && <><h3>{t("filesSuggested")}</h3><div className="fp-list">{suggested.map((p) => row(folderName(p), p, p))}</div></>}
           <h3>{t("filesBrowse")}</h3><div className="fp-list">{row(t("filesComputer"), null, t("filesComputerHint"))}</div>
         </> : <>
-          {state.error ? <p className="fx-notice" role="alert">{state.error}</p> : !response ? <p className="fx-hint" role="status">{t("loading")}</p> : listing ? <>
+          {state.error ? <p className="fx-notice" role="alert">{state.error}</p> : !response ? <Ghost kind="files" count={6} /> : listing ? <>
             <div className="fp-list">{folders.map((e) => row(e.name, `${listing.path.replace(/\/$/, "")}/${e.name}`))}</div>
             {folders.length === 0 && <p className="fx-hint">{query ? t("filesNoMatch") : t("filesNoFolders")}</p>}
             {listing.truncated && <p className="fx-notice">{t("filesListingTruncated")}</p>}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { gitRequest } from "./gitRemote";
 import type { GitBranches, GitChange, GitStatus } from "./gitTypes";
+import { Ghost } from "./Ghost";
 import { t } from "./i18n";
 import { CheckIcon, PlusIcon, RefreshIcon } from "./icons";
 import { showToast } from "./remote";
@@ -143,7 +144,7 @@ export function WideGit({ cwd, visible, onOpenDiff, onCount, onStatus }: Props) 
     void run(() => gitRequest({ op: "switch", root: root!, name, createFromRemote: remote }));
   };
 
-  if (root === undefined) return <div className="empty">{t("loading")}</div>;
+  if (root === undefined) return <Ghost kind="rows" />;
   if (root === null) return <div className="empty">{error ?? t("wsNotRepo")}</div>;
 
   const groups: Group[] = status
@@ -174,7 +175,7 @@ export function WideGit({ cwd, visible, onOpenDiff, onCount, onStatus }: Props) 
       </div>
       {picker && (
         <div className="wg-picker" role="listbox" aria-label={t("wsSwitchBranch")}>
-          {!branches && <div className="wt-note">{t("loading")}</div>}
+          {!branches && <Ghost kind="rows" count={3} />}
           {branches && [[t("wsBranchLocal"), branches.local, false], [t("wsBranchRemote"), branches.remote, true]].map(([label, list, remote]) => {
             const items = list as GitBranches["local"];
             if (items.length === 0) return null;

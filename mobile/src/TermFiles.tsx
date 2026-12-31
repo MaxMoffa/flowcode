@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AdaptiveSheet } from "./AdaptiveSheet";
 import { useBackHandler } from "./back";
+import { Ghost } from "./Ghost";
 import { t } from "./i18n";
 import { BackIcon, ChevronIcon, CloseIcon, FileIcon, FolderIcon } from "./icons";
 import { formatSize } from "./common";
@@ -72,7 +73,7 @@ export function TermFiles({ tab, open, onClose, onType }: { tab: Tab; open: bool
             ))}
           </nav>
           <div className="tm-list">
-            {entries === null && <div className="tm-empty">{t("loading")}</div>}
+            {entries === null && <Ghost kind="rows" />}
             {entries?.length === 0 && <div className="tm-empty">{t("noEntries")}</div>}
             {cap.rows?.map((e) => {
               const full = joinPath(path, e.name);

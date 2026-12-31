@@ -4,6 +4,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { Markdown } from "../../src/changelog/markdown";
 import { AdaptiveSheet } from "./AdaptiveSheet";
 import { useBackHandler, useEscape } from "./back";
+import { Ghost } from "./Ghost";
 import { t } from "./i18n";
 import { CloseIcon } from "./icons";
 import { openLink } from "./TermLink";
@@ -65,7 +66,7 @@ export function WideChangelog({ open, onClose }: { open: boolean; onClose: () =>
   const current = releases.find((r) => r.version === picked) ?? releases.find((r) => r.version === installed) ?? releases[0];
 
   let body;
-  if (load.kind === "loading") body = <div className="wcl-status">{t("wcLoading")}</div>;
+  if (load.kind === "loading") body = <Ghost kind="code" />;
   else if (load.kind === "error")
     body = (
       <div className="wcl-status" role="alert">

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FsResponse } from "../../shared/remote-types";
 import { shortCwd } from "./common";
+import { Ghost } from "./Ghost";
 import { t } from "./i18n";
 import { CopyIcon } from "./icons";
 import { requestFs } from "./explorerRemote";
@@ -67,7 +68,7 @@ export function LegacyFileView({ ptyId, path, cwd }: { ptyId: string; path: stri
           <CopyIcon />
         </button>
       </div>
-      {body.state === "loading" && <div className="empty">{t("loading")}</div>}
+      {body.state === "loading" && <Ghost kind="code" />}
       {body.state === "error" && <div className="empty">{t("fileError")}</div>}
       {body.state === "text" && (
         <div className="wfv-code" style={{ "--digits": String(lines.length).length } as React.CSSProperties}>
@@ -171,7 +172,7 @@ export function WideFileView({ path }: { path: string }) {
       </div>
       {error && <div className="wfv-err" role="alert">{error}</div>}
       {body?.truncated && <div className="wfv-err">{t("filesTruncatedReadOnly")}</div>}
-      {!body && !error && <div className="empty">{t("loading")}</div>}
+      {!body && !error && <Ghost kind="code" />}
       {!body && error && <div className="empty">{t("fileError")}</div>}
       {body && edit && <textarea className="wfv-edit" aria-label={t("filesEdit")} spellCheck={false} value={draft} disabled={busy} onChange={(e) => setDraft(e.target.value)} />}
       {body && !edit && (

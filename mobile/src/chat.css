@@ -3711,8 +3711,7 @@ button.chat-step-row {
   font-variant-numeric: tabular-nums;
 }
 
-.chat-commands-none,
-.chat-commands-wait {
+.chat-commands-none {
   padding: 14px;
   color: var(--muted);
   font-size: 13.5px;

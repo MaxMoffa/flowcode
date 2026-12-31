@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { LsEntry } from "../../shared/remote-types";
+import { Ghost } from "./Ghost";
 import { t } from "./i18n";
 import { ChevronIcon, CopyIcon, FileIcon, FolderIcon, RefreshIcon, TerminalIcon } from "./icons";
 import { fullPath, folderName, requestFs } from "./explorerRemote";
@@ -158,7 +159,7 @@ export function WideTree({ root, activeFile, onOpenFile, onOpenTerminal }: Props
 
   const rows = (dir: string, depth: number): React.ReactNode => {
     const l = cache[dir];
-    if (!l) return <div className="wt-note" style={{ paddingLeft: 12 + depth * 14 }}>{t("loading")}</div>;
+    if (!l) return <Ghost kind="rows" count={depth === 0 ? 8 : 2} indent={22 + depth * 14} />;
     const list = l.entries.filter((e) => showHidden || !isHidden(e));
     return (
       <>

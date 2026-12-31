@@ -7,6 +7,7 @@ import { formatSize } from "./common";
 import { folderName, fullPath, requestFs, useExplorer } from "./explorerRemote";
 import { FolderPicker } from "./FolderPicker";
 import { launchPath, pathCrumbs } from "./explorerPaths";
+import { Ghost } from "./Ghost";
 import { t } from "./i18n";
 import { AgentsIcon, BackIcon, DotsIcon, EyeIcon, FileIcon, FolderIcon, HomeIcon, KebabIcon, MonitorIcon, PlusIcon, RefreshIcon, TerminalIcon } from "./icons";
 import { NewTerminalSheet } from "./NewTerminalSheet";
@@ -110,7 +111,7 @@ export function FilesScreen({ hostName, tabs, onOpen }: { hostName?: string; tab
       </div></>}</header>
     <nav ref={crumbs} className="fx-crumbs" aria-label={t("path")}><button type="button" onClick={() => navigate(null)}>{t("filesComputer")}</button>{location.path && pathCrumbs(location.path).map((c) => <button type="button" className={c.path === currentPath ? "on" : ""} key={c.path} onClick={() => navigate(c.path)}>{c.label}</button>)}</nav>
     <div className="fx-body"><PendingRow pending={pending} />
-      {!canBrowse ? <p className="fx-notice">{t("filesUpgrade")}</p> : state.error ? <p className="fx-notice" role="alert">{state.error}</p> : !state.response ? <p className="fx-hint" role="status">{t("loading")}</p> : listing ? <>
+      {!canBrowse ? <p className="fx-notice">{t("filesUpgrade")}</p> : state.error ? <p className="fx-notice" role="alert">{state.error}</p> : !state.response ? <Ghost kind="files" /> : listing ? <>
         {entries.length === 0 && <p className="fx-notice">{t("noEntries")}</p>}
         <div className="fx-list">{cap.rows.map((entry) => { const path = fullPath(listing.path, entry.name); return <div className="fx-row" key={entry.name}><button type="button" className="fx-entry" onClick={() => entry.dir ? navigate(path) : setFile(path)}>{entry.dir ? <FolderIcon /> : <FileIcon />}<span><b>{entry.name}</b>{!entry.dir && <small>{formatSize(entry.size)}</small>}</span></button><button type="button" className="fx-icon" aria-label={t("filesActions", { name: entry.name })} onClick={() => openSheet({ kind: "item", path, dir: entry.dir })}><DotsIcon /></button></div>; })}{cap.hidden > 0 && <button type="button" className="fx-more" onClick={cap.showMore}>{t("showMoreEntries", { n: cap.hidden })}</button>}</div>
         {listing.truncated && <p className="fx-notice">{t("filesListingTruncated")}</p>}
@@ -162,5 +163,5 @@ function ExplorerFile({ path, onClose }: { path: string; onClose: () => void }) 
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
-  return createPortal(<section className="fx-viewer" role="dialog" aria-modal="true" aria-label={folderName(path)}><header className="fx-header"><button type="button" className="fx-icon" disabled={busy} aria-label={t("back")} onClick={close}><BackIcon /></button><div><h2>{folderName(path)}</h2><small className="mono">{path}</small></div>{body?.version && !body.truncated && <button type="button" className="fp-default" disabled={busy} onClick={() => edit ? void save() : setEdit(true)}>{busy ? t("loading") : edit ? t("filesSave") : t("filesEdit")}</button>}</header>{error && <p className="fx-notice" role="alert">{error}</p>}{body?.truncated && <p className="fx-notice">{t("filesTruncatedReadOnly")}</p>}{!body && !error && <p className="fx-hint">{t("loading")}</p>}{body && (edit ? <textarea className="fx-editor mono" aria-label={t("filesEdit")} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)} disabled={busy} /> : <pre className="fx-code mono">{body.text}</pre>)}</section>, document.body);
+  return createPortal(<section className="fx-viewer" role="dialog" aria-modal="true" aria-label={folderName(path)}><header className="fx-header"><button type="button" className="fx-icon" disabled={busy} aria-label={t("back")} onClick={close}><BackIcon /></button><div><h2>{folderName(path)}</h2><small className="mono">{path}</small></div>{body?.version && !body.truncated && <button type="button" className="fp-default" disabled={busy} onClick={() => edit ? void save() : setEdit(true)}>{busy ? t("loading") : edit ? t("filesSave") : t("filesEdit")}</button>}</header>{error && <p className="fx-notice" role="alert">{error}</p>}{body?.truncated && <p className="fx-notice">{t("filesTruncatedReadOnly")}</p>}{!body && !error && <Ghost kind="code" />}{body && (edit ? <textarea className="fx-editor mono" aria-label={t("filesEdit")} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)} disabled={busy} /> : <pre className="fx-code mono">{body.text}</pre>)}</section>, document.body);
 }

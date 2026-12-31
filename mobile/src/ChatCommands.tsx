@@ -1,6 +1,7 @@
 import { Fragment, useState, type HTMLAttributes } from "react";
 import { displayName, type CommandKind, type MenuEntry, type MenuResult } from "../../src/chat/commandMenu";
 import { KindIcon } from "../../src/chat/CommandChip";
+import { Ghost } from "./Ghost";
 import { t, type Key } from "./i18n";
 import { ChevronDownIcon } from "./icons";
 
@@ -81,7 +82,7 @@ export function ChatCommands({ menu, query, loading, onPick, ...rest }: ChatComm
             </Fragment>
           );
         })}
-        {loading && <div className="chat-commands-wait">{t("chatCmdLoading")}</div>}
+        {loading && <Ghost kind="rows" count={3} />}
       </div>
     </div>
   );

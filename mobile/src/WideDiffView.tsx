@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { foldDiff, lineDiff } from "../../shared/lineDiff";
 import { requestFs } from "./explorerRemote";
 import { gitRequest } from "./gitRemote";
+import { Ghost } from "./Ghost";
 import { t } from "./i18n";
 import { useRemoteSelector } from "./remote";
 
@@ -72,7 +73,7 @@ export function WideDiffView({ root, path, staged, status }: Props) {
         <span className="wfv-tag">{staged ? t("wsStaged") : status === "?" ? t("wsUntracked") : t("wsChanges")}</span>
       </div>
       {error && <div className="empty">{t("wsGitError", { error })}</div>}
-      {!error && !sides && <div className="empty">{t("loading")}</div>}
+      {!error && !sides && <Ghost kind="code" />}
       {!error && sides && chunks.every((c) => c.rows.every((r) => r.kind === "same")) && <div className="empty">{t("wsNoDiff")}</div>}
       {!error && sides && (
         <div className="wfv-code wdv-code" style={{ "--digits": digits } as React.CSSProperties}>

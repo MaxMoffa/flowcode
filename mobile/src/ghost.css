@@ -1,0 +1,95 @@
+/* Ghost loaders (Ghost.tsx): flat pulsing blocks like Home's. They fade in a moment late, so a quick answer shows no flash. */
+.ghost {
+  flex: none;
+  animation: ghost-in 0.2s 0.12s ease-out backwards;
+}
+
+.ghost-row {
+  display: flex;
+  align-items: center;
+}
+
+.ghost-block {
+  flex: none;
+  background: color-mix(in srgb, var(--fg) 13%, transparent);
+  animation: ghost-pulse 1.4s calc(var(--i) * 70ms) ease-in-out infinite;
+}
+
+.ghost-line {
+  height: 10px;
+  border-radius: 5px;
+}
+
+/* The Files page and the folder picker: same card and row height as the real rows. */
+.ghost.is-files {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.ghost.is-files .ghost-row {
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 12px;
+}
+
+.ghost.is-files .ghost-row + .ghost-row {
+  border-top: 1px solid var(--border);
+}
+
+.ghost.is-files .ghost-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+
+.ghost.is-rows {
+  padding: 4px 12px;
+}
+
+.ghost.is-rows .ghost-row {
+  gap: 10px;
+  height: 32px;
+}
+
+.ghost.is-rows .ghost-icon {
+  width: 15px;
+  height: 15px;
+  border-radius: 5px;
+}
+
+.ghost.is-rows .ghost-line {
+  height: 9px;
+}
+
+.ghost.is-code {
+  padding: 14px 16px;
+}
+
+.ghost.is-code .ghost-row {
+  height: 20px;
+}
+
+.ghost.is-code .ghost-line {
+  height: 8px;
+}
+
+@keyframes ghost-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ghost-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ghost,
+  .ghost-block {
+    animation: none;
+  }
+}
