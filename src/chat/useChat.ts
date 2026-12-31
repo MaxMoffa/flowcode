@@ -200,6 +200,8 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
   const closedRef = useRef(false);
   /** A `/clear` is replacing the session on the running agent (`chat_renew`): nothing is sent until it is done. */
   const renewingRef = useRef(false);
+  /** Counts the clears: a page of older messages asked for before one must not come back after it. */
+  const clearGenRef = useRef(0);
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
   // `lastSeq` when the last message was handed to the agent: until a newer
@@ -805,10 +807,11 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
     const id = chatIdRef.current;
     if (!id || !olderRef.current.has || olderRef.current.loading) return;
     setOlder({ has: true, loading: true });
+    const gen = clearGenRef.current;
     let more = true;
     try {
       const page = await invoke<ChatEventsPage>("chat_events_page", { chatId: id, beforeSeq: firstSeqRef.current, limit: OLDER_PAGE_EVENTS });
-      if (chatIdRef.current !== id) return;
+      if (chatIdRef.current !== id || clearGenRef.current !== gen) return;
       more = page.hasMore && page.events.length > 0;
       if (page.events.length > 0) {
         firstSeqRef.current = page.firstSeq;
@@ -825,7 +828,7 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
     } catch (err) {
       console.warn("chat_events_page", err);
     }
-    if (chatIdRef.current === id) setOlder({ has: more, loading: false });
+    if (chatIdRef.current === id && clearGenRef.current === gen) setOlder({ has: more, loading: false });
   }, [setOlder]);
   const older = useMemo(() => ({ has: olderState.has, loading: olderState.loading, load: loadOlder }), [olderState, loadOlder]);
 
@@ -865,6 +868,8 @@ export function useChat({ agent, cwd, profileId, resumeSessionId, strictResume, 
     setQueued([]);
     talkedRef.current = false;
     resumedRef.current = false;
+    clearGenRef.current += 1;
+    setOlder({ has: false, loading: false });
     setClearCount((n) => n + 1);
     const id = chatIdRef.current;
     const restartFresh = () => {

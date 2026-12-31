@@ -22,6 +22,14 @@ describe("chatPanes", () => {
     expect(parked.parked?.[0].label).toBe("newer");
   });
 
+  it("patchChatPane forgets a cleared conversation's handoffs, a parked one's stay", () => {
+    const marker = { at: 1, reason: "manual", fromCli: "claude", toCli: "codex" } as unknown as NonNullable<ChatTab["rotations"]>[number];
+    const tabs: AppTab[] = [chat({ paneKey: "p1", rotations: [marker], parked: [{ paneKey: "p2", agent: "claude", label: "two", rotations: [marker] }] })];
+    const out = patchChatPane(tabs, "c1", "p1", { rotations: undefined })[0] as ChatTab;
+    expect(out.rotations).toBeUndefined();
+    expect(out.parked?.[0].rotations).toEqual([marker]);
+  });
+
   it("swapChatPane shows next and parks the current one", () => {
     const out = swapChatPane(chat(), { paneKey: "p9", agent: "claude", label: "nine", sessionId: "s9" });
     expect(out.paneKey).toBe("p9");

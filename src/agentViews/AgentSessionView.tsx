@@ -76,6 +76,8 @@ interface AgentSessionViewProps {
   onViewChange: (viewId: string) => void;
   /** Whether the session has a conversation to resume: true once the first prompt was sent, false when a resume fell back to a fresh session. */
   onTalked: (talked: boolean) => void;
+  /** The conversation was cleared (a new session in the same view): what the tab remembers of the old one goes. */
+  onCleared: () => void;
   /** The view hands over how to end its agent (null when it goes): the terminal taking the session over waits for it. */
   onCloser: (closer: { close: () => Promise<void>; restart: () => void; clear: () => void; compact: () => void } | null) => void;
   /** Opens the session in a terminal tab: resumes `sessionId`, or starts a fresh one when it is null (nothing was said yet, so there is nothing on disk to resume). */
@@ -120,6 +122,7 @@ function AgentSessionViewInner({
   onAcpVersion,
   onViewChange,
   onTalked,
+  onCleared,
   onCloser,
   onSwitchToTerminal,
   onOpenFile,
@@ -222,6 +225,14 @@ function AgentSessionViewInner({
     onTalked(talked);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [talked]);
+  // Whoever cleared the conversation, the tab forgets what came before it (the chats a handoff left, the account dividers).
+  const clearSeenRef = useRef(chat.clearCount);
+  useEffect(() => {
+    if (clearSeenRef.current === chat.clearCount) return;
+    clearSeenRef.current = chat.clearCount;
+    onCleared();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat.clearCount]);
   // A phone sending "/clear" for this chat.
   const { chatId, clear: clearChat } = chat;
   const clearRef = useRef(clearChat);

@@ -173,6 +173,7 @@ export function renderTabStack(S: ShellCtx): ReactNode {
                   // Absent counts as talked (a restored or resumed chat); only a real change is written.
                   if (talked ? pane.talked === false : pane.talked !== false) patchChatPane(tab.id, pane.paneKey, { talked });
                 },
+                onCleared: () => patchChatPane(tab.id, pane.paneKey, { rotations: undefined }),
                 onCloser: (closer) => {
                   if (closer) chatClosersRef.current.set(pane.paneKey, closer);
                   else chatClosersRef.current.delete(pane.paneKey);
@@ -214,6 +215,7 @@ export function renderTabStack(S: ShellCtx): ReactNode {
                     onAcpVersion={cb.onAcpVersion}
                     onViewChange={cb.onViewChange}
                     onTalked={cb.onTalked}
+                    onCleared={cb.onCleared}
                     onCloser={cb.onCloser}
                     onSwitchToTerminal={cb.onSwitchToTerminal}
                     onOpenFile={cb.onOpenFile}
