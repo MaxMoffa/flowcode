@@ -1108,6 +1108,38 @@ const COVERS = {
     for (const [x, y] of [[14, 46], [52, 66], [148, 44]]) firefly(c, x, y);
     return c;
   },
+  /** 0.55.1 "Unstuck": the frog has sprung the padlock that held the phone's chain; the links lie open on the water. */
+  "v0.55.1"() {
+    const c = nightPond(551);
+    wordmark(c, "0.55.1");
+    reeds(c, 3, 86, 16, 1); reeds(c, 154, 86, 14, -1);
+    lilyPad(c, 30, 82, 26, 5);
+    lilyPad(c, 84, 82, 20, 5);
+    lilyPad(c, 134, 82, 20, 5);
+    // the padlock, its shackle swung open
+    c.rect(75, 60, 19, 18, C.shadow);
+    c.rect(76, 61, 17, 16, C.amber);
+    c.rect(76, 74, 17, 3, "#8a7440");
+    c.rect(77, 62, 15, 1, "#fff6d8");
+    c.rect(83, 66, 3, 3, C.shadow); c.rect(84, 69, 1, 4, C.shadow);
+    c.rect(77, 47, 3, 14, C.inkDim); c.rect(77, 45, 14, 3, C.inkDim); c.rect(88, 47, 3, 7, C.inkDim);
+    c.rect(77, 45, 13, 1, C.ink);
+    // sparks where it sprang
+    for (const [x, y] of [[96, 55], [99, 51], [94, 50], [100, 58]]) c.set(x, y, C.fly);
+    // the broken chain, a few links left on each side
+    for (const x of [58, 65, 102, 109]) {
+      c.rect(x, 83, 6, 4, C.inkDim); c.rect(x + 1, 84, 4, 2, C.shadow); c.hline(x + 1, x + 4, 83, C.ink);
+    }
+    // the phone, filled again: the chat list is back
+    c.rect(125, 50, 19, 31, C.shadow);
+    c.rect(126, 51, 17, 29, C.screenEdge);
+    c.rect(127, 53, 15, 25, C.screen);
+    for (let k = 0; k < 4; k++) { c.rect(129, 56 + k * 5, 2, 2, C.prompt); c.rect(132, 56 + k * 5, k % 2 ? 6 : 8, 2, C.moss); }
+    frog(c, 17, 60, { cols: 24, rows: 19 });
+    c.hline(8, 46, 89, C.ripple); c.hline(66, 104, 90, C.rippleHi); c.hline(116, 150, 89, C.ripple);
+    for (const [x, y] of [[14, 46], [54, 62], [112, 48]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
