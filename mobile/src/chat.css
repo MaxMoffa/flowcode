@@ -4392,7 +4392,12 @@ button.chat-dstrip-row:active { background: color-mix(in srgb, var(--fg) 6%, tra
 .chat-act-row.has-right { -webkit-mask-image: linear-gradient(270deg, transparent, #000 24px); mask-image: linear-gradient(270deg, transparent, #000 24px); }
 .chat-act-row.has-left.has-right { -webkit-mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
 .chat-act-row > .chat-act-pill { flex: none; white-space: nowrap; }
-.chat-act-waits { padding: 4px 8px; }
+/* The drawer has room for the whole name: it wraps, up to three lines, and the count and time left go under it. */
+.chat-act-waits { min-width: 0; padding: 4px 8px; }
+.chat-act-waits .wait-title { flex-basis: 100%; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; }
+.chat-act-waits .wait-count { overflow: hidden; text-overflow: ellipsis; }
+.chat-act-waits .wait-basis { overflow-wrap: anywhere; }
+.chat-act-pill .wait-summary-label { max-width: 52vw; overflow: hidden; text-overflow: ellipsis; }
 /* The stacked layouts (tablet, split screen) have no shelf: the row, waits only there, keeps the reading column. */
 .chat-stack > .chat-act-row { width: calc(100% - 20px); max-width: var(--chat-col); margin-left: auto; margin-right: auto; }
 .chat-act-pill { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border: 0; border-radius: 999px; font: inherit; font-size: 12.5px; color: var(--muted); background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent); }
@@ -4401,7 +4406,8 @@ button.chat-dstrip-row:active { background: color-mix(in srgb, var(--fg) 6%, tra
 .chat-act-pill.is-term .chat-subtray-dot, .chat-act-card.is-term .chat-subtray-dot:not(.is-ended) { background: var(--ansi-blue, #8fb3c9); }
 /* Their drawers (the .tm-sheet family): cards of the running work, then the ended terminals dimmed. */
 .chat-act-count { flex: 1; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.chat-act-body { display: grid; align-content: start; gap: 8px; padding: 0 10px 12px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+/* One column no wider than the drawer: an `auto` one grows with the longest line that does not wrap. */
+.chat-act-body { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; padding: 0 10px 12px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
 .chat-act-sec { padding: 8px 8px 0; font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
 .chat-act-card { display: block; width: 100%; padding: 0 0 10px; border: 0; border-radius: 16px; font: inherit; text-align: left; color: var(--fg); background: color-mix(in srgb, var(--fg) 5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 8%, transparent); overflow: hidden; }
 .chat-act-card.is-ended { opacity: .6; }

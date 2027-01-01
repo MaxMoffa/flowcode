@@ -143,12 +143,14 @@ export function renderTabStack(S: ShellCtx): ReactNode {
       if (tab.kind === "chat") {
         // The shown conversation (its fields are the tab's) and the parked ones, all mounted: a hidden one keeps its agent running.
         const panes: (ChatPane & { shown: boolean })[] = [
-          { paneKey: tab.paneKey ?? tab.id, agent: tab.agent, profileId: tab.profileId, rotations: tab.rotations, firstPrompt: tab.firstPrompt, diagnosis: tab.diagnosis, rejoinChatId: tab.rejoinChatId, label: tab.label, sessionId: tab.sessionId, viewId: tab.viewId, status: tab.status, talked: tab.talked, lastActiveAt: tab.lastActiveAt, acpVersion: tab.acpVersion, shown: true },
+          { paneKey: tab.paneKey ?? tab.id, agent: tab.agent, cwd: tab.cwd, shell: tab.shell, profileId: tab.profileId, rotations: tab.rotations, firstPrompt: tab.firstPrompt, diagnosis: tab.diagnosis, rejoinChatId: tab.rejoinChatId, label: tab.label, sessionId: tab.sessionId, viewId: tab.viewId, status: tab.status, talked: tab.talked, lastActiveAt: tab.lastActiveAt, acpVersion: tab.acpVersion, shown: true },
           ...(tab.parked ?? []).map((p) => ({ ...p, shown: false })),
         ];
         return (
           <Fragment key={tab.id}>
             {panes.map((pane) => {
+              // Each conversation keeps its own folder and shell while another is shown.
+              const paneCwd = pane.cwd ?? tab.cwd;
               const handoff = pane.shown ? tab.handoffFrom : undefined;
               // Stable callbacks (the memoized view must not re-render with every App render); they call through to this render's closures.
               const cb = stableChatCallbacks(pane.paneKey, {
@@ -189,15 +191,15 @@ export function renderTabStack(S: ShellCtx): ReactNode {
               return (
                 <Suspense key={pane.paneKey} fallback={null}>
                   {/* Paths in this chat resolve against its folder and open on this PC. */}
-                  <FileLinkCwdContext.Provider value={tab.cwd}>
+                  <FileLinkCwdContext.Provider value={paneCwd}>
                   <AgentSessionView
                     agent={pane.agent}
-                    cwd={tab.cwd}
+                    cwd={paneCwd}
                     profileId={pane.profileId}
                     resumeSessionId={pane.sessionId}
                     rejoinChatId={pane.rejoinChatId}
                     strictResume={!!handoff || (pane.shown && !!tab.accountSwitch)}
-                    shell={tab.shell}
+                    shell={pane.cwd === undefined ? tab.shell : pane.shell}
                     lastActiveAt={pane.lastActiveAt}
                     attachChatId={tab.delegate?.chatId}
                     attachWslDistro={tab.delegate?.wslDistro}

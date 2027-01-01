@@ -269,6 +269,8 @@ pub enum ClientMsg {
     History { request_id: String, cwd: String },
     /// Permanently delete saved agent sessions, available only with `historyDelete`. Sessions open in a tab are refused.
     HistoryDelete { request_id: String, items: Vec<HistoryItem> },
+    /// Names a saved session in the history (an empty title: the agent's own again), available only with `chatInTab`. No reply unless it fails.
+    HistoryRename { cli: String, session_id: String, title: String },
     /// Activity stats for the phone's widgets (local midnight in ms), available only with `stats`.
     Stats { request_id: String, today_start: u64 },
     /// Resume an agent session in a new desktop tab, available only with `resume`.
@@ -283,6 +285,9 @@ pub enum ClientMsg {
         /// "chat" or "terminal": how the phone wants it opened (it picked it from a chat or a terminal). None: the desktop's choice.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         view: Option<String>,
+        /// The chat whose tab shows the session (the one it showed goes on in the background); absent = the desktop picks the tab.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        in_chat: Option<String>,
     },
     /// Change one desktop setting the phone mirrors (see `ServerMsg::Settings`).
     /// The desktop validates `key` and the value's type and ignores anything else.
@@ -1069,6 +1074,27 @@ pub struct ChatInfo {
     /// The group the tab belongs to; absent: none, or an older desktop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<TabGroupWire>,
+    /// The tab's other conversations, still running behind the one shown. Absent: none, or an older desktop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<Vec<BackgroundChat>>,
+    /// The project whose history goes with the tab, when it isn't `cwd` (a conversation of a subfolder or worktree was picked there).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_cwd: Option<String>,
+}
+
+/// A conversation running behind the one its chat tab shows (see `ChatInfo::background`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundChat {
+    pub chat_id: String,
+    pub session_id: String,
+    pub label: String,
+    pub agent: String,
+    pub cwd: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    /// As `ChatInfo::status`.
+    pub status: String,
 }
 
 /// An installed agent view plugin: its manifest plus what a phone needs to
@@ -1212,6 +1238,20 @@ mod tests {
         assert_eq!(serde_json::from_value::<ServerMsg>(json).unwrap(), reply);
     }
     #[test]
+    fn chats_in_one_tab_round_trip() {
+        use super::*;
+        let json = serde_json::json!({ "t": "historyrename", "cli": "claude", "sessionId": "s1", "title": "Login" });
+        let msg: ClientMsg = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(msg, ClientMsg::HistoryRename { cli: "claude".into(), session_id: "s1".into(), title: "Login".into() });
+        assert_eq!(serde_json::to_value(msg).unwrap(), json);
+        let json = serde_json::json!({ "t": "resume", "cwd": "C:/p", "sessionId": "s1", "cli": "claude", "view": "chat", "inChat": "c1" });
+        let msg: ClientMsg = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(serde_json::to_value(msg).unwrap(), json);
+        let json = serde_json::json!({ "chatId": "c2", "sessionId": "s2", "label": "Parser", "agent": "codex", "cwd": "C:/p", "status": "busy" });
+        let chat: BackgroundChat = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(serde_json::to_value(chat).unwrap(), json);
+    }
+    #[test]
     fn git_history_and_resume_round_trip() {
         use super::*;
         let json = serde_json::json!({ "t": "git", "requestId": "g1", "request": { "op": "switch", "root": "C:/p", "name": "dev", "createFromRemote": true } });
@@ -1241,9 +1281,9 @@ mod tests {
         assert_eq!(json, serde_json::json!({ "t": "historydelete", "requestId": "d1", "result": { "deleted": ["s1"], "failed": [] } }));
         assert_eq!(serde_json::from_value::<ServerMsg>(json).unwrap(), reply);
         let msg: ClientMsg = serde_json::from_str(r#"{"t":"resume","cwd":"C:/p","sessionId":"s1","cli":"claude"}"#).unwrap();
-        assert_eq!(msg, ClientMsg::Resume { cwd: "C:/p".into(), session_id: "s1".into(), cli: "claude".into(), wsl_distro: None, profile: None, view: None });
-        let json = serde_json::to_value(ClientMsg::Resume { cwd: "/p".into(), session_id: "s".into(), cli: "codex".into(), wsl_distro: Some("Ubuntu".into()), profile: Some("w".into()), view: Some("chat".into()) }).unwrap();
-        assert_eq!(json, serde_json::json!({ "t": "resume", "cwd": "/p", "sessionId": "s", "cli": "codex", "wslDistro": "Ubuntu", "profile": "w", "view": "chat" }));
+        assert_eq!(msg, ClientMsg::Resume { cwd: "C:/p".into(), session_id: "s1".into(), cli: "claude".into(), wsl_distro: None, profile: None, view: None, in_chat: None });
+        let json = serde_json::to_value(ClientMsg::Resume { cwd: "/p".into(), session_id: "s".into(), cli: "codex".into(), wsl_distro: Some("Ubuntu".into()), profile: Some("w".into()), view: Some("chat".into()), in_chat: Some("c1".into()) }).unwrap();
+        assert_eq!(json, serde_json::json!({ "t": "resume", "cwd": "/p", "sessionId": "s", "cli": "codex", "wslDistro": "Ubuntu", "profile": "w", "view": "chat", "inChat": "c1" }));
     }
     #[test]
     fn prompt_receipts_and_image_ids_expand_the_old_protocol() {
@@ -1495,6 +1535,8 @@ mod tests {
             rotations: None,
             color: None,
             group: None,
+            background: None,
+            project_cwd: None,
         };
         let json = serde_json::to_value(ServerMsg::Chats { chats: vec![info] }).unwrap();
         assert_eq!(

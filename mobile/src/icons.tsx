@@ -99,6 +99,13 @@ export const CloseIcon = () => (
   </Svg>
 );
 
+/** A clock running back: the history. */
+export const HistoryIcon = () => (
+  <Svg size={21}>
+    <path d="M4.5 9A8 8 0 1 1 4 12M4 5v4h4M12 8v4.5l3 1.8" />
+  </Svg>
+);
+
 export const DotsIcon = () => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <circle cx="5" cy="12" r="1.8" />

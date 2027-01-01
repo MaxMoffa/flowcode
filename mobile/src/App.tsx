@@ -280,8 +280,12 @@ function AppContent() {
   useEffect(() => {
     if (!openChat || !chats) return;
     if (clearing && awaitingClear) {
-      const next = chats.find((c) => c.tabId === clearing.tabId && c.chatId !== clearing.chatId);
-      if (next) setOpenChat(next.chatId);
+      const wanted = clearing.resume?.sessionId;
+      // A session picked in the history may be open in another tab: the desktop shows it there.
+      const next = (wanted && chats.find((c) => c.sessionId === wanted)) || chats.find((c) => c.tabId === clearing.tabId && c.chatId !== clearing.chatId);
+      if (!next) return;
+      if (wanted) openChatTab(next.chatId);
+      else setOpenChat(next.chatId);
     } else if (!chat) {
       setOpenChat(null);
     }
@@ -355,6 +359,18 @@ function AppContent() {
     pillHere = true;
     content = (
       <WideShell hostName={hostName} tabs={tabs} settings={settings} status={status} activePty={openPty} onSelectPty={open} activeChat={openChat} onTerminal={toTerminal} onChat={toChat} onOpenChat={(id) => { if (chats?.some((c) => c.chatId === id)) openChatTab(id); }} onAddComputer={() => setAdding(true)} />
+    );
+  } else if (awaitingClear && clearing?.resume) {
+    content = (
+      <Suspense fallback={<div className="screen" />}>
+        <ChatOpening
+          label={clearing.resume.label}
+          onBack={() => {
+            consumeClear();
+            setOpenChat(null);
+          }}
+        />
+      </Suspense>
     );
   } else if (awaitingClear) {
     content = (

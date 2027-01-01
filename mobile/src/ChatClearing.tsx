@@ -9,7 +9,7 @@ export function ChatClearing() {
   return (
     <div className="chat-clearing" role="status">
       <ChatEmptyFrog starting />
-      <p className="chat-clearing-label">{t(clearing?.handoff ? "chatHandingOff" : reopen ? "chatReopening" : "chatClearing")}</p>
+      <p className="chat-clearing-label">{clearing?.resume ? t("opening", { name: clearing.resume.label }) : t(clearing?.handoff ? "chatHandingOff" : reopen ? "chatReopening" : "chatClearing")}</p>
     </div>
   );
 }

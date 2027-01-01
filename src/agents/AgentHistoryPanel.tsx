@@ -13,6 +13,7 @@ import { useAllTabDelegations } from "../chat/delegateStore";
 import type { DelegateInfo } from "../chat/chatModel";
 import type { ClaudeSessionEntry } from "./entryTypes";
 import { getHiddenRows, hideRows, historyDeleteSessions, historySessionPath, unhideRows, useHiddenRows, type HistoryItem } from "./historyDelete";
+import { listen } from "@tauri-apps/api/event";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { loadHistoryTitles, renameHistoryChat, useHistoryTitles } from "./historyTitles";
 import { HistoryView, type DeleteEntry, type HiddenRowsStore } from "./HistoryView";
@@ -95,7 +96,11 @@ export function AgentHistoryPanel({
   const store = useHistoryStore();
   const customTitles = useHistoryTitles();
   useEffect(() => {
-    if (visible) loadHistoryTitles();
+    if (!visible) return;
+    loadHistoryTitles();
+    // A phone gave a chat its name.
+    const off = listen("history://titles", loadHistoryTitles);
+    return () => void off.then((f) => f());
   }, [visible]);
   const capable = isWorktreeCapable(projectCwd, wslDistro);
   const [repo, setRepo] = useState<{ cwd: string; wsl: string | undefined; info: RepoInfo } | null>(() => {
@@ -180,7 +185,7 @@ ${projectCwd}`;
       open.push({ cli: tab.agent, sessionId: tab.sessionId ?? "", title: tab.label, cwd: tab.cwd, at: null, profile: tab.profileId ?? null, wslDistro: null, tabId: tab.id, status: statusOf(tab.status) });
       // Conversations of the tab running in the background.
       for (const pane of tab.parked ?? []) {
-        open.push({ cli: pane.agent, sessionId: pane.sessionId ?? "", title: pane.label, cwd: tab.cwd, at: null, profile: pane.profileId ?? null, wslDistro: null, tabId: tab.id, status: statusOf(pane.status) });
+        open.push({ cli: pane.agent, sessionId: pane.sessionId ?? "", title: pane.label, cwd: pane.cwd ?? tab.cwd, at: null, profile: pane.profileId ?? null, wslDistro: null, tabId: tab.id, status: statusOf(pane.status) });
       }
     }
     for (const session of sessions ?? []) {

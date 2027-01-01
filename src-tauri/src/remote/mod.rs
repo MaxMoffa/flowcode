@@ -202,6 +202,8 @@ const EVT_UPDATE_CHECK: &str = "remote://update-check";
 /// A phone asks the desktop to install the release it found (only emitted when allowed).
 const EVT_UPDATE_INSTALL: &str = "remote://update-install";
 const EVT_NEW_CHAT: &str = "remote://new-chat";
+/// A phone renamed a saved chat (see `ClientMsg::HistoryRename`): open History panels reload their titles.
+const EVT_HISTORY_TITLES: &str = "history://titles";
 /// A phone resuming an agent session from the history (see `ClientMsg::Resume`).
 const EVT_RESUME_SESSION: &str = "remote://resume-session";
 /// `{op, ...}`: a phone changed the shared browser tabs (see `ClientMsg::BrowserOp`), to all windows; only the leader acts.

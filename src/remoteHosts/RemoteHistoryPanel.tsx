@@ -105,8 +105,11 @@ export function RemoteHistoryPanel({ hostId, agent, visible }: { hostId: string;
     // Open there: its tab comes to the front.
     if (row.tabId) return selectRemoteKey(hostId, row.tabId);
     if (!canResume || !row.sessionId) return;
-    const token = expectNewTab(hostId, agent.view === "chat" ? chatLike(row.cli, row.cwd) : terminalLike(row.cwd, row.cli));
-    void sendToHost(hostId, { t: "resume", cwd: row.cwd, sessionId: row.sessionId, cli: row.cli, ...(row.wslDistro ? { wslDistro: row.wslDistro } : {}), ...(row.profile ? { profile: row.profile } : {}), view: agent.view }).then((ok) => {
+    // Picked from a chat: it shows in that chat's tab, like on this PC (an older PC picks the tab itself).
+    const front = agent.view === "chat" ? remoteEntries(tabs, chats).find((e) => e.key === activeKey) : undefined;
+    const inChat = front?.kind === "chat" ? front.chat.chatId : undefined;
+    const token = expectNewTab(hostId, agent.view === "chat" ? chatLike(row.cli, row.cwd, inChat) : terminalLike(row.cwd, row.cli), undefined, inChat);
+    void sendToHost(hostId, { t: "resume", cwd: row.cwd, sessionId: row.sessionId, cli: row.cli, ...(row.wslDistro ? { wslDistro: row.wslDistro } : {}), ...(row.profile ? { profile: row.profile } : {}), view: agent.view, ...(inChat ? { inChat } : {}) }).then((ok) => {
       if (!ok) abortExpectedTab(hostId, token);
     });
   };

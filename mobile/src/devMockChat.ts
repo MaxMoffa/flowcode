@@ -84,10 +84,10 @@ const lintWait = { id: "ci:1", kind: "ci", toolCallId: null, title: "Lint · mas
 const ciWait = {
   id: "ci:2", kind: "ci", toolCallId: null, title: "CI · master", state: "running", startedAt: ago(380), endedAt: null,
   estimate: { low: 740_000, mid: 800_000, high: 1_056_000, runs: 12 },
-  jobs: [job("Frontend", "ok", 380, 90), job("Rust · ubuntu", "ok", 380, 300), job("Rust · macOS", "running", 380, 420), job("Rust · Windows", "running", 380, 800)],
+  jobs: [job("Frontend", "ok", 380, 90), job("Rust · ubuntu", "ok", 380, 300), job("Rust · macOS", "running", 380, 420), job("Rust · Windows con il nome di un job molto lungo (windows-latest, stable, x86_64-pc-windows-msvc)", "running", 380, 800)],
   url: "https://github.com/example/flowcode/actions/runs/2",
 };
-const testWait = { id: "cmd:w1", kind: "command", toolCallId: "w1", title: "npm run test", state: "running", startedAt: ago(48), endedAt: null, estimate: null, jobs: null, url: null };
+const testWait = { id: "cmd:w1", kind: "command", toolCallId: "w1", title: "cd C:/Users/massi/Progetti/flowcode && npm run test -- --reporter=verbose --coverage --outputFile=C:/Users/massi/Progetti/flowcode/coverage/un-percorso-senza-spazi-davvero-lunghissimo-che-non-va-mai-a-capo.json src/chat", state: "running", startedAt: ago(48), endedAt: null, estimate: null, jobs: null, url: null };
 
 const history: Record<string, Ev[]> = {
   c1: [
@@ -217,7 +217,7 @@ export async function chatMockConnect() {
   await emit("remote://msgs", [{ t: "chats", chats: [...infos] }]);
 }
 
-export const chatMockCaps = ["chat", "agentViews", "agentInsight", "chatModel", "chatDefaults", "chatClear", "chatRename", "chatCloseTab", "chatCacheInfo", "chatGoal", "chatAttach", "chatConnectors"];
+export const chatMockCaps = ["chat", "agentViews", "agentInsight", "chatModel", "chatDefaults", "chatClear", "chatRename", "chatCloseTab", "chatCacheInfo", "chatGoal", "chatAttach", "chatConnectors", "chatInTab", "historyDelete"];
 
 export const mockViews = [
   {
@@ -235,7 +235,7 @@ export const mockViews = [
   },
 ];
 
-export function chatMock(msg: { t?: string; chatId?: string; text?: string; afterSeq?: number; optionId?: string | null; requestId?: string; action?: string; content?: Record<string, unknown>; cli?: string; cwd?: string; label?: string; modeId?: string; ptyId?: string; id?: string; on?: boolean; kind?: string; value?: string | null } | undefined) {
+export function chatMock(msg: { t?: string; chatId?: string; text?: string; afterSeq?: number; optionId?: string | null; requestId?: string; action?: string; content?: Record<string, unknown>; cli?: string; cwd?: string; inChat?: string; sessionId?: string; label?: string; modeId?: string; ptyId?: string; id?: string; on?: boolean; kind?: string; value?: string | null } | undefined) {
   if (!msg?.t) return;
   init();
   const { chatId = "" } = msg;
@@ -360,7 +360,27 @@ export function chatMock(msg: { t?: string; chatId?: string; text?: string; afte
       push(chatId, [update("current_mode_update", { currentModeId: msg.modeId })]);
       break;
     }
+    // In the chat's tab: the old one goes behind, the new one (or the background one picked) takes its place under another id.
+    case "resume":
     case "newchat": {
+      const at = infos.findIndex((i) => i.chatId === msg.inChat);
+      if (at >= 0) {
+        const [old] = infos.splice(at, 1);
+        const behind = (old.background ?? []) as Record<string, unknown>[];
+        const back = behind.find((b) => b.sessionId === msg.sessionId);
+        const id = String(back?.chatId ?? `c${++newChats + 10}`);
+        const { background: _, ...rest } = old;
+        const next: Info = { ...rest, chatId: id, agent: msg.cli ?? "claude", sessionId: msg.sessionId ?? `s-${id}`, label: "flowcode", status: String(back?.status ?? "idle") };
+        next.background = [...behind.filter((b) => b !== back), { chatId: old.chatId, sessionId: old.sessionId, label: old.label, agent: old.agent, cwd: old.cwd, status: old.status }];
+        if (!logs.has(id)) logs.set(id, []);
+        later(200, () => void emit("remote://msgs", [{ t: "chats", chats: [...infos] }]));
+        later(1500, () => {
+          infos.splice(at, 0, next);
+          void emit("remote://msgs", [{ t: "chats", chats: [...infos] }]);
+        });
+        break;
+      }
+      if (msg.t === "resume") break;
       const id = `c${++newChats + 10}`;
       // Starts "starting", like a real agent, so a message queued by the phone waits for it.
       infos.push({ chatId: id, tabId: `t${id}`, window: WINDOW, label: "Nuova chat", agent: msg.cli ?? "claude", cwd: msg.cwd ?? "C:/Users/massi", status: "starting" });

@@ -113,6 +113,7 @@ pub(super) fn check(msg: &ClientMsg, scope: &dyn Scope) -> Verdict {
             MoveOp::ImportHistory { new_path, .. } => within(path_ok(new_path)),
             MoveOp::Finish { .. } | MoveOp::Cancel { .. } | MoveOp::DeleteSource { .. } | MoveOp::HistoryChunk { .. } => Verdict::Allow,
         },
+        ClientMsg::Resume { in_chat: Some(id), .. } if !chat(id) => NOT_YOURS,
         ClientMsg::Resume { cwd, .. } | ClientMsg::History { cwd, .. } => within(path_ok(cwd)),
         ClientMsg::Git { request, .. } => {
             let dir = match request {
@@ -163,6 +164,8 @@ pub(super) fn check(msg: &ClientMsg, scope: &dyn Scope) -> Verdict {
                 NOT_ALLOWED
             }
         }
+        // The names are one file of the host, shared by its accounts.
+        ClientMsg::HistoryRename { .. } => NOT_ALLOWED,
         // The saved sessions are the account's own (its home, see `homectx`); the ids are checked where they are used.
         ClientMsg::HistoryDelete { .. } => Verdict::Allow,
         // The rest names nothing that belongs to an account (handshake frames, pings, lists the host filters itself,

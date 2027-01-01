@@ -32,7 +32,7 @@ const historyMock = (cwd: string): HistoryResult => ({
   roots: [cwd],
   claude: [
     { cwd, sessionId: "7f3c9e2a-41d0-4b6e-9a3a-2f6d1c8e5b10", title: "Fix the login redirect", startedAt: now - 7200_000, updatedAt: now - 3600_000, profile: null },
-    { cwd, sessionId: "11111111-aaaa-bbbb-cccc-000000000002", title: null, startedAt: now - 172800_000, updatedAt: now - 170000_000, profile: null },
+    { cwd, sessionId: "11111111-aaaa-bbbb-cccc-000000000002", title: "Un titolo molto lungo che non ci sta: C:/Users/massi/Progetti/flowcode/mobile/src/ChatHistorySheet.tsx", startedAt: now - 172800_000, updatedAt: now - 170000_000, profile: null },
   ],
   codex: [
     { cwd, sessionId: "22222222-aaaa-bbbb-cccc-000000000001", startedAt: now - 86400_000, wslDistro: null, name: "Refactor the parser", live: false, status: null, inFlowcode: false, profile: null },
@@ -52,5 +52,9 @@ export function gitMock(msg: ClientMsg | undefined) {
     const { requestId, cwd } = msg;
     setTimeout(() => void emit("remote://msgs", [{ t: "history", requestId, result: historyMock(cwd) }]), 60);
   }
-  // `resume` is accepted and ignored.
+  else if (msg?.t === "historydelete") {
+    const { requestId, items } = msg;
+    setTimeout(() => void emit("remote://msgs", [{ t: "historydelete", requestId, result: { deleted: items.map((i) => i.sessionId), failed: [] } }]), 60);
+  }
+  // `resume` in a chat's tab: devMockChat.
 }

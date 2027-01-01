@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flowcode · Cronologia delle chat sul telefono</title>
+<style>
+  :root { --bg:#1a1511; --page:#120e0b; --surface:#292420; --surface-2:#302b26; --fg:#e7d8c5; --muted:#a08a6f; --border:rgba(232,184,128,.12); --strong:rgba(231,216,197,.2); --accent:#9db984; --on:#0e0a07; --wait:#d1a752; --busy:#6f9bcf; --danger:#e2645c; --glass:rgba(14,10,7,.72); --press:rgba(232,184,128,.08); color-scheme:dark; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--fg); font:15px/1.5 "IBM Plex Sans","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+  button { font:inherit; color:inherit; background:none; border:0; padding:0; text-align:left; cursor:pointer; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  svg { display:block; flex:none; }
+  .wrap { max-width:1040px; margin:0 auto; padding:32px 24px 56px; }
+  h1 { font-size:25px; font-weight:600; margin:0 0 8px; text-wrap:balance; }
+  h2 { font-size:17px; font-weight:600; margin:0 0 6px; }
+  p { margin:0 0 12px; max-width:66ch; }
+  .mut { color:var(--muted); }
+  .layout { display:grid; grid-template-columns:372px minmax(0,1fr); gap:48px; margin-top:28px; align-items:start; }
+  @media (max-width:860px) { .layout { grid-template-columns:minmax(0,1fr); gap:28px; } .wrap { padding:22px 14px 40px; } }
+
+  .tabs { display:grid; gap:8px; margin:0 0 26px; }
+  .tabs button { padding:13px 15px; border:1px solid var(--border); border-radius:12px; }
+  .tabs button[aria-pressed=true] { border-color:var(--accent); background:rgba(157,185,132,.09); }
+  .tabs b { display:block; font-weight:600; } .tabs span { color:var(--muted); font-size:13.5px; }
+  .notes { margin:0 0 24px; padding:0 0 0 18px; max-width:64ch; } .notes li { margin:7px 0; }
+  .reset { padding:8px 14px; border:1px solid var(--strong); border-radius:9px; }
+
+  .phone { position:relative; width:100%; max-width:372px; height:740px; margin:0 auto; overflow:hidden; border:1px solid var(--strong); border-radius:38px; background:var(--bg); }
+  .top { position:absolute; z-index:2; top:20px; left:10px; right:10px; display:flex; gap:8px; align-items:center; }
+  .mid { flex:1; min-width:0; display:flex; justify-content:center; }
+  .rb,.cap { height:44px; border:1px solid var(--strong); background:var(--glass); }
+  .rb { position:relative; flex:none; width:44px; border-radius:50%; display:grid; place-items:center; }
+  .rb:active,.cap:active { background:var(--surface-2); }
+  .rb i { position:absolute; top:-3px; right:-3px; min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:var(--busy); color:var(--on); font:600 11px/18px system-ui; text-align:center; }
+  .cap { display:flex; align-items:center; gap:8px; max-width:100%; padding:0 14px; border-radius:22px; }
+  .cap b { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+  .dot { flex:none; width:8px; height:8px; border-radius:50%; background:var(--muted); } .dot.busy { background:var(--busy); } .dot.waiting { background:var(--wait); }
+
+  .thread { position:absolute; inset:0; overflow-y:auto; padding:88px 16px 110px; display:flex; flex-direction:column; gap:14px; }
+  .who { align-self:center; color:var(--muted); font-size:12.5px; text-align:center; }
+  .u { align-self:flex-end; max-width:84%; padding:10px 14px; border-radius:18px 18px 5px 18px; background:var(--surface-2); }
+  .a { max-width:96%; }
+  .ghost { height:13px; border-radius:7px; background:var(--surface-2); animation:g 1.1s ease-in-out infinite alternate; } @keyframes g { to { opacity:.4; } }
+  .comp { position:absolute; left:10px; right:10px; bottom:16px; height:54px; display:flex; align-items:center; padding:0 18px; border:1px solid var(--strong); border-radius:27px; background:var(--surface); color:var(--muted); }
+
+  .scrim { position:absolute; inset:0; z-index:3; background:rgba(0,0,0,.45); width:100%; }
+  .sheet { position:absolute; z-index:4; left:0; right:0; bottom:0; height:84%; display:flex; flex-direction:column; border-top:1px solid var(--strong); border-radius:28px 28px 0 0; background:var(--surface); animation:up .22s ease-out; } @keyframes up { from { transform:translateY(40px); opacity:0; } }
+  .grab { width:38px; height:4px; margin:10px auto 4px; border-radius:9px; background:var(--strong); flex:none; }
+  .hd { display:flex; align-items:center; gap:12px; padding:8px 18px 12px; } .hd div { flex:1; min-width:0; } .hd b { display:block; font-size:19px; font-weight:600; line-height:1.3; } .hd small { color:var(--muted); font-size:13px; }
+  .new { display:flex; align-items:center; gap:7px; height:40px; padding:0 15px 0 12px; border-radius:20px; background:var(--accent); color:var(--on); font-weight:600; white-space:nowrap; }
+  .find { margin:0 16px 8px; height:42px; padding:0 15px; border:1px solid var(--border); border-radius:13px; background:var(--bg); color:var(--fg); font:inherit; }
+  .find::placeholder { color:var(--muted); opacity:1; }
+  .list { flex:1; overflow-y:auto; padding-bottom:18px; }
+  .gr { padding:13px 18px 4px; color:var(--muted); font-size:13px; font-weight:600; }
+  .row { display:flex; align-items:center; }
+  .row.on { background:rgba(157,185,132,.1); }
+  .pick { flex:1; min-width:0; display:flex; align-items:center; gap:13px; min-height:60px; padding:8px 0 8px 18px; } .pick:active { background:var(--press); }
+  .ag { flex:none; width:34px; height:34px; border-radius:10px; display:grid; place-items:center; background:var(--surface-2); font-size:12px; font-weight:600; }
+  .tx { flex:1; min-width:0; } .tx b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; } .tx small { display:block; color:var(--muted); font-size:13px; } .tx .busy { color:var(--busy); } .tx .waiting { color:var(--wait); }
+  .more { flex:none; width:48px; height:52px; display:grid; place-items:center; color:var(--muted); }
+  .acts { display:flex; gap:8px; padding:2px 18px 12px 65px; } .acts button { padding:8px 14px; border:1px solid var(--strong); border-radius:11px; font-size:14px; } .acts .del { color:var(--danger); }
+  .empty { padding:30px 18px; color:var(--muted); text-align:center; }
+
+  .menu { position:absolute; z-index:4; top:70px; left:36px; right:36px; padding:6px; border:1px solid var(--strong); border-radius:20px; background:var(--surface); }
+  .menu .pick { min-height:52px; padding:6px 10px; border-radius:13px; gap:11px; width:100%; } .menu .pick.on { background:rgba(157,185,132,.1); }
+  .menu .mr { display:flex; width:100%; align-items:center; min-height:46px; padding:0 12px; border-radius:13px; } .menu .mr:active { background:var(--press); } .menu hr { border:0; border-top:1px solid var(--border); margin:6px 0; } .menu .ac { color:var(--accent); font-weight:600; } .menu .gr { padding:7px 12px 3px; }
+  @media (prefers-reduced-motion:reduce) { .sheet,.ghost { animation:none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Cronologia delle chat sul telefono</h1>
+  <p class="mut">Una tab per progetto, tante chat dentro. Scegli una chat e si apre nella tab in cui sei già, come sul desktop. Il telefono qui sotto è cliccabile.</p>
+  <div class="layout">
+    <div class="phone" id="phone"></div>
+    <div>
+      <h2>Da dove si apre</h2>
+      <div class="tabs" id="tabs">
+        <button data-v="A"><b>A. Pulsante in alto (consigliata)</b><span>Un tocco sull'orologio. Il numero indica le altre chat ancora al lavoro.</span></button>
+        <button data-v="B"><b>B. Nel menu del progetto</b><span>Tocchi il nome del progetto: ultime tre chat, poi «Tutte le chat». Nessun pulsante in più.</span></button>
+      </div>
+      <h2>Come si comporta</h2>
+      <ul class="notes">
+        <li>La chat scelta prende il posto di quella mostrata. Nessuna tab nuova, né sul telefono né sul PC.</li>
+        <li>La chat che lasci non si interrompe: se l'agente lavora, continua e resta in cima sotto «Attive».</li>
+        <li>«Nuova» apre una chat vuota nella stessa tab, con lo stesso agente.</li>
+        <li>Se la chat è già aperta in un'altra tab, il telefono passa a quella: due agenti non possono usare la stessa sessione.</li>
+        <li>I tre puntini su una riga permettono di rinominare o eliminare. Le chat attive non si eliminano.</li>
+        <li>Nelle chat compatte, dove in alto c'è già un altro pulsante, la A usa la voce nel menu del progetto.</li>
+      </ul>
+      <h2>Cosa serve</h2>
+      <p>L'elenco esiste già sul tablet e si riusa. Sul PC va aggiunto l'invio al telefono delle chat in background: oggi riceve solo quella mostrata. Telefono e PC vanno aggiornati entrambi.</p>
+      <button class="reset" id="reset">Ricomincia la prova</button>
+    </div>
+  </div>
+</div>
+<script>
+const I = {
+  back:'<path d="M15 5l-7 7 7 7"/>', clock:'<path d="M4.5 9A8 8 0 1 1 4 12M4 5v4h4M12 8v4.5l3 1.8"/>', dots:'<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="2.8"/>', down:'<path d="M6 9l6 6 6-6"/>', plus:'<path d="M12 5v14M5 12h14"/>'
+};
+const ic = (n, s=21) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const seed = () => ({ v:'A', cur:1, open:null, acts:null, q:'', loading:false, next:9, chats:[
+  {id:1,ag:'Cl',name:'Claude',t:'Widget della home su Android',day:'Oggi',age:'4 min',live:'idle',u:'Il widget non si aggiorna quando il telefono è bloccato.',a:'Trovato: l\'aggiornamento parte solo con lo schermo acceso. Lo sposto nel servizio in background.'},
+  {id:2,ag:'Cl',name:'Claude',t:'Riconnessione lenta dopo la sospensione',day:'Oggi',age:'12 min',live:'busy',u:'Dopo la sospensione servono troppi tentativi.',a:'Sto confrontando i log dei due relay.'},
+  {id:3,ag:'Cx',name:'Codex',t:'Revisione del protocollo remoto',day:'Oggi',age:'3 h',u:'Rivedi i messaggi del protocollo remoto.',a:'Tre messaggi non controllano la cartella. Ti elenco i punti.'},
+  {id:4,ag:'Cl',name:'Claude',t:'Note di rilascio 0.55.1',day:'Ieri',age:'1 g',u:'Prepara le note di rilascio.',a:'Pronte, con il titolo e le due correzioni.'},
+  {id:5,ag:'Oc',name:'OpenCode',t:'Prova con un modello locale',day:'Ieri',age:'1 g',u:'Prova a rispondere con il modello locale.',a:'Funziona, ma la prima risposta richiede 9 secondi.'},
+  {id:6,ag:'Cx',name:'Codex',t:'Pulizia dei file CSS del telefono',day:'29 dicembre',age:'3 g',u:'Trova le regole CSS non usate.',a:'Ne ho trovate 41 in quattro file.'} ]});
+let S = seed(), timer;
+const P = document.getElementById('phone');
+const cur = () => S.chats.find(c => c.id === S.cur);
+const stat = c => c.id === S.cur ? 'aperta qui' : c.live === 'busy' ? '<span class="busy">al lavoro</span>' : c.live ? 'in background' : '';
+const meta = c => [c.name, c.age, stat(c)].filter(Boolean).join(' · ');
+const pick = c => `<button class="pick ${c.id===S.cur?'on':''}" data-pick="${c.id}"><span class="ag">${c.ag}</span><span class="tx"><b>${esc(c.t)}</b><small>${meta(c)}</small></span></button>`;
+const row = c => `<div class="row ${c.id===S.cur?'on':''}">${pick(c)}<button class="more" data-acts="${c.id}" aria-label="Azioni per ${esc(c.t)}" aria-expanded="${S.acts===c.id}">${ic('dots',19)}</button></div>` +
+  (S.acts===c.id ? `<div class="acts"><button data-ren="${c.id}">Rinomina</button>${c.live?'':`<button class="del" data-del="${c.id}">Elimina</button>`}</div>` : '');
+function list() {
+  const q = S.q.trim().toLowerCase(), cs = S.chats.filter(c => c.t.toLowerCase().includes(q));
+  if (!cs.length) return '<div class="empty">Nessuna chat corrisponde</div>';
+  let out = '', g;
+  for (const c of [...cs.filter(c=>c.live), ...cs.filter(c=>!c.live)]) { const k = c.live ? 'Attive' : c.day; if (k !== g) out += `<div class="gr">${g = k}</div>`; out += row(c); }
+  return out;
+}
+function draw() {
+  const top = P.querySelector('.list')?.scrollTop, had = !!P.querySelector('.sheet');
+  const c = cur(), busy = S.chats.filter(x => x.live==='busy' && x.id!==S.cur).length, n = S.chats.length;
+  P.innerHTML = `
+  <div class="thread">${S.loading ? '<div class="ghost" style="width:60%;align-self:flex-end;height:40px;border-radius:18px"></div><div class="ghost" style="width:92%"></div><div class="ghost" style="width:80%"></div><div class="ghost" style="width:55%"></div>'
+    : `<div class="who">${esc(c.t)}<br>${c.name}</div>` + (c.u ? `<div class="u">${esc(c.u)}</div><div class="a">${esc(c.a)}</div>` : '<div class="who" style="margin-top:150px">Nuova chat in flowcode.<br>Quella di prima è nella cronologia.</div>')}</div>
+  <div class="top"><button class="rb" aria-label="Indietro">${ic('back')}</button><div class="mid"><button class="cap" data-open="menu"><i class="dot ${c.live||''}"></i><b>flowcode</b>${ic('down',16)}</button></div>
+    ${S.v==='A' ? `<button class="rb" data-open="sheet" aria-label="Cronologia delle chat">${ic('clock')}${busy?`<i>${busy}</i>`:''}</button>` : ''}<button class="rb" aria-label="Strumenti">${ic('dots')}</button></div>
+  <div class="comp">Scrivi a ${c.name}</div>
+  ${S.open ? '<button class="scrim" data-close aria-label="Chiudi"></button>' : ''}
+  ${S.open==='menu' ? `<div class="menu" role="dialog" aria-label="Menu del progetto">${S.v==='B' ? `<div class="gr">Chat del progetto</div>${[...S.chats.filter(x=>x.live),...S.chats.filter(x=>!x.live)].slice(0,3).map(pick).join('')}<button class="mr ac" data-open="sheet">Tutte le chat (${n})</button><button class="mr" data-new>Nuova chat</button><hr>` : ''}<button class="mr" data-ren="${c.id}">Rinomina</button><button class="mr" data-close>Passa a un altro agente</button><button class="mr" data-close style="color:var(--danger)">Chiudi la tab</button></div>` : ''}
+  ${S.open==='sheet' ? `<div class="sheet" role="dialog" aria-label="Chat del progetto"><div class="grab"></div><div class="hd"><div><b>Chat</b><small>flowcode · ${n} chat</small></div><button class="new" data-new>${ic('plus',17)}Nuova</button></div><input class="find" placeholder="Cerca una chat" aria-label="Cerca una chat" value="${esc(S.q)}"><div class="list">${list()}</div></div>` : ''}`;
+  if (had && S.open==='sheet') { P.querySelector('.sheet').style.animation = 'none'; P.querySelector('.list').scrollTop = top; }
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.v));
+}
+function show(id) {
+  const was = cur(); if (id === was.id) { S.open = null; return draw(); }
+  if (!was.u) S.chats = S.chats.filter(c => c !== was);
+  S.cur = id; const c = cur(), fresh = !c.live; c.live = c.live || 'idle';
+  Object.assign(S, { open:null, acts:null, q:'', loading:fresh && !!c.u }); draw();
+  clearTimeout(timer); if (S.loading) timer = setTimeout(() => { S.loading = false; draw(); }, 700);
+}
+P.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.open) { S.open = d.open; S.acts = null; draw(); }
+  else if ('close' in d) { S.open = null; draw(); }
+  else if (d.pick) show(+d.pick);
+  else if (d.acts) { S.acts = S.acts === +d.acts ? null : +d.acts; draw(); }
+  else if (d.ren) { const c = S.chats.find(x => x.id === +d.ren), v = prompt('Nome della chat', c.t); if (v && v.trim()) c.t = v.trim(); S.acts = null; draw(); }
+  else if (d.del) { S.chats = S.chats.filter(x => x.id !== +d.del); S.acts = null; draw(); }
+  else if ('new' in d) { const c = cur(); if (!c.u) { S.open = null; return draw(); } const id = S.next++; S.chats.unshift({ id, ag:c.ag, name:c.name, t:'Nuova chat', day:'Oggi', age:'ora', live:'idle', u:'', a:'' }); show(id); }
+});
+P.addEventListener('input', e => { if (e.target.matches('.find')) { S.q = e.target.value; P.querySelector('.list').innerHTML = list(); } });
+document.getElementById('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S.v = b.dataset.v; S.open = S.v === 'A' ? 'sheet' : 'menu'; draw(); } });
+document.getElementById('reset').onclick = () => { const v = S.v; S = seed(); S.v = v; draw(); };
+S.open = 'sheet'; draw();
+</script>
+</body>
+</html>

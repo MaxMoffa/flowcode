@@ -30,7 +30,8 @@ interface ChatsSnapshot {
   openRequest: string | null;
   /** The `/clear` under way: the old chat and its tab, until the fresh chat is on screen. */
   /** `reopen`: the same conversation restarts (connectors changed), not a fresh `/clear` chat. */
-  clearing: { chatId: string; tabId: string; reopen?: boolean; handoff?: boolean } | null;
+  /** `resume`: a saved (or background) conversation takes the chat's tab. */
+  clearing: { chatId: string; tabId: string; reopen?: boolean; handoff?: boolean; resume?: { sessionId: string; label: string } } | null;
 }
 
 const store = createStore<ChatsSnapshot>({ sessions: {}, openRequest: null, clearing: null });
@@ -61,6 +62,9 @@ const sessionIds = new Map<string, string>();
 let seenChats = new Set<string>();
 const eventListeners = new Map<string, Set<(event: ChatEvent, replay: boolean) => void>>();
 
+/** Conversations running behind the ones their tabs show: not in the list, but not gone. */
+const backgroundIds = (chats: ChatInfo[]) => chats.flatMap((c) => (c.background ?? []).map((b) => b.chatId));
+
 const infoOf = (chatId: string): ChatInfo | undefined => currentChats()?.find((c) => c.chatId === chatId);
 
 function patchSession(chatId: string, change: (s: ChatSession) => ChatSession) {
@@ -76,7 +80,7 @@ function patchSession(chatId: string, change: (s: ChatSession) => ChatSession) {
 function syncFollows() {
   const chats = currentChats();
   if (!chats || awaitingChats) return;
-  const known = new Set(chats.map((c) => c.chatId));
+  const known = new Set([...chats.map((c) => c.chatId), ...backgroundIds(chats)]);
   const { sessions } = store.get();
   // A chat with messages still to send (or one sent, not yet seen arriving) stays followed after its screen closes: the queue moves on its events, not on the pushed status alone.
   const pendingSend = (id: string) => {
@@ -280,12 +284,14 @@ function onChatList(chats: ChatInfo[]) {
   // (no session id until the new one exists, then the window still reports the old one) and comes back under the same
   // id, and its kept session id is what tells the return apart. The wait screen unmounts the chat, so refs alone miss it.
   const clearingId = store.get().clearing?.chatId;
-  const held = (id: string) => (refs.get(id) ?? 0) > 0 || id === clearingId;
+  // One sent to the background keeps its draft and its queue for when it is shown again.
+  const behind = new Set(backgroundIds(chats));
+  const held = (id: string) => (refs.get(id) ?? 0) > 0 || id === clearingId || behind.has(id);
   for (const id of Object.keys(sessions)) if (!live.has(id) && held(id)) kept[id] = sessions[id];
   for (const id of [...sessionIds.keys()]) if (!live.has(id) && !held(id)) sessionIds.delete(id);
   // The same rule for the other per-chat caches: a chat that left the list and is not held is gone.
   const known = new Set([...Object.keys(sessions), ...sessionIds.keys(), ...lastChatViews.keys(), ...seenChats]);
-  seenChats = new Set(live);
+  seenChats = new Set([...live, ...behind]);
   for (const id of known) if (!live.has(id) && !held(id)) chatGone(id);
   store.set({ sessions: kept });
   syncFollows();
@@ -417,7 +423,10 @@ export function setChatGoal(chatId: string, action: "pause" | "resume" | "clear"
 let clearTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** The tab being cleared right now, if any. */
-export const recentClearTab = (): string | null => store.get().clearing?.tabId ?? null;
+export const recentClearTab = (): string | null => {
+  const c = store.get().clearing;
+  return c && !c.resume ? c.tabId : null;
+};
 export const useClearing = () => store.useSelector((s) => s.clearing);
 
 /** The wait for a `/clear` is over: the fresh chat is on screen, or the user or the link gave up on it. */
@@ -441,7 +450,19 @@ export function handoffChat(chatId: string, cli: string, profile: string | null,
   restartChatInTab(chatId, { t: "chathandoff", chatId, cli, profile, mode }, "chatHandoffSendFailed", false, true);
 }
 
-function restartChatInTab(chatId: string, msg: Parameters<typeof sendChecked>[0], failed: "chatClearSendFailed" | "chatReopenSendFailed" | "chatHandoffSendFailed", reopen: boolean, handoff = false) {
+/** Shows a saved or background session in the chat's tab (cap "chatInTab"); the conversation it had goes on in the background. App follows the session, wherever the desktop shows it. */
+export function resumeInChat(chatId: string, row: { cwd: string; sessionId: string; cli: string; wslDistro?: string | null; profile?: string | null }, label: string) {
+  const msg = { t: "resume" as const, cwd: row.cwd, sessionId: row.sessionId, cli: row.cli, wslDistro: row.wslDistro ?? undefined, profile: row.profile ?? undefined, view: "chat" as const, inChat: chatId };
+  restartChatInTab(chatId, msg, "whHistSendFailed", false, false, { sessionId: row.sessionId, label });
+}
+
+/** A new conversation in the chat's own tab (cap "chatInTab"): an idle one makes room for it and stays in the History, a working one goes on in the background. */
+export function newChatInTab(chat: ChatInfo, working: boolean) {
+  if (!working) return clearChat(chat.chatId);
+  restartChatInTab(chat.chatId, { t: "newchat", cli: chat.agent, cwd: chat.cwd, profile: chat.profile ?? "", inChat: chat.chatId }, "whHistSendFailed", false);
+}
+
+function restartChatInTab(chatId: string, msg: Parameters<typeof sendChecked>[0], failed: "chatClearSendFailed" | "chatReopenSendFailed" | "chatHandoffSendFailed" | "whHistSendFailed", reopen: boolean, handoff = false, resume?: { sessionId: string; label: string }) {
   const tabId = infoOf(chatId)?.tabId;
   void sendChecked(msg).then((ok) => {
     if (ok) return;
@@ -449,7 +470,7 @@ function restartChatInTab(chatId: string, msg: Parameters<typeof sendChecked>[0]
     showToast(t(failed));
   });
   if (!tabId) return;
-  store.set({ clearing: { chatId, tabId, ...(reopen ? { reopen: true } : {}), ...(handoff ? { handoff: true } : {}) } });
+  store.set({ clearing: { chatId, tabId, ...(reopen ? { reopen: true } : {}), ...(handoff ? { handoff: true } : {}), ...(resume ? { resume } : {}) } });
   clearTimeout(clearTimer);
   clearTimer = setTimeout(() => {
     consumeClear();

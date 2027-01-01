@@ -35,7 +35,7 @@ export function useRemoteHandlers(S: ShellCtx) {
   const remoteChatCloseRef = useRef<(tabId: string) => void>(() => {});
   const remoteTabOpRef = useRef<(target: { ptyId?: string; tabId?: string }, op: RemoteTabOp) => void>(() => {});
   const remoteNewChatRef = useRef<(cwd: string | null, cli: string, profile: string | null | undefined, inTab?: string) => void>(() => {});
-  const remoteResumeRef = useRef<(cwd: string, sessionId: string, cli: string, wslDistro: string | null | undefined, profile: string | null | undefined, view?: "chat" | "terminal") => void>(() => {});
+  const remoteResumeRef = useRef<(cwd: string, sessionId: string, cli: string, wslDistro: string | null | undefined, profile: string | null | undefined, view?: "chat" | "terminal", inTab?: string) => void>(() => {});
 
   useRemoteWindowEvents({
     adoptTabRef,
@@ -91,9 +91,9 @@ export function useRemoteHandlers(S: ShellCtx) {
     }
   };
 
-  remoteResumeRef.current = (cwd, sessionId, cli, wslDistro, profile, view) => {
+  remoteResumeRef.current = (cwd, sessionId, cli, wslDistro, profile, view, inTab) => {
     if (!(AGENT_CLIS as readonly string[]).includes(cli)) return;
-    resumeAgentSession(cwd, sessionId, cli as AgentCli, wslDistro ?? undefined, remoteProfileId(profile) ?? undefined, undefined, view);
+    resumeAgentSession(cwd, sessionId, cli as AgentCli, wslDistro ?? undefined, remoteProfileId(profile) ?? undefined, undefined, view, inTab ?? null);
   };
 
   remoteNewChatRef.current = (cwd, cli, profile, inTab) => {

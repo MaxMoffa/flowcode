@@ -36,12 +36,13 @@ button.wait-title:hover, button.wait-title:focus-visible { text-decoration: unde
 .wait-track.is-unknown i { width: 35%; animation: wait-slide 1.6s ease-in-out infinite; }
 @keyframes wait-slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
 
-.wait-jobs { display: grid; gap: 4px; margin: 9px 0 0; padding: 0; list-style: none; font-size: 12px; }
+.wait-jobs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 9px 0 0; padding: 0; list-style: none; font-size: 12px; }
 .wait-jobs li { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .wait-job-icon { flex: none; stroke: var(--wait-tone); }
 .wait-job-icon.is-running { animation: wait-turn 1.1s linear infinite; }
 @keyframes wait-turn { to { transform: rotate(360deg); } }
 .wait-job-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.wait-job-time { flex: none; }
 .wait-job-time, .wait-job-more { color: var(--fg-muted, var(--muted)); font-variant-numeric: tabular-nums; }
 .wait-job-more { padding-left: 22px; }
 .wait-basis { margin-top: 7px; font-size: 11px; color: var(--fg-muted, var(--muted)); }

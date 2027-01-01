@@ -86,6 +86,22 @@ impl Shared {
                     }
                 };
                 drop(known);
+                let background: Vec<_> = tab
+                    .parked
+                    .iter()
+                    .filter_map(|p| {
+                        let c = chats.iter().find(|c| c.session_id.as_deref() == Some(p.session_id.as_str()))?;
+                        Some(proto::BackgroundChat {
+                            chat_id: c.chat_id.clone(),
+                            session_id: p.session_id.clone(),
+                            label: p.label.clone(),
+                            agent: c.agent.clone(),
+                            cwd: c.cwd.clone(),
+                            profile: c.profile.clone(),
+                            status: c.status.as_str().to_string(),
+                        })
+                    })
+                    .collect();
                 Some(ChatInfo {
                     chat_id: chat.chat_id.clone(),
                     tab_id: tab.tab_id,
@@ -107,6 +123,8 @@ impl Shared {
                     rotations: tab.rotations,
                     color: tab.color,
                     group: tab.group,
+                    background: (!background.is_empty()).then_some(background),
+                    project_cwd: tab.project_cwd,
                 })
             })
             .collect()
@@ -115,7 +133,10 @@ impl Shared {
     /// Tells the phones a chat needs them: an agent waiting for a permission
     /// answer, or one that finished its turn.
     pub(super) fn notify_chat(&self, alert: ChatAlert) {
-        let chat = self.chat_infos().into_iter().find(|c| c.session_id.as_deref() == Some(alert.session_id.as_str()));
+        let chat = self.chat_infos().into_iter().find(|c| {
+            // One running behind the conversation its tab shows: that tab is where to find it.
+            c.session_id.as_deref() == Some(alert.session_id.as_str()) || c.background.iter().flatten().any(|b| b.session_id == alert.session_id)
+        });
         if chat.as_ref().is_some_and(|c| c.notify == Some(false)) {
             return;
         }

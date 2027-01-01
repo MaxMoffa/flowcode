@@ -415,4 +415,24 @@ describe("/clear", () => {
     await vi.waitFor(() => expect(link.toasts).toHaveLength(1));
     expect(chatsModule.recentClearTab()).toBeNull();
   });
+
+  it("shows a saved chat in the tab of the one on screen", () => {
+    ready();
+    chats([info("idle", { sessionId: "s1" })]);
+    chatsModule.resumeInChat("c1", { cwd: "/y", sessionId: "s9", cli: "codex" }, "Old one");
+    expect(link.sent).toContainEqual(expect.objectContaining({ t: "resume", cwd: "/y", sessionId: "s9", cli: "codex", view: "chat", inChat: "c1" }));
+    // The app follows the resumed session by its id, which may already be open in another tab.
+    expect(chatsModule.recentClearTab()).toBeNull();
+  });
+
+  it("a new chat replaces an idle one, and leaves a working one in the background", () => {
+    ready();
+    chats([info("idle")]);
+    chatsModule.newChatInTab(info("idle"), false);
+    expect(link.sent).toContainEqual({ t: "chatclear", chatId: "c1" });
+    link.sent = [];
+    chatsModule.newChatInTab(info("busy"), true);
+    expect(link.sent).toContainEqual(expect.objectContaining({ t: "newchat", cli: "claude", cwd: "/x", inChat: "c1" }));
+    expect(link.sent).not.toContainEqual({ t: "chatclear", chatId: "c1" });
+  });
 });

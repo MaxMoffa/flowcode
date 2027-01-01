@@ -107,6 +107,21 @@ export interface ChatInfo {
   color?: string;
   /** As `Tab.group`. */
   group?: TabGroupInfo;
+  /** The tab's other conversations, still running behind the one shown; absent when none, or from older desktops. */
+  background?: BackgroundChat[];
+  /** The project whose history goes with the tab, when it isn't `cwd`. */
+  projectCwd?: string;
+}
+
+/** A conversation running behind the one its chat tab shows. */
+export interface BackgroundChat {
+  chatId: string;
+  sessionId: string;
+  label: string;
+  agent: string;
+  cwd: string;
+  profile?: string;
+  status: NonNullable<ChatInfo["status"]>;
 }
 
 /** An installed agent view plugin offered to phones (its manifest, see
@@ -243,7 +258,7 @@ export interface HistoryDeleteItem { cli: string; sessionId: string; profile?: s
 /** The host refuses chats open in one of its tabs: they come back under `failed`. */
 export interface HistoryDeleteResult { deleted: string[]; failed: { sessionId: string; error: string }[] }
 /** Reply to `history` (`history` cap): session entries as in src/agents/entryTypes.ts. */
-export interface HistoryResult { roots: string[]; claude: unknown[]; codex: unknown[]; vibe: unknown[]; opencode: unknown[]; /** Absent on hosts older than Cline history. */ cline?: unknown[] }
+export interface HistoryResult { roots: string[]; /** Names given in the History, by `cli:sessionId`; absent on older hosts. */ titles?: Record<string, string>; claude: unknown[]; codex: unknown[]; vibe: unknown[]; opencode: unknown[]; /** Absent on hosts older than Cline history. */ cline?: unknown[] }
 /** Reply to `stats` (`stats` cap): activity for the phone's home-screen widgets; `days` oldest first, last = today. */
 export interface ActivityStats { days: number[]; streak: number; todayMinutes: number }
 
@@ -517,6 +532,8 @@ export type RemoteCap =
   | "chatClear"
   /** `chathandoff` / `chathandoffhistory`: moving a chat to another agent from the phone, and the earlier part of such a chat. */
   | "chatHandoff"
+  /** `resume` / `newchat` with `inChat`, `historyrename`, `ChatInfo.background`: many conversations of a project in one chat tab. */
+  | "chatInTab"
   /** `updatecheck` / `updateinstall` / `update`: updating the desktop's Flowcode from the phone. */
   | "desktopUpdate";
 
@@ -644,8 +661,10 @@ export type ClientMsg =
   | { t: "git"; requestId: string; request: GitRequest }
   | { t: "history"; requestId: string; cwd: string }
   | { t: "historydelete"; requestId: string; items: HistoryDeleteItem[] }
+  /** Names a saved session (empty: the agent's own title again). Needs the "chatInTab" cap. */
+  | { t: "historyrename"; cli: string; sessionId: string; title: string }
   | { t: "stats"; requestId: string; todayStart: number }
-  | { t: "resume"; cwd: string; sessionId: string; cli: string; wslDistro?: string | null; profile?: string | null; view?: "chat" | "terminal" }
+  | { t: "resume"; cwd: string; sessionId: string; cli: string; wslDistro?: string | null; profile?: string | null; view?: "chat" | "terminal"; /** The chat whose tab shows the session; absent (or an older desktop) = the desktop picks the tab. */ inChat?: string }
   | { t: "list" }
   | { t: "open"; ptyId: string; cols?: number; rows?: number }
   | { t: "resize"; ptyId: string; cols: number; rows: number }

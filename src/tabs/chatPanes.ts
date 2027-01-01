@@ -20,14 +20,18 @@ export function patchChatPane(tabs: AppTab[], tabId: string, paneKey: string, pa
 /** `next` becomes the conversation shown in chat tab `t`; the one shown until now is parked, its agent keeps running (`park` false: it leaves the tab, so its agent ends). */
 export function swapChatPane(t: ChatTab, next: ChatPane, park = true): ChatTab {
   const current: ChatPane = {
-    paneKey: t.paneKey ?? t.id, agent: t.agent, profileId: t.profileId, label: t.label, sessionId: t.sessionId, viewId: t.viewId, status: t.status, talked: t.talked,
+    paneKey: t.paneKey ?? t.id, agent: t.agent, cwd: t.cwd, shell: t.shell, profileId: t.profileId, label: t.label, sessionId: t.sessionId, viewId: t.viewId, status: t.status, talked: t.talked,
     lastActiveAt: t.lastActiveAt, acpVersion: t.acpVersion, rotations: t.rotations, firstPrompt: t.firstPrompt, diagnosis: t.diagnosis, rejoinChatId: t.rejoinChatId,
   };
   const others = (t.parked ?? []).filter((p) => p.paneKey !== next.paneKey);
+  const moved = next.cwd !== undefined && next.cwd !== t.cwd;
   return {
     ...t,
     paneKey: next.paneKey,
     agent: next.agent,
+    cwd: next.cwd ?? t.cwd,
+    shell: next.cwd === undefined ? t.shell : next.shell,
+    ...(moved ? { explorerPath: undefined, historyCwd: t.historyCwd ?? t.cwd } : {}),
     profileId: next.profileId,
     label: next.label,
     sessionId: next.sessionId,
@@ -45,15 +49,27 @@ export function swapChatPane(t: ChatTab, next: ChatPane, park = true): ChatTab {
   };
 }
 
+/** What a saved conversation is resumed with in a chat tab; absent = like the one shown. */
+export interface ResumeTarget {
+  agent: AgentCli;
+  profileId?: string;
+  cwd: string;
+  shell?: string;
+}
+
 /** Shows `sessionId` in chat tab `tabId`: a parked conversation of it is swapped in, otherwise a new one
- * starts resuming it. */
-export function showChatSession(tabs: AppTab[], tabId: string, sessionId: string, lastActiveAt?: number): AppTab[] {
+ * starts resuming it (as `target` says). The one shown goes on in the background, unless nothing was ever said in it. */
+export function showChatSession(tabs: AppTab[], tabId: string, sessionId: string, lastActiveAt?: number, target?: ResumeTarget): AppTab[] {
   return tabs.map((t) => {
     if (t.id !== tabId || t.kind !== "chat" || t.sessionId === sessionId) return t;
     const found = t.parked?.find((p) => p.sessionId === sessionId);
-    return swapChatPane(t, found ?? { paneKey: newTabId("chat"), agent: t.agent, profileId: t.profileId, label: basename(t.cwd) || CLI_INFO[t.agent].name, sessionId, viewId: t.viewId, lastActiveAt });
+    const { agent, profileId, cwd, shell } = target ?? t;
+    return swapChatPane(t, found ?? { paneKey: newTabId("chat"), agent, profileId, cwd, shell, label: basename(cwd) || CLI_INFO[agent].name, sessionId, viewId: t.viewId, lastActiveAt }, !isUntouched(t));
   });
 }
+
+/** Nothing was ever said in the conversation shown: there is nothing to keep in the background. */
+const isUntouched = (t: ChatTab) => t.talked === false && t.status !== "busy" && t.status !== "waiting";
 
 /** What a fresh conversation in a chat tab is started with; absent = like the one shown. */
 export interface NewPane {
@@ -71,7 +87,6 @@ export function newChatPane(tabs: AppTab[], tabId: string, pane?: NewPane): AppT
   return tabs.map((t) => {
     if (t.id !== tabId || t.kind !== "chat") return t;
     const { agent, profileId, label, firstPrompt, rotations, replace } = pane ?? { agent: t.agent, profileId: t.profileId };
-    const untouched = t.talked === false && t.status !== "busy" && t.status !== "waiting";
-    return swapChatPane(t, { paneKey: newTabId("chat"), agent, profileId, label: label ?? (basename(t.cwd) || CLI_INFO[agent].name), viewId: t.viewId, talked: false, firstPrompt, rotations }, !replace && !untouched);
+    return swapChatPane(t, { paneKey: newTabId("chat"), agent, profileId, label: label ?? (basename(t.cwd) || CLI_INFO[agent].name), viewId: t.viewId, talked: false, firstPrompt, rotations }, !replace && !isUntouched(t));
   });
 }

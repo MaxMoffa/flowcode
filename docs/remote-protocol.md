@@ -151,6 +151,7 @@ Client messages:
 | `chatpermission {chatId, requestId, optionId}` | Answer the agent's permission request; `optionId: null` cancels it. |
 | `chatmode {chatId, modeId}` | Switch the agent's ACP mode (one of the chat's `modes`). |
 | `chatterminal {chatId}` | Hand the chat's session over to a desktop terminal tab (as Ctrl+` does on the desktop). |
+| `resume {cwd, sessionId, cli, wslDistro?, profile?, view?, inChat?}` | Resume a saved session of the history, as a `chat` or `terminal` (`view`; absent = the desktop's choice). A session already open in a tab only brings that tab forward. With `inChat` (a chat id, for a chat view) the session shows in that chat's tab, whatever its agent, folder or profile: the one it showed goes on in the background. Without it, or when that chat is gone, the desktop uses a chat tab already on that folder, agent and profile, else a new one. No reply: the chat shows in the next `chats`. |
 | `newchat {cli, cwd?, profile?, inChat?}` | Open a new desktop chat tab for `cli`, in `cwd` (else the start folder), under `profile` like `newtab`. With `inChat` (a chat id) the conversation starts in that chat's tab instead: the one it showed stays in the History, and keeps running there if it was working (a headless host opens a tab next to it in that case). The tab keeps its `tabId`; its chat comes back under a new `chatId`. An unknown `inChat`, or an older desktop, opens a new tab. |
 | `chatrename {chatId, label}` | Rename a desktop chat tab, like `rename` (trimmed, max 128 characters, blank ignored). No reply: the next `chats` shows the new label. Needs the `chatRename` capability. |
 | `tabop {target, op}` | A tab-strip action on the terminal (`{ptyId}`) or chat (`{chatId}`) tab `target`; needs `tabOps`. `op.kind`: `duplicate`, `notify {on}`, `move {index, group?, wholeGroup?}` (at most 1000; `group` also puts the tab in that group, `""` in none; `wholeGroup` moves the tab's whole group; older desktops ignore both and just move the tab), `groupCollapse {collapsed}`, and with `tabDeco`: `color {color}` (a tab colour name, null clears), `groupNew` (a new group holding just the tab), `groupMove {groupId}` (into an existing group of the tab's window), `ungroup`, `groupUpdate {name?, color?}` (the tab's group; name at most 80 chars, ids and colours 64), `groupDissolve` (the tabs stay). Invalid colours, unknown groups and tabs without a group are ignored. No reply: the next `tabs` / `chats` shows the result. |
@@ -159,6 +160,7 @@ Client messages:
 | `chatclear {chatId}` | Start a fresh conversation in the chat's tab, like `/clear` on the desktop. No reply: the tab keeps its `tabId` and, when the agent can close and replace its session in place, the chat keeps its `chatId` and the next `chats` shows a new `sessionId` (the log starts over with an `ext` event `_flowcode/cleared`); otherwise the chat comes back in the next `chats` under a **new** `chatId` (the old one disappears), so a client follows the tab. Needs the `chatClear` capability; an older desktop would answer `error` for the unknown message, so send `/clear` as text only there. |
 | `chatconnectors {chatId}` (cap `chatConnectors`) | The MCP connectors that apply to the chat (its agent, folder and profile); answered with a server `chatconnectors`. |
 | `chatconnectorset {chatId, id, on}` (cap `chatConnectors`) | Switch one connector (`id` from `chatconnectors`) on or off in the agent's own config; always answered with a fresh server `chatconnectors`, also when the change failed. It takes effect when the agent restarts (`chatreopen`). |
+| `historyrename {cli, sessionId, title}` (cap `chatInTab`) | Rename a saved chat of the history; the `titles` of the next `history` reply carry the new name. Refused for accounts. |
 | `chathandoff {chatId, cli, profile, mode}` (cap `chatHandoff`) | Move the chat to another agent or account: `cli` + `profile` (account ref, null = main) pick the target, `mode` is `"summary"` (the old agent writes a brief first), `"transcript"` (the new agent reads the old transcript) or `"native"` (same agent, other account: the chat restarts on the same session). No reply; like `chatclear` the chat comes back in the same tab, under a new `chatId` for `summary`/`transcript`. Its `rotations` then carry `prevSession {cli, sessionId}`. |
 | `chathandoffhistory {sessionId}` (cap `chatHandoff`) | The saved events of a chat a handoff left behind (`prevSession.sessionId` of a rotation). Reply `chathandoffhistory {sessionId, events}`: raw events as `chatevents` carries them, `null` when none are saved. Refused on hosts with accounts. |
 | `chatreopen {chatId}` (cap `chatConnectors`) | Restart the chat's agent on the same session so it re-reads its connectors. Like `chatclear` it has no reply and re-ids the chat: it comes back in the same tab under a new `chatId`, so the phone shows the same wait as for `/clear`. |
@@ -252,7 +254,8 @@ ChatInfo   {chatId, tabId, window, label, agent, cwd, profile?, sessionId?,
             status?: "starting"|"idle"|"busy"|"waiting"|"exited",
             modes?: {currentModeId, availableModes}, models?: {currentModelId, availableModels: [{modelId, name, description?, group?}]},
             thought?: {currentId, available: [{id, name, description?}]}, order?,
-            rotations?: [{at, reason: "limit"|"manual", from, to, afterUser?, resetAt?, failed?}]}
+            rotations?: [{at, reason: "limit"|"manual", from, to, afterUser?, resetAt?, failed?}],
+            projectCwd?, background?: [{chatId, sessionId, label, agent, cwd, profile?, status}]}
 ProfileEntry {cli, account: "main"|"aN", ref: string|null, rotate, loggedIn, ident: AccountIdent|null}
 ```
 
@@ -268,6 +271,9 @@ ProfileEntry {cli, account: "main"|"aN", ref: string|null, rotate, loggedIn, ide
   is the first 120 chars of the last user message when it happened (the divider
   sits after that turn; absent = top of the chat). Absent when there are none or
   from an older desktop; it needs no cap.
+- `ChatInfo.background` (cap `chatInTab`) lists the conversations of the tab that go on
+  while another one is shown; `projectCwd` is the folder whose history the tab lists,
+  which may differ from the `cwd` of the chat on screen.
 - `ProfileEntry` (cap `profileAccounts`) is one account in a profile's ordered
   list, in `ProfileInfo.entries` and, for the default profile, in
   `defaultLoggedIn.entries`. `ref` is what to pass as `profile` to launch it

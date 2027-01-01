@@ -1,30 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AGENT_CLIS, type AgentCli } from "../../shared/agentRegistry";
-import { buildHistoryRows, filterRows, groupByDay, type HistoryEntries, type HistoryRow, type OpenSession } from "../../src/agents/historyRows";
-import { historyRequest, resumeSession } from "./gitRemote";
+import { useEffect, useRef, useState } from "react";
+import { filterRows, groupByDay, type HistoryRow } from "../../src/agents/historyRows";
+import { newChatInTab, resumeInChat } from "./chats";
+import { resumeSession } from "./gitRemote";
 import { t, speechLocale } from "./i18n";
 import { AgentLogo, PlusIcon, RefreshIcon } from "./icons";
-import { send, showToast, useRemoteSelector } from "./remote";
+import { send, showToast, useRemoteSelector, useSupports } from "./remote";
+import { ageOf, historyTitle, useProjectHistory } from "./useProjectHistory";
 import "./wide-history.css";
-
-const POLL_MS = 15_000;
-const CLI_LABEL: Record<string, string> = { claude: "Claude", codex: "Codex", vibe: "Vibe", gemini: "Gemini", opencode: "OpenCode", cline: "Cline" };
-const isAgentCli = (cli: string | undefined): cli is AgentCli => !!cli && (AGENT_CLIS as readonly string[]).includes(cli);
-const statusOf = (s: string | undefined): "busy" | "waiting" | "idle" | undefined => (s === "busy" || s === "waiting" ? s : s === "exited" ? undefined : "idle");
-
-/** Short "5m" / "3h" / "2d" age of a time in ms; "now" under a minute. */
-function ageOf(at: number): string {
-  if (at <= 0) return "";
-  const s = Math.max(0, (Date.now() - at) / 1000);
-  if (s < 60) return t("whHistNow");
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 48) return `${h}h`;
-  return `${Math.floor(h / 24)}d`;
-}
-
-const EMPTY: HistoryEntries = { claude: [], codex: [], vibe: [], opencode: [], cline: [] };
 
 /** The phone's History tab of the wide sidebar: the sessions of the project at `cwd`, saved ones from the desktop plus those open in a chat or terminal tab. */
 export function WideHistory({ cwd, cli, profile, currentSessionId, view, visible, onOpenChat, onOpenPty }: {
@@ -41,72 +23,12 @@ export function WideHistory({ cwd, cli, profile, currentSessionId, view, visible
   const chats = useRemoteSelector((r) => r.chats);
   const tabs = useRemoteSelector((r) => r.tabs);
   const [query, setQuery] = useState("");
-  const [data, setData] = useState<{ cwd: string; roots: string[]; entries: HistoryEntries } | null>(null);
-  const [error, setError] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [, tick] = useState(0);
-  const seq = useRef(0);
+  const { rows, loaded, error, loading, load } = useProjectHistory(cwd, visible);
+  const canInTab = useSupports("chatInTab");
+  // The chat in front: what is picked here shows in its tab.
+  const here = canInTab && view === "chat" && currentSessionId ? chats?.find((c) => c.sessionId === currentSessionId) : undefined;
 
-  const load = useCallback(() => {
-    if (!cwd) return;
-    const id = ++seq.current;
-    setLoading(true);
-    historyRequest(cwd)
-      .then((r) => {
-        if (id !== seq.current) return;
-        setError(false);
-        setData({
-          cwd,
-          roots: r.roots.length > 0 ? r.roots : [cwd],
-          entries: {
-            claude: r.claude as HistoryEntries["claude"],
-            codex: r.codex as HistoryEntries["codex"],
-            vibe: r.vibe as HistoryEntries["vibe"],
-            opencode: r.opencode as HistoryEntries["opencode"],
-            cline: (r.cline ?? []) as HistoryEntries["cline"],
-          },
-        });
-      })
-      // The last result stays on screen; the error only shows when there is none.
-      .catch(() => id === seq.current && setError(true))
-      .finally(() => id === seq.current && setLoading(false));
-  }, [cwd]);
-
-  useEffect(() => {
-    if (!visible || !cwd) return;
-    load();
-    const timer = setInterval(() => {
-      if (document.hidden) return;
-      load();
-      tick((n) => n + 1);
-    }, POLL_MS);
-    return () => {
-      clearInterval(timer);
-      seq.current++;
-    };
-  }, [visible, cwd, load]);
-
-  // Another folder: nothing of the previous one stays.
-  const mine = data && data.cwd === cwd ? data : null;
-
-  const rows = useMemo(() => {
-    if (!cwd) return [];
-    const roots = mine?.roots ?? [cwd];
-    const open: OpenSession[] = [];
-    for (const c of chats ?? []) {
-      if (!isAgentCli(c.agent)) continue;
-      open.push({ cli: c.agent, sessionId: c.sessionId ?? "", title: c.label, cwd: c.cwd, wslDistro: null, profile: c.profile ?? null, tabId: `c:${c.chatId}`, status: statusOf(c.status), at: null });
-    }
-    // A terminal agent's session id, when the desktop knows it (older desktops: none, listed as its own row).
-    for (const x of tabs ?? []) {
-      if (!isAgentCli(x.cli)) continue;
-      open.push({ cli: x.cli, sessionId: x.sessionId ?? "", title: x.label, cwd: x.cwd, wslDistro: null, profile: x.profile ?? null, tabId: `p:${x.ptyId}`, status: statusOf(x.status), at: null });
-    }
-    return buildHistoryRows({ entries: mine?.entries ?? EMPTY, roots, open });
-  }, [mine, cwd, chats, tabs]);
-
-  const titleOf = (row: HistoryRow) => row.title || `${CLI_LABEL[row.cli] ?? row.cli} · ${row.sessionId.slice(0, 8)}`;
-  const shown = filterRows(rows, query, titleOf);
+  const shown = filterRows(rows, query, historyTitle);
   const groups = groupByDay(shown, (day) =>
     day === "open" ? t("whHistOpenGroup") : day === "today" ? t("whHistToday") : day === "yesterday" ? t("whHistYesterday") : new Date(day).toLocaleDateString(speechLocale(), { day: "numeric", month: "long" }),
   );
@@ -131,16 +53,18 @@ export function WideHistory({ cwd, cli, profile, currentSessionId, view, visible
   const openRow = (row: HistoryRow) => {
     if (row.tabId?.startsWith("c:")) return onOpenChat(row.tabId.slice(2));
     if (row.tabId?.startsWith("p:")) return onOpenPty(row.tabId.slice(2));
+    if (here && row.sessionId) return resumeInChat(here.chatId, row, historyTitle(row));
     if (row.sessionId) awaited.current = { sessionId: row.sessionId, until: Date.now() + 30_000 };
     resumeSession({ cwd: row.cwd, sessionId: row.sessionId, cli: row.cli, wslDistro: row.wslDistro, profile: row.profile, view });
     showToast(t("whHistResuming"));
   };
   const newSession = () => {
     if (!cwd) return;
+    if (here && here.agent === cli) return newChatInTab(here, here.status === "busy" || here.status === "waiting");
     send({ t: "newchat", cli, cwd, ...(profile != null ? { profile } : {}) });
   };
 
-  const empty = !cwd ? t("whHistNoFolder") : error && !mine ? t("whHistError") : query.trim() ? t("whHistNoMatch") : t("whHistEmpty");
+  const empty = !cwd ? t("whHistNoFolder") : error && !loaded ? t("whHistError") : query.trim() ? t("whHistNoMatch") : t("whHistEmpty");
 
   return (
     <div className="whh">
@@ -157,7 +81,7 @@ export function WideHistory({ cwd, cli, profile, currentSessionId, view, visible
         </button>
       </div>
       <div className="whh-list">
-        {groups.length === 0 && <div className={"whh-empty" + (error && !mine ? " is-error" : "")}>{empty}</div>}
+        {groups.length === 0 && <div className={"whh-empty" + (error && !loaded ? " is-error" : "")}>{empty}</div>}
         {groups.map((group) => (
           <section key={group.label}>
             <div className="whh-group">{group.label}</div>
@@ -166,10 +90,10 @@ export function WideHistory({ cwd, cli, profile, currentSessionId, view, visible
               const age = ageOf(row.at);
               const live = row.status && row.status !== "idle" ? (row.status === "busy" ? t("whHistBusy") : t("whHistWaiting")) : "";
               return (
-                <button key={row.key} type="button" className={"whh-row" + (current ? " is-current" : "")} aria-current={current ? "true" : undefined} title={`${titleOf(row)}\n${row.cwd}`} onClick={() => openRow(row)}>
+                <button key={row.key} type="button" className={"whh-row" + (current ? " is-current" : "")} aria-current={current ? "true" : undefined} title={`${historyTitle(row)}\n${row.cwd}`} onClick={() => openRow(row)}>
                   <span className="whh-icon"><AgentLogo cli={row.cli} size={18} /></span>
                   <span className="whh-body">
-                    <span className="whh-title">{titleOf(row)}</span>
+                    <span className="whh-title">{historyTitle(row)}</span>
                     <span className="whh-meta">
                       {age}
                       {row.tabId && <>{age ? " · " : ""}{t("whHistOpen")}</>}

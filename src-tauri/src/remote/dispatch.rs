@@ -93,10 +93,17 @@ pub(super) async fn run_history(app: AppHandle, cwd: String) -> Result<serde_jso
         crate::agents::list_codex_sessions(app.clone(), Some(false)),
         crate::vibe::list_vibe_sessions(app.clone(), Some(false)),
         crate::opencode_db::list_opencode_sessions(app.clone(), Some(false)),
-        crate::cline_db::list_cline_sessions(app, Some(false)),
+        crate::cline_db::list_cline_sessions(app.clone(), Some(false)),
     );
     let (claude, codex, vibe, opencode, cline) = (list(claude), list(codex), list(vibe), list(opencode), list(cline));
-    Ok(serde_json::json!({ "roots": roots, "claude": claude, "codex": codex, "vibe": vibe, "opencode": opencode, "cline": cline }))
+    // The names given in the History, of the sessions listed only.
+    let mut titles = crate::agents::history_titles(app).await.unwrap_or_default();
+    let listed: std::collections::HashSet<String> = [("claude", &claude), ("codex", &codex), ("vibe", &vibe), ("opencode", &opencode), ("cline", &cline)]
+        .into_iter()
+        .flat_map(|(cli, v)| v.as_array().into_iter().flatten().filter_map(move |s| Some(format!("{cli}:{}", s.get("sessionId")?.as_str()?))))
+        .collect();
+    titles.retain(|key, _| listed.contains(key));
+    Ok(serde_json::json!({ "roots": roots, "titles": titles, "claude": claude, "codex": codex, "vibe": vibe, "opencode": opencode, "cline": cline }))
 }
 
 impl Conn {
@@ -776,6 +783,17 @@ impl Conn {
                     let _ = out.send(ServerMsg::History { request_id, result, error }).await;
                 });
             }
+            ClientMsg::HistoryRename { cli, session_id, title } => {
+                let app = self.shared.app.clone();
+                let out = self.out_tx.clone();
+                self.spawn_task(async move {
+                    match crate::agents::history_rename(app.clone(), cli, session_id, title).await {
+                        // The windows' own lists show the new name too.
+                        Ok(()) => { let _ = app.emit(EVT_HISTORY_TITLES, ()); }
+                        Err(message) => { let _ = out.send(ServerMsg::Error { message, pty_id: None, chat_id: None, fatal: false }).await; }
+                    }
+                });
+            }
             ClientMsg::HistoryDelete { request_id, items } => {
                 if request_id.len() > MAX_ID_BYTES { return; }
                 let bad = |s: &str, max: usize| s.is_empty() || s.len() > max || s.chars().any(|c| c.is_control());
@@ -820,7 +838,7 @@ impl Conn {
                     let _ = out.send(ServerMsg::Stats { request_id, result: reply.0, error: reply.1 }).await;
                 });
             }
-            ClientMsg::Resume { cwd, session_id, cli, wsl_distro, profile, view } => {
+            ClientMsg::Resume { cwd, session_id, cli, wsl_distro, profile, view, in_chat } => {
                 let bad = |s: &str, max: usize| s.is_empty() || s.len() > max || s.chars().any(|c| c.is_control());
                 if bad(&cwd, 4096) || bad(&session_id, 256) || wsl_distro.as_deref().is_some_and(|d| bad(d, 128)) || is_foreign_unc(&cwd) {
                     self.error(tr("Sessione non valida", "Invalid session"), None);
@@ -835,7 +853,10 @@ impl Conn {
                     return;
                 };
                 let view = view.filter(|v| v == "chat" || v == "terminal");
-                let payload = serde_json::json!({ "cwd": cwd, "sessionId": session_id, "cli": cli, "wslDistro": wsl_distro, "profile": profile, "view": view });
+                // In the tab of a chat: the window showing that one does it. One closed meanwhile: the desktop picks the tab.
+                let host_chat = in_chat.as_deref().and_then(|id| self.shared.chat_infos().into_iter().find(|c| c.chat_id == id));
+                let window = host_chat.as_ref().map_or(window, |c| c.window.clone());
+                let payload = serde_json::json!({ "cwd": cwd, "sessionId": session_id, "cli": cli, "wslDistro": wsl_distro, "profile": profile, "view": view, "tabId": host_chat.map(|c| c.tab_id) });
                 let _ = self.shared.app.emit_to(window.as_str(), EVT_RESUME_SESSION, payload);
             }
         }

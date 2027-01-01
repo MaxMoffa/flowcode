@@ -13,7 +13,7 @@ import { accountText, baseProfileId, profileForPath, type ProfileEntry } from ".
 import type { AgentSession } from "../agents/agentSessions";
 import { historySessionPath } from "../agents/historyDelete";
 import { autoResumeMessage } from "../agents/autoResumeSettings";
-import { newChatPane, type NewPane } from "../tabs/chatPanes";
+import { newChatPane, type NewPane, type ResumeTarget } from "../tabs/chatPanes";
 import { handoffPrompt } from "../../shared/handoff";
 import type { SwitchInfo } from "../agentViews/types";
 import { openProviderAuth } from "../profiles/providerAuth";
@@ -110,8 +110,10 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
   }
 
   /** A saved session picked in the History (or from a phone): resumed in the view `historyView` picks. A session
-   * already open in a tab brings that tab forward instead: two processes must never share one session. */
-  function resumeAgentSession(cwd: string, sessionId: string, cli: AgentCli, wslDistro?: string, profileId?: string, lastActiveAt?: number, view?: "chat" | "terminal") {
+   * already open in a tab brings that tab forward instead: two processes must never share one session. `inTab`: the chat
+   * tab it was picked from; absent = the one in front here, null = none (a phone that named no chat: the one in front here may be
+   * another project's). */
+  function resumeAgentSession(cwd: string, sessionId: string, cli: AgentCli, wslDistro?: string, profileId?: string, lastActiveAt?: number, view?: "chat" | "terminal", inTab?: string | null) {
     const holder = sessionId ? tabWithSession(sessionId) : undefined;
     if (holder) {
       openHistoryTab(holder.id, holder.kind === "chat" ? sessionId : undefined);
@@ -126,27 +128,40 @@ export function useAgentLaunch(S: AgentLaunchCtx) {
     if (historyView(view) === "chat") {
       // Saved inside WSL: a chat in that distro, on the folder as Windows sees it (like the WSL terminal).
       const chatCwd = wslDistro ? toWindowsPath(wslDistro, cwd) : cwd;
-      // The default distro (shell "wsl") has no name to compare: such a chat is never reused.
-      const distroOf = (t: ChatTab) => {
-        const shellDistro = wslDistroOfShell(t.shell);
-        return shellDistro === null ? "\0wsl" : (shellDistro ?? wslDistroOfPath(t.cwd) ?? undefined);
-      };
-      // A chat tab already on this folder (same agent, profile, same side of WSL) shows it too, the conversation
-      // it had keeps running in the background; only without one does a new tab open.
-      const fits = (t: AppTab): t is ChatTab =>
-        t.kind === "chat" && !t.delegate && t.agent === cli && t.cwd === chatCwd && (t.profileId ?? null) === (profileId ?? null) && !t.handoffFrom && distroOf(t) === (wslDistro || undefined);
-      const target = all.find((t) => t.id === front && fits(t)) ?? all.find(fits);
-      if (target) {
-        showChatSession(target.id, sessionId, lastActiveAt);
-        setActiveTabId(target.id);
-        done();
+      const shell = wslDistro ? wslShellId(wslDistro) : "host";
+      // It shows in the chat tab it was picked from, whatever its agent, profile or folder: the conversation that tab had
+      // keeps running in the background. A delegate's tab is its child's, and one taking over a terminal is still loading:
+      // those never change conversation.
+      const takes = (t: AppTab): t is ChatTab => t.kind === "chat" && !t.delegate && !t.handoffFrom;
+      // Picked without a chat in front (a phone): a tab already on that folder with that agent and profile.
+      const from = inTab === undefined ? front : inTab;
+      const host = all.find((t): t is ChatTab => t.id === from && takes(t)) ?? all.find((t) => takes(t) && t.agent === cli && t.cwd === chatCwd && (t.profileId ?? null) === (profileId ?? null));
+      if (host) {
+        void showSessionInTab(host.id, sessionId, { agent: cli, profileId, cwd: chatCwd, shell }, lastActiveAt).finally(done);
         return;
       }
       // A session is loaded where it was saved (outside WSL or in its distro), whatever the default shell is.
-      void openChatTab(cli, chatCwd, { profileId, shell: wslDistro ? wslShellId(wslDistro) : "host", resume: { sessionId, lastActiveAt } }).finally(done);
+      void openChatTab(cli, chatCwd, { profileId, shell, resume: { sessionId, lastActiveAt } }).finally(done);
       return;
     }
     void openAgentSession(cwd, sessionId, cli, wslDistro, profileId).finally(done);
+  }
+
+  /** Resumes `sessionId` in chat tab `tabId`. Another agent or profile than the tab's is checked first, like a new tab's. */
+  async function showSessionInTab(tabId: string, sessionId: string, target: ResumeTarget, lastActiveAt?: number) {
+    const find = () => latestRef.current.tabs.find((t): t is ChatTab => t.id === tabId && t.kind === "chat");
+    const tab = find();
+    if (!tab) return;
+    const inWsl = !!wslDistroOfPath(target.cwd) || wslDistroOfShell(target.shell) !== undefined;
+    const same = tab.agent === target.agent && (tab.profileId ?? null) === (target.profileId ?? null);
+    if (!inWsl && !same) {
+      if (!(await ensureCliReady(target.agent, target.profileId))) return;
+      if (target.agent === "vibe") await invoke("vibe_ensure_model", { profile: target.profileId ?? null }).catch(() => {});
+      // Closed meanwhile.
+      if (!find()) return;
+    }
+    showChatSession(tabId, sessionId, lastActiveAt, target);
+    setActiveTabId(tabId);
   }
 
   /** Marks a tab as owned by an about-to-launch agent CLI *before* it's

@@ -9,7 +9,7 @@ import { toWindowsPath, wslDistroOfPath, wslShellId } from "../terminal/wslPath"
 import { basename } from "../lib/path";
 import { ptyForeground, type Foreground } from "../terminal/shellDialect";
 import { packTabTransfer, tabStripDropIndex, type CursorTarget, type TabTransfer } from "../tabs/transfer";
-import { newChatPane as newChatPaneIn, patchChatPane as patchChatPaneIn, patchChatTab as patchChatTabIn, showChatSession as showChatSessionIn } from "../tabs/chatPanes";
+import { newChatPane as newChatPaneIn, patchChatPane as patchChatPaneIn, patchChatTab as patchChatTabIn, showChatSession as showChatSessionIn, type ResumeTarget } from "../tabs/chatPanes";
 import { newTabId } from "../tabs/tabId";
 import { isDialogTab, listedTabs, makeTermTab } from "../tabs/tabState";
 import {
@@ -677,8 +677,8 @@ export function useTabs(S: TabsCtx) {
 
   /** Shows `sessionId` in chat tab `tabId`: a parked conversation of it is swapped in, otherwise a new one
    * starts resuming it. */
-  function showChatSession(tabId: string, sessionId: string, lastActiveAt?: number) {
-    setTabs((prev) => showChatSessionIn(prev, tabId, sessionId, lastActiveAt));
+  function showChatSession(tabId: string, sessionId: string, lastActiveAt?: number, target?: ResumeTarget) {
+    setTabs((prev) => showChatSessionIn(prev, tabId, sessionId, lastActiveAt, target));
   }
 
   /** Starts a fresh conversation in chat tab `tabId`, beside the one shown (which keeps running in the background). */

@@ -3,6 +3,7 @@ import "./terminal.css";
 import "./chat.css";
 import type { ChatAttachmentRef, ChatInfo } from "../../shared/remote-types";
 import { ChatBody, SubagentBody } from "./ChatBody";
+import { ChatHistorySheet } from "./ChatHistorySheet";
 import { HandoffSheet } from "./HandoffSheet";
 import { prevSessionId } from "./handoffSegments";
 import { useHandoffHistory } from "./useHandoffHistory";
@@ -43,7 +44,7 @@ import { defaultViewFor } from "./defaultView";
 import { lastInWindow } from "./homeSessions";
 import { buzzForChatEvent, tapFeedback } from "./haptics";
 import { speechLocale, t } from "./i18n";
-import { AgentLogo, AgentsIcon, BackIcon, ArrowDownIcon, ChevronDownIcon, CloseIcon, CopyIcon, GlobeIcon, PencilIcon, SendIcon, StopIcon, Svg, SwapIcon } from "./icons";
+import { AgentLogo, AgentsIcon, BackIcon, ArrowDownIcon, ChevronDownIcon, CloseIcon, CopyIcon, GlobeIcon, HistoryIcon, PencilIcon, SendIcon, StopIcon, Svg, SwapIcon } from "./icons";
 import { attachStore } from "./useAttachments";
 import { setChatTabShown, showToast, useRemoteSelector, useSupports } from "./remote";
 import { SessionMenu, SessionTop, ToolsMenu, type MenuRow } from "./SessionTop";
@@ -100,6 +101,8 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
   const canClear = useSupports("chatClear");
   const canHandoff = useSupports("chatHandoff");
   const [handoffOpen, setHandoffOpen] = useState(false);
+  const canHistory = useSupports("chatInTab") && !embedded;
+  const [historyOpen, setHistoryOpen] = useState(false);
   const canCloseTab = useSupports("chatCloseTab");
   const canResume = useSupports("chatResume");
   const [resumeDraft, setResumeDraft] = useState<string | null>(null);
@@ -413,6 +416,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
     dismissHoldTip();
   };
 
+  const closeHistory = useCallback(() => setHistoryOpen(false), []);
   const closeAgents = useCallback(() => setAgentsOpen(false), []);
 
   const stateText = status === "waiting" ? t("termStateWaiting") : status === "busy" ? t("termStateBusy") : status === "starting" ? t("chatStateStarting") : status === "exited" ? t("chatStateExited") : t("termStateIdle");
@@ -483,12 +487,22 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
       <PencilIcon /><span>{t(hasComposerDraft ? "chatResumeDraft" : "chatWrite")}</span>
     </button>
   ) : undefined;
+  // The tab's other conversations still at work, and whether one of them needs the user.
+  const behind = (info.background ?? []).filter((b) => b.status === "busy" || b.status === "waiting");
+  const historyAction = canHistory && !sub ? (
+    <button type="button" className="st-btn" aria-haspopup="dialog" aria-label={behind.length ? t("chatsOpenBusy", { n: behind.length }) : t("chatsOpen")} onClick={() => setHistoryOpen(true)}>
+      <HistoryIcon />
+      {behind.length > 0 && <b className={"term-pill-badge" + (behind.some((b) => b.status === "waiting") ? "" : " is-busy")}>{behind.length}</b>}
+    </button>
+  ) : undefined;
   const rename = () => {
     setDraft(info.label);
     setEditing(true);
   };
   const sessionRows: MenuRow[] = [];
   const canSwitchAgent = canHandoff && !sub;
+  // The split-screen layout's top has the write button there instead.
+  if (historyAction && writeAction) sessionRows.push({ label: t("chatsOpen"), icon: <HistoryIcon />, run: () => setHistoryOpen(true) });
   if (canRename) sessionRows.push({ label: t("rename"), icon: <PencilIcon />, run: rename });
   if (info.sessionId) sessionRows.push({ label: t("chatCopyId"), icon: <CopyIcon />, run: copyId });
   if (canSwitchAgent) sessionRows.push({ label: t("chatHandoffRow"), icon: <SwapIcon />, run: () => setHandoffOpen(true) });
@@ -546,7 +560,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
           toolsLabel={othersWaiting && onSwitch ? t("sessionToolsWaiting", { n: othersWaiting }) : t("sessionTools")}
           waiting={onSwitch ? othersWaiting : 0}
           floating={floating}
-          action={writeAction}
+          action={writeAction ?? historyAction}
         >
           <SessionMenu
             open={menuOpen}
@@ -562,6 +576,7 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
             hint={t("chatSwipeHint")}
           />
           {canSwitchAgent && <HandoffSheet open={handoffOpen} onClose={() => setHandoffOpen(false)} info={info} working={working} />}
+          {historyAction && <ChatHistorySheet open={historyOpen} onClose={closeHistory} info={info} folder={folderName(info.projectCwd ?? info.cwd)} fresh={session.loaded && model.items.length === 0 && session.queued.length === 0} working={working} onOpenChat={(id) => onOpenChat?.(id)} onOpenPty={onSwitch} />}
           <ToolsMenu open={toolsOpen} onClose={() => setToolsOpen(false)} rows={toolRows} />
         </SessionTop>
       )}

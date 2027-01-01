@@ -49,7 +49,7 @@ export function useReportTabs(
       // A chat is reported once its agent has a session: that is how the backend matches it to the running chat.
       const chats = latestRef.current.tabs
         .filter((t): t is ChatTab => t.kind === "chat" && t.sessionId !== undefined)
-        .map((t) => ({ tab_id: t.id, label: t.label, session_id: t.sessionId, index: index.get(t.id) ?? null, accept: t.peerAccept ?? null, notify: t.notifyMuted ? false : null, rotations: wireRotations(t), ...deco(t) }));
+        .map((t) => ({ tab_id: t.id, label: t.label, session_id: t.sessionId, index: index.get(t.id) ?? null, accept: t.peerAccept ?? null, notify: t.notifyMuted ? false : null, rotations: wireRotations(t), parked: (t.parked ?? []).flatMap((p) => (p.sessionId ? [{ session_id: p.sessionId, label: p.label }] : [])), project_cwd: t.historyCwd ?? null, ...deco(t) }));
       invoke("window_report_tabs", { tabs: reported, chats }).catch(() => {});
       // Retried only while some tab's shell hasn't spawned yet (a tab still
       // on the New Tab page has none to wait for).

@@ -385,8 +385,8 @@ fn ready_caps() -> Vec<String> {
     let headless = crate::headless::active();
     proto::CAPABILITIES
         .iter()
-        // Handing a chat over is done by a window, which a headless host has none of.
-        .filter(|c| **c != "chatHandoff" || !headless)
+        // Handing a chat over, or showing a saved one in a chat's tab, is done by a window, which a headless host has none of.
+        .filter(|c| !matches!(**c, "chatHandoff" | "chatInTab") || !headless)
         .map(|c| c.to_string())
         .chain(crate::headless::users_mode().then(|| "users".to_string()))
         .chain(agent_admin_cap())

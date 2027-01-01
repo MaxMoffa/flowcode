@@ -374,6 +374,19 @@ pub struct ChatTabInfo {
     /// As `TabInfo::group`.
     #[serde(default)]
     pub group: Option<TabGroupInfo>,
+    /// The conversations running behind the one shown.
+    #[serde(default)]
+    pub parked: Vec<ParkedChat>,
+    /// As `ChatInfo::project_cwd`.
+    #[serde(default)]
+    pub project_cwd: Option<String>,
+}
+
+/// A conversation parked in a chat tab, as its window reports it.
+#[derive(Deserialize, Serialize, Clone)]
+pub struct ParkedChat {
+    pub session_id: String,
+    pub label: String,
 }
 
 /// Window label -> its terminal tabs, as last reported.

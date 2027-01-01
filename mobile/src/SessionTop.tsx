@@ -15,7 +15,7 @@ export interface MenuRow {
   note?: string;
 }
 
-/** The phone's session top: back, the project in its capsule (or `center` instead: a crumb, the rename field) and the tools button, with no bar behind them. `floating` lays it over a thread that scrolls under it; otherwise it takes its own band. The menus go in `children`, so they anchor to it. */
+/** The phone's session top: back and, next to it, the project in its capsule (or `center` instead: a crumb, the rename field) then, on the right, `action` and the tools button, with no bar behind them. `floating` lays it over a thread that scrolls under it; otherwise it takes its own band. The menus go in `children`, so they anchor to it. */
 export function SessionTop(props: { name: string; state: string; stateText: string; backLabel: string; onBack: () => void; onSession: () => void; center?: ReactNode; action?: ReactNode; onTools: () => void; toolsLabel: string; waiting: number; floating?: boolean; children: ReactNode }) {
   const { name, state, stateText, center, waiting } = props;
   return (
@@ -43,14 +43,14 @@ export function SessionTop(props: { name: string; state: string; stateText: stri
   );
 }
 
-function Popover({ open, onClose, label, centered, children }: { open: boolean; onClose: () => void; label: string; centered?: boolean; children: ReactNode }) {
+function Popover({ open, onClose, label, left, children }: { open: boolean; onClose: () => void; label: string; left?: boolean; children: ReactNode }) {
   useBackHandler(open, onClose);
   useEscape(open, onClose);
   if (!open) return null;
   return (
     <>
       <div className="st-scrim" onClick={onClose} />
-      <div className={"st-menu" + (centered ? " is-centered" : "")} role="dialog" aria-label={label}>
+      <div className={"st-menu" + (left ? " is-left" : "")} role="dialog" aria-label={label}>
         {children}
       </div>
     </>
@@ -79,7 +79,7 @@ function Row({ row, onClose }: { row: MenuRow; onClose: () => void }) {
 export function SessionMenu(props: { open: boolean; onClose: () => void; title: string; subtitle: string; path: string; views?: ViewChoice[]; view: string; onView: (id: string) => void; viewsDisabled?: boolean; rows: MenuRow[]; closeRow?: MenuRow; hint?: string }) {
   const { open, onClose, views, view, closeRow } = props;
   return (
-    <Popover open={open} onClose={onClose} label={t("chatMenuTitle")} centered>
+    <Popover open={open} onClose={onClose} label={t("chatMenuTitle")} left>
       <div className="st-head">
         <b>{props.title}</b>
         <small>{props.subtitle}</small>

@@ -217,7 +217,7 @@ fn report(app: &AppHandle) {
                 group: None,
             }),
             Tab::Chat { tab_id, label, session_id, .. } => {
-                chats.push(ChatTabInfo { tab_id: tab_id.clone(), label: label.clone(), session_id: session_id.clone(), index, notify: None, accept: None, rotations: None, color: None, group: None })
+                chats.push(ChatTabInfo { tab_id: tab_id.clone(), label: label.clone(), session_id: session_id.clone(), index, notify: None, accept: None, rotations: None, color: None, group: None, parked: Vec::new(), project_cwd: None })
             }
         }
     }

@@ -4,9 +4,8 @@
   position: relative;
   z-index: 20;
   flex: none;
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
-  gap: 10px;
+  display: flex;
+  gap: 8px;
   align-items: center;
   height: 52px;
   padding: 0 10px;
@@ -35,8 +34,10 @@
   color: var(--fg);
 }
 
+
 .st-btn {
   position: relative;
+  flex: none;
   display: grid;
   place-items: center;
   width: 44px;
@@ -45,13 +46,19 @@
   border-radius: 50%;
 }
 
+.st-btn .term-pill-badge.is-busy {
+  background: var(--busy);
+}
+
 .st-btn .term-pill-badge {
   top: -4px;
   right: -4px;
 }
 
 .st-capsule {
-  justify-self: center;
+  /* Next to the back button; what follows goes to the right edge. */
+  flex: 0 1 auto;
+  margin-right: auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -163,11 +170,11 @@ button.st-capsule:active {
   animation: st-menu-in 0.14s ease-out;
 }
 
-.st-menu.is-centered {
+/* Under the capsule it opens from. */
+.st-menu.is-left {
   right: auto;
-  left: 50%;
-  margin-left: -136px;
-  transform-origin: top center;
+  left: min(62px, calc(100vw - 282px));
+  transform-origin: top left;
 }
 
 @keyframes st-menu-in {

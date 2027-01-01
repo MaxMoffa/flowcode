@@ -55,6 +55,21 @@ describe("chatPanes", () => {
     expect(out.parked).toHaveLength(1);
   });
 
+  it("showChatSession resumes another agent's session of another folder in the same tab, and back", () => {
+    const target = { agent: "codex" as const, profileId: "home", cwd: "/work/proj-wt", shell: "host" };
+    const tabs = showChatSession([chat({ profileId: "work", shell: "wsl", explorerPath: "/work/proj/src" })], "c1", "s7", 5, target);
+    const out = tabs[0] as ChatTab;
+    expect(out).toMatchObject({ id: "c1", ...target, sessionId: "s7", label: "proj-wt", historyCwd: "/work/proj" });
+    expect(out.explorerPath).toBeUndefined();
+    expect(out.parked).toEqual([expect.objectContaining({ agent: "claude", profileId: "work", cwd: "/work/proj", shell: "wsl", sessionId: "s1" })]);
+    expect(showChatSession(tabs, "c1", "s1")[0]).toMatchObject({ agent: "claude", profileId: "work", cwd: "/work/proj", shell: "wsl", historyCwd: "/work/proj" });
+  });
+
+  it("showChatSession leaves no empty conversation behind", () => {
+    const out = showChatSession([chat({ talked: false, status: "idle" })], "c1", "s7")[0] as ChatTab;
+    expect(out.parked).toEqual([]);
+  });
+
   it("newChatPane parks the shown conversation and starts an untalked one", () => {
     const out = newChatPane([chat()], "c1")[0] as ChatTab;
     expect(out.sessionId).toBeUndefined();

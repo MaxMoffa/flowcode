@@ -122,7 +122,10 @@ export interface ChatTab extends TabDeco {
   delegate?: DelegateTab;
   /** Stable key of the conversation shown (its view keeps running across swaps); absent = the tab id. Not saved. */
   paneKey?: string;
-  /** Other conversations of this tab (same folder and shell, each with its own agent and profile), kept running in the background
+  /** The project the History lists while this chat is in front, once a conversation of another folder of it (a worktree, a
+   * subfolder) was picked there: the list must not narrow to that folder. Absent = `cwd`. Not saved. */
+  historyCwd?: string;
+  /** Other conversations of this tab (each with its own agent, profile, folder and shell), kept running in the background
    * while another is shown; picking one in the History swaps it in. Not saved. */
   parked?: ChatPane[];
   /** Where the chat moved to another account (or agent) of its profile, in order; drawn as a divider in the timeline. Saved. */
@@ -170,6 +173,9 @@ interface DelegateTab {
 export interface ChatPane {
   paneKey: string;
   agent: AgentCli;
+  /** The folder and shell it runs in; no `cwd` = both the tab's. */
+  cwd?: string;
+  shell?: string;
   profileId?: string;
   rotations?: RotationMarker[];
   firstPrompt?: string;

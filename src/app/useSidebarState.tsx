@@ -23,7 +23,7 @@ export function useSidebarState(S: SidebarStateCtx) {
       ? undefined
       : frontTab?.kind === "chat"
       ? {
-          cwd: frontTab.cwd,
+          cwd: frontTab.historyCwd ?? frontTab.cwd,
           cli: frontTab.agent,
           sessionId: frontTab.sessionId,
           // A chat running in WSL: its sessions, and a new one, stay in that distro.
