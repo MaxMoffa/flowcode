@@ -1140,6 +1140,39 @@ const COVERS = {
     for (const [x, y] of [[14, 46], [54, 62], [112, 48]]) firefly(c, x, y);
     return c;
   },
+  /** 0.56.0 "Scribbles on the go": a big phone shows a picture of the pond; the frog, crayon in hand, has circled the
+   * sun in it and drawn an arrow; spare crayons lie on a pad. */
+  "v0.56.0"() {
+    const c = nightPond(560);
+    wordmark(c, "0.56");
+    reeds(c, 3, 86, 16, 1); reeds(c, 154, 86, 14, -1);
+    lilyPad(c, 34, 82, 24, 5);
+    lilyPad(c, 92, 84, 28, 5);
+    lilyPad(c, 138, 80, 14, 4);
+    // the phone, held sideways: a daylight picture fills the screen
+    const L = 66, T = 38, R = 117, B = 80;
+    c.rect(L - 1, T - 1, R - L + 3, B - T + 3, C.shadow);
+    c.rect(L, T, R - L + 1, B - T + 1, C.screenEdge);
+    c.rect(L + 4, T + 2, R - L - 7, 22, "#5f8fae");
+    c.rect(L + 4, T + 24, R - L - 7, B - T - 25, "#3f6f5a");
+    c.rect(L + 1, T + 18, 1, 6, C.screenEdgeDark);
+    for (let x = L + 4; x <= R - 4; x++) { const y = T + 22 - Math.round(3 * Math.abs(Math.sin(x / 6))); c.rect(x, y, 1, T + 25 - y, "#3a5f43"); }
+    c.ellipse(103, 48, 4, 4, "#ffe9a8");
+    // the scribbles: a wobbly ring round the sun, an arrow to it, a wavy underline
+    const red = "#e2645c";
+    for (let a = 0; a < 64; a++) { const t = (a / 64) * Math.PI * 2; const w = 8 + Math.sin(t * 3); c.rect(Math.round(103 + Math.cos(t) * w), Math.round(48 + Math.sin(t) * (w - 1)), 2, 1, red); }
+    for (let k = 0; k < 15; k++) c.rect(79 + k, 68 - Math.round(k * 0.8), 2, 2, C.amber);
+    c.rect(88, 56, 7, 2, C.amber); c.rect(93, 56, 2, 7, C.amber);
+    for (let x = 76; x < 108; x++) c.rect(x, 73 + Math.round(Math.sin(x / 2)), 1, 2, C.ink);
+    // the frog with its crayon, the tip on the underline's start
+    frog(c, 20, 59, { cols: 25, rows: 20 });
+    for (let k = 0; k < 20; k++) c.rect(49 + k, 65 + Math.round(k * 0.4), 2, 3, k > 16 ? C.ink : k < 3 ? "#9c3f39" : red);
+    // spare crayons on the small pad
+    for (const [x, y, col] of [[129, 76, C.moss], [133, 79, C.amber], [128, 82, "#6f9bcf"]]) { c.rect(x, y, 13, 2, col); c.rect(x + 13, y, 2, 1, C.ink); c.rect(x + 3, y, 1, 2, C.shadow); }
+    c.hline(8, 50, 89, C.ripple); c.hline(66, 116, 89, C.rippleHi); c.hline(124, 152, 87, C.ripple);
+    for (const [x, y] of [[14, 46], [54, 48], [146, 50]]) firefly(c, x, y);
+    return c;
+  },
 };
 
 const only = process.argv[2];
