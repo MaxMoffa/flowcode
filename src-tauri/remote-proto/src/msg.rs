@@ -1296,7 +1296,9 @@ mod tests {
         assert!(matches!(legacy, super::ClientMsg::ChatPrompt { ref attachments, .. } if attachments.is_empty()));
         let json = r#"{"t":"chatprompt","chatId":"c","text":"","attachments":[{"id":"u","name":"a.txt","mime":"text/plain"}]}"#;
         let with: super::ClientMsg = serde_json::from_str(json).unwrap();
-        assert!(matches!(&with, super::ClientMsg::ChatPrompt { attachments, .. } if attachments.len() == 1 && attachments[0].name == "a.txt"));
+        assert!(matches!(&with, super::ClientMsg::ChatPrompt { attachments, .. } if attachments.len() == 1 && attachments[0].name == "a.txt" && attachments[0].note.is_none()));
+        let noted = json.replace(r#""mime":"text/plain"}"#, r#""mime":"text/plain","note":"drawn on"}"#);
+        assert!(matches!(serde_json::from_str(&noted).unwrap(), super::ClientMsg::ChatPrompt { attachments, .. } if attachments[0].note.as_deref() == Some("drawn on")));
         assert_eq!(serde_json::to_value(&with).unwrap(), serde_json::from_str::<serde_json::Value>(json).unwrap());
         let ack = super::ServerMsg::ChatPromptAck { chat_id: "c".into(), request_id: "123-id".into(), message: None };
         assert_eq!(serde_json::to_value(ack).unwrap(), serde_json::json!({"t":"chatpromptack","chatId":"c","requestId":"123-id"}));
@@ -1843,4 +1845,7 @@ pub struct ChatAttachmentRef {
     pub id: String,
     pub name: String,
     pub mime: String,
+    /// Text the agent reads right before this file (a picture with the user's drawings on it says so). Older desktops ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }

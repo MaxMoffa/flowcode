@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flowcode · Una chat che cambia progetto</title>
+<style>
+  :root { --bg:#1a1511; --page:#120e0b; --surface:#292420; --surface-2:#302b26; --fg:#e7d8c5; --muted:#a08a6f; --border:rgba(232,184,128,.12); --strong:rgba(231,216,197,.2); --accent:#9db984; --on:#0e0a07; --wait:#d1a752; --busy:#6f9bcf; color-scheme:dark; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--fg); font:15px/1.5 "IBM Plex Sans","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+  button { font:inherit; color:inherit; background:none; border:0; padding:0; text-align:left; cursor:pointer; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .wrap { max-width:1160px; margin:0 auto; padding:32px 24px 64px; }
+  h1 { font-size:25px; font-weight:600; margin:0 0 8px; text-wrap:balance; }
+  h2 { font-size:18px; font-weight:600; margin:44px 0 8px; }
+  p { margin:0 0 12px; max-width:70ch; }
+  .mut { color:var(--muted); }
+  code { font:13px/1.4 "Cascadia Code",Consolas,monospace; color:#d9c19c; overflow-wrap:anywhere; }
+
+  .ctl { display:flex; flex-wrap:wrap; gap:14px 28px; margin:24px 0 18px; align-items:end; }
+  .ctl fieldset { border:0; margin:0; padding:0; min-width:0; }
+  .ctl legend { padding:0 0 6px; color:var(--muted); font-size:13px; }
+  .seg { display:flex; flex-wrap:wrap; gap:3px; padding:3px; border:1px solid var(--border); border-radius:11px; }
+  .seg button { padding:6px 13px; border-radius:8px; color:var(--muted); }
+  .seg button[aria-pressed=true] { background:var(--surface-2); color:var(--fg); }
+  .again { padding:9px 15px; border:1px solid var(--strong); border-radius:11px; }
+  .say { min-height:46px; margin:0 0 14px; color:var(--muted); }
+
+  /* window */
+  .win { display:grid; grid-template-columns:minmax(0,1fr) 262px; height:620px; border:1px solid var(--strong); border-radius:14px; overflow:hidden; background:var(--bg); }
+  .main { display:flex; flex-direction:column; min-width:0; min-height:0; }
+  .strip { display:flex; gap:6px; padding:8px 10px; border-bottom:1px solid var(--border); }
+  .tab { display:flex; align-items:center; gap:8px; padding:6px 13px; border-radius:9px; color:var(--muted); font-size:13.5px; white-space:nowrap; }
+  .tab.on { background:var(--surface-2); color:var(--fg); }
+  .dot { flex:none; width:8px; height:8px; border-radius:50%; background:var(--muted); } .dot.busy { background:var(--busy); } .dot.waiting { background:var(--wait); }
+  .thread { flex:1; min-height:0; overflow-y:auto; padding:22px clamp(14px,4vw,46px); display:flex; flex-direction:column; gap:14px; }
+  .u { align-self:flex-end; max-width:82%; padding:10px 14px; border-radius:16px 16px 5px 16px; background:var(--surface-2); }
+  .a { max-width:92%; }
+  .tool { color:var(--muted); font-size:13.5px; }
+  .comp { margin:0 clamp(10px,3vw,34px) 16px; padding:13px 16px; border:1px solid var(--strong); border-radius:16px; background:var(--surface); color:var(--muted); display:flex; justify-content:space-between; gap:12px; }
+  .comp span:last-child { white-space:nowrap; }
+
+  .ask { border:1px solid var(--strong); border-radius:14px; background:var(--surface); padding:15px 16px; }
+  .ask b { font-weight:600; }
+  .route { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:10px; align-items:center; margin:12px 0; }
+  .route div { min-width:0; padding:9px 12px; border-radius:10px; background:var(--bg); }
+  .route strong { display:block; font-weight:600; } .route small { display:block; color:var(--muted); overflow-wrap:anywhere; }
+  .ask ul { margin:0 0 14px; padding-left:18px; color:var(--muted); font-size:13.5px; } .ask li { margin:3px 0; }
+  .btns { display:flex; flex-wrap:wrap; gap:8px; }
+  .btn { padding:8px 14px; border:1px solid var(--strong); border-radius:10px; } .btn.pri { background:var(--accent); border-color:var(--accent); color:var(--on); font-weight:600; }
+
+  .div { display:flex; align-items:center; gap:12px; margin:6px 0; }
+  .div::before,.div::after { content:""; flex:1; height:1px; background:var(--strong); }
+  .pill { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 9px; padding:5px 13px; border:1px solid var(--strong); border-radius:20px; font-size:13px; }
+  .pill button { color:var(--accent); }
+  .spin { width:13px; height:13px; margin-top:3px; border:2px solid var(--strong); border-top-color:var(--accent); border-radius:50%; animation:s .8s linear infinite; } @keyframes s { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion:reduce) { .spin { animation:none; } }
+  .card { padding:12px 15px; border-radius:12px; background:var(--surface); font-size:14px; } .card b { display:block; font-weight:600; margin-bottom:3px; }
+
+  .side { border-left:1px solid var(--border); padding:16px; overflow-y:auto; font-size:13.5px; }
+  .side h3 { margin:0 0 7px; font-size:13px; font-weight:600; color:var(--muted); } .side section { margin-bottom:21px; }
+  .side .r { padding:4px 0; overflow-wrap:anywhere; } .side .new { color:var(--accent); } .side .r small { display:block; color:var(--muted); }
+
+  .phone .win { display:block; width:372px; max-width:100%; height:740px; margin:0 auto; border-radius:36px; }
+  .phone .main { height:100%; } .phone .side,.phone .strip { display:none; }
+  .ptop { display:none; } .phone .ptop { display:flex; gap:8px; align-items:center; padding:18px 10px 8px; }
+  .rb,.cap { height:44px; border:1px solid var(--strong); display:flex; align-items:center; justify-content:center; } .rb { width:44px; border-radius:50%; } .cap { gap:8px; padding:0 15px; border-radius:22px; margin-right:auto; }
+  .phone .thread { padding:14px 16px; } .phone .ask .btn { flex:1 1 100%; text-align:center; min-height:44px; }
+  @media (max-width:800px) { .win { grid-template-columns:minmax(0,1fr); } .side { display:none; } .wrap { padding:22px 14px 40px; } }
+
+  ol.flow { margin:0; padding-left:22px; max-width:76ch; } .flow li { margin:10px 0; padding-left:4px; }
+  .tw { overflow-x:auto; } table { border-collapse:collapse; width:100%; min-width:620px; font-size:14px; } th { text-align:left; font-weight:600; color:var(--muted); } th,td { padding:10px 14px 10px 0; border-bottom:1px solid var(--border); vertical-align:top; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Una chat che cambia progetto da sola</h1>
+  <p>Stai lavorando su <b>flowcode</b> e chiedi qualcosa che riguarda <b>flow-os</b>. L'agente se ne accorge, chiede di spostarsi e riprende il lavoro nell'altra cartella. Premi i pulsanti nella finestra per provare.</p>
+
+  <div class="ctl">
+    <fieldset><legend>Cosa succede alla conversazione</legend><div class="seg" data-k="v"><button data-v="a">A · Si sposta intera (consigliata)</button><button data-v="b">B · Nuova chat con riassunto</button></div></fieldset>
+    <fieldset><legend>Autonomia</legend><div class="seg" data-k="auto"><button data-v="ask">Chiede prima</button><button data-v="on">Già consentito</button></div></fieldset>
+    <fieldset><legend>Schermo</legend><div class="seg" data-k="dev"><button data-v="pc">PC</button><button data-v="phone">Telefono</button></div></fieldset>
+    <button class="again" id="again">Ricomincia</button>
+  </div>
+  <p class="say" id="say" aria-live="polite"></p>
+
+  <div id="stage"><div class="win">
+    <div class="main">
+      <div class="strip"><div class="tab on"><i class="dot" data-dot></i><span data-name></span></div><div class="tab"><i class="dot"></i>square-backend</div></div>
+      <div class="ptop"><div class="rb" aria-hidden="true">‹</div><div class="cap"><i class="dot" data-dot></i><b data-name></b></div><div class="rb" aria-hidden="true">↺</div><div class="rb" aria-hidden="true">⋯</div></div>
+      <div class="thread" id="thread"></div>
+      <div class="comp"><span>Scrivi all'agente...</span><span>Claude Code</span></div>
+    </div>
+    <aside class="side" id="side"></aside>
+  </div></div>
+
+  <h2>Come funziona sotto</h2>
+  <ol class="flow">
+    <li><b>Due strumenti nuovi per l'agente.</b> <code>list_projects</code> elenca i progetti che Flowcode conosce già. <code>switch_project</code> chiede lo spostamento, con cartella, motivo e cosa fare dopo.</li>
+    <li><b>Flowcode controlla e chiede.</b> La cartella deve esistere. Se non hai già dato il consenso per quel progetto, appare la scheda qui sopra, anche sul telefono.</li>
+    <li><b>L'agente chiude il turno.</b> La cartella di un agente si decide all'avvio: lo spostamento avviene a fine risposta, mai a metà di una modifica.</li>
+    <li><b>La conversazione viene copiata.</b> Flowcode scrive una copia nella cronologia del nuovo progetto, con id nuovo. L'originale resta intatto in quello vecchio.</li>
+    <li><b>L'agente riparte nella nuova cartella.</b> Carica istruzioni, skill, server MCP e permessi di quel progetto, poi riceve da solo il compito da continuare.</li>
+    <li><b>La tab segue.</b> Nome, Esplora, Git e cronologia passano al nuovo progetto. Se l'avvio fallisce, la chat torna dov'era.</li>
+  </ol>
+
+  <h2>A e B a confronto</h2>
+  <div class="tw"><table>
+    <tr><th></th><th>A · Si sposta intera</th><th>B · Nuova chat con riassunto</th></tr>
+    <tr><th>Cosa ricorda</th><td>Tutto</td><td>Solo il riassunto; può rileggere la vecchia chat</td></tr>
+    <tr><th>Token</th><td>Rilegge tutta la conversazione, di solito senza cache</td><td>Pochi, più quelli per scrivere il riassunto</td></tr>
+    <tr><th>Agenti</th><td>Claude e Codex; gli altri usano B</td><td>Tutti</td></tr>
+    <tr><th>Rischio</th><td>Medio: va provata la ripresa da un'altra cartella</td><td>Basso: riusa il passaggio tra agenti</td></tr>
+  </table></div>
+
+  <h2>Regole di sicurezza</h2>
+  <p>Una cartella nuova può portare istruzioni, hook e server MCP suoi. Per questo il consenso vale <b>per singolo progetto</b>, una cartella mai aperta in Flowcode chiede sempre, e una chat con accesso completo torna alla modalità normale dopo lo spostamento.</p>
+  <p>Con terminali o sotto-agenti ancora attivi la scheda lo dice, perché lo spostamento li ferma. Dopo tre spostamenti senza un tuo messaggio, Flowcode torna a chiedere.</p>
+</div>
+
+<script>
+const S = { v:"a", auto:"ask", dev:"pc", step:"ask" };
+const $ = (s) => document.querySelector(s);
+let timer;
+const before = `<div class="u">Aggiungi il campo "spaceId" al contratto tra Flowcode e flow-os</div>
+<div class="a">Fatto lato Flowcode: il campo è nel protocollo e i test passano.</div><div class="tool">3 file modificati</div>
+<div class="u">Ora fallo anche in flow-os e prova che si parlino</div>`;
+const ask = `<div class="ask"><b>Claude vuole spostare questa chat in flow-os</b>
+<div class="route"><div><strong>flowcode</strong><small>Progetti\\flowcode</small></div><span aria-hidden="true">→</span><div><strong>flow-os</strong><small>Progetti\\flow-os</small></div></div>
+<ul><li>Motivo: aggiungere "spaceId" al lato flow-os</li><li>3 modifiche non committate restano in flowcode</li><li>Un terminale in background verrà fermato</li></ul>
+<div class="btns"><button class="btn pri" data-go="move">Sposta</button><button class="btn" data-go="move">Sposta sempre in flow-os</button><button class="btn" data-go="stay">Resta qui</button></div></div>`;
+const moving = `<div class="div" role="status"><span class="pill"><i class="spin"></i>Sposto la chat in flow-os…<button data-go="stay">Annulla</button></span></div>`;
+const divider = `<div class="div"><span class="pill"><span>flowcode → <b>flow-os</b></span><span class="mut">14:32</span><button data-go="reset">Torna a flowcode</button></span></div>`;
+const after = `<div class="tool">Lette le istruzioni di flow-os</div><div class="a">Sono in flow-os. Aggiungo "spaceId" al lettore del contratto, poi provo lo scambio con Flowcode.</div>`;
+const say = {
+  ask:"L'agente ha capito che il lavoro continua altrove. Scegli tu se spostarlo.",
+  move:"Il turno è finito: Flowcode copia la conversazione e riavvia l'agente nella nuova cartella.",
+  stay:"La chat resta in flowcode. L'agente lo sa e può proseguire da qui, con i permessi normali per i file esterni.",
+  a:"Stessa tab e stessa conversazione. Nome, Esplora, Git e cronologia sono passati a flow-os.",
+  b:"Stessa tab, conversazione nuova. La vecchia resta nella cronologia di flowcode."
+};
+function draw() {
+  const { v, step, dev } = S, done = step === "done", p = done ? "flow-os" : "flowcode";
+  document.querySelectorAll(".seg").forEach((g) => g.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", S[g.dataset.k] === b.dataset.v)));
+  $("#stage").className = dev === "phone" ? "phone" : "";
+  document.querySelectorAll("[data-name]").forEach((e) => e.textContent = p);
+  document.querySelectorAll("[data-dot]").forEach((e) => e.className = "dot " + (step === "ask" ? "waiting" : step === "stay" ? "" : "busy"));
+  $("#say").textContent = done ? say[v] : say[step];
+  const brief = `<div class="card"><b>Contesto passato da flowcode</b>"spaceId" è nel protocollo lato Flowcode, test a posto. Manca il lato flow-os e una prova dello scambio.</div>`;
+  $("#thread").innerHTML = done ? (v === "a" ? before + divider + after : divider + brief + after)
+    : before + (step === "ask" ? ask : step === "move" ? moving : `<div class="tool">Spostamento rifiutato</div><div class="a">Va bene, resto in flowcode. Posso modificare i file di flow-os da qui: ti chiederò il permesso per ognuno.</div>`);
+  const n = done ? "new" : "";
+  $("#side").innerHTML = `<section><h3>Esplora</h3><div class="r ${n}">Progetti\\${p}</div>${(done ? ["kernel","spaces","README.md"] : ["mobile","src","src-tauri"]).map((f) => `<div class="r">${f}</div>`).join("")}</section>
+  <section><h3>Git</h3><div class="r ${n}">${done ? "main" : "master"}<small>${done ? "Nessuna modifica" : "3 modifiche"}</small></div></section>
+  <section><h3>Caricati dall'agente</h3><div class="r ${n}">CLAUDE.md di ${p}</div><div class="r ${n}">Skill e MCP di ${p}</div></section>
+  <section><h3>Cronologia di ${p}</h3>${done ? `<div class="r new">Campo spaceId<small>aperta qui</small></div><div class="r">Avvio degli spazi<small>ieri</small></div>` : `<div class="r">Campo spaceId<small>aperta qui</small></div><div class="r">Cronologia sul telefono<small>ieri</small></div>`}</section>`;
+  const t = $("#thread"); t.scrollTop = t.scrollHeight;
+}
+function go(step) { clearTimeout(timer); S.step = step; draw(); if (step === "move") timer = setTimeout(() => go("done"), 2200); }
+const start = () => go(S.auto === "on" ? "move" : "ask");
+document.querySelectorAll(".seg button").forEach((b) => b.onclick = () => { const k = b.parentNode.dataset.k; S[k] = b.dataset.v; k === "auto" ? start() : draw(); });
+$("#thread").onclick = (e) => { const g = e.target.dataset.go; if (g) g === "reset" ? start() : go(g); };
+$("#again").onclick = start;
+start();
+</script>
+</body>
+</html>

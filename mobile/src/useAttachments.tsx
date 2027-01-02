@@ -1,9 +1,12 @@
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import type { ChatAttachmentRef } from "../../shared/remote-types";
+import { annotatedNote, type AnnotationMark } from "../../src/chat/annotate/marks";
 import { extOf, formatSize, MAX_ATTACHMENTS, MAX_ATTACH_BYTES, uploadAttachment } from "./attachUpload";
 import { onChatGone } from "./chatGone";
+import { tapFeedback } from "./haptics";
 import { t } from "./i18n";
-import { CloseIcon } from "./icons";
+import { CloseIcon, PencilIcon } from "./icons";
+import { ImageAnnotator } from "./ImageAnnotator";
 import { showToast } from "./remote";
 
 export interface AttachItem {
@@ -14,7 +17,24 @@ export interface AttachItem {
   preview?: string;
   status: "uploading" | "done" | "error";
   ref?: ChatAttachmentRef;
+  /** What was drawn on the picture, and its copy with the drawing on it: both go out with the message. */
+  marks?: AnnotationMark[];
+  annotated?: { key: string; preview: string; status: AttachItem["status"]; ref?: ChatAttachmentRef };
 }
+
+/** The desktop refuses a message with more files than this; an annotated picture counts twice. */
+const MAX_FILES = 16;
+const filesOf = (items: AttachItem[]) => items.reduce((n, i) => n + (i.annotated ? 2 : 1), 0);
+
+/** The file as a whole: failed or still going as long as either of its copies is. */
+export const statusOf = (i: AttachItem): AttachItem["status"] => {
+  const both = [i.status, i.annotated?.status];
+  return both.includes("error") ? "error" : both.includes("uploading") ? "uploading" : "done";
+};
+
+/** What the message carries: each picture with a drawing is followed by its annotated copy, which says what it is. */
+export const outgoingRefs = (items: AttachItem[]): ChatAttachmentRef[] =>
+  items.flatMap((i) => (!i.ref ? [] : i.annotated?.ref ? [i.ref, { ...i.annotated.ref, note: annotatedNote(i.ref.name) }] : [i.ref]));
 
 const MAX_PARALLEL = 3;
 /** A file above this goes alone among the big ones: each is a base64 JSON body of up to ~21 MB. */
@@ -52,9 +72,10 @@ function prune(chatId: string, entry: Entry) {
   if (entries.get(chatId) === entry && entry.items.length === 0 && entry.running === 0) entries.delete(chatId);
 }
 
-function patch(chatId: string, entry: Entry, key: string, p: Partial<AttachItem>) {
+/** `key` is an item's, or its annotated copy's. */
+function patch(chatId: string, entry: Entry, key: string, p: Pick<Partial<AttachItem>, "status" | "ref">) {
   if (entries.get(chatId) !== entry) return;
-  entry.items = entry.items.map((i) => (i.key === key ? { ...i, ...p } : i));
+  entry.items = entry.items.map((i) => (i.key === key ? { ...i, ...p } : i.annotated?.key === key ? { ...i, annotated: { ...i.annotated, ...p } } : i));
   notify(chatId);
 }
 
@@ -86,7 +107,15 @@ function drain(chatId: string, entry: Entry) {
   }
 }
 
+function forgetDrawing(entry: Entry, { annotated }: AttachItem) {
+  if (!annotated) return;
+  entry.files.delete(annotated.key);
+  entry.queue = entry.queue.filter((k) => k !== annotated.key);
+  URL.revokeObjectURL(annotated.preview);
+}
+
 function forget(entry: Entry, item: AttachItem) {
+  forgetDrawing(entry, item);
   entry.files.delete(item.key);
   if (item.preview) URL.revokeObjectURL(item.preview);
 }
@@ -98,7 +127,8 @@ function entryFor(chatId: string): Entry {
 }
 
 function addFiles(chatId: string, picked: File[]) {
-  let room = MAX_ATTACHMENTS - (entries.get(chatId)?.items.length ?? 0);
+  const before = entries.get(chatId)?.items ?? NONE;
+  let room = Math.min(MAX_ATTACHMENTS - before.length, MAX_FILES - filesOf(before));
   const files: [string, File][] = [];
   for (const file of picked) {
     if (file.size > MAX_ATTACH_BYTES) {
@@ -125,7 +155,8 @@ function addFiles(chatId: string, picked: File[]) {
 }
 
 function restoreRefs(chatId: string, refs: ChatAttachmentRef[]) {
-  const room = Math.max(0, MAX_ATTACHMENTS - (entries.get(chatId)?.items.length ?? 0));
+  // A message taken back may hold annotated pictures, whose two files come back as two items.
+  const room = Math.max(0, MAX_FILES - filesOf(entries.get(chatId)?.items ?? NONE));
   if (refs.length > room) showToast(t("attachTooMany"));
   const added = refs.slice(0, room).map((ref): AttachItem => ({ key: `a${++counter}`, name: ref.name, mime: ref.mime, size: 0, status: "done", ref }));
   if (added.length === 0) return;
@@ -147,10 +178,44 @@ function removeItem(chatId: string, key: string) {
 
 function retryItem(chatId: string, key: string) {
   const entry = entries.get(chatId);
-  if (!entry) return;
-  patch(chatId, entry, key, { status: "uploading" });
-  entry.queue.push(key);
+  const item = entry?.items.find((i) => i.key === key);
+  if (!entry || !item) return;
+  for (const part of [item, item.annotated]) {
+    if (part?.status !== "error") continue;
+    patch(chatId, entry, part.key, { status: "uploading" });
+    entry.queue.push(part.key);
+  }
   drain(chatId, entry);
+}
+
+/** Puts a drawing on a picked picture, in place of the one it had; `drawn` is the picture with it, null to take the drawing away. */
+function annotateItem(chatId: string, key: string, marks: AnnotationMark[], drawn: File | null) {
+  const entry = entries.get(chatId);
+  const item = entry?.items.find((i) => i.key === key);
+  if (!entry || !item) return;
+  if (drawn && !item.annotated && filesOf(entry.items) >= MAX_FILES) {
+    showToast(t("annTooMany"));
+    return;
+  }
+  forgetDrawing(entry, item);
+  const annotated = drawn ? { key: `a${++counter}`, preview: URL.createObjectURL(drawn), status: "uploading" as const } : undefined;
+  if (drawn && annotated) {
+    entry.files.set(annotated.key, drawn);
+    entry.queue.push(annotated.key);
+  }
+  entry.items = entry.items.map((i) => (i.key === key ? { ...i, marks: drawn ? marks : undefined, annotated } : i));
+  notify(chatId);
+  drain(chatId, entry);
+}
+
+/** Adds a picture with its drawing already on it (drawn on from the image viewer); whether there was room. */
+function addDrawn(chatId: string, file: File, marks: AnnotationMark[], drawn: File | null): boolean {
+  const before = entries.get(chatId)?.items.length ?? 0;
+  addFiles(chatId, [file]);
+  const added = entries.get(chatId)?.items[before];
+  if (!added) return false;
+  if (drawn) annotateItem(chatId, added.key, marks, drawn);
+  return true;
 }
 
 /** Drops every item of the chat (after a send, or when the chat is gone). Uploads still running are ignored when they finish. */
@@ -178,7 +243,7 @@ onChatGone((chatId) => {
 });
 
 /** Test hooks: the store without React. */
-export const attachStore = { add: addFiles, restore: restoreRefs, remove: removeItem, retry: retryItem, clear: clearChatAttachments, items: (chatId: string) => entries.get(chatId)?.items ?? NONE, has: (chatId: string) => entries.has(chatId) };
+export const attachStore = { add: addFiles, addDrawn, annotate: annotateItem, file: (chatId: string, key: string) => entries.get(chatId)?.files.get(key), restore: restoreRefs, remove: removeItem, retry: retryItem, clear: clearChatAttachments, items: (chatId: string) => entries.get(chatId)?.items ?? NONE, has: (chatId: string) => entries.has(chatId) };
 
 /** The files picked for the next message, uploading as soon as they are picked (a few at a time). They stay with the chat when the composer unmounts. */
 export function useAttachments(chatId: string) {
@@ -191,22 +256,28 @@ export function useAttachments(chatId: string) {
   const retry = useCallback((key: string) => retryItem(chatId, key), [chatId]);
   const clear = useCallback(() => clearChatAttachments(chatId), [chatId]);
 
-  const ready = items.length > 0 && items.every((i) => i.status === "done");
-  const blocked = items.some((i) => i.status !== "done");
+  const ready = items.length > 0 && items.every((i) => statusOf(i) === "done");
+  const blocked = items.some((i) => statusOf(i) !== "done");
   return { items, add, restore, remove, retry, clear, ready, blocked };
 }
 
-/** The strip of picked files at the top of the composer card. */
-export function AttachStrip({ items, onRemove, onRetry }: { items: AttachItem[]; onRemove: (key: string) => void; onRetry: (key: string) => void }) {
+/** The strip of picked files at the top of the composer card. A tap on a picture opens it to be drawn on. */
+export function AttachStrip({ chatId, items, onRemove, onRetry }: { chatId: string; items: AttachItem[]; onRemove: (key: string) => void; onRetry: (key: string) => void }) {
+  const [drawing, setDrawing] = useState<string | null>(null);
+  const drawn = items.find((i) => i.key === drawing);
+  const file = drawn && attachStore.file(chatId, drawn.key);
   if (items.length === 0) return null;
   return (
     <div className="chat-attach-strip">
       {items.map((i) => {
-        const cls = "chat-attach-tile" + (i.preview ? " is-img" : " is-file") + (i.status === "uploading" ? " is-uploading" : "") + (i.status === "error" ? " is-error" : "");
+        const status = statusOf(i);
+        const run = status === "error" ? () => onRetry(i.key) : i.preview ? () => { tapFeedback(); setDrawing(i.key); } : undefined;
+        const label = status === "error" ? t("attachRetry") : i.preview ? t("annOpen", { name: i.name }) : i.name;
+        const cls = "chat-attach-tile" + (i.preview ? " is-img" : " is-file") + (status === "uploading" ? " is-uploading" : "") + (status === "error" ? " is-error" : "");
         return (
-          <div key={i.key} className={cls} title={i.status === "error" ? t("attachRetry") : i.name} onClick={i.status === "error" ? () => onRetry(i.key) : undefined}>
+          <div key={i.key} className={cls} title={label} {...(run ? { role: "button", tabIndex: 0, "aria-label": label } : {})} onClick={run}>
             {i.preview ? (
-              <img src={i.preview} alt={i.name} draggable={false} />
+              <img src={i.annotated?.preview ?? i.preview} alt="" draggable={false} />
             ) : (
               <>
                 <span className="chat-attach-ext">{extOf(i.name)}</span>
@@ -216,7 +287,8 @@ export function AttachStrip({ items, onRemove, onRetry }: { items: AttachItem[];
                 </span>
               </>
             )}
-            {i.status === "uploading" && <span className="chat-spinner chat-attach-spin" aria-hidden="true" />}
+            {i.annotated && <span className="chat-attach-pen" aria-hidden="true"><PencilIcon /></span>}
+            {status === "uploading" && <span className="chat-spinner chat-attach-spin" aria-hidden="true" />}
             <button
               type="button"
               className="chat-attach-x"
@@ -232,6 +304,19 @@ export function AttachStrip({ items, onRemove, onRetry }: { items: AttachItem[];
           </div>
         );
       })}
+      {drawn && file && (
+        <ImageAnnotator
+          key={drawn.key}
+          file={file}
+          name={drawn.name}
+          marks={drawn.marks}
+          onCancel={() => setDrawing(null)}
+          onDone={(marks, copy) => {
+            attachStore.annotate(chatId, drawn.key, marks, copy);
+            setDrawing(null);
+          }}
+        />
+      )}
     </div>
   );
 }

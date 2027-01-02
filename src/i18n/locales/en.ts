@@ -1904,7 +1904,6 @@ export const en: Record<MessageKey, string> = {
   "chat.annotate.redo": "Redo (Ctrl+Y)",
   "chat.annotate.clear": "Clear all",
   "chat.annotate.textPlaceholder": "Type and press Enter",
-  "chat.annotate.note": "The next image is {name} with my hand-drawn annotations on it (the previous image is the original).",
   "chat.annotate.badge": "Annotated",
   "chat.attach": "Attach files",
   "chat.attach.file": "Attach file…",

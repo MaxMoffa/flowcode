@@ -364,7 +364,7 @@ export function useRemoteChat(hostId: string, chatId: string): RemoteChat {
           for (const a of attachments) {
             if (!a.upload) throw new Error(a.name);
             const id = await invoke<string>("remote_host_upload", { id: hostId, chatId, upload: a.upload, name: a.name, mime: a.mime });
-            files.push({ id, name: a.name, mime: a.mime });
+            files.push({ id, name: a.name, mime: a.mime, ...(a.note ? { note: a.note } : {}) });
             // Kept staged while the message waits: pulled back into the composer, they are attachments again.
             stagedRef.current.set(id, a);
           }

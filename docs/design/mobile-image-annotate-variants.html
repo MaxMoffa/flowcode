@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flowcode · Disegnare sulle immagini dal telefono</title>
+<style>
+  :root { --bg:#1a1511; --page:#120e0b; --surface:#292420; --surface-2:#302b26; --fg:#e7d8c5; --muted:#a08a6f; --border:rgba(232,184,128,.12); --strong:rgba(231,216,197,.2); --accent:#9db984; --on:#0e0a07; --danger:#e2645c; --glass:rgba(14,10,7,.78); color-scheme:dark; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--page); color:var(--fg); font:15px/1.5 "IBM Plex Sans","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+  button { font:inherit; color:inherit; background:none; border:0; padding:0; text-align:left; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  svg { display:block; flex:none; width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .wrap { max-width:1040px; margin:0 auto; padding:32px 24px 56px; }
+  h1 { font-size:25px; font-weight:600; margin:0 0 8px; text-wrap:balance; }
+  h2 { font-size:17px; font-weight:600; margin:26px 0 6px; }
+  p { margin:0 0 12px; max-width:66ch; } .mut { color:var(--muted); }
+  .layout { display:grid; grid-template-columns:372px minmax(0,1fr); gap:48px; margin-top:26px; align-items:start; }
+  .tabs { display:grid; gap:8px; }
+  .tabs button { padding:13px 15px; border:1px solid var(--border); border-radius:12px; }
+  .tabs button[aria-pressed=true] { border-color:var(--accent); background:rgba(157,185,132,.09); }
+  .tabs b { display:block; font-weight:600; } .tabs span { color:var(--muted); font-size:13.5px; }
+  ul { margin:0; padding-left:18px; max-width:64ch; } li { margin:7px 0; }
+  .reset { margin-top:22px; padding:9px 15px; border:1px solid var(--strong); border-radius:10px; }
+
+  .phone { position:relative; width:100%; max-width:372px; height:760px; margin:0 auto; overflow:hidden; border:1px solid var(--strong); border-radius:38px; background:var(--bg); user-select:none; -webkit-user-select:none; }
+  .scr { position:absolute; inset:0; display:flex; flex-direction:column; }
+  .rb { flex:none; width:44px; height:44px; border:1px solid var(--strong); border-radius:50%; display:grid; place-items:center; background:var(--glass); }
+  .rb:active { background:var(--surface-2); } .rb:disabled,.t:disabled { opacity:.35; cursor:default; }
+
+  .top { display:flex; gap:8px; align-items:center; padding:18px 10px 8px; }
+  .cap { height:44px; padding:0 16px; margin-right:auto; display:flex; align-items:center; border:1px solid var(--strong); border-radius:22px; font-weight:600; }
+  .thread { flex:1; overflow-y:auto; padding:12px 16px; display:flex; flex-direction:column; gap:14px; }
+  .u { align-self:flex-end; max-width:84%; padding:10px 14px; border-radius:18px 18px 5px 18px; background:var(--surface-2); }
+  .pics { align-self:flex-end; display:flex; gap:8px; } .pics img { width:92px; height:124px; object-fit:cover; object-position:top; border-radius:12px; display:block; }
+  .shot { align-self:flex-start; border-radius:14px; overflow:hidden; border:1px solid var(--strong); } .shot img { display:block; width:150px; height:190px; object-fit:cover; object-position:top; }
+  .comp { margin:0 10px 16px; padding:12px; border:1px solid var(--strong); border-radius:24px; background:var(--surface); }
+  .strip { display:flex; gap:8px; padding-bottom:10px; margin-bottom:10px; border-bottom:1px solid var(--border); }
+  .tile { position:relative; width:56px; height:56px; border-radius:11px; overflow:hidden; border:1px solid var(--strong); } .tile img { width:100%; height:100%; object-fit:cover; object-position:top; display:block; }
+  .tile i { position:absolute; left:3px; bottom:3px; width:21px; height:21px; display:grid; place-items:center; border-radius:50%; background:var(--accent); color:var(--on); } .tile i svg { width:13px; height:13px; stroke-width:2.2; }
+  .line { display:flex; align-items:center; gap:10px; } .line span { flex:1; color:var(--muted); padding-left:6px; }
+  .send { width:42px; height:42px; border-radius:50%; background:var(--accent); color:var(--on); display:grid; place-items:center; }
+
+  .view { background:#0b0806; } .view .mid { flex:1; min-height:0; display:grid; place-items:center; padding:0 8px; } .view .mid img { max-width:100%; max-height:100%; }
+  .acts { display:flex; justify-content:space-around; padding:14px 12px 22px; } .acts button { display:grid; justify-items:center; gap:5px; min-width:76px; font-size:12.5px; } .acts .hot { color:var(--accent); }
+
+  .edit { background:#0b0806; }
+  .etop { position:relative; z-index:3; display:flex; gap:8px; align-items:center; padding:18px 10px 10px; } .etop .sp { flex:1; }
+  .ok { height:44px; padding:0 20px; border-radius:22px; background:var(--accent); color:var(--on); font-weight:600; }
+  .stage { position:relative; flex:1; min-height:0; overflow:hidden; touch-action:none; cursor:crosshair; }
+  .stage canvas { position:absolute; left:50%; top:50%; transform-origin:0 0; border-radius:4px; }
+  .stage input { position:absolute; z-index:2; width:190px; padding:7px 10px; border:1px solid var(--strong); border-radius:9px; background:#fff; font:700 17px "Segoe UI",sans-serif; outline:0; user-select:text; -webkit-user-select:text; }
+  .zoom { position:absolute; z-index:2; top:10px; left:50%; transform:translateX(-50%); padding:4px 12px; border-radius:14px; background:var(--glass); font-size:13px; }
+
+  .bar { position:relative; z-index:3; padding:10px 10px 20px; background:var(--surface); border-radius:24px 24px 0 0; }
+  .row { display:flex; align-items:center; justify-content:space-between; }
+  .t { width:48px; height:48px; border-radius:14px; display:grid; place-items:center; color:var(--muted); } .t.on { background:var(--surface-2); color:var(--fg); box-shadow:inset 0 0 0 1px var(--strong); }
+  .c { width:42px; height:44px; display:grid; place-items:center; } .c i { width:26px; height:26px; border-radius:50%; border:1px solid rgba(255,255,255,.25); } .c.on i { outline:2px solid var(--fg); outline-offset:3px; }
+  .c.any i { background:conic-gradient(red,yellow,lime,aqua,blue,magenta,red); } .c input { position:absolute; width:1px; height:1px; opacity:0; }
+  .w { width:48px; height:44px; display:grid; place-items:center; } .w i { border-radius:50%; background:var(--fg); }
+  .lbl { text-align:center; color:var(--muted); font-size:12.5px; padding:2px 0 0; }
+
+  .b .stage { position:absolute; inset:0; } .b .etop { background:linear-gradient(rgba(11,8,6,.85),transparent); }
+  .dock { position:absolute; z-index:3; left:50%; bottom:20px; transform:translateX(-50%); display:flex; align-items:center; gap:4px; padding:5px; border:1px solid var(--strong); border-radius:30px; background:var(--glass); }
+  .pop { position:absolute; z-index:4; left:50%; bottom:92px; transform:translateX(-50%); width:312px; padding:12px; border:1px solid var(--strong); border-radius:22px; background:var(--surface); }
+  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; } .grid button { display:grid; justify-items:center; gap:3px; padding:10px 4px; border-radius:14px; font-size:12.5px; } .grid .on { background:var(--surface-2); box-shadow:inset 0 0 0 1px var(--strong); }
+  .pop .row { margin-top:8px; justify-content:space-around; } .pop .w.on { background:var(--surface-2); border-radius:12px; }
+
+  .sheet { position:absolute; z-index:6; inset:0; display:flex; align-items:flex-end; background:rgba(0,0,0,.55); } .sheet > div { width:100%; padding:22px 18px 24px; border-radius:28px 28px 0 0; background:var(--surface); } .sheet b { font-size:18px; font-weight:600; } .sheet p { color:var(--muted); margin:4px 0 16px; }
+  .wide { display:block; width:100%; min-height:48px; text-align:center; border-radius:14px; border:1px solid var(--strong); margin-top:8px; } .wide.bad { background:var(--danger); border-color:var(--danger); color:#190605; font-weight:600; }
+  @media (max-width:860px) { .layout { grid-template-columns:minmax(0,1fr); gap:28px; } .wrap { padding:22px 12px 40px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Disegnare sulle immagini dal telefono</h1>
+  <p>Stessi strumenti del PC, ripensati per il dito. <b>Qui si disegna davvero:</b> tocca l'immagine nel messaggio, oppure apri quella nella chat e premi "Disegna".</p>
+  <div class="layout">
+    <div class="phone" id="phone"></div>
+    <div>
+      <div class="tabs" id="tabs">
+        <button data-v="a"><b>A · Barra fissa (consigliata)</b><span>Strumenti, colori e spessore sempre visibili. Ogni scelta è un tocco.</span></button>
+        <button data-v="b"><b>B · Immagine a tutto schermo</b><span>Solo una capsula in basso. Più spazio per l'immagine, un tocco in più per cambiare strumento.</span></button>
+      </div>
+      <h2>Gesti</h2>
+      <ul>
+        <li><b>Un dito</b> disegna.</li>
+        <li><b>Due dita</b> ingrandiscono e spostano l'immagine, per segnare dettagli piccoli. Da PC prova con la rotella.</li>
+        <li><b>Testo:</b> tocca il punto e scrivi.</li>
+        <li><b>Indietro</b> con disegni non salvati chiede conferma, così un gesto per sbaglio non li cancella.</li>
+      </ul>
+      <h2>Da dove si apre</h2>
+      <ul>
+        <li><b>Allegato nel messaggio:</b> un tocco sulla miniatura. Oggi sul telefono non fa nulla.</li>
+        <li><b>Immagine già in chat:</b> il visualizzatore ha "Disegna", e il risultato finisce nel messaggio che stai scrivendo.</li>
+      </ul>
+      <h2>Cosa riceve l'agente</h2>
+      <p>Come dal PC: l'immagine originale, poi la copia con i disegni e una riga che spiega che i segni sono tuoi. Nel messaggio vedi una sola miniatura, con una matita. Puoi riaprirla e correggere i segni finché non invii.</p>
+      <button class="reset" id="reset">Ricomincia</button>
+    </div>
+  </div>
+</div>
+<script>
+const $ = (s, r = document) => r.querySelector(s), phone = $("#phone");
+const COLORS = ["#ff3b30","#ff9f0a","#ffd60a","#30d158","#0a84ff","#ffffff"], WIDTHS = [3,6,11];
+const TOOLS = { pen:["Penna","M4 20l4-1L19 8l-3-3L5 16l-1 4z M14 7l3 3"], hl:["Evidenziatore","M9 15l-4 5h6l1-2 M8 13l7-9 5 4-7 9-5-4z"], arrow:["Freccia","M5 19L19 5 M10 5h9v9"], rect:["Rettangolo","M4 6h16v12H4z"], ell:["Cerchio","M3.5 12a8.5 6.5 0 1017 0 8.5 6.5 0 10-17 0"], text:["Testo","M5 6V5h14v1 M12 5v14 M9 19h6"] };
+const I = { undo:"M9 14L4 9l5-5 M4 9h10a6 6 0 010 12h-3", redo:"M15 14l5-5-5-5 M20 9H10a6 6 0 000 12h3", trash:"M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13", x:"M6 6l12 12M18 6L6 18", back:"M15 5l-7 7 7 7", up:"M12 19V5M6 11l6-6 6 6", save:"M12 4v11M7 11l5 5 5-5M5 20h14", share:"M12 15V4M8 8l4-4 4 4M5 13v7h14v-7", plus:"M12 5v14M5 12h14", dots:"M5 12h.01M12 12h.01M19 12h.01" };
+const ic = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+
+/* The picture: a made-up sign-in screen with a button out of line. */
+const W = 900, H = 1350, pic = document.createElement("canvas"); pic.width = W; pic.height = H;
+(() => { const x = pic.getContext("2d"), box = (a,b,c,d,f,r=18) => { x.fillStyle = f; x.beginPath(); x.roundRect(a,b,c,d,r); x.fill(); }, tx = (s,a,b,f,p) => { x.fillStyle = f; x.font = `${p}px "Segoe UI",sans-serif`; x.fillText(s,a,b); };
+  x.fillStyle = "#f3f5f8"; x.fillRect(0,0,W,H); box(60,90,90,90,"#2f6fdb",22); tx("Bentornato",60,290,"#1c2430",66); tx("Accedi per continuare",60,350,"#657184",34);
+  tx("Email",60,460,"#3b4656",30); box(60,485,780,100,"#ffffff"); tx("nome@esempio.it",90,548,"#9aa5b5",32);
+  tx("Password",60,670,"#3b4656",30); box(60,695,780,100,"#ffffff"); tx("••••••••",90,758,"#1c2430",36);
+  tx("Password dimenticata?",60,860,"#2f6fdb",30); box(175,935,725,110,"#2f6fdb"); tx("Accedi",480,1004,"#ffffff",38); tx("Non hai un account? Registrati",230,1190,"#657184",32); })();
+const SRC = pic.toDataURL();
+
+/* Same drawing rules as src/chat/annotate/marks.ts */
+function mark(x, m) { const k = H / 1000, w = m.w * k; x.save(); x.lineCap = x.lineJoin = "round"; x.strokeStyle = x.fillStyle = m.c; x.lineWidth = w; x.shadowColor = "rgba(0,0,0,.35)"; x.shadowBlur = m.t === "hl" ? 0 : 2*k;
+  if (m.pts) { if (m.t === "hl") { x.globalAlpha = .38; x.lineWidth = w*3.2; x.lineCap = "square"; } x.beginPath(); m.pts.forEach((p,i) => i ? x.lineTo(...p) : x.moveTo(...p)); x.stroke(); }
+  else if (m.t === "rect") x.strokeRect(Math.min(m.a[0],m.b[0]),Math.min(m.a[1],m.b[1]),Math.abs(m.b[0]-m.a[0]),Math.abs(m.b[1]-m.a[1]));
+  else if (m.t === "ell") { x.beginPath(); x.ellipse((m.a[0]+m.b[0])/2,(m.a[1]+m.b[1])/2,Math.abs(m.b[0]-m.a[0])/2,Math.abs(m.b[1]-m.a[1])/2,0,0,7); x.stroke(); }
+  else if (m.t === "arrow") { const [ax,ay]=m.a,[bx,by]=m.b,g=Math.atan2(by-ay,bx-ax),h=(10+m.w*2.4)*k; x.beginPath(); x.moveTo(ax,ay); x.lineTo(bx-Math.cos(g)*h*.6,by-Math.sin(g)*h*.6); x.stroke(); x.beginPath(); x.moveTo(bx,by); x.lineTo(bx-h*Math.cos(g-.45),by-h*Math.sin(g-.45)); x.lineTo(bx-h*Math.cos(g+.45),by-h*Math.sin(g+.45)); x.fill(); }
+  else { const f=(14+m.w*2.2)*k; x.font=`700 ${f}px "Segoe UI",sans-serif`; x.textBaseline="middle"; x.shadowBlur=0; x.lineWidth=f/5; x.strokeStyle=m.c==="#ffffff"?"#111":"#fff"; x.strokeText(m.s,m.x,m.y); x.fillText(m.s,m.x,m.y); }
+  x.restore(); }
+function paint(x, list) { x.clearRect(0,0,W,H); x.drawImage(pic,0,0); list.forEach((m) => mark(x,m)); }
+const render = (list) => { const c = document.createElement("canvas"); c.width = W; c.height = H; paint(c.getContext("2d"), list); return c.toDataURL(); };
+
+let V = "a", S, E;
+const fresh = () => ({ scr:"chat", tile:true, marks:[], sent:null });
+const chat = () => { const src = S.marks.length ? render(S.marks) : SRC;
+  phone.innerHTML = `<div class="scr"><div class="top"><div class="rb">${ic(I.back)}</div><div class="cap">flowcode</div><div class="rb">${ic(I.dots)}</div></div>
+  <div class="thread"><div class="u">Fammi vedere com'è venuta la pagina di accesso</div><div>Ecco la pagina sul telefono.</div><button class="shot" data-do="view" aria-label="Apri l'immagine"><img src="${SRC}" alt="Pagina di accesso"></button>${S.sent ? `<div class="pics">${S.sent === SRC ? "" : `<img src="${SRC}" alt="Originale">`}<img src="${S.sent}" alt="Con i disegni"></div><div class="u">Sistema quello che ho segnato</div>` : ""}</div>
+  <div class="comp">${S.tile ? `<div class="strip"><button class="tile" data-do="edit" aria-label="Disegna sull'immagine"><img src="${src}" alt="">${S.marks.length ? `<i>${ic(TOOLS.pen[1])}</i>` : ""}</button></div>` : ""}<div class="line"><span>${S.tile ? "Sistema quello che ho segnato" : "Scrivi all'agente..."}</span><button class="send" data-do="send" aria-label="Invia">${ic(I.up)}</button></div></div></div>`; };
+const view = () => { phone.innerHTML = `<div class="scr view"><div class="top"><button class="rb" data-do="chat" aria-label="Chiudi">${ic(I.x)}</button></div><div class="mid"><img src="${SRC}" alt="Pagina di accesso"></div><div class="acts"><button>${ic(I.share)}Condividi</button><button>${ic(I.save)}Salva</button><button class="hot" data-do="edit">${ic(TOOLS.pen[1])}Disegna</button><button>${ic(I.plus)}Usa</button></div></div>`; };
+
+const colors = () => COLORS.map((c) => `<button class="c ${E.c===c?"on":""}" data-c="${c}" aria-label="Colore ${c}"><i style="background:${c}"></i></button>`).join("") + `<label class="c any ${COLORS.includes(E.c)?"":"on"}"><i></i><input type="color" value="${E.c}" aria-label="Altro colore"></label>`;
+const dot = (w) => `<i style="width:${w*1.5+4}px;height:${w*1.5+4}px"></i>`;
+function controls() {
+  const u = `<button class="rb" data-e="undo" aria-label="Annulla ultimo" ${E.list.length?"":"disabled"}>${ic(I.undo)}</button><button class="rb" data-e="redo" aria-label="Ripeti" ${E.redo.length?"":"disabled"}>${ic(I.redo)}</button>`;
+  $(".etop").innerHTML = `<button class="rb" data-e="close" aria-label="Chiudi">${ic(I.x)}</button><span class="sp"></span>${u}<button class="ok" data-e="done">Fatto</button>`;
+  $("#ctl").innerHTML = V === "a"
+    ? `<div class="bar"><div class="row">${colors()}<button class="w" data-e="width" aria-label="Spessore">${dot(E.w)}</button></div><div class="row">${Object.keys(TOOLS).map((k) => `<button class="t ${E.t===k?"on":""}" data-t="${k}" aria-label="${TOOLS[k][0]}">${ic(TOOLS[k][1])}</button>`).join("")}<button class="t" data-e="clear" aria-label="Cancella tutto" ${E.list.length?"":"disabled"}>${ic(I.trash)}</button></div><div class="lbl">${TOOLS[E.t][0]}</div></div>`
+    : `${E.pop === "tools" ? `<div class="pop"><div class="grid">${Object.keys(TOOLS).map((k) => `<button class="${E.t===k?"on":""}" data-t="${k}">${ic(TOOLS[k][1])}${TOOLS[k][0]}</button>`).join("")}</div><div class="row">${WIDTHS.map((w) => `<button class="w ${E.w===w?"on":""}" data-w="${w}" aria-label="Spessore ${w}">${dot(w)}</button>`).join("")}</div></div>` : E.pop === "colors" ? `<div class="pop"><div class="row" style="margin:0">${colors()}</div></div>` : ""}<div class="dock"><button class="t on" data-e="tools" aria-label="Strumenti">${ic(TOOLS[E.t][1])}</button><button class="c" data-e="colors" aria-label="Colori"><i style="background:${E.c}"></i></button><button class="t" data-e="clear" aria-label="Cancella tutto" ${E.list.length?"":"disabled"}>${ic(I.trash)}</button></div>`;
+}
+function edit(keep) {
+  if (!keep) E = { list:S.marks.slice(), redo:[], t:"pen", c:COLORS[0], w:6, pop:null, s:1, x:0, y:0 };
+  phone.innerHTML = `<div class="scr edit ${V}"><div class="etop"></div><div class="stage" id="stage"><canvas width="${W}" height="${H}"></canvas><div class="zoom" id="zoom" hidden></div></div><div id="ctl"></div></div>`;
+  controls();
+  const st = $("#stage"), cv = $("canvas", st), x = cv.getContext("2d"), pts = new Map(); let cur = null, pinch = null, zt, base;
+  const fit = () => { const pad = V === "b" ? 80 : 0; base = Math.min((st.clientWidth-12)/W, (st.clientHeight-8-pad*2)/H); cv.style.width = W*base+"px"; cv.style.height = H*base+"px"; place(); };
+  const place = () => { const w = W*base*E.s, h = H*base*E.s, mx = Math.max(0,(w-st.clientWidth)/2+30), my = Math.max(0,(h-st.clientHeight)/2+30); if (E.s === 1) E.x = E.y = 0; E.x = Math.max(-mx,Math.min(mx,E.x)); E.y = Math.max(-my,Math.min(my,E.y)); cv.style.transform = `translate(${E.x-w/2}px,${E.y-h/2}px) scale(${E.s})`; };
+  const draw = () => paint(x, cur ? [...E.list,cur] : E.list);
+  const local = (e) => { const r = st.getBoundingClientRect(); return [e.clientX-r.left-r.width/2, e.clientY-r.top-r.height/2]; };
+  const at = (p) => [(p[0]-E.x)/(base*E.s)+W/2, (p[1]-E.y)/(base*E.s)+H/2];
+  const zoom = (s, p) => { s = Math.max(1,Math.min(6,s)); E.x = p[0]-(p[0]-E.x)*s/E.s; E.y = p[1]-(p[1]-E.y)*s/E.s; E.s = s; place(); const z = $("#zoom"); z.hidden = false; z.textContent = s.toFixed(1).replace(".0","")+"×"; clearTimeout(zt); zt = setTimeout(() => z.hidden = true, 700); };
+  const add = (m) => { E.list.push(m); E.redo = []; draw(); controls(); };
+  E.draw = draw; fit(); draw();
+  st.onwheel = (e) => { e.preventDefault(); zoom(E.s*(e.deltaY<0?1.15:1/1.15), local(e)); };
+  st.onpointerdown = (e) => { if (e.target.tagName === "INPUT") return; const open = $("input", st); if (open) { open.blur(); return; } if (E.pop) { E.pop = null; controls(); return; }
+    st.setPointerCapture(e.pointerId); pts.set(e.pointerId, local(e)); const p = at(local(e));
+    if (pts.size === 2) { cur = null; draw(); const [a,b] = [...pts.values()]; pinch = { d:Math.hypot(a[0]-b[0],a[1]-b[1])||1, s:E.s, m:[(a[0]+b[0])/2,(a[1]+b[1])/2] }; }
+    else if (pts.size === 1 && E.t !== "text") cur = E.t === "pen" || E.t === "hl" ? { t:E.t,c:E.c,w:E.w,pts:[p] } : { t:E.t,c:E.c,w:E.w,a:p,b:p }; };
+  st.onpointermove = (e) => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, local(e));
+    if (pinch && pts.size >= 2) { const [a,b] = [...pts.values()], m = [(a[0]+b[0])/2,(a[1]+b[1])/2]; E.x += m[0]-pinch.m[0]; E.y += m[1]-pinch.m[1]; pinch.m = m; zoom(pinch.s*Math.hypot(a[0]-b[0],a[1]-b[1])/pinch.d, m); return; }
+    if (cur) { const p = at(local(e)); cur.pts ? cur.pts.push(p) : cur.b = p; draw(); } };
+  st.onpointerup = st.onpointercancel = (e) => { if (!pts.delete(e.pointerId)) return; if (pinch) { if (!pts.size) pinch = null; return; }
+    if (E.t === "text" && e.type === "pointerup") { const p = local(e), q = at(p), i = document.createElement("input"); i.placeholder = "Scrivi qui"; i.style.cssText = `left:${Math.min(p[0]+st.clientWidth/2, st.clientWidth-196)}px;top:${Math.max(4,p[1]+st.clientHeight/2-20)}px;color:${E.c==="#ffffff"?"#111":E.c}`; st.append(i); i.focus(); let over = false; const end = () => { if (over) return; over = true; const s = i.value.trim(); i.remove(); if (s) add({ t:"text",c:E.c,w:E.w,x:q[0],y:q[1],s }); }; i.onblur = end; i.onkeydown = (k) => { if (k.key === "Enter") end(); }; return; }
+    const m = cur; cur = null; if (!m) return; const tiny = m.pts ? m.pts.length < 2 : Math.hypot(m.b[0]-m.a[0],m.b[1]-m.a[1]) < 6; tiny ? draw() : add(m); };
+}
+function act(k) {
+  if (k === "undo" && E.list.length) E.redo.push(E.list.pop());
+  else if (k === "redo" && E.redo.length) E.list.push(E.redo.pop());
+  else if (k === "clear") { E.redo = E.list.reverse(); E.list = []; E.pop = null; }
+  else if (k === "width") E.w = WIDTHS[(WIDTHS.indexOf(E.w)+1)%3];
+  else if (k === "tools" || k === "colors") E.pop = E.pop === k ? null : k;
+  else if (k === "done") { S.marks = E.list; S.tile = true; return chat(); }
+  else if (k === "close") { const same = E.list.length === S.marks.length && E.list.every((m,i) => m === S.marks[i]); if (same) return chat();
+    return void phone.insertAdjacentHTML("beforeend", `<div class="sheet"><div><b>Scartare i disegni?</b><p>I segni fatti adesso andranno persi.</p><button class="wide bad" data-do="chat">Scarta</button><button class="wide" data-do="stay">Continua a disegnare</button></div></div>`); }
+  E.draw(); controls();
+}
+phone.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+  if (d.do === "stay") $(".sheet").remove();
+  else if (d.do === "chat") { S.scr = "chat"; chat(); } else if (d.do === "view") view();
+  else if (d.do === "edit") edit();
+  else if (d.do === "send") { if (S.tile) { S.sent = S.marks.length ? render(S.marks) : SRC; S.tile = false; S.marks = []; chat(); $(".thread").scrollTop = 9999; } }
+  else if (d.t) { E.t = d.t; E.pop = null; controls(); } else if (d.c) { E.c = d.c; E.pop = null; controls(); } else if (d.w) { E.w = +d.w; controls(); }
+  else if (d.e) act(d.e); };
+phone.addEventListener("change", (e) => { if (e.target.type === "color") { E.c = e.target.value; E.pop = null; controls(); } });
+function pick(v) { V = v; document.querySelectorAll("#tabs button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === v)); if ($(".edit")) { E.s = 1; E.pop = null; edit(true); } }
+document.querySelectorAll("#tabs button").forEach((b) => b.onclick = () => pick(b.dataset.v));
+$("#reset").onclick = () => { S = fresh(); chat(); };
+S = fresh(); pick("a"); chat();
+</script>
+</body>
+</html>

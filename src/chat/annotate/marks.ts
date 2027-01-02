@@ -63,10 +63,16 @@ export function drawMark(x: CanvasRenderingContext2D, m: AnnotationMark, scale: 
   x.restore();
 }
 
+/** What marks are drawn on: an image, or a canvas holding a smaller copy of it (the phone). */
+export type MarkBase = HTMLImageElement | HTMLCanvasElement;
+const baseSize = (img: MarkBase) => ("naturalWidth" in img ? { w: img.naturalWidth, h: img.naturalHeight } : { w: img.width, h: img.height });
+
+/** What the agent reads right before the copy of `name` with the marks on it. In English whatever the app's language, like its other prompts. */
+export const annotatedNote = (name: string) => `The next image is ${name} with my hand-drawn annotations on it (the previous image is the original).`;
+
 /** Draws the image and its marks on a canvas already sized to the image. */
-export function paint(x: CanvasRenderingContext2D, img: HTMLImageElement, marks: AnnotationMark[], extra?: AnnotationMark | null): void {
-  const w = img.naturalWidth;
-  const h = img.naturalHeight;
+export function paint(x: CanvasRenderingContext2D, img: MarkBase, marks: AnnotationMark[], extra?: AnnotationMark | null): void {
+  const { w, h } = baseSize(img);
   const scale = markScale(w, h);
   x.clearRect(0, 0, w, h);
   x.drawImage(img, 0, 0, w, h);
@@ -74,13 +80,14 @@ export function paint(x: CanvasRenderingContext2D, img: HTMLImageElement, marks:
   if (extra) drawMark(x, extra, scale);
 }
 
-/** The image with its marks drawn on it, at its natural size, as a PNG. */
-export function renderAnnotated(img: HTMLImageElement, marks: AnnotationMark[]): Promise<Blob> {
+/** The image with its marks drawn on it, at its natural size, as a PNG unless `type` says JPEG. */
+export function renderAnnotated(img: MarkBase, marks: AnnotationMark[], type: "image/png" | "image/jpeg" = "image/png"): Promise<Blob> {
   const canvas = document.createElement("canvas");
-  canvas.width = img.naturalWidth;
-  canvas.height = img.naturalHeight;
+  const { w, h } = baseSize(img);
+  canvas.width = w;
+  canvas.height = h;
   const x = canvas.getContext("2d");
   if (!x) return Promise.reject(new Error("canvas unavailable"));
   paint(x, img, marks);
-  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("could not encode the image"))), "image/png"));
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("could not encode the image"))), type, 0.9));
 }

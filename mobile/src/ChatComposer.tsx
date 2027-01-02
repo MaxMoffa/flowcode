@@ -17,7 +17,7 @@ import { ChatModelPicker } from "./ChatModelPicker";
 import { isRiskyKind, modeKind } from "./chatModeKind";
 import { BackIcon, CloseIcon, SendIcon, StopIcon, Svg } from "./icons";
 import { onChatGone } from "./chatGone";
-import { AttachStrip, useAttachments } from "./useAttachments";
+import { AttachStrip, outgoingRefs, useAttachments } from "./useAttachments";
 import { useRemoteSelector } from "./remote";
 import { appendDictation, useDictation } from "./useDictation";
 import { takeAutoDictation } from "./chats";
@@ -402,7 +402,7 @@ ${latest.current}` : added);
     buzz(now ? "force" : "send");
     dictation.cancel();
     // Flowcode's own commands take no instructions.
-    (now && onSendNow ? onSendNow : onSend)(picked ? commandText(picked) + (text.trim() && picked.kind !== "flowcode" ? ` ${text}` : "") : text, attach.items.flatMap((i) => (i.ref ? [i.ref] : [])));
+    (now && onSendNow ? onSendNow : onSend)(picked ? commandText(picked) + (text.trim() && picked.kind !== "flowcode" ? ` ${text}` : "") : text, outgoingRefs(attach.items));
     attach.clear();
     change("");
     pick(null);
@@ -466,7 +466,7 @@ ${latest.current}` : added);
       )}
       <div className={"chat-card" + (listening ? " is-listening" : "") + goalTone + (goalChip && !fullscreen ? " has-goal-chip" : "")}>
         {goal && !fullscreen && <ChatGoal chatId={chatId} goal={goal} actions={goalActions} items={goalItems} onAction={onGoal} onChipChange={setGoalChip} />}
-        <AttachStrip items={attach.items} onRemove={attach.remove} onRetry={attach.retry} />
+        <AttachStrip chatId={chatId} items={attach.items} onRemove={attach.remove} onRetry={attach.retry} />
         <div className="chat-editor-field">
         {fullscreen && <label className="chat-compose-label" htmlFor={inputId}>{t("chatPlaceholder")}</label>}
         {listening && (

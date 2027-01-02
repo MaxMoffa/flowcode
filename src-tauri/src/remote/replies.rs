@@ -290,7 +290,7 @@ impl Conn {
                 let (app, id, message) = (shared.app.clone(), chat_id.clone(), text.clone());
                 let refs = attachments;
                 let work = || crate::blocking(move || {
-                    let resolved = refs.iter().map(|r| crate::chat::uploaded_attachment(&r.id, &r.name, &r.mime)).collect::<Result<Vec<_>, _>>()?;
+                    let resolved = refs.iter().map(|r| crate::chat::uploaded_attachment(&r.id, &r.name, &r.mime).map(|a| a.with_note(r.note.clone()))).collect::<Result<Vec<_>, _>>()?;
                     app.state::<ChatState>().prompt(&id, message, resolved)
                 });
                 match request_id.as_deref() {

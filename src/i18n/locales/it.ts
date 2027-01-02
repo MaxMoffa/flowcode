@@ -1910,7 +1910,6 @@ export const it = {
   "chat.annotate.redo": "Ripeti (Ctrl+Y)",
   "chat.annotate.clear": "Cancella tutto",
   "chat.annotate.textPlaceholder": "Scrivi e premi Invio",
-  "chat.annotate.note": "The next image is {name} with my hand-drawn annotations on it (the previous image is the original).",
   "chat.annotate.badge": "Annotata",
   "chat.attach": "Allega file",
   "chat.attach.file": "Allega file…",

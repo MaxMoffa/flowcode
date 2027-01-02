@@ -38,7 +38,7 @@ import { BrowserControlCards } from "../browser/BrowserControlCard";
 import type { ChatAttachment, ChatCommand } from "./chatTypes";
 import { discardAttachment } from "./attachmentRelease";
 import { ImageAnnotator } from "./annotate/ImageAnnotator";
-import { renderAnnotated, type AnnotationMark } from "./annotate/marks";
+import { annotatedNote, renderAnnotated, type AnnotationMark } from "./annotate/marks";
 import { formatBytes } from "../imageView/imageActions";
 import { prepareAttachment } from "../../shared/attachPrepare";
 import { buildMenu, commandText, displayName, type CommandKind, type MenuEntry } from "./commandMenu";
@@ -1092,7 +1092,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
     // goes out with this message.
     const text = appendDictation(draft, dictation.discard());
     // An annotated image goes out twice: the original, then the annotated copy with a note.
-    const outgoing = attachments.flatMap(({ marks: _m, annotated, ...a }) => (annotated ? [a, { ...annotated, note: t("chat.annotate.note", { name: a.name }) }] : [a]));
+    const outgoing = attachments.flatMap(({ marks: _m, annotated, ...a }) => (annotated ? [a, { ...annotated, note: annotatedNote(a.name) }] : [a]));
     chat.send(pickedCommand ? commandText(pickedCommand) + (text.trim() ? ` ${text}` : "") : text, outgoing);
     setDraft("");
     setPickedCommand(null);

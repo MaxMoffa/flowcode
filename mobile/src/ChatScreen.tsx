@@ -14,6 +14,7 @@ import { useBackHandler, useEscape } from "./back";
 import { FrogThinking } from "../../shared/FrogThinking";
 import { SubagentTray } from "../../shared/SubagentTray";
 import { toolTitleText } from "../../src/chat/mcpToolLabel";
+import type { AnnotationMark } from "../../src/chat/annotate/marks";
 import { TerminalJump, TerminalsContext } from "./ChatTerminals";
 import { ChatActivity } from "./ChatActivity";
 import { shownWaits, waitOutput } from "../../src/chat/waitView";
@@ -46,6 +47,7 @@ import { buzzForChatEvent, tapFeedback } from "./haptics";
 import { speechLocale, t } from "./i18n";
 import { AgentLogo, AgentsIcon, BackIcon, ArrowDownIcon, ChevronDownIcon, CloseIcon, CopyIcon, GlobeIcon, HistoryIcon, PencilIcon, SendIcon, StopIcon, Svg, SwapIcon } from "./icons";
 import { attachStore } from "./useAttachments";
+import { ImageAnnotator } from "./ImageAnnotator";
 import { setChatTabShown, showToast, useRemoteSelector, useSupports } from "./remote";
 import { SessionMenu, SessionTop, ToolsMenu, type MenuRow } from "./SessionTop";
 import { TermAgents } from "./TermAgents";
@@ -398,10 +400,9 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
   };
 
   /** "Use in message" in the image viewer: the picture joins the draft (which says itself when it can't) and the composer opens. */
-  const useImage = (file: File) => {
-    const before = attachStore.items(chatId).length;
-    attachStore.add(chatId, [file]);
-    if (attachStore.items(chatId).length === before) return;
+  const [drawingOn, setDrawingOn] = useState<File | null>(null);
+  const useImage = (file: File, marks: AnnotationMark[] = [], drawn: File | null = null) => {
+    if (!attachStore.addDrawn(chatId, file, marks, drawn)) return;
     showToast(t("chatImgAdded"));
     composerRef.current?.insertDraft("");
   };
@@ -596,7 +597,8 @@ export function ChatScreen({ chatId, onBack, onTerminal, onSwitch, embedded, onB
             )}
             <div className="chat-thread" ref={scrollRef} onScroll={onScroll}>
               <div className="chat-thread-inner" ref={innerRef}>
-                <ChatImagesProvider chatId={chatId} onUse={canAttach && !sub && !exited ? useImage : undefined}>
+                <ChatImagesProvider chatId={chatId} onUse={canAttach && !sub && !exited ? (file) => useImage(file) : undefined} onDraw={canAttach && !sub && !exited ? setDrawingOn : undefined}>
+                  {drawingOn && <ImageAnnotator file={drawingOn} name={drawingOn.name} onCancel={() => setDrawingOn(null)} onDone={(marks, drawn) => { setDrawingOn(null); useImage(drawingOn, marks, drawn); }} />}
                   <McpIconSource.Provider value={iconLoader}>
                   <ChatFileLinks.Provider value={canOpenFile}>
                     <TerminalsContext.Provider value={terminals}>

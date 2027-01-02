@@ -107,7 +107,7 @@ interface Drag {
  * `host` is where it mounts: the app's root, so toasts, the app lock and the privacy screen can cover it, or the body for a picture in a sheet mounted there.
  * Swipe between the conversation's pictures, pinch or double tap to zoom on the spot, pull down (or Back) to close.
  */
-export function ImageViewer({ items, start, host, origin, onClose, onUse }: { items: ViewerItem[]; start: number; host: Element; origin?: DOMRect; onClose: () => void; onUse?: (file: File) => void }) {
+export function ImageViewer({ items, start, host, origin, onClose, onUse, onDraw }: { items: ViewerItem[]; start: number; host: Element; origin?: DOMRect; onClose: () => void; onUse?: (file: File) => void; onDraw?: (file: File) => void }) {
   const [index, setIndex] = useState(start);
   const [bare, setBare] = useState(false);
   const [pulling, setPulling] = useState(false);
@@ -397,6 +397,12 @@ export function ImageViewer({ items, start, host, origin, onClose, onUse }: { it
       onClose();
     }, t("chatImgMissing"));
 
+  const annotate = () =>
+    act(async (file) => {
+      onDraw?.(file);
+      onClose();
+    }, t("chatImgMissing"));
+
   /** Icons only: holding one says what it does. */
   const button = (label: string, run: () => void, icon: React.ReactNode) => (
     <button
@@ -465,6 +471,7 @@ export function ImageViewer({ items, start, host, origin, onClose, onUse }: { it
         <div className="img-viewer-dock">
           {button(t("chatImgShare"), share, <path d="M12 15V4M8 7.5 12 3.5l4 4M6 12v6a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-6" />)}
           {button(t("chatImgSave"), save, <path d="M12 4v11M8 11.5l4 4 4-4M5 20h14" />)}
+          {onDraw && button(t("annDraw"), annotate, <path d="M4 20l4-1L19 8l-3-3L5 16l-1 4zM14 7l3 3" />)}
           {onUse && button(t("chatImgUse"), use, <path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16h-7l-4.5 4V16H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5zM12 8v5M9.5 10.5h5" />)}
         </div>
       </div>

@@ -17,6 +17,12 @@ pub(crate) struct Attachment {
     pub(super) note: Option<String>,
 }
 
+impl Attachment {
+    pub(crate) fn with_note(self, note: Option<String>) -> Self {
+        Self { note, ..self }
+    }
+}
+
 /// A name that is safe as a single path component.
 pub(super) fn sanitize_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or("");

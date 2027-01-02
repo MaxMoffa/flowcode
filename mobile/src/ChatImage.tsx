@@ -23,8 +23,8 @@ const hostOf = (url: string) => {
   }
 };
 
-/** Provides the chat id to the images below and owns the full-screen viewer. `onUse` puts the shown picture in the next message. */
-export function ChatImagesProvider({ chatId, onUse, children }: { chatId: string; onUse?: (file: File) => void; children: ReactNode }) {
+/** Provides the chat id to the images below and owns the full-screen viewer. `onUse` puts the shown picture in the next message, `onDraw` opens it to be drawn on first. */
+export function ChatImagesProvider({ chatId, onUse, onDraw, children }: { chatId: string; onUse?: (file: File) => void; onDraw?: (file: File) => void; children: ReactNode }) {
   const [view, setView] = useState<{ items: ViewerItem[]; index: number; origin: DOMRect; host: Element } | null>(null);
   const open = useCallback((el: HTMLElement) => {
     const root = el.closest(".chat-thread-inner") ?? document;
@@ -44,7 +44,7 @@ export function ChatImagesProvider({ chatId, onUse, children }: { chatId: string
   return (
     <ChatImagesContext.Provider value={value}>
       {children}
-      {view && <ImageViewer items={view.items} start={view.index} host={view.host} origin={view.origin} onUse={onUse} onClose={() => setView(null)} />}
+      {view && <ImageViewer items={view.items} start={view.index} host={view.host} origin={view.origin} onUse={onUse} onDraw={onDraw} onClose={() => setView(null)} />}
     </ChatImagesContext.Provider>
   );
 }

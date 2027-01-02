@@ -1,0 +1,198 @@
+/* The drawing editor. Always dark, whatever the theme, like the image viewer it opens from. */
+.img-ann {
+  --ia-fg: #f2e8da;
+  --ia-muted: #b39c80;
+  --ia-line: rgba(242, 232, 218, 0.16);
+  --ia-raised: rgba(242, 232, 218, 0.12);
+  position: fixed;
+  inset: 0;
+  /* As the image viewer: under the app lock (100) and the privacy screen (200). */
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  background: #0a0705;
+  color: var(--ia-fg);
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: img-ann-in 160ms ease-out;
+}
+@keyframes img-ann-in {
+  from { opacity: 0; }
+}
+.img-ann button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  touch-action: manipulation;
+}
+.img-ann button:disabled { opacity: 0.35; }
+.img-ann-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(var(--safe-t) + 8px) 12px 8px;
+}
+.img-ann-gap { flex: 1; }
+.img-ann .img-ann-round {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--ia-line);
+  border-radius: 50%;
+}
+.img-ann .img-ann-round:active:not(:disabled) { background: var(--ia-raised); }
+.img-ann .img-ann-done {
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 22px;
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+.img-ann-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+.img-ann-stage canvas {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.img-ann-spin {
+  position: absolute;
+  top: calc(50% - 14px);
+  left: calc(50% - 14px);
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--ia-line);
+  border-top-color: var(--ia-fg);
+  border-radius: 50%;
+  animation: img-ann-spin 0.8s linear infinite;
+}
+@keyframes img-ann-spin {
+  to { transform: rotate(360deg); }
+}
+.img-ann-text {
+  position: absolute;
+  box-sizing: border-box;
+  height: 42px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  outline: 2px solid var(--accent);
+  background: #fff;
+  font: 700 17px "Segoe UI", Roboto, sans-serif;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.img-ann-bar {
+  padding: 10px 10px calc(var(--safe-b) + 10px);
+  border-radius: 24px 24px 0 0;
+  background: #241d17;
+}
+.img-ann-row {
+  display: flex;
+  justify-content: space-between;
+  max-width: 440px;
+  margin: 0 auto;
+}
+.img-ann-color,
+.img-ann-width,
+.img-ann-tool {
+  flex: 1 1 0;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  max-width: 52px;
+  height: 46px;
+}
+.img-ann-color i {
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 50%;
+}
+.img-ann-color.is-any i { background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red); }
+.img-ann-color[aria-pressed="true"] i {
+  outline: 2px solid var(--ia-fg);
+  outline-offset: 3px;
+}
+.img-ann-width i {
+  border-radius: 50%;
+  background: var(--ia-fg);
+}
+.img-ann .img-ann-tool {
+  border-radius: 14px;
+  color: var(--ia-muted);
+}
+.img-ann .img-ann-tool[aria-pressed="true"] {
+  background: var(--ia-raised);
+  color: var(--ia-fg);
+}
+.img-ann-label {
+  padding-top: 2px;
+  color: var(--ia-muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+.img-ann-hue {
+  display: block;
+  width: calc(100% - 24px);
+  max-width: 416px;
+  height: 14px;
+  margin: 12px auto 14px;
+  border-radius: 7px;
+  outline: none;
+  background: linear-gradient(90deg, #f33, #ff3, #3f3, #3ff, #33f, #f3f, #f33);
+  appearance: none;
+  -webkit-appearance: none;
+}
+.img-ann-hue::-webkit-slider-thumb {
+  width: 30px;
+  height: 30px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--ann-c);
+  -webkit-appearance: none;
+}
+.img-ann-ask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(0, 0, 0, 0.55);
+}
+.img-ann-ask > div {
+  width: 100%;
+  padding: 22px 18px calc(var(--safe-b) + 18px);
+  border-radius: 28px 28px 0 0;
+  background: #241d17;
+}
+.img-ann-ask b { font-size: 18px; font-weight: 600; }
+.img-ann-ask p { margin: 4px 0 14px; color: var(--ia-muted); }
+.img-ann-ask button {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 8px;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px var(--ia-line);
+}
+.img-ann-ask button.is-danger {
+  background: #e2645c;
+  color: #190605;
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) {
+  .img-ann { animation: none; }
+}

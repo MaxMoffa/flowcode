@@ -256,6 +256,8 @@ mockIPC(
         return unpaired ? { paired: false } : { paired: true, hostName: "Il mio PC" };
       case "inspect_ticket":
         return { hostName: "Il mio PC", fingerprint: "K3M9QD" };
+      case "upload_chat_file":
+        return new Promise((resolve) => setTimeout(() => resolve(crypto.randomUUID()), 400));
       case "my_fingerprint":
         return "A7K9QX";
       case "pair":

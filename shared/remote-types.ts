@@ -399,8 +399,8 @@ export type SettingKey =
  * Features a desktop advertises in `ready.caps` (Rust: `CAPABILITIES` in
  * remote-proto/src/lib.rs). A desktop that sends no `caps` is an old one.
  */
-/** A file already uploaded to the desktop (`upload_chat_file`), sent with a chat message. */
-export type ChatAttachmentRef = { id: string; name: string; mime: string };
+/** A file already uploaded to the desktop (`upload_chat_file`), sent with a chat message. `note` is read by the agent right before the file. */
+export type ChatAttachmentRef = { id: string; name: string; mime: string; note?: string };
 
 /**
  * One MCP connector (cap "chatConnectors", reply `chatconnectors`): a server in the agent's own config that applies to the chat
