@@ -51,6 +51,8 @@ export function GroupMembers({ collapsed, count, still, children }: { collapsed:
   // The tabs of a closing group stay until it is shut.
   const [mounted, setMounted] = useState(!collapsed);
   if (!collapsed && !mounted) setMounted(true);
+  /** The row of a group that just shut, to be measured once its tabs are gone. */
+  const shutIn = useRef<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
     const was = before.current;
@@ -64,9 +66,14 @@ export function GroupMembers({ collapsed, count, still, children }: { collapsed:
     running.current = null;
     const settle = () => {
       running.current = null;
-      el.classList.remove("is-moving", "is-opening", "is-closing");
-      if (collapsed) setMounted(false);
       const row = el.closest<HTMLElement>(".tab-strip-viewport");
+      if (collapsed) {
+        // Still clipped (is-moving) and not measured yet: until they are gone, the tabs would stick out of the shut box and count as overflow.
+        shutIn.current = row;
+        setMounted(false);
+        return;
+      }
+      el.classList.remove("is-moving", "is-opening", "is-closing");
       if (!row) return;
       // The row is as wide as it will be only now: the arrows look again, and the tab in front comes into view.
       const active = el.querySelector<HTMLElement>(".term-tab.is-active");
@@ -92,6 +99,11 @@ export function GroupMembers({ collapsed, count, still, children }: { collapsed:
     running.current = move;
     move.onfinish = settle;
   }, [collapsed, count, still]);
+  useLayoutEffect(() => {
+    if (mounted) return;
+    shutIn.current?.dispatchEvent(new Event("scroll"));
+    shutIn.current = null;
+  }, [mounted]);
   useLayoutEffect(() => () => running.current?.cancel(), []);
 
   if (collapsed && !mounted) return null;
