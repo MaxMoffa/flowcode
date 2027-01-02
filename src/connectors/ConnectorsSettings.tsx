@@ -14,12 +14,13 @@ import {
   setConnectorEnabled,
   shortFile,
   useConnectors,
+  useFreshConnectors,
   useConnectorsViewTarget,
   whatOf,
   type ConnEntry,
   type ConnProject,
 } from "./connectorsApi";
-import { AgentTag, ConnLogo, ConnSwitch, Chip, LoginHint, ProfileDot, RowMenu, agentName, useProfileOptions, type ProfileOption } from "./connectorsUi";
+import { AgentTag, ConnLogo, ConnSwitch, Chip, LoginHint, ProblemText, ProfileDot, RowMenu, agentName, useProfileOptions, type ProfileOption } from "./connectorsUi";
 
 type Tab = "all" | "project" | "profile";
 type Mode = "project" | "profile";
@@ -38,7 +39,9 @@ export function ConnectorsSettings() {
   const favList = useSyncExternalStore(favorites.subscribe, favorites.list);
   const recents = useSyncExternalStore(subscribeRecentTerminals, listRecentTerminals);
   const extra = useMemo(() => [...new Set([...favList.map((f) => f.path), ...recents.map((r) => r.cwd)])], [favList, recents]);
-  const { overview, error, loading } = useConnectors(extra);
+  const connectors = useConnectors(extra);
+  useFreshConnectors(connectors);
+  const { overview, error, loading } = connectors;
   const profiles = useProfileOptions();
 
   const [tab, setTab] = useState<Tab>("all");
@@ -110,6 +113,11 @@ export function ConnectorsSettings() {
               {e.name} <AgentTag agent={e.agent} />
             </b>
             <small>{note}</small>
+            {e.problem && !offHere && (
+              <small className="cn-warn">
+                <ProblemText problem={e.problem} />
+              </small>
+            )}
           </span>
           {control}
           <RowMenu
@@ -274,6 +282,7 @@ export function ConnectorsSettings() {
           {names.map((n) => {
             const list = entries.filter((e) => e.name === n);
             const login = list.find((e) => e.needsLogin);
+            const broken = list.find((e) => e.problem && e.enabled)?.problem;
             const text = list
               .map((e) => `${agentName(e.agent)} · ${where(e)}${e.profile ? ` · ${nameOfProfile(e.profile)}` : ""}${!e.enabled ? ` (${t("connectors.off")})` : ""}`)
               .join(" — ");
@@ -286,6 +295,11 @@ export function ConnectorsSettings() {
                       {n} {login && <span className="cn-warn">{t("connectors.needsLogin")}</span>}
                     </b>
                     <small>{text}</small>
+                    {broken && (
+                      <small className="cn-warn">
+                        <ProblemText problem={broken} />
+                      </small>
+                    )}
                   </span>
                   {login && (
                     <button type="button" className="cn-btn is-small is-primary" onClick={() => setLoginFor(loginFor === login.id ? null : login.id)}>

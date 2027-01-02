@@ -10,7 +10,7 @@ import { refOf, removeConnectors, shortFile, type ConnEntry } from "./connectors
 import { AgentTag, EquivalentBox, useEquivalentCtx, useProfileOptions } from "./connectorsUi";
 
 /** "Rimuovere X?": one checkbox per place the server lives, nothing is removed that is not ticked. */
-export function RemoveConnectorDialog({ entries, onClose, onDone }: { entries: ConnEntry[]; onClose: () => void; onDone?: (files: string[]) => void }) {
+export function RemoveConnectorDialog({ entries, preselect, onClose, onDone }: { entries: ConnEntry[]; /** Ids already ticked when it opens. */ preselect?: string[]; onClose: () => void; onDone?: (files: string[]) => void }) {
   const { t } = useI18n();
   const exitRef = useExitGhost<HTMLDivElement>();
   const profiles = useProfileOptions();
@@ -18,7 +18,7 @@ export function RemoveConnectorDialog({ entries, onClose, onDone }: { entries: C
   const panelRef = useRef<HTMLDivElement>(null);
   const inflight = useRef(false);
   useOutsideClose(true, [panelRef], onClose, { escape: true });
-  const [sel, setSel] = useState<string[]>(entries.length === 1 ? [entries[0].id] : []);
+  const [sel, setSel] = useState<string[]>(preselect ?? (entries.length === 1 ? [entries[0].id] : []));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 

@@ -13,10 +13,11 @@ import { priorMarkers } from "./handoffFlow";
 import { usePriorSegments } from "./usePriorSegments";
 import { useLimitChips } from "./HandoffPanel";
 import { withoutBriefTurns } from "../../shared/handoff";
-import { accountText } from "../profiles/profiles";
+import { accountText, baseProfileId } from "../profiles/profiles";
 import type { RotationMarker } from "../tabs/types";
 import ChatAttachMenu from "./ChatAttachMenu";
 import { ChatConnectorsRow } from "../connectors/ChatConnectorsRow";
+import { useHasBrokenConnector } from "../connectors/connectorsApi";
 import { RemoteChatConnectorsRow } from "../connectors/RemoteChatConnectorsRow";
 import { useOutsideClose } from "../hooks/useOutsideClose";
 import type { AgentViewProps } from "../agentViews/types";
@@ -682,6 +683,9 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
             : (close: () => void) => <ChatConnectorsRow agent={agent} cwd={cwd} profileId={chat.profileId ?? null} wslDistro={chat.wslDistro ?? null} onReopen={reopenChat} close={close} />,
     [attached, remoteConnectors, chat.loadCacheInfo, reopenChat, agent, cwd, chat.profileId, chat.wslDistro],
   );
+
+  // Only for chats that run on this PC itself: another PC's or a WSL distro's programs can't be checked from here.
+  const brokenConnector = useHasBrokenConnector(agent, cwd, baseProfileId(chat.profileId) ?? null, !!connectorsRow && !remoteConnectors && !chat.wslDistro && phase === "ready");
 
   // The delegates' open requests take the composer's place, like the agent's own question (which goes first).
   const delegateRequests = attached || !chat.answerDelegatePermission || !chat.answerDelegateAsk ? NO_REQUESTS : model.delegateRequests;
@@ -1919,7 +1923,7 @@ export default function ChatBody({ session: chat, agent, hidden, cwd, openSubage
               <div className="chat-composer-actions">
                 {/* One pill, three segments (+, mode, model); each menu opens from its own segment. */}
                 <div className="chat-seg">
-                  {chat.canAttach && <ChatAttachMenu disabled={phase !== "ready"} onPickFile={() => fileInputRef.current?.click()} onPasteImage={() => void pasteImage()} extraItems={connectorsRow} />}
+                  {chat.canAttach && <ChatAttachMenu disabled={phase !== "ready"} onPickFile={() => fileInputRef.current?.click()} onPasteImage={() => void pasteImage()} extraItems={connectorsRow} warning={brokenConnector && connectorsRow && !remoteConnectors && !chat.wslDistro ? t("connectors.problem.dot") : undefined} />}
                   <ChatModeSelect chat={chat} agent={agent} />
                   <ChatModelSelect chat={chat} agent={agent} renderHandoff={renderHandoff} />
                 </div>

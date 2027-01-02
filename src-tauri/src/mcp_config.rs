@@ -61,6 +61,21 @@ pub struct ConnEntry {
     /// The command and its arguments, structured (a local server): for matching running processes, never sent to a view.
     #[serde(skip)]
     pub argv: Vec<String>,
+    /// The server sets its own PATH, so its command can't be looked up in ours.
+    #[serde(skip)]
+    pub own_path: bool,
+    /// Why a local server can't start on this PC; filled in by `connectors_overview` only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<ConnProblem>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnProblem {
+    /// `wsl` (runs through WSL, which has no distro here) or `missing` (the program isn't on this PC).
+    pub kind: String,
+    /// The program that can't run.
+    pub program: String,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -215,6 +230,12 @@ struct Parsed {
     headers: bool,
     /// The command and its arguments as the file holds them (never joined, never masked); empty for a remote server.
     argv: Vec<String>,
+    /// Its env has a PATH.
+    own_path: bool,
+}
+
+fn is_path_key(k: &str) -> bool {
+    k.eq_ignore_ascii_case("PATH")
 }
 
 fn non_empty_obj(v: Option<&Value>) -> bool {
@@ -301,7 +322,8 @@ fn parse_json_servers(agent: &str, servers: Option<&Value>) -> Vec<Parsed> {
             None => ("local", mask_args(&parts)),
         };
         let argv = if url.is_some() { Vec::new() } else { parts.clone() };
-        out.push(Parsed { name: name.clone(), kind, target, secrets: headers || env, masked, enabled, headers, argv });
+        let own_path = ["env", "environment"].iter().filter_map(|k| def.get(k)?.as_object()).any(|m| m.keys().any(|k| is_path_key(k)));
+        out.push(Parsed { name: name.clone(), kind, target, secrets: headers || env, masked, enabled, headers, argv, own_path });
     }
     out
 }
@@ -341,6 +363,7 @@ fn parse_codex_doc(doc: &DocumentMut) -> Vec<Parsed> {
             enabled: def.get("enabled").and_then(|e| e.as_bool()) != Some(false),
             headers,
             argv: if url.is_some() { Vec::new() } else { parts },
+            own_path: def.get("env").and_then(|i| i.as_table_like()).is_some_and(|t| t.iter().any(|(k, _)| is_path_key(k))),
         });
     }
     out
@@ -391,6 +414,8 @@ fn push_entries(out: &mut Vec<ConnEntry>, cx: &Ctx, agent: &str, scope: &str, pr
             enabled: p.enabled,
             needs_login,
             argv: p.argv,
+            own_path: p.own_path,
+            problem: None,
         });
     }
 }
@@ -523,6 +548,64 @@ pub fn overview(app: &AppHandle, extra_projects: &[String], wsl: Option<&str>) -
         }
     }
     Ok(Overview { projects, entries })
+}
+
+// ---------------------------------------------------------------------------
+// Servers that can't start on this PC
+// ---------------------------------------------------------------------------
+
+/// The lower-case name of a program, without its folder and a Windows `.exe`.
+fn program_stem(program: &str) -> String {
+    let name = base_name(program).to_lowercase();
+    name.strip_suffix(".exe").map(str::to_string).unwrap_or(name)
+}
+
+/// Why the command line `argv` can't start, from its program alone: nothing is run. `found` looks a bare name up in
+/// PATH or a full path on disk. Anything that can't be judged from here (a relative path, a variable) is no problem.
+fn problem_of(argv: &[String], own_path: bool, wsl_ok: bool, found: &mut dyn FnMut(&str) -> bool) -> Option<ConnProblem> {
+    let program = argv.first()?.trim();
+    let problem = |kind: &str, program: &str| Some(ConnProblem { kind: kind.into(), program: program.into() });
+    // `cmd /c wsl ...` is the same thing one step later.
+    let behind_cmd = (program_stem(program) == "cmd" && argv.get(1).is_some_and(|a| a.eq_ignore_ascii_case("/c"))).then(|| argv.get(2)).flatten();
+    if cfg!(windows) && !wsl_ok && std::iter::once(program).chain(behind_cmd.map(|s| s.trim())).any(|p| program_stem(p) == "wsl") {
+        return problem("wsl", "wsl");
+    }
+    if program.is_empty() || program.starts_with('~') || program.contains(['$', '%', '{']) {
+        return None;
+    }
+    let has_folder = program.contains('/') || (cfg!(windows) && program.contains('\\'));
+    let judged = if has_folder { Path::new(program).is_absolute() } else { !own_path && !program.contains(char::is_whitespace) };
+    if !judged || found(program) {
+        return None;
+    }
+    problem("missing", &if has_folder { base_name(program) } else { program.to_string() })
+}
+
+/// Whether `program` (a bare name or a full path) is a file here. Agents inherit this process's PATH, so what isn't
+/// found here isn't found by them either. `symlink_metadata`: a Store app alias can't be followed but does launch.
+fn program_exists(program: &str) -> bool {
+    let exts: Vec<String> = if cfg!(windows) {
+        let list = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+        std::iter::once(String::new()).chain(list.split(';').filter(|e| !e.is_empty()).map(str::to_string)).collect()
+    } else {
+        vec![String::new()]
+    };
+    let any = |base: &Path| exts.iter().any(|ext| std::fs::symlink_metadata(format!("{}{ext}", base.display())).is_ok_and(|m| !m.is_dir()));
+    if Path::new(program).is_absolute() {
+        return any(Path::new(program));
+    }
+    // No PATH at all: nothing can be said, so nothing is reported.
+    std::env::var_os("PATH").is_none_or(|paths| std::env::split_paths(&paths).any(|dir| any(&dir.join(program))))
+}
+
+/// Fills in `problem` for the local servers of this PC (those inside a WSL distro use that distro's programs).
+fn mark_problems(entries: &mut [ConnEntry]) {
+    let wsl_ok = crate::util::wsl_present();
+    let mut seen: HashMap<String, bool> = HashMap::new();
+    let mut found = |program: &str| *seen.entry(program.to_string()).or_insert_with(|| program_exists(program));
+    for e in entries.iter_mut().filter(|e| e.kind == "local" && e.wsl_distro.is_none()) {
+        e.problem = problem_of(&e.argv, e.own_path, wsl_ok, &mut found);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1090,7 +1173,12 @@ pub fn set_chat_entry(app: &AppHandle, agent: &str, cwd: &str, profile: Option<&
 /// Every MCP server of every agent, per profile and per known project folder.
 #[tauri::command]
 pub async fn connectors_overview(app: AppHandle, extra_projects: Vec<String>, wsl_distro: Option<String>) -> Result<Overview, String> {
-    crate::blocking(move || overview(&app, &extra_projects, wsl_distro.as_deref())).await
+    crate::blocking(move || {
+        let mut ov = overview(&app, &extra_projects, wsl_distro.as_deref())?;
+        mark_problems(&mut ov.entries);
+        Ok(ov)
+    })
+    .await
 }
 
 /// Adds one server to each target file. Fails (writing nothing) when any target already has it.
@@ -1142,6 +1230,49 @@ mod tests {
         let flat = serde_json::json!({ "a": { "command": "uvx", "args": ["tool"] } });
         assert_eq!(mcp_json_argvs(&wrapped), vec![vec!["uvx", "tool"]]);
         assert_eq!(mcp_json_argvs(&flat), vec![vec!["uvx", "tool"]]);
+    }
+
+    fn problem(argv: &[&str], own_path: bool, wsl_ok: bool, on_pc: &[&str]) -> Option<(String, String)> {
+        let argv: Vec<String> = argv.iter().map(|s| s.to_string()).collect();
+        problem_of(&argv, own_path, wsl_ok, &mut |p| on_pc.contains(&p)).map(|p| (p.kind, p.program))
+    }
+
+    #[test]
+    fn a_program_that_is_not_here_is_a_problem() {
+        let missing = |p: &str| Some(("missing".to_string(), p.to_string()));
+        assert_eq!(problem(&["uvx", "tool"], false, true, &["npx"]), missing("uvx"));
+        assert_eq!(problem(&["npx", "-y", "pkg"], false, true, &["npx"]), None);
+        let full = if cfg!(windows) { "C:\\tools\\srv.exe" } else { "/opt/tools/srv.exe" };
+        assert_eq!(problem(&[full], false, true, &[]), missing("srv.exe"));
+        assert_eq!(problem(&[full], false, true, &[full]), None);
+    }
+
+    #[test]
+    fn what_cannot_be_judged_is_no_problem() {
+        for p in ["./srv", "bin/srv", "~/bin/srv", "${HOME}/srv", "{env:SRV}", "%TOOLS%\\srv", "npx -y pkg", ""] {
+            assert_eq!(problem(&[p], false, true, &[]), None, "{p}");
+        }
+        assert_eq!(problem(&["uvx"], true, true, &[]), None, "own PATH");
+        assert_eq!(problem(&[], false, false, &[]), None, "remote");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn wsl_without_a_distro_is_a_problem() {
+        let wsl = Some(("wsl".to_string(), "wsl".to_string()));
+        for argv in [&["wsl", "--exec", "python3"][..], &["C:\\Windows\\System32\\WSL.exe"], &["cmd", "/c", "wsl", "ls"], &["cmd.exe", "/C", "wsl.exe"]] {
+            assert_eq!(problem(argv, false, false, &["wsl", "cmd", "cmd.exe"]), wsl, "{argv:?}");
+        }
+        assert_eq!(problem(&["wsl", "ls"], false, true, &["wsl"]), None);
+        assert_eq!(problem(&["cmd", "/c", "npx"], false, false, &["cmd"]), None);
+    }
+
+    #[test]
+    fn a_servers_own_path_is_noticed() {
+        let v = serde_json::json!({ "a": { "command": "x", "env": { "Path": "/o" } }, "b": { "command": "x", "env": { "K": "v" } } });
+        let own: Vec<bool> = parse_json_servers("claude", Some(&v)).iter().map(|p| p.own_path).collect();
+        assert_eq!(own, [true, false]);
+        assert!(parse_codex("[mcp_servers.a]\ncommand = \"x\"\n[mcp_servers.a.env]\nPATH = \"/o\"\n")[0].own_path);
     }
 
     fn r(agent: &str, scope: &str, project: Option<&str>, name: &str) -> ConnRef {

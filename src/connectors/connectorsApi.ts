@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 /** The agents whose MCP config Flowcode reads and writes (see src-tauri/src/mcp_config.rs). */
@@ -28,6 +28,8 @@ export interface ConnEntry {
   needsLogin: boolean;
   /** The target shown above had credentials or a query stripped from its args: it cannot be rebuilt as-is. */
   argsMasked?: boolean;
+  /** Why it can't start on this PC: it runs through WSL, which isn't installed, or its program isn't here. */
+  problem?: { kind: "wsl" | "missing"; program: string };
 }
 
 export interface ConnProject {
@@ -98,6 +100,11 @@ export function activeConnectorCount(entries: ConnEntry[], agent: string, projec
   return 1 + entries.filter((e) => appliesTo(e, agent as ConnAgent, project, profile) && isOn(e, project)).length;
 }
 
+/** The entries a chat loads that can't start here. A switched-off one is not started, so it is no problem. */
+export function brokenConnectors(entries: ConnEntry[], agent: string, project: string | null, profile: string | null): ConnEntry[] {
+  return entries.filter((e) => e.problem && appliesTo(e, agent as ConnAgent, project, profile) && isOn(e, project));
+}
+
 /** Short text for what a server is: the host of its url or the first words of its command. */
 export function whatOf(e: ConnEntry): string {
   if (e.kind === "remote") return e.target.replace(/^https?:\/\//, "").split("/")[0];
@@ -159,16 +166,33 @@ export interface ConnectorsState {
   refresh: () => Promise<void>;
 }
 
-/** The connectors, shared by the settings page and the chat menu; read on first use and after every change made here. */
-export function useConnectors(extraProjects: string[] = [], wslDistro: string | null = null): ConnectorsState {
+/** The connectors, shared by the settings page and the chat menu; read on first use (once `enabled`) and after every change made here. */
+export function useConnectors(extraProjects: string[] = [], wslDistro: string | null = null, enabled = true): ConnectorsState {
   const key = keyOf(extraProjects, wslDistro);
   const snap = useSyncExternalStore(subscribe, () => slots.get(key)?.snap ?? EMPTY);
   useEffect(() => {
-    if (!slots.get(key)?.snap.overview) void refreshConnectors(extraProjects, wslDistro);
+    const snap = slots.get(key)?.snap;
+    if (enabled && !snap?.overview && !snap?.loading) void refreshConnectors(extraProjects, wslDistro);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, enabled]);
   const refresh = useCallback(() => refreshConnectors(extraProjects, wslDistro), [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return { ...snap, refresh };
+}
+
+/** Reads the files again when a view that lists them opens: they, or the programs they name, may have changed since. */
+export function useFreshConnectors(state: ConnectorsState): void {
+  useEffect(() => {
+    if (state.overview && !state.loading) void state.refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}
+
+/** Whether a chat loads a connector that can't start on this PC (the dot on the composer's "+"). */
+export function useHasBrokenConnector(agent: string, cwd: string | null, profileId: string | null, enabled: boolean): boolean {
+  const extra = useMemo(() => (cwd ? [cwd] : []), [cwd]);
+  const known = (CONN_AGENTS as readonly string[]).includes(agent);
+  const { overview } = useConnectors(extra, null, enabled && known);
+  return useMemo(() => known && brokenConnectors(overview?.entries ?? [], agent, cwd, profileId).length > 0, [known, overview, agent, cwd, profileId]);
 }
 
 // ---- writes ----------------------------------------------------------------

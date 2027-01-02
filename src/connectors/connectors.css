@@ -29,6 +29,12 @@
 }
 .cn-tag.is-ok { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
 .cn-warn { color: var(--ansi-yellow, #e0b45a); font-size: 12px; font-weight: 500; }
+.cn-srow-text small.cn-warn, .cn-mrow-text small.cn-warn { color: var(--ansi-yellow, #e0b45a); }
+.cn-mrow-text small.is-wrap { white-space: normal; }
+/* A connector that can't start on this PC: on the "+" of the composer and on its Connettori row. */
+.cn-dot { display: inline-block; flex: none; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--ansi-yellow, #e0b45a); vertical-align: 1px; }
+.chat-attach-pill { position: relative; }
+.chat-attach-pill > .cn-dot { position: absolute; top: 4px; right: 5px; margin: 0; }
 .cn-over { color: var(--fg-muted); }
 .cn-mono { font-family: var(--font-mono, monospace); }
 .cn-err { color: var(--danger); }

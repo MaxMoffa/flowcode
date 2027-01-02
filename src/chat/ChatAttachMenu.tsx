@@ -8,12 +8,15 @@ export default function ChatAttachMenu({
   onPickFile,
   onPasteImage,
   extraItems,
+  warning,
 }: {
   disabled: boolean;
   onPickFile: () => void;
   onPasteImage: () => void;
   /** Extension point: rows drawn under a separator after the built-in ones (the connectors submenu). */
   extraItems?: (close: () => void) => ReactNode;
+  /** Something in the menu needs a look: a dot on the button, and this text in its label. */
+  warning?: string;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -26,6 +29,7 @@ export default function ChatAttachMenu({
     close();
     action();
   };
+  const label = warning ? `${t("chat.attach")} · ${warning}` : t("chat.attach");
   return (
     <div className="chat-mode-anchor" ref={anchorRef}>
       <button
@@ -33,14 +37,15 @@ export default function ChatAttachMenu({
         className="chat-mode-pill chat-attach-pill"
         aria-haspopup="menu"
         aria-expanded={open}
-        title={t("chat.attach")}
-        aria-label={t("chat.attach")}
+        title={label}
+        aria-label={label}
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
       >
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <path d="M12 5v14M5 12h14" />
         </svg>
+        {warning && <span className="cn-dot" aria-hidden="true" />}
       </button>
       {open && (
         <div className="chat-menu chat-mode-menu chat-attach-menu" role="menu" aria-label={t("chat.attach")}>

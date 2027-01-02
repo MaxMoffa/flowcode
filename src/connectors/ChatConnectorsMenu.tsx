@@ -3,6 +3,7 @@ import { useI18n } from "../i18n";
 import { basename } from "../lib/path";
 import { baseProfileId } from "../profiles/profiles";
 import { AddConnectorDialog } from "./AddConnectorDialog";
+import { RemoveConnectorDialog } from "./RemoveConnectorDialog";
 import {
   CONN_AGENTS,
   appliesTo,
@@ -16,7 +17,7 @@ import {
   type ConnEntry,
   type ConnectorsViewTarget,
 } from "./connectorsApi";
-import { AgentDot, ConnLogo, ConnSwitch, LoginHint, ProfileDot, agentName, useProfileOptions } from "./connectorsUi";
+import { AgentDot, ConnLogo, ConnSwitch, LoginHint, ProblemText, ProfileDot, agentName, useProfileOptions } from "./connectorsUi";
 
 export interface ChatConnectorsMenuProps {
   /** The chat's agent (`claude`, `codex`, ...). Agents without managed MCP config get a short note. */
@@ -50,6 +51,7 @@ export function ChatConnectorsMenu({ agent, cwd, profileId: profileRef, wslDistr
   const [failure, setFailure] = useState<string | null>(null);
   const [loginFor, setLoginFor] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<{ entries: ConnEntry[]; preselect: string[] } | null>(null);
 
   const known = (CONN_AGENTS as readonly string[]).includes(agent);
   const a = agent as ConnAgent;
@@ -67,6 +69,12 @@ export function ChatConnectorsMenu({ agent, cwd, profileId: profileRef, wslDistr
     }
   }
 
+  /** Offers every place the server lives in; those that can't start are ticked, except files shared through the repository. */
+  function askRemove(e: ConnEntry) {
+    const entries = (overview?.entries ?? []).filter((x) => x.name === e.name);
+    setRemoving({ entries, preselect: entries.filter((x) => x.id === e.id || (x.problem && x.scope !== "project")).map((x) => x.id) });
+  }
+
   const row = (e: ConnEntry) => {
     const on = isOn(e, cwd);
     return (
@@ -75,8 +83,13 @@ export function ChatConnectorsMenu({ agent, cwd, profileId: profileRef, wslDistr
           <ConnLogo name={e.name} size={26} />
           <span className="cn-mrow-text">
             <b>{e.name}</b>
-            {e.needsLogin ? <small className="cn-warn">{t("connectors.needsLogin")}</small> : on ? <small>{whatOf(e)}</small> : <small className="cn-over">{!e.enabled ? t("connectors.offInFile") : t("connectors.offHere")}</small>}
+            {e.needsLogin ? <small className="cn-warn">{t("connectors.needsLogin")}</small> : on ? e.problem ? <small className="cn-warn is-wrap"><ProblemText problem={e.problem} /></small> : <small>{whatOf(e)}</small> : <small className="cn-over">{!e.enabled ? t("connectors.offInFile") : t("connectors.offHere")}</small>}
           </span>
+          {on && e.problem && (
+            <button type="button" className="cn-link" onClick={() => askRemove(e)}>
+              {t("connectors.menu.remove")}
+            </button>
+          )}
           {e.needsLogin ? (
             <button type="button" className="cn-link" onClick={() => setLoginFor(loginFor === e.id ? null : e.id)}>
               {t("connectors.login")}
@@ -149,6 +162,7 @@ export function ChatConnectorsMenu({ agent, cwd, profileId: profileRef, wslDistr
       <button type="button" className="cn-mitem" onClick={() => openSettings({ tab: "all" })}>
         {t("connectors.menu.all")}
       </button>
+      {removing && <RemoveConnectorDialog entries={removing.entries} preselect={removing.preselect} onClose={() => setRemoving(null)} onDone={setSaved} />}
       {adding && (
         <AddConnectorDialog
           project={cwd}

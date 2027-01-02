@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flowcode · Connettori che non possono partire</title>
+<style>
+  :root { --bg:#1a1511; --page:#120e0b; --surface:#292420; --surface-2:#302b26; --fg:#e7d8c5; --muted:#a08a6f; --border:rgba(232,184,128,.12); --strong:rgba(231,216,197,.2); --accent:#9db984; --on:#0e0a07; --wait:#d1a752; color-scheme:dark; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--fg); font:15px/1.5 "IBM Plex Sans","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+  button { font:inherit; color:inherit; background:none; border:0; padding:0; text-align:left; cursor:pointer; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .wrap { max-width:1000px; margin:0 auto; padding:32px 24px 60px; }
+  h1 { font-size:25px; font-weight:600; margin:0 0 8px; text-wrap:balance; } h2 { font-size:18px; font-weight:600; margin:38px 0 8px; }
+  p { margin:0 0 12px; max-width:70ch; } .mut { color:var(--muted); }
+  code { font:13px/1.5 "Cascadia Code",Consolas,monospace; color:#d9c19c; overflow-wrap:anywhere; }
+  .ctl { display:flex; flex-wrap:wrap; gap:14px 26px; align-items:end; margin:24px 0 16px; }
+  fieldset { border:0; margin:0; padding:0; min-width:0; } legend { padding:0 0 6px; color:var(--muted); font-size:13px; }
+  .seg { display:flex; flex-wrap:wrap; gap:3px; padding:3px; border:1px solid var(--border); border-radius:11px; } .seg button { padding:6px 13px; border-radius:8px; color:var(--muted); } .seg [aria-pressed=true] { background:var(--surface-2); color:var(--fg); }
+  .btn { padding:8px 14px; border:1px solid var(--strong); border-radius:10px; } .btn.pri { background:var(--accent); border-color:var(--accent); color:var(--on); font-weight:600; }
+
+  .win { display:flex; flex-direction:column; height:560px; border:1px solid var(--strong); border-radius:14px; overflow:hidden; background:var(--bg); }
+  .strip { display:flex; gap:6px; padding:8px 10px; border-bottom:1px solid var(--border); font-size:13.5px; } .tab { padding:6px 13px; border-radius:9px; color:var(--muted); } .tab.on { background:var(--surface-2); color:var(--fg); }
+  .thread { flex:1; min-height:0; overflow:auto; padding:22px clamp(14px,6vw,70px); display:flex; flex-direction:column; gap:14px; }
+  .u { align-self:flex-end; max-width:82%; padding:10px 14px; border-radius:16px 16px 5px 16px; background:var(--surface-2); }
+  .foot { position:relative; padding:0 clamp(10px,5vw,58px) 16px; }
+  .comp { padding:13px 16px; border:1px solid var(--strong); border-radius:16px; background:var(--surface); color:var(--muted); } .pills { display:flex; gap:8px; margin-top:14px; }
+  .pill { position:relative; padding:5px 12px; border:1px solid var(--border); border-radius:16px; font-size:13px; color:var(--fg); } .pill i { display:inline-block; width:8px; height:8px; margin-left:7px; border-radius:50%; background:var(--wait); }
+  .warn { margin-bottom:10px; padding:13px 16px; border:1px solid rgba(209,167,82,.45); border-radius:14px; background:#2b241a; } .warn b { font-weight:600; } .warn p { margin:2px 0 11px; color:var(--muted); font-size:14px; } .btns { display:flex; flex-wrap:wrap; gap:8px; }
+  .ok { border-color:rgba(157,185,132,.45); background:#212619; } .ok p { margin-bottom:11px; }
+  .warn ul { margin:0 0 12px; padding-left:18px; font-size:14px; } .warn li { margin:3px 0; }
+  .pop { position:absolute; z-index:2; left:clamp(10px,5vw,58px); bottom:74px; width:min(400px,calc(100% - 28px)); padding:12px; border:1px solid var(--strong); border-radius:14px; background:var(--surface-2); } .pop h3 { margin:0 4px 8px; font-size:13px; font-weight:600; color:var(--muted); }
+  .row { display:flex; align-items:center; gap:12px; padding:11px 6px; border-top:1px solid var(--border); } .row > div { flex:1; min-width:0; } .row b { display:block; font-weight:600; } .row small { display:block; color:var(--muted); overflow-wrap:anywhere; } .row small.bad { color:var(--wait); }
+  .sw { flex:none; width:36px; height:21px; border-radius:11px; background:var(--accent); } .sw::after { content:""; display:block; width:17px; height:17px; margin:2px 0 0 17px; border-radius:50%; background:var(--on); }
+  .set { padding:22px clamp(14px,5vw,44px); overflow:auto; } .set h3 { margin:0 0 4px; font-size:19px; font-weight:600; }
+  ul.plain { margin:0; padding-left:20px; max-width:74ch; } .plain li { margin:8px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Connettori che non possono partire</h1>
+  <p>Un server MCP configurato con <code>wsl</code> su un PC senza WSL fa aprire la finestra di installazione a ogni avvio dell'agente. Flowcode può accorgersene, dire di chi è la colpa e toglierlo.</p>
+
+  <div class="ctl">
+    <fieldset><legend>Dove avvisa</legend><div class="seg" data-k="v"><button data-v="a">A · Nella chat (consigliata)</button><button data-v="b">B · Solo nei connettori</button></div></fieldset>
+    <fieldset><legend>Problema</legend><div class="seg" data-k="why"><button data-v="wsl">WSL non installato</button><button data-v="miss">Programma mancante</button></div></fieldset>
+    <fieldset><legend>Schermata</legend><div class="seg" data-k="scr"><button data-v="chat">Chat</button><button data-v="set">Impostazioni</button></div></fieldset>
+    <button class="btn" id="again">Ricomincia</button>
+  </div>
+  <p class="mut" id="say" aria-live="polite"></p>
+  <div class="win" id="win"></div>
+
+  <h2>Regole</h2>
+  <ul class="plain">
+    <li><b>Un avviso per connettore, non per chat.</b> "Ignora" lo zittisce per sempre; nelle impostazioni il problema resta scritto.</li>
+    <li><b>Mai togliere da solo.</b> Flowcode mostra prima i file e i punti da cui lo toglie.</li>
+    <li><b>Se reinstalli WSL o il programma,</b> l'avviso sparisce da solo.</li>
+    <li><b>Il connettore non blocca la chat.</b> L'agente lavora comunque, senza quegli strumenti.</li>
+  </ul>
+
+  <h2>Come funziona sotto</h2>
+  <ul class="plain">
+    <li><b>Lettura:</b> la sezione Connettori legge già i server di Claude, Codex, OpenCode e Cline, per ogni profilo e progetto.</li>
+    <li><b>Controllo:</b> per ogni server locale guarda solo il primo comando. Se è <code>wsl</code>, chiede al registro di Windows se c'è una distribuzione, senza lanciare nulla. Altrimenti cerca il programma nel PATH.</li>
+    <li><b>Quando:</b> all'apertura di Flowcode e all'avvio di una chat o di un agente in un terminale.</li>
+    <li><b>Rimozione:</b> usa la funzione che c'è già, su tutti i punti in cui compare lo stesso comando.</li>
+  </ul>
+
+  <h2>Limiti</h2>
+  <ul class="plain">
+    <li>L'avviso non impedisce alla finestra di aprirsi: la lancia l'agente, non Flowcode. Dopo la rimozione non torna più.</li>
+    <li>Gemini e Vibe restano fuori: la sezione Connettori oggi non legge i loro file.</li>
+    <li>Le chat dentro WSL o su un altro PC non vengono controllate.</li>
+  </ul>
+</div>
+<script>
+const S = { v:"a", why:"wsl", scr:"chat", step:"warn", pop:false }, $ = (s) => document.querySelector(s);
+const D = {
+  wsl: { name:"claudecodebrowser", cmd:"wsl --distribution Ubuntu --exec python3 …", title:"claudecodebrowser usa WSL, che su questo PC non c'è", text:"A ogni avvio di un agente può aprire la finestra di installazione di WSL.", short:"Usa WSL, che non è installato", at:["Claude, in tutti i progetti","Claude, solo per te in flow-os","Codex, in tutti i progetti"] },
+  miss: { name:"db-locale", cmd:"uvx mcp-server-sqlite …", title:"db-locale non può partire: manca uvx", text:"L'agente lavora lo stesso, ma senza gli strumenti di questo connettore.", short:"Programma non trovato: uvx", at:["Claude, in tutti i progetti"] }
+};
+const say = { warn:"Hai appena aperto una chat con Claude.", confirm:"Prima di togliere, vedi da dove.", done:"Tolto. Gli agenti aperti lo vedono alla prossima apertura.", ignored:"Zittito. Il problema resta visibile nelle impostazioni." };
+function notice() { const d = D[S.why], n = d.at.length;
+  if (S.step === "warn") return `<div class="warn" role="status"><b>${d.title}</b><p>${d.text}</p><div class="btns"><button class="btn pri" data-go="confirm">Togli…</button><button class="btn" data-go="ignored">Ignora</button></div></div>`;
+  if (S.step === "confirm") return `<div class="warn"><b>Togliere ${d.name}${n > 1 ? ` da ${n} punti` : ""}?</b><ul>${d.at.map((a) => `<li>${a}</li>`).join("")}</ul><div class="btns"><button class="btn pri" data-go="done">Togli</button><button class="btn" data-go="warn">Annulla</button></div></div>`;
+  if (S.step === "done") return `<div class="warn ok" role="status"><b>${d.name} tolto</b><p>Questa chat lo ha già caricato: riaprila per ripartire senza.</p><div class="btns"><button class="btn" data-go="closed">Riapri la chat</button><button class="btn" data-go="closed">Chiudi</button></div></div>`;
+  return ""; }
+const gone = () => S.step === "done" || S.step === "closed";
+const row = (inSet) => { const d = D[S.why]; return gone() ? "" : `<div class="row"><div><b>${d.name}</b>${inSet ? `<small>${d.cmd}</small>` : ""}<small class="bad">${d.short}</small></div><button class="btn" data-go="confirm">Togli…</button></div>`; };
+const good = `<div class="row"><div><b>remote-ctrl</b><small>Attivo</small></div><span class="sw" role="img" aria-label="Acceso"></span></div>`;
+function draw() {
+  document.querySelectorAll(".seg").forEach((g) => g.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", S[g.dataset.k] === b.dataset.v)));
+  $("#say").textContent = S.step === "closed" ? say.done : S.scr === "set" && S.step === "warn" ? "Impostazioni, sezione Connettori: uguale in A e in B." : S.v === "b" && S.step === "warn" && !S.pop ? "Nessun avviso in chat: solo un puntino giallo su Connettori. Premilo." : say[S.step];
+  const inline = S.scr === "set" || S.v === "b";
+  if (S.scr === "set") $("#win").innerHTML = `<div class="set"><h3>Connettori</h3><p class="mut">I server MCP che gli agenti caricano.</p>${S.step === "confirm" || S.step === "done" ? notice() : ""}${row(true)}${good}</div>`;
+  else { const dot = !gone() && S.step !== "ignored";
+    $("#win").innerHTML = `<div class="strip"><div class="tab on">flowcode</div><div class="tab">flow-os</div></div><div class="thread"><div class="u">Controlla perché i test della riconnessione falliscono</div><div>Parto dal file dei test, poi guardo lo stato del collegamento.</div></div>
+    <div class="foot">${S.v === "a" || S.step === "confirm" || S.step === "done" ? notice() : ""}${S.pop ? `<div class="pop"><h3>Connettori di Claude qui</h3>${row(false)}${good}</div>` : ""}<div class="comp">Scrivi all'agente...<div class="pills"><span class="pill">Opus</span><button class="pill" data-go="pop" aria-expanded="${S.pop}">Connettori${dot ? `<i role="img" aria-label="Un problema"></i>` : ""}</button></div></div></div>`; }
+}
+document.querySelectorAll(".seg button").forEach((b) => b.onclick = () => { S[b.parentNode.dataset.k] = b.dataset.v; S.step = "warn"; S.pop = false; draw(); });
+$("#win").onclick = (e) => { const g = e.target.closest("[data-go]")?.dataset.go; if (!g) return; if (g === "pop") S.pop = !S.pop; else { S.step = g; S.pop = false; } draw(); };
+$("#again").onclick = () => { S.step = "warn"; S.pop = false; draw(); };
+draw();
+</script>
+</body>
+</html>

@@ -6,7 +6,7 @@ import { useOutsideClose } from "../hooks/useOutsideClose";
 import { logoOf } from "./catalog";
 import type { Equivalent, EquivalentCtx } from "./connectorCommands";
 import { loginHint } from "./connectorCommands";
-import type { ConnAgent } from "./connectorsApi";
+import type { ConnAgent, ConnEntry } from "./connectorsApi";
 import "./connectors.css";
 
 export const AGENT_COLORS: Record<ConnAgent, string> = { claude: "#c9975a", codex: "#8fb3c9", opencode: "#b48ead", cline: "#9db984" };
@@ -48,6 +48,12 @@ export function ConnLogo({ name, size = 28 }: { name: string; size?: number }) {
       {letter}
     </span>
   );
+}
+
+/** Why a connector can't start on this PC. */
+export function ProblemText({ problem }: { problem: NonNullable<ConnEntry["problem"]> }) {
+  const { t } = useI18n();
+  return <>{problem.kind === "wsl" ? t("connectors.problem.wsl") : t("connectors.problem.missing", { program: problem.program })}</>;
 }
 
 export function AgentDot({ agent }: { agent: ConnAgent }) {
